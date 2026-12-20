@@ -12,6 +12,7 @@ Un ticket supprimé ou sans accès répondait 404 à chaque collecte : le passag
   - aucune clé, aucun titre dans la sortie.
 Faux serveur Jira, base fictive, données inventées, faux jeton.
 """
+import datetime as dt
 import sys
 import unittest
 from pathlib import Path
@@ -45,10 +46,30 @@ class Introuvables(base.Base):
         self.assertNotIn("ABC-2", self.magasin.disparus)
         self.assertIn("ABC-2", self.cache())
         self.faux.introuvables = {"ABC-2"}
+        # Lignes ajoutées sous feat/history-unresolved-updated-t1 (R-20261202-12) : un ticket non résolu avec historique n'est réinterrogé que s'il est mis à jour ;
+        # ABC-2 l'est pour le premier 404 seulement, puis retrouve son ancienne date : la seconde collecte ne tient plus qu'au compteur de 404 non nul.
+        ancienne = self.magasin.stock["ABC-2"]["maj"]
+        self.magasin.stock["ABC-2"]["maj"] = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
         self.lancer("collect")
+        self.assertEqual(self.magasin.compteurs["ABC-2"], 1)
+        self.magasin.stock["ABC-2"]["maj"] = ancienne
         self.lancer("collect")
         self.assertEqual(self.magasin.compteurs["ABC-2"], 2)            # il faut de nouveau des passages consécutifs
         self.assertEqual(self.magasin.disparus, set())
+
+    def test_un_ticket_ouvert_immobile_au_compteur_de_404_non_nul_est_reinterroge(self):
+        """D1 : un ticket au compteur de 404 au-dessus de 0 reste interrogé, même ouvert, avec historique et sans mise à jour."""
+        self.preparer()
+        self.faux.introuvables = set()
+        self.lancer("collect")
+        self.assertTrue(self.magasin.stock["ABC-2"]["a_historique"])
+        self.faux.introuvables = {"ABC-2"}
+        self.magasin.compteurs["ABC-2"] = 1                         # un premier 404 déjà compté ; la date de mise à jour n'a pas bougé
+        avant = len(self.appels_de("ABC-2"))
+        code, sortie = self.lancer("collect")
+        self.assertEqual(code, 0, sortie)
+        self.assertGreater(len(self.appels_de("ABC-2")), avant)
+        self.assertEqual(self.magasin.compteurs["ABC-2"], 2)
 
     def test_n_fois_404_marque_disparu_et_ne_reinterroge_plus(self):
         self.preparer()
@@ -228,7 +249,8 @@ class Introuvables(base.Base):
         for _ in range(3):
             self.lancer("collect")
         _, sortie = self.lancer("collect")
-        self.assertIn("à interroger : 2", sortie)
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « à interroger : 2 » (les deux tickets ouverts immobiles étaient réinterrogés).
+        self.assertIn("à interroger : 0", sortie)                       # le disparu n'est pas compté ; les deux autres sont immobiles
 
 
 if __name__ == "__main__":

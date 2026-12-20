@@ -277,17 +277,6 @@ The system SHALL send one macOS notification when the record option and the noti
 - **WHEN** the doctor runs with problems but without the notifier setting
 - **THEN** no notification is sent
 
-### Requirement: Scheduled daily job
-The system SHALL provide a launchd template that runs the doctor's wrapper daily, later than the backup and off-site copy jobs, with no run at load and no keep-alive. The wrapper SHALL record the result with notification enabled, then regenerate the dashboard, and SHALL NOT fail because of the dashboard.
-
-#### Scenario: Well-formed template
-- **WHEN** the template is parsed
-- **THEN** it has its label, a daily schedule later than its predecessor jobs, and neither run-at-load nor keep-alive
-
-#### Scenario: Dashboard failure
-- **WHEN** the dashboard generation fails in the wrapper
-- **THEN** the wrapper exits with the doctor's exit code
-
 ### Requirement: No secret, database client or backup content
 The system SHALL NOT invoke the Keychain tool, a database client or a container exec command, and SHALL NOT open a file of the backups folder. A test SHALL scan the script source for these commands and fail naming any it finds.
 
@@ -377,33 +366,15 @@ The system SHALL, when a check fails to import a third-party module, report that
 
 Source: `tests/doctor/test_crochet_reference_transaction.py` (Verification.test_import_d_un_module_tiers_est_ignore, Verification.test_import_d_un_module_du_depot_n_est_pas_ignore, DansLeDoctor.test_sans_pyyaml_le_doctor_rend_un_json_valide_avec_jira_ignore); `tools/doctor.py` (`lancer_controles`).
 
-### Requirement: Installed template of the automatic train
-The system SHALL report, in a check `train-auto-plist` formatted from `installed_plist_check()` of `train_auto.py`, the automatic train's installed template: skipped when not installed; a problem when it is unreadable, when the `python3` of its first PATH folder is absent or older than 3.10, or when it differs from the tool's model, each problem giving the regeneration command (design D11). It SHALL NOT load, write or regenerate the template.
+### Requirement: Scheduled daily job records and notifies only
+The system SHALL provide a launchd template that runs the doctor's wrapper daily, later than the backup and off-site copy jobs, with no run at load and no keep-alive. The wrapper SHALL record the result with notification enabled and exit with the doctor's exit code. It SHALL NOT call a dashboard or page generator.
 
-#### Scenario: Template without PATH
-- **WHEN** the installed template has no `EnvironmentVariables` entry
-- **THEN** the check is a problem that names the differing key and gives `python3 -I <dossier d'exécution>/tools/train_auto.py plist` with the reminder of the 3.10 minimum and of the reload, and no `launchctl` command is called
+Source: to be covered by tests/doctor (test_job.py; change remove-dashboard, task 3.5)
 
-#### Scenario: Python of the template too old
-- **WHEN** the stub `python3` of the template's first PATH folder answers 3.9
-- **THEN** the check is a problem with the too-old reason and the regeneration command
+#### Scenario: Well-formed template
+- **WHEN** the template is parsed
+- **THEN** it has its label, a daily schedule later than its predecessor jobs, and neither run-at-load nor keep-alive
 
-#### Scenario: Python of the template absent
-- **WHEN** the template's first PATH folder holds no `python3`
-- **THEN** the check is a problem with the absent reason
-
-#### Scenario: Interpreter of ProgramArguments not the template's python3
-- **WHEN** the installed `ProgramArguments` starts with an interpreter whose real path is not that of the `python3` of the template's first PATH folder
-- **THEN** the check is a problem with the different reason naming `ProgramArguments`, and the regeneration command
-
-#### Scenario: Template equal to the model
-- **WHEN** the installed template equals the model rebuilt with its own interpreter folder, and that `python3` answers 3.14
-- **THEN** the check is ok
-
-#### Scenario: Not installed
-- **WHEN** no installed template exists
-- **THEN** the check is skipped as not set up and is not a problem
-
-#### Scenario: State file without a path
-- **WHEN** the doctor records a problem of this check
-- **THEN** the state file holds its identifier, level and reason key, and no path
+#### Scenario: Exit code of the doctor
+- **WHEN** the recorded doctor run finds one problem
+- **THEN** the wrapper exits 1, and no dashboard tool was called

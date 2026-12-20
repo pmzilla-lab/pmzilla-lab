@@ -3,7 +3,7 @@
 // the tokens and by the files under public/logos/, without touching a component.
 // Replaces: the two paths and the key that Application.ts and PageSquelette.ts wrote themselves. Removal: permanent while the design system exists.
 export const MARQUE = {
-  logo: "/logos/mothra-logo-clair.svg",
-  icone: "/logos/mothra-icone-clair.svg",
+  logo: "/logos/pmzilla-logo-clair-transparent.svg",
+  icone: "/logos/pmzilla-icone.svg",
   nom: "app.title",
 } as const;

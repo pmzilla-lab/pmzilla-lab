@@ -245,11 +245,11 @@ The system SHALL install and load the doctor's launchd job in the launchd step, 
 - **THEN** it is skipped as already done and no load command is called
 
 ### Requirement: The watch catch-up job is installed with the watch job
-The system SHALL render, install and load the watch catch-up template right after the watch job, under the same prerequisites, and SHALL defer both watch jobs when Ollama or a model is missing, while the backup and doctor jobs keep their own rules. Loading SHALL be the only start: the step SHALL NOT kickstart it. The run started at load SHALL go through the scheduled-mode guard, so a watch already run today is not run again.
+The system SHALL render, install and load the watch catch-up template right after the watch job, under the same prerequisites, and SHALL defer both watch jobs when Ollama or a model is missing, while the backup, off-site and doctor jobs keep their own rules. Loading SHALL be the only start: the step SHALL NOT kickstart it. The run started at load SHALL go through the scheduled-mode guard, so a watch already run today is not run again.
 
 #### Scenario: Fresh install
-- **WHEN** the launchd step runs with every prerequisite ready
-- **THEN** the watch, catch-up, backup and doctor jobs are rendered, written and loaded, and no kickstart command is called
+- **WHEN** the launchd step runs with every prerequisite ready, the off-site disk registered
+- **THEN** the watch, catch-up, backup, off-site copy, off-site restore test and doctor jobs are rendered, written and loaded, and no kickstart command is called
 
 #### Scenario: Ollama missing
 - **WHEN** Ollama or a model is not ready
@@ -273,3 +273,44 @@ The system SHALL run, in the fresh mode, a run-tree step after the clone and the
 #### Scenario: Order
 - **WHEN** the steps of the fresh mode are listed
 - **THEN** the run-tree step comes after the hooks and before the links, the library server and the launchd jobs
+
+### Requirement: The off-site jobs are installed when the off-site disk is registered
+The system SHALL render, install and load the off-site copy job and the off-site restore test job right after the backup job, with the rules of the other jobs, when the off-site disk is registered, that is when the configuration file of the off-site tool's setup exists. It SHALL test that file's presence only and SHALL NOT open it. It SHALL NOT run the off-site tool or kickstart a job.
+
+#### Scenario: Disk registered
+- **WHEN** the launchd step runs with every prerequisite ready and the off-site configuration file present, even empty
+- **THEN** the off-site copy and restore test jobs are rendered, written and loaded after the backup job and before the doctor job, and no kickstart command is called
+
+#### Scenario: Already in place
+- **WHEN** the off-site disk is registered and both off-site files equal their rendered templates and both jobs are loaded
+- **THEN** both jobs are skipped as already done and no load command is called
+
+### Requirement: Off-site jobs without a registered disk are skipped, not deferred
+When the off-site disk is not registered, the system SHALL NOT write, load, unload or query the off-site jobs and SHALL print, once per run, one information line that says the disk is not registered and names the setup command. It SHALL NOT count them as deferred: the step's outcome, its deferral lines and the exit code SHALL stay those of the other jobs. The step's probe SHALL require the off-site jobs only when the disk is registered.
+
+#### Scenario: Fresh Mac without a registered disk
+- **WHEN** the launchd step runs with every other prerequisite ready and no off-site configuration file
+- **THEN** the watch, catch-up, backup and doctor jobs are installed, no off-site file is written and no command names an off-site label, the information line is printed once, and the step is done
+
+#### Scenario: Probe without a registered disk
+- **WHEN** the four other jobs are in place and the off-site disk is not registered
+- **THEN** the probe of the step is true
+
+#### Scenario: Probe with a registered disk
+- **WHEN** the off-site disk is registered and an off-site job file is missing
+- **THEN** the probe of the step is false
+
+### Requirement: Every job template is rendered by the launchd step or declared excluded
+The install test suite SHALL fail, naming the file, when a launchd job template of the repository's tools folder is neither a job of the launchd step nor an entry of the exclusion table of the test, each entry with its reason. It SHALL fail, naming the entry, when an entry is a job of the step, names no template, or has no reason. The exclusion table SHALL NOT live in the install script.
+
+#### Scenario: Template forgotten
+- **WHEN** a template is added to the tools folder without a job of the step and without an exclusion entry
+- **THEN** the drift test fails and names the template
+
+#### Scenario: Template installed by hand
+- **WHEN** a template is declared in the exclusion table with its reason and is not a job of the step
+- **THEN** the drift test passes
+
+#### Scenario: Bad exclusion entry
+- **WHEN** an exclusion entry is a job of the step, names no template of the tools folder, or has an empty reason
+- **THEN** the drift test fails and names the entry

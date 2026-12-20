@@ -514,7 +514,7 @@ test("without the bars of lot 1b the page draws no bar and no composition chart,
       const { waitShares, ...sansParts } = ficheH1(cas, { jeu });
       assert.ok(waitShares !== undefined, "the helper serves waitShares");
       const html = fiche(sansParts as ReponseFiche);
-      assert.doesNotMatch(html, /<svg(?![^>]*data-icone="lock")|role="img"|barre-parts|Composition of the median lead time/, `${cas} ${jeu}`);
+      assert.doesNotMatch(html, /<svg(?![^>]*(?:data-icone="lock"|class="silhouette |class="motif-barres"))|role="img"|barre-parts|Composition of the median lead time/, `${cas} ${jeu}`);
       assert.match(html, /class="badge/, `${cas} ${jeu}`);
     }
   }
@@ -591,7 +591,7 @@ test("a sheet of another hypothesis is not shown, and the kind of hypothesis 5 s
   assert.ok(texte(h5).includes(en["conviction.statement.lead_cycle_h5"]));
   assert.ok(!texte(h5).includes(en["conviction.empty"]));
   assert.match(h5, /class="badge/);
-  assert.doesNotMatch(h5, /<svg(?![^>]*data-icone=)|barre-|data-barre|data-rapport/);
+  assert.doesNotMatch(h5, /<svg(?![^>]*(?:data-icone=|class="silhouette |class="motif-barres"))|barre-|data-barre|data-rapport/);
   assert.deepEqual(appels, [`GET /api/sheets/${h5Sheet.id}`]);
   const mauvaiseHypothese = await pageDe({ genre: "lead_cycle_h5", id: "fiche-h1-1" }, async () => ficheH1("confirmed"));
   assert.ok(texte(mauvaiseHypothese).includes(en["conviction.empty"]));
@@ -700,7 +700,7 @@ test("the hypothesis 1 entry has aria-current on its page and no state marker; t
   for (const jeu of ["synthetic", "real"] as const) {
     const html = await application(ficheH1("confirmed", { jeu }));
     const nav = /<nav[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-    assert.deepEqual([...nav.matchAll(DANS_NAV)].map((m) => m[1]), jeu === "synthetic" ? ["lead_cycle_h5", "lead_cycle_h1"] : ["lead_cycle_h1"], jeu);
+    assert.deepEqual([...nav.matchAll(DANS_NAV)].map((m) => m[1]), jeu === "synthetic" ? ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait"] : ["lead_cycle_h1"], jeu); // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1)
     assert.match(nav, /<a href="#\/conviction\/lead_cycle_h1" class="nav-entree nav-entree-courante" aria-current="page">/);
     assert.doesNotMatch(nav, /nav-pastille|data-etat|role="img"|badge/);
     if (jeu === "synthetic") assert.match(html, /href="#\/conviction\/lead_cycle_h5"/);
@@ -762,7 +762,8 @@ test("no plain bar title and no per-state inset key is in a catalogue, nor the t
     assert.deepEqual(parEtat, [], langue);
     for (const cle of ["conviction.meaning.title", "conviction.notSaying.title", "conviction.question.title"]) assert.equal(cle in catalogue, false, `${cle} ${langue}`);
   }
-  assert.deepEqual([...GRAPHIQUES_DE_FICHE].sort(), ["lead_cycle_h1", "lead_cycle_h5"]);
+  // R-20261116-09: the closed list gains `epic_governance_wait` (the convictions Jira of Mothra, #695, tranche 0, task 4.1, R-20261122-09).
+  assert.deepEqual([...GRAPHIQUES_DE_FICHE].sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"]);
 });
 
 test("the link to the detail by quarter is on the complete form only, and the footer holds the masking threshold, no line of the hypothesis served (R-20261109-08 Q2 (a)) and no threshold line (A-16 (a))", () => {
@@ -905,7 +906,7 @@ test("with the thresholds not set, the dashboard answers 409 THRESHOLDS_NOT_SET:
     await client.prefetchQuery(optionsLeadCycle(lireTableau));
     const html = propre(rendre(h(QueryClientProvider, { client }, h(Application, { tableau: source, ecranInitial })), "en"));
     assert.match(html, /<nav[^>]*aria-label="Main navigation"/, ecranInitial);
-    assert.match(html, /<a href="#\/tableau"[^>]*>Dashboard<\/a>/, ecranInitial);
+    assert.match(html, /<a href="#\/tableau"[^>]*><svg(?:(?!<\/svg>)[\s\S])*<\/svg><span class="nav-etiquette">Dashboard<\/span><\/a>/, ecranInitial);
     assert.doesNotMatch(html, /THRESHOLDS_NOT_SET/, ecranInitial);
   }
   // The error state of the dashboard is a translated sentence, not a code and not a table.

@@ -5,7 +5,7 @@ Module commun à sort_by_domain.py (copie des livres par domaine) et à convert_
 par cette table un Markdown dont le nom diffère de sa source). Une seule table : jamais de copie.
 
 MAPPING : « chemin du Markdown, relatif au dossier qui contient Bibliotheque-MD/Livres - Ressources » -> codes de
-domaine (chaîne vide = livre écarté). Les commentaires de MAPPING sont lus par dashboard.py (livres absents).
+domaine (chaîne vide = livre écarté). Les commentaires de MAPPING listent les livres à retélécharger ; aucun outil ne les lit depuis le retrait du tableau de bord (R-147).
 """
 import unicodedata
 

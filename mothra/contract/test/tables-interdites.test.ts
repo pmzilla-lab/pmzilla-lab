@@ -15,6 +15,8 @@ const MOTIF_SCHEMAS = (SchemaVues as unknown as { properties: { views: { items: 
   .schema.pattern;
 const SCHEMAS = (/^\^\(([a-z|]+)\)\$$/.exec(MOTIF_SCHEMAS)?.[1] ?? "").split("|").filter((s) => s !== "");
 const RE_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\.(\w+)/gi;
+// R-20261116-09 (closed list aligned with a removal, change mothra-cycle-preparation-removal): a table a later migration drops (flow.ref_cycles, 0054) no longer exists.
+const RE_TABLE_RETIREE = /DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)\.(\w+)/gi;
 
 function tablesDesMigrations(): Array<{ schema: string; nom: string }> {
   const trouvees: Array<{ schema: string; nom: string }> = [];
@@ -23,6 +25,12 @@ function tablesDesMigrations(): Array<{ schema: string; nom: string }> {
     for (const m of sql.matchAll(RE_TABLE)) {
       const schema = m[1].toLowerCase();
       if (SCHEMAS.includes(schema)) trouvees.push({ schema, nom: m[2].toLowerCase() });
+    }
+    for (const m of sql.matchAll(RE_TABLE_RETIREE)) {
+      const schema = m[1].toLowerCase();
+      const nom = m[2].toLowerCase();
+      const place = trouvees.findIndex((t) => t.schema === schema && t.nom === nom);
+      if (place >= 0) trouvees.splice(place, 1);
     }
   }
   return trouvees;

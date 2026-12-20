@@ -1,13 +1,17 @@
 #!/bin/bash
 # PMZilla Lab : lance les suites de tests qui ont besoin d'une base PostgreSQL, sur une instance JETABLE (installation.md, 14.5).
 #
-#     bash tools/dbtest.sh                          les suites par défaut : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage dashboard flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra
+#     bash tools/dbtest.sh                          les suites par défaut : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste
 #     bash tools/dbtest.sh flow_store flow_import   seulement ces suites (noms de tests/<suite>/, ou d'une suite npm de la ligne SUITES_NPM de tests/run_all.sh, comme « mothra »)
 #     bash tools/dbtest.sh --port 55433             port de l'hôte du conteneur (défaut 55432 ; jamais 5432 ni celui de la vraie base)
 #     bash tools/dbtest.sh --e2e                    la passe de bout en bout (mothra-slices D12), sans suite nommée : conteneur, migrations, jeu
 #                                                   synthétique (tests/mothra_donnees/jeu_synthetique.py), rôle des vues, bundle construit depuis l'arbre
 #                                                   par le script build de mothra/, serveur Mothra sur la base jetable (127.0.0.1 seulement, il sert le
 #                                                   bundle et l'API), puis bash tests/run_e2e.sh avec DBTEST_PORT ; --port permis
+#     bash tools/dbtest.sh --demo                   la démo de Mothra en local (change mothra-public-demo-local) : conteneur jetable PROPRE À LA DÉMO
+#                                                   (pmzilla-lab-demo-db, jamais celui des suites), migrations, jeu synthétique seulement, bundle,
+#                                                   serveur Mothra (127.0.0.1), puis « démo prête : http://127.0.0.1:<port> » et « Ctrl-C pour arrêter
+#                                                   la démo » ; aucune passe, aucune suite, aucune empreinte ; --port permis ; ne se combine ni avec --e2e ni avec des suites
 #     bash tools/dbtest.sh --help
 #
 # À lancer par l'utilisateur seul, dans son Terminal : Claude Code n'y est pas autorisé (règles deny de .claude/settings.json).
@@ -35,6 +39,17 @@
 #      branche change le code de la base ; une ligne écrite à la main passe, comme les enregistrements du jeu d'essai (c'est une déclaration).
 # Les suites créent elles-mêmes leurs bases pmzilla_test_<hex> et appliquent leurs migrations.
 #
+# Dépendances npm de Mothra (fix-dbtest-npm-ci) : avec une suite npm déclarée par SUITES_NPM (« mothra » par défaut) ou avec --e2e, et un mothra/package-lock.json
+# présent, le script contrôle avant tout conteneur que mothra/node_modules/.package-lock.json existe et n'est pas plus ancien que mothra/package-lock.json. Sinon il lit les
+# conditions de la garde npm (verifier de tools/npm_ci_conditions.py : dossier mothra d'un worktree de branche, aucune fin en cours, origin/main lisible, arbre propre,
+# package.json, package-lock.json et .npmrc identiques à origin/main) : toutes remplies, il lance « cd <racine>/mothra && npm ci » (rien avant ni après), puis recontrôle ;
+# sinon (ou si npm ci échoue, ou si le contrôle échoue encore) il s'arrête avec le code 2, AVANT toute suite et tout conteneur, en disant la cause et la commande exacte à lancer,
+# sans npm ci. Limite déclarée de la garde : elle lit les commandes de la session, pas celles d'un script ; ce script en applique donc lui-même les conditions.
+# Limite acceptée (R-20261118-03) : ce script importe npm_ci_conditions.py depuis l'arbre de la branche, comme le code d'arbre ; une branche qui modifie ce module
+# modifie donc les conditions qu'elle se fait appliquer.
+# Remplace : le passage entier perdu quand mothra échouait seule, faute de .package-lock.json, après le démarrage du conteneur. Retrait : permanent tant que dbtest lance mothra.
+# Variable pour les tests : DBTEST_NPM_CONDITIONS (programme qui reçoit le dossier mothra, sort 0 si npm ci est admis, sinon écrit la raison).
+#
 # Gel (finish-under-lock, D5) : avant tout conteneur, un verrou de fin de branche vivant d'un autre jeton (FINISH_LOCK_TOKEN) refuse avec le code 3 et
 # « dbtest : fin de branche en cours (<branche>), lancement refusé » ; un verrou périmé est dit (« dbtest : verrou de fin périmé, ignoré ») et ignoré.
 #
@@ -55,12 +70,19 @@
 # raisons sont dites (« Empreinte e2e non écrite (<raison>) »). La ligne de l'arbre courant disparaît au départ. La fin de branche
 # (contrôle 16 de tools/finish_checks.py, lu par le train) exige cette ligne quand un chemin d'interface de Mothra a changé.
 #
+# Mode --demo : Ctrl-C ou terminaison arrête le serveur, supprime le conteneur et son volume, dit « démo arrêtée : base supprimée » et sort 0 ; si le serveur
+# s'arrête seul : « démo : serveur arrêté (code <n>) », conteneur supprimé, code 1. Même refus de port, même gel (3), mêmes codes 2 et 4 que --e2e.
+# Code 6 : la démo est refusée dans une session Claude Code (« démo : refusée dans une session Claude Code ; geste de l'auteur dans un terminal »), rien n'est démarré.
+# Le serveur de la démo reçoit MOTHRA_DATASET=synthetic et le seul port du conteneur de la démo ; aucune variable de base ou de Mothra de l'appelant.
+#
 # Code de sortie : 0 toutes les suites sont vertes (ou la passe de bout en bout est verte) ; 1 une suite au moins échoue, ou le conteneur ne démarre pas
-# (--e2e : aussi une migration, le chargement, le serveur ou la passe en échec, ou un serveur arrêté pendant la passe) ; 2 usage incorrect ou
-# prérequis absent (rien n'a été démarré ; --e2e : aussi le port du serveur déjà occupé) ;
+# (--e2e et --demo : aussi une migration, le chargement ou le serveur en échec ; --e2e : aussi la passe en échec ou un serveur arrêté pendant la passe ;
+# --demo : aussi un serveur arrêté seul, ou le conteneur de la démo non supprimé à l'arrêt) ; 2 usage incorrect ou
+# prérequis absent (rien n'a été démarré ; --e2e et --demo : aussi le port du serveur déjà occupé) ;
 # 3 une autre fin de branche tient le verrou (rien n'a été démarré) ;
-# 4 (--e2e seulement) la construction du bundle échoue : phrase « construction du bundle en échec (code <n>) », <n> étant le code de la commande de
-# construction ; ni serveur, ni passe, ni empreinte.
+# 4 (--e2e et --demo) la construction du bundle échoue : phrase « construction du bundle en échec (code <n>) », <n> étant le code de la commande de
+# construction ; ni serveur, ni passe, ni empreinte ;
+# 6 (--demo seulement) la démo est refusée dans une session Claude Code (rien n'a été démarré).
 # Une empreinte non écrite ne change jamais le code.
 #
 # Variables (pour les tests ; DBTEST_PORT est posée par ce script pour les suites, jamais lue de l'appelant) : DBTEST_ATTENTE (secondes max d'attente du conteneur, défaut 120), DBTEST_RUN_ALL (lanceur des suites,
@@ -77,33 +99,44 @@ cd "$RACINE" || exit 2
 NOM="pmzilla-lab-test-db"
 ATTENTE="${DBTEST_ATTENTE:-120}"
 LANCEUR="${DBTEST_RUN_ALL:-tests/run_all.sh}"
-SUITES_PAR_DEFAUT=(db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage dashboard flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra)
+SUITES_PAR_DEFAUT=(db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste)
 
 PORT="55432"
 SUITES=()
 E2E=0
+DEMO=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --help|-h) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     --port) [ $# -ge 2 ] || { echo "--port demande un numéro"; exit 2; }; PORT="$2"; shift 2 ;;
     --e2e) E2E=1; shift ;;
-    -*) echo "Usage : bash tools/dbtest.sh [--port N] [--e2e | suite ...] [--help]"; exit 2 ;;
+    --demo) DEMO=1; shift ;;
+    -*) echo "Usage : bash tools/dbtest.sh [--port N] [--e2e | --demo | suite ...] [--help]"; exit 2 ;;
     *) SUITES+=("$1"); shift ;;
   esac
 done
 if [ "$E2E" -eq 1 ] && [ ${#SUITES[@]} -gt 0 ]; then
   echo "--e2e ne se combine pas avec des noms de suites (la passe de bout en bout n'en lance aucune)"; exit 2
 fi
+if [ "$DEMO" -eq 1 ] && { [ "$E2E" -eq 1 ] || [ ${#SUITES[@]} -gt 0 ]; }; then
+  echo "--demo ne se combine ni avec --e2e ni avec des noms de suites (usage : bash tools/dbtest.sh --demo [--port N])"; exit 2
+fi
+# La démo est un geste de l'auteur dans un terminal : refusée dans une session Claude Code, avant tout (change mothra-public-demo-local, DM4).
+if [ "$DEMO" -eq 1 ] && [ -n "${CLAUDECODE+x}" ]; then   # posée, même vide (comme tests/run_all.sh)
+  echo "démo : refusée dans une session Claude Code ; geste de l'auteur dans un terminal"; exit 6
+fi
+# Le conteneur de la démo a son propre nom : jamais celui des suites (limite : les ports par défaut, 55432 pour la base et 3210 pour le serveur, restent partagés avec les suites et --e2e : lancer la démo hors des passages lourds).
+if [ "$DEMO" -eq 1 ]; then NOM="pmzilla-lab-demo-db"; fi
 PAR_DEFAUT=0
-if [ "$E2E" -eq 1 ]; then PAR_DEFAUT=1
+if [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; then PAR_DEFAUT=1
 else [ ${#SUITES[@]} -gt 0 ] || { SUITES=("${SUITES_PAR_DEFAUT[@]}"); PAR_DEFAUT=1; }; fi
 # Libellé et fichier de l'empreinte : celle de la passe de bout en bout est une autre preuve (pmzilla-e2e-ok), avec ses propres phrases.
 LIBELLE="dbtest"; NOM_EMPREINTE="pmzilla-dbtest-ok"
 if [ "$E2E" -eq 1 ]; then LIBELLE="e2e"; NOM_EMPREINTE="pmzilla-e2e-ok"; fi
 PORT_SERVEUR="${DBTEST_E2E_PORT_SERVEUR:-3210}"
 # Étapes de la passe de bout en bout (change ci-local-runner, tranche 2, R-20261101-113) : tools/e2e_steps.sh DE CET ARBRE (celui qui lance ce script),
-# sourcé seulement avec --e2e. Remplace : le bloc des étapes qui était ici (retrait : permanent, tant que la CI lance les mêmes étapes).
-if [ "$E2E" -eq 1 ]; then
+# sourcé seulement avec --e2e ou --demo. Remplace : le bloc des étapes qui était ici (retrait : permanent, tant que la CI lance les mêmes étapes).
+if [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; then
   [ -f "$RACINE/tools/e2e_steps.sh" ] || { echo "dbtest : tools/e2e_steps.sh introuvable ; rien n'est démarré"; exit 2; }
   . "$RACINE/tools/e2e_steps.sh"
   E2E_PORT_BASE="$PORT"; E2E_PORT_SERVEUR="$PORT_SERVEUR"; E2E_ATTENTE="$ATTENTE"; E2E_RACINE="$RACINE"
@@ -123,7 +156,7 @@ fi
 if [ "$((10#$PORT))" -eq 5432 ] || [ "$((10#$PORT))" -eq "$((10#$PORT_REEL))" ]; then
   echo "Refus : le port $PORT est celui de la vraie base. Les suites avec base ne l'utilisent jamais (donner un autre --port)."; exit 2
 fi
-if [ "$E2E" -eq 1 ]; then
+if [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; then
   if ! port_valide "$PORT_SERVEUR" || [ "$((10#$PORT_SERVEUR))" -eq "$((10#$PORT))" ]; then
     echo "Port du serveur Mothra invalide : $PORT_SERVEUR (DBTEST_E2E_PORT_SERVEUR : décimal simple, différent du port de la base jetable)"; exit 2
   fi
@@ -182,12 +215,49 @@ if [ -n "$GEL_COMMUN" ] && [ -d "$GEL_COMMUN/pmzilla-fin-en-cours" ]; then
   fi
 fi
 
-# --- Port du serveur Mothra déjà occupé (--e2e) : refus avant tout conteneur ------------------------------------------------------
+# --- Dépendances npm de Mothra : contrôle (et npm ci si la garde l'admet) avant tout conteneur et toute suite ------------------------------------------------
+npm_a_jour() { [ -f mothra/node_modules/.package-lock.json ] && ! [ mothra/package-lock.json -nt mothra/node_modules/.package-lock.json ]; }
+conditions_npm() {   # 0 si npm ci est admis dans mothra/ ; sinon 1 et la raison sur la sortie (les conditions de tools/npm_ci_conditions.py, ou le programme des tests)
+  if [ -n "${DBTEST_NPM_CONDITIONS:-}" ]; then "$DBTEST_NPM_CONDITIONS" "$RACINE/mothra" 2>&1; return; fi
+  python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+try:
+    import npm_ci_conditions as n
+    e = n.verifier(sys.argv[2])
+    print(n.message(e) if e else "")
+    sys.exit(1 if e else 0)
+except Exception:
+    print("vérification impossible")
+    sys.exit(1)
+' "$RACINE/tools" "$RACINE/mothra" 2>&1
+}
+BESOIN_NPM=0
+{ [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; } && BESOIN_NPM=1
+for suite in ${SUITES[@]+"${SUITES[@]}"}; do suite_npm_declaree "$suite" && BESOIN_NPM=1; done
+if [ "$BESOIN_NPM" -eq 1 ] && [ -f mothra/package-lock.json ] && ! npm_a_jour; then
+  echo "dbtest : dépendances npm de Mothra absentes ou plus anciennes que le verrou (mothra/node_modules/.package-lock.json)"
+  if ! RAISON_NPM=$(conditions_npm); then
+    echo "dbtest : npm ci non lancé : ${RAISON_NPM:-conditions non remplies}"
+    echo "dbtest : lancer : cd $RACINE/mothra && npm ci"
+    echo "dbtest : aucune suite lancée, rien n'est démarré"; exit 2
+  fi
+  echo "dbtest : lancement de : cd $RACINE/mothra && npm ci"
+  if ! ( cd "$RACINE/mothra" && npm ci ); then
+    echo "dbtest : npm ci en échec dans mothra/ ; aucune suite lancée, rien n'est démarré"; exit 2
+  fi
+  if ! npm_a_jour; then
+    echo "dbtest : après npm ci, mothra/node_modules/.package-lock.json est absent ou plus ancien que mothra/package-lock.json ; aucune suite lancée, rien n'est démarré"; exit 2
+  fi
+  echo "dbtest : dépendances npm de Mothra à jour"
+fi
+
+# --- Port du serveur Mothra déjà occupé (--e2e, --demo) : refus avant tout conteneur ------------------------------------------------------
 # La sonde du serveur ne prouve rien si un autre programme écoute déjà sur ce port : elle réussirait pour lui. Si elle répond avant le lancement
 # du serveur, la passe est refusée (code 2, rien n'est démarré) ; le port se change avec DBTEST_E2E_PORT_SERVEUR, sauf pendant une fin de branche
 # (FINISH_LOCK_TOKEN posée), où les scripts de fin retirent toute variable DBTEST_ : le refus dit alors de libérer le port.
-sonde_serveur() { e2e_sonde_serveur; }   # la sonde de tools/e2e_steps.sh (E2E_CMD_SONDE = DBTEST_E2E_SONDE_SERVEUR), sourcé plus haut avec --e2e
-if [ "$E2E" -eq 1 ] && sonde_serveur; then
+sonde_serveur() { e2e_sonde_serveur; }   # la sonde de tools/e2e_steps.sh (E2E_CMD_SONDE = DBTEST_E2E_SONDE_SERVEUR), sourcé plus haut avec --e2e ou --demo
+if { [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; } && sonde_serveur; then
   if [ -n "${FINISH_LOCK_TOKEN:-}" ]; then
     echo "Refus : le port $PORT_SERVEUR du serveur Mothra répond déjà (un autre programme y écoute ?) : pendant une fin de branche, le port ne se change pas ; libère le port $PORT_SERVEUR (arrête le programme qui l'écoute), puis relance la fin. Rien n'est démarré."; exit 2
   fi
@@ -210,12 +280,13 @@ esac
 # /dev/shm du conteneur jetable : la valeur de shm_size de docker-compose.yml (64 Mo par défaut sinon, trop peu pour l'index BM25), repli 1g.
 SHM="$(grep -E '^[[:space:]]+shm_size:' docker-compose.yml | head -1 | sed -E 's/^[[:space:]]+shm_size:[[:space:]]*//; s/[#].*$//; s/["[:space:]]//g')"
 printf '%s' "$SHM" | grep -Eiq '^[0-9]+[bkmg]b?$' || SHM="1g"
-[ "$E2E" -eq 1 ] || [ -f "$LANCEUR" ] || { echo "Lanceur de suites introuvable : $LANCEUR"; exit 2; }
+[ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ] || [ -f "$LANCEUR" ] || { echo "Lanceur de suites introuvable : $LANCEUR"; exit 2; }
 
 # --- Empreinte du passage vert (D5) : départ -----------------------------------------------------------------------------------
 # Lanceur remplacé sans DBTEST_RECORD (test du script dans le vrai dépôt) : ni lecture ni écriture.
 REGISTRE=1
-if [ "$E2E" -eq 1 ]; then
+if [ "$DEMO" -eq 1 ]; then REGISTRE=0   # la démo ne prouve rien : aucune empreinte lue ni écrite
+elif [ "$E2E" -eq 1 ]; then
   if [ -z "${DBTEST_RECORD:-}" ] && { [ -n "${DBTEST_E2E_MIGRER:-}" ] || [ -n "${DBTEST_E2E_CHARGEUR:-}" ] || [ -n "${DBTEST_E2E_BUILD:-}" ] \
        || [ -n "${DBTEST_E2E_SERVEUR:-}" ] || [ -n "${DBTEST_E2E_SONDE_SERVEUR:-}" ] || [ -n "${DBTEST_E2E_PASSE:-}" ]; }; then REGISTRE=0; fi
 elif [ -n "${DBTEST_RUN_ALL:-}" ] && [ -z "${DBTEST_RECORD:-}" ]; then REGISTRE=0; fi
@@ -240,7 +311,7 @@ fi
 # --- Nettoyage : toujours, même en cas d'échec ou de Ctrl+C ----------------------------------------------------------------
 CREE=0
 arreter_serveur() {   # le serveur Mothra de la passe de bout en bout (tools/e2e_steps.sh) : arrêté en cas d'échec ou de Ctrl+C aussi
-  if [ "$E2E" -eq 1 ]; then e2e_arreter_serveur; fi
+  if [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; then e2e_arreter_serveur; fi
 }
 nettoyer() {
   code=$?
@@ -250,8 +321,11 @@ nettoyer() {
     docker rm -f -v "$NOM" >/dev/null 2>&1
     if [ -n "$(docker ps -a -q --filter "name=^${NOM}\$" 2>/dev/null)" ]; then
       echo "ATTENTION : le conteneur jetable $NOM existe encore ; le supprimer : docker rm -f -v $NOM"
+      # la démo ne dit pas « base supprimée » si le conteneur est resté : code d'échec
+      [ -z "${DEMO_PHRASE:-}" ] || [ "$code" -ne 0 ] || code=1
     else
       echo "Conteneur jetable supprimé : $NOM"
+      [ -z "${DEMO_PHRASE:-}" ] || echo "$DEMO_PHRASE"
     fi
   fi
   exit "$code"
@@ -276,6 +350,12 @@ while [ "$i" -lt "$ATTENTE" ]; do
   i=$((i + 2)); sleep 2
 done
 if [ "$pret" -ne 1 ]; then echo "Le conteneur jetable n'est pas prêt après ${ATTENTE} s. Voir : docker logs $NOM"; exit 1; fi
+# Marque de la base jetable (change test-strategy-test-database-mark, D4) : posée ici, dans le conteneur, avant la sonde de l'hôte, les migrations, les étapes e2e ou démo et la première suite ; les gardes
+# des données réelles (lanceur avant poussée, clés des cellules masquées, amorçage de l'administrateur) la lisent dans la base. L'instruction arrive sur l'entrée standard de psql (aucun mot de passe en argument).
+# Un échec arrête le passage (le nettoyage retire le conteneur). Remplace : rien. Retrait : permanent tant qu'une garde lit la marque.
+if ! echo "ALTER DATABASE pmzilla SET pmzilla_lab.base_jetable = 'oui'" | docker exec -i "$NOM" psql -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U postgres -d pmzilla >/dev/null 2>&1; then
+  echo "dbtest : marque de la base jetable non posée"; exit 1
+fi
 # pg_isready tourne DANS le conteneur : il ne prouve pas que le port publié répond depuis l'hôte, seul chemin des suites. Sans cela, les tests de
 # base sont sautés, le passage est vert et l'empreinte serait écrite pour rien. Essai TCP depuis l'hôte (aucun client, aucun mot de passe).
 sonde_hote() {
@@ -292,7 +372,7 @@ done
 vertes=(); echouees=()
 # Chaque suite ne reçoit de l'appelant aucune variable PMZILLA_LAB_DB_* (adresse, mots de passe de rôle, Trousseau) : seulement le port et le mot
 # de passe du conteneur, plus DBTEST_PORT, le repère que les tests avec base exigent (test-speed-2, D1 et D3).
-RETRAIT=(-u PMZILLA_NO_EVALS -u DBTEST_PORT)
+RETRAIT=(-u PMZILLA_NO_EVALS -u DBTEST_PORT -u PMZILLA_LAB_FLOW_CONFIG)
 # Le serveur Mothra et la construction du bundle ne reçoivent aucune variable MOTHRA_* de l'appelant (hôte, hôte de base, seuil, port, nom de
 # base, adresse de la passe : toute la configuration du serveur vient d'ici) ; ce script repose seulement celles dont il a besoin. Leurs listes
 # de retraits (build, serveur, passe) sont celles de e2e_retraits (tools/e2e_steps.sh) ; la liste RETRAIT ci-dessus ne sert plus qu'aux suites.
@@ -309,13 +389,16 @@ done < <(compgen -e MOTHRA_)
 # Chaque étape est une commande propre (remplaçable par un programme pour les tests). Le superutilisateur de la base jetable ne sert qu'aux
 # migrations et au chargeur ; le serveur ne reçoit que les mots de passe du rôle des vues et du rôle de stockage, posés ici et jamais affichés.
 E2E_VERT=0
-if [ "$E2E" -eq 1 ]; then
-  set +x   # aucune trace des secrets, même si l'appelant a activé xtrace (avant toute affectation d'un secret)
-  E2E_VARIABLES_BASE=(PMZILLA_LAB_DB_PASSWORD="$mdp" PMZILLA_LAB_DB_PORT="$PORT" DBTEST_PORT="$PORT" PMZILLA_LAB_DB_SECURITY_BIN=/usr/bin/false)
+if [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; then
   # La fonction SQL de dbtest : le SQL (avec le mot de passe d'un rôle) arrive sur l'entrée standard de psql, dans le conteneur jetable (R-20261101-113).
   # Base en scram (POSTGRES_INITDB_ARGS) : psql reçoit PGPASSWORD de l'environnement du conteneur, posé à sa création (docker run -e PGPASSWORD, sans
   # valeur en argument) ; un docker exec hérite de cet environnement, donc la ligne de commande de l'exec reste sans mot de passe ni option -e.
   e2e_sql() { docker exec -i "$NOM" psql -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U postgres -d pmzilla >/dev/null 2>&1; }
+fi
+if [ "$E2E" -eq 1 ]; then
+  set +x   # aucune trace des secrets, même si l'appelant a activé xtrace (avant toute affectation d'un secret)
+  E2E_VARIABLES_BASE=(PMZILLA_LAB_DB_PASSWORD="$mdp" PMZILLA_LAB_DB_PORT="$PORT" DBTEST_PORT="$PORT" PMZILLA_LAB_DB_SECURITY_BIN=/usr/bin/false)
+  # La fonction SQL de dbtest : voir plus haut (définie une fois, pour --e2e et --demo).
   e2e_retraits
   if e2e_enchainer; then
     E2E_VERT=1
@@ -333,10 +416,44 @@ if [ "$E2E" -eq 1 ]; then
   if [ "$E2E_VERT" -ne 1 ]; then echo "Passe de bout en bout en échec"; exit 1; fi
   echo "Passe de bout en bout verte"
 fi
+# --- Démo (--demo, change mothra-public-demo-local, DM1 à DM5) : les étapes partagées jusqu'au serveur, puis attente ; jamais de passe, de suite ni d'empreinte -----
+if [ "$DEMO" -eq 1 ]; then
+  set +x   # aucune trace des secrets, même si l'appelant a activé xtrace
+  E2E_VARIABLES_BASE=(PMZILLA_LAB_DB_PASSWORD="$mdp" PMZILLA_LAB_DB_PORT="$PORT" DBTEST_PORT="$PORT" PMZILLA_LAB_DB_SECURITY_BIN=/usr/bin/false)
+  e2e_retraits
+  if ! e2e_preparer; then
+    case "$E2E_CAUSE" in
+      "construction du bundle") echo "construction du bundle en échec (code $E2E_RC)"; exit 4 ;;
+      serveur) exit 1 ;;
+      *) echo "dbtest : $E2E_CAUSE en échec (code $E2E_RC)"; exit 1 ;;
+    esac
+  fi
+  # La graine des fiches publiées (tâche 5.2, DM6) : après le serveur, avant la ligne « démo prête » ; un échec sort en 1 (le nettoyage supprime le conteneur).
+  # DBTEST_E2E_GRAINE remplace le programme, pour les tests seulement. Remplace : rien. Retrait : avec le mode démo.
+  if [ -n "${DBTEST_E2E_GRAINE:-}" ]; then
+    env DBTEST_PORT="$PORT" MOTHRA_E2E_URL="http://127.0.0.1:$PORT_SERVEUR" "$DBTEST_E2E_GRAINE"; DEMO_GRAINE_RC=$?
+  else
+    env DBTEST_PORT="$PORT" MOTHRA_E2E_URL="http://127.0.0.1:$PORT_SERVEUR" node "$RACINE/mothra/outils/graine.ts"; DEMO_GRAINE_RC=$?
+  fi
+  if [ "$DEMO_GRAINE_RC" -ne 0 ]; then echo "dbtest : graine de démo en échec (code $DEMO_GRAINE_RC)"; exit 1; fi
+  mdp=""
+  DEMO_ARRET=0
+  trap 'DEMO_ARRET=1' INT TERM
+  echo
+  echo "démo prête : http://127.0.0.1:$PORT_SERVEUR"
+  echo "Ctrl-C pour arrêter la démo"
+  DEMO_RC=1
+  while [ "$DEMO_ARRET" -eq 0 ]; do
+    wait "$E2E_SERVEUR_PID"; DEMO_RC=$?   # aussi quand le serveur est déjà mort : son code est conservé
+    kill -0 "$E2E_SERVEUR_PID" 2>/dev/null || break
+  done
+  if [ "$DEMO_ARRET" -eq 1 ]; then DEMO_PHRASE="démo arrêtée : base supprimée"; exit 0; fi
+  echo "démo : serveur arrêté (code ${DEMO_RC:-1})"; exit 1
+fi
 for suite in ${SUITES[@]+"${SUITES[@]}"}; do   # tableau vide : « set -u » de bash 3.2 (macOS) refuse "${SUITES[@]}" nu
   echo
   echo "=== $suite ==="
-  if env "${RETRAIT[@]}" PMZILLA_LAB_DB_PASSWORD="$mdp" PMZILLA_LAB_DB_PORT="$PORT" DBTEST_PORT="$PORT" bash "$LANCEUR" "$suite"; then
+  if env "${RETRAIT[@]}" PMZILLA_LAB_FLOW_CONFIG="$RACINE/tests/mothra_donnees/reglages_fictifs.yaml" PMZILLA_LAB_DB_PASSWORD="$mdp" PMZILLA_LAB_DB_PORT="$PORT" DBTEST_PORT="$PORT" PMZILLA_LAB_DB_SECURITY_BIN=/usr/bin/false bash "$LANCEUR" "$suite"; then
     vertes+=("$suite")
   else
     echouees+=("$suite")

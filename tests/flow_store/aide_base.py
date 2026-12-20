@@ -51,6 +51,8 @@ class AvecBase(unittest.TestCase):
         self.admin = db.connect(URL_BASE, password=MOT_DE_PASSE, autocommit=True)
         self.addCleanup(self._supprimer)
         self.admin.execute(f'CREATE DATABASE "{self.nom_base}"')
+        # Base jetable du conteneur jetable : même marque que celle de dbtest.sh (CREATE DATABASE ne copie pas le réglage de la base).
+        self.admin.execute(f'ALTER DATABASE "{self.nom_base}" SET pmzilla_lab.base_jetable = \'oui\'')
         self.url = url_vers(self.nom_base)
         self.conn = db.connect(self.url, password=MOT_DE_PASSE)
         db.migrer(self.conn, db.lister_migrations(db.DOSSIER_MIGRATIONS))

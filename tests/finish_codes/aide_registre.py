@@ -17,7 +17,6 @@ Extraction des codes d'un script shell (documentée ici, une seule règle) :
   - un texte d'aide qui contiendrait « exit <n> » ou « refus <n> "… » en clair serait pris pour un code : aucun script de fin n'en contient.
 
 Limites de l'extraction (connues, non couvertes) :
-  - modules sourcés non suivis : tools/finish_lock.sh, tools/finish_merge.sh et tools/finish_env.sh sont sourcés par le
     script de fin (ou par d'autres outils) mais seul le texte du fichier déclaré dans « scripts » est lu ; ces modules n'ont aujourd'hui aucun exit au niveau principal
     (leurs fonctions rendent par return) ; un exit ou un refus ajouté à l'un d'eux ne serait pas vu ;
   - une chaîne passée à « sh -c » ou « bash -c » (le texte d'un exit y est lu comme n'importe quelle ligne, mais une valeur composée à

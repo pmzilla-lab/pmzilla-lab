@@ -14,6 +14,11 @@ d'une règle : seulement le rang dans les réglages, le fragment et la ligne).
 --write : affiche ce diff court, puis écrit .claude/settings.json de façon atomique (fichier temporaire dans .claude/, fsync, mode du
 fichier existant conservé, remplacement). C'est le seul geste d'écriture de l'outil ; il est lancé par l'auteur, jamais par une session.
 --allow-fewer : sans cette option, --write refuse d'écrire quand le nombre de règles deny baisse par rapport au fichier actuel.
+--list [--json] : liste chaque règle assemblée avec son fragment source, sa ligne, les chemins qu'elle nomme et sa marque de protection (change
+test-strategy-old-removal, design D6 et D4c) ; outil de lecture, rien n'est écrit, aucune règle ajoutée. Avec --json : un tableau JSON d'objets
+{regle, source, ligne, chemins, marques} dans l'ordre de ORDRE ; sans : une ligne par règle. Marque `donnees-reelles` : protège la base réelle, une
+commande que l'auteur seul lance, un chemin fermé, un secret ou le projet interdit ; marque `gardes` : garde bloquante de la session. Fermé par défaut :
+un fragment que la table ne connaît pas est marqué `donnees-reelles`.
 
 Codes de sortie
 0 : identique, ou fichier écrit (--write).
@@ -49,6 +54,14 @@ FORME = re.compile(r"^(?:[A-Za-z]+\(.+\)|[A-Za-z]+|mcp__[A-Za-z0-9-]+__[A-Za-z0-
 NOM_FRAGMENT = re.compile(r"^\d{2}-[a-z0-9-]+\.txt$")
 ECRITURES_IGNOREES = ("Write", "NotebookEdit")
 MAX_LIGNES_DIFF = 10
+MARQUE_DONNEES = "donnees-reelles"
+MARQUE_GARDES = "gardes"
+# Classement par fragment (relevé d'Iris du 2026-12-10, 44 fragments ; design D4c). Les fragments 07, 12 et 22 sont mixtes : voir marques_de_la_regle.
+FRAGMENTS_DONNEES_REELLES = frozenset({"01", "02", "03", "04", "05", "06", "09", "10", "11", "13", "14", "15", "17", "19", "20", "21", "23", "24", "25", "28", "29",
+                                       "33", "35", "43"})
+FRAGMENTS_GARDES = frozenset({"08", "16", "18", "26", "27", "30", "31", "32", "34", "37", "38", "39", "40", "41", "42"})
+JETON_CHEMIN = re.compile(r"[A-Za-z0-9_.~/-]+")
+EXTENSIONS_CHEMIN = (".sh", ".py", ".txt", ".yaml", ".yml", ".md", ".json", ".tsv", ".toml", ".conf")
 
 
 class Refus(Exception):
@@ -123,6 +136,40 @@ def regles_ordonnees(racine: Path) -> tuple[list[str], list[tuple[str, int]]]:
             regles.append(regle)
             origines.append((nom, numero))
     return regles, origines
+
+
+def marques_de_la_regle(nom_fragment: str, regle: str) -> list[str]:
+    """La marque d'une règle : sa famille de protection (design D4c). Un fragment mixte est scindé règle par règle ; un fragment inconnu est de données réelles."""
+    numero = nom_fragment[:2]
+    if numero == "07":   # sauvegarde, doctor, scripts réservés : données réelles ; le script de fin du train étant retiré, plus aucune règle n'y est une garde
+        return [MARQUE_DONNEES]
+    if numero == "12":   # écriture GitHub : le jeton est un secret, le reste est une garde
+        return [MARQUE_DONNEES] if "gh auth token" in regle else [MARQUE_GARDES]
+    if numero == "22":   # verrou de fin : garde ; contexte fermé et surcouche : données réelles
+        return [MARQUE_GARDES] if "pmzilla-fin-en-cours" in regle else [MARQUE_DONNEES]
+    if numero in FRAGMENTS_GARDES:
+        return [MARQUE_GARDES]
+    return [MARQUE_DONNEES]
+
+
+def chemins_de_la_regle(regle: str) -> list[str]:
+    """Les chemins que la règle nomme : jetons à barre oblique ou à extension de fichier, sans jokers (un dossier garde sa barre finale)."""
+    interieur = regle.partition("(")[2].rpartition(")")[0] if "(" in regle else regle
+    chemins = []
+    for jeton in JETON_CHEMIN.findall(interieur):
+        propre = jeton[2:] if jeton.startswith("./") else jeton
+        if propre.strip("~/.-") == "":
+            continue
+        if "/" in propre or propre.endswith(EXTENSIONS_CHEMIN):
+            chemins.append(propre)
+    return chemins
+
+
+def lister(racine: Path) -> list[dict]:
+    """Une entrée par règle assemblée, dans l'ordre de ORDRE : règle, fragment source, ligne, chemins nommés, marques."""
+    regles, origines = regles_ordonnees(racine)
+    return [{"regle": regle, "source": f"{DOSSIER_FRAGMENTS}/{nom}", "ligne": numero, "chemins": chemins_de_la_regle(regle), "marques": marques_de_la_regle(nom, regle)}
+            for regle, (nom, numero) in zip(regles, origines)]
 
 
 def assembler(racine: Path) -> tuple[str, list[str], list[tuple[str, int]]]:
@@ -213,6 +260,8 @@ def principal(argv: list[str] | None = None) -> int:
     mode = parseur.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="compare l'assemblage au fichier actuel (défaut)")
     mode.add_argument("--write", action="store_true", help="écrit .claude/settings.json (lancé par l'auteur seul)")
+    parseur.add_argument("--list", action="store_true", dest="lister", help="liste chaque règle avec son fragment, sa ligne, ses chemins et sa marque (lecture seule)")
+    parseur.add_argument("--json", action="store_true", help="--list : un tableau JSON")
     parseur.add_argument("--allow-fewer", action="store_true", help="--write : accepte une baisse du nombre de règles deny")
     parseur.add_argument("--root", default=str(RACINE), help="racine du dépôt (tests)")
     try:
@@ -220,6 +269,24 @@ def principal(argv: list[str] | None = None) -> int:
     except SystemExit as sortie:
         return 2 if sortie.code else 0
     racine = Path(options.root)
+    if options.json and not options.lister:
+        print(f"{PREFIXE}refus : --json demande --list")
+        return 2
+    if options.lister:
+        if options.write or options.check:
+            print(f"{PREFIXE}refus : --list se lance seul")
+            return 2
+        try:
+            entrees = lister(racine)
+        except Refus as refus:
+            print(f"{PREFIXE}refus : {refus}")
+            return 2
+        if options.json:
+            print(json.dumps(entrees, ensure_ascii=False))
+        else:
+            for e in entrees:
+                print(f"{e['source']}:{e['ligne']}\t{','.join(e['marques'])}\t{e['regle']}")
+        return 0
     try:
         texte, regles, origines = assembler(racine)
     except Refus as refus:

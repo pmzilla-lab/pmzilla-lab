@@ -413,3 +413,99 @@ The system SHALL fail the inventory test, when both the local CI's image definit
 #### Scenario: No image definition yet
 - **WHEN** the repository has no image definition of the local CI
 - **THEN** the check is skipped with its reason and the test passes
+
+### Requirement: A status command prints the recorded state
+The system SHALL provide a status subcommand that prints, from the components state file, the lines of remove-dashboard design D6: last complete check with its stale label, last attempt, incomplete mark, count up to date, and one line per novelty, already notified ones included. It SHALL exit 0 when the state is read and 2 with its key phrase when the file is absent or unreadable.
+
+Source: tests/composants, to come (task 3.3); author's decision R-20261124-01, question 4.
+
+#### Scenario: Novelty already notified
+- **WHEN** the state holds one update already notified and one major version, and its last complete check is recent
+- **THEN** both novelties are printed with their natures, the other components are counted up to date, and the exit code is 0
+
+#### Scenario: Stale and incomplete
+- **WHEN** the state's last attempt is incomplete with two unreachable sources and its last complete check is older than the staleness limit
+- **THEN** the date carries ` (périmée)` and the output holds `Vérification incomplète : 2 source(s) injoignable(s)`
+
+#### Scenario: No state
+- **WHEN** the state file does not exist
+- **THEN** the error output holds `État des composants absent : lancer uv run tools/composants.py check` and the exit code is 2
+
+### Requirement: The status command stays offline and read-only
+The status subcommand SHALL NOT open a network connection, run the check or a component command, write any file, or print an address.
+
+Source: to be covered by tests/composants (remove-dashboard task 3.3). Author's decision R-20261124-01 (question 4).
+
+#### Scenario: Offline and read-only
+- **WHEN** the command runs with every non-loopback connection made to fail and a fake that records commands
+- **THEN** no connection is attempted, no command is recorded and no file is written
+
+### Requirement: A database image update is proved on a database created under the image in service
+
+The system SHALL adopt a new pinned database image only after an upgrade trial that raises a throwaway database created under the image in service, with its BM25 indexes, to the target image on the same volume: extension updated, BM25 indexes rebuilt and read back (design D3 of change paradedb-0-26-8). It SHALL NOT accept a trial on a fresh database under the target alone. Untested by the runner: proved by the author's image phase.
+
+#### Scenario: Trial passed
+
+- **WHEN** the throwaway database created under the image in service is raised to the target image on the same throwaway volume, its extension updated and its BM25 indexes rebuilt and read back
+- **THEN** the image phase exits 0 with the key phrase `essai de montée tenu`, and the code branch may change the pinned image
+
+#### Scenario: Fresh database only
+
+- **WHEN** the installed version read before the update differs from the version of the image in service
+- **THEN** the trial fails and the image phase exits 1 with the key phrase `essai de montée en échec`: a database that was not created under the image in service does not prove the upgrade
+
+### Requirement: The upgrade trial starts from the image in service and compares its reads
+
+The trial SHALL create the BM25 indexes by applying the repository migrations under the image in service, SHALL read the installed version of the BM25 search extension before the update and fail unless it equals the version of the image in service, and SHALL run the same BM25 searches before the update and after the rebuild and fail unless they return the same rows (design D3 of change paradedb-0-26-8). Untested by the runner: proved by the author's image phase.
+
+#### Scenario: Indexes from the migrations
+
+- **WHEN** the trial starts under the image in service
+- **THEN** the repository migrations are applied and the three BM25 indexes exist before any search
+
+#### Scenario: Other rows after the rebuild
+
+- **WHEN** a BM25 search returns other rows after the rebuild than before the update
+- **THEN** the image phase exits 1 with the key phrase `essai de montée en échec`
+
+### Requirement: A failed upgrade trial changes nothing and goes back to the author
+
+The trial SHALL fail when the target image holds no update path from the version in service to the target, neither a direct update script nor a complete chain of update scripts. When the trial fails, the pinned image SHALL NOT change and the choice of the target SHALL go back to the author (design D2 of change paradedb-0-26-8). Untested by the runner: proved by the author's image phase.
+
+#### Scenario: Update path missing
+
+- **WHEN** the target image holds neither a direct update script nor a complete chain of update scripts from the version in service to the target
+- **THEN** the image phase exits 1 with the key phrase `essai de montée en échec`
+
+#### Scenario: Complete chain of update scripts
+
+- **WHEN** the target image holds no direct update script but a complete chain of update scripts from the version in service to the target, read as one update path by PostgreSQL
+- **THEN** the trial goes on and `ALTER EXTENSION` follows that chain
+
+#### Scenario: Trial failed
+
+- **WHEN** a step of the trial fails
+- **THEN** the image phase exits 1 with the key phrase `essai de montée en échec`, the pinned image is not changed, no code branch starts, and the question of the target goes to the author with the trial's report
+
+### Requirement: The upgrade trial is a step of the installation procedure
+
+The installation procedure "Update the database image" SHALL name the upgrade trial as a step before the change of the compose file (design D5 of change paradedb-0-26-8). Untested by the runner: read at the Opus review of the branch.
+
+#### Scenario: Step of the procedure
+
+- **WHEN** the section "Update the database image" of the installation guide is read
+- **THEN** it names the upgrade trial as a step before the change of the compose file
+
+### Requirement: The upgrade trial leaves the real database untouched
+
+The trial SHALL NOT touch the real database, its container or its volume, SHALL NOT connect to the port of the real database, SHALL NOT read a password of the Keychain, and SHALL remove its throwaway containers and volume whatever its outcome (design D3 of change paradedb-0-26-8). Untested by the runner: proved by the author's image phase.
+
+#### Scenario: Port of the real database
+
+- **WHEN** the throwaway port is the default port of PostgreSQL or the configured port of the real database
+- **THEN** the image phase exits 2 with the key phrase `précondition refusée : port de la vraie base` before any container starts
+
+#### Scenario: Real database untouched
+
+- **WHEN** the image phase runs, whatever its outcome
+- **THEN** the container and the volume of the real database are unchanged, no Keychain password was read, and the throwaway containers and volume are removed

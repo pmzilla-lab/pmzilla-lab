@@ -5,7 +5,7 @@
 // Made of links only (reachable by the keyboard); every text comes from the catalogue.
 // Replaces: nothing. Removal: with the merge of `Fiche` and `FicheConviction` into one sheet screen (design D6 of mothra-demo-habillage), if the list moves.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createElement as h } from "react";
+import { createElement as h, Fragment } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
@@ -17,10 +17,11 @@ import { ETATS_EN_COURS, optionsListeFiches } from "../api/cycleFiche.ts";
 import type { EtatEnCours, ResumeFiche, SourceCycleFiche } from "../api/cycleFiche.ts";
 import { CLE_LEAD_CYCLE } from "../api/leadCycle.ts";
 import { ErreurApi } from "../api/vue.ts";
+import { ErreurAvecReessai } from "../composants/ErreurAvecReessai.ts";
+import { BandeauMarque } from "../composants/BandeauMarque.ts";
 import { libelleEquipe } from "../composants/libelleEquipe.ts";
 import type { TableauEnMemoire } from "../composants/libelleEquipe.ts";
 import { CLES_CONVICTION } from "../convictions.ts";
-import { cleErreur } from "./PageSquelette.ts";
 
 // The catalogue key of the heading and of the empty sentence of each state, written in full so that the catalogue test finds it.
 const CLES_ETAT: Record<EtatEnCours, { titre: string; vide: string }> = {
@@ -48,7 +49,7 @@ function SectionEtat({ etat, cycle, tableau }: { etat: EtatEnCours; cycle: Sourc
   let corps: ReactElement;
   if (requete.isError) {
     const code = requete.error instanceof ErreurApi ? requete.error.code : "INTERNAL";
-    corps = h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cleErreur(code) }));
+    corps = h(ErreurAvecReessai, { code, reessayer: () => void requete.refetch() });
   } else if (requete.data === undefined) {
     corps = h("p", { role: "status" }, intl.formatMessage({ id: "page.loading" }));
   } else if (requete.data.length === 0) {
@@ -67,10 +68,14 @@ export function PageFiches({ cycle }: { cycle: SourceCycleFiche }): ReactElement
   const intl = useIntl();
   const tableau = useQueryClient().getQueryData<TableauEnMemoire>(CLE_LEAD_CYCLE);
   return h(
-    "section",
-    { className: "page", "aria-labelledby": "page-titre" },
-    h("h2", { id: "page-titre" }, intl.formatMessage({ id: "fiche.list.title" })),
-    h("p", { className: "tableau-date" }, intl.formatMessage({ id: "fiche.list.intro" })),
-    ETATS_EN_COURS.map((etat) => h(SectionEtat, { key: etat, etat, cycle, tableau })),
+    Fragment,
+    null,
+    h(BandeauMarque, { titre: intl.formatMessage({ id: "fiche.list.title" }), famille: "display", taille: "petit", idTitre: "page-titre" }),
+    h(
+      "section",
+      { className: "page", "aria-labelledby": "page-titre" },
+      h("p", { className: "tableau-date" }, intl.formatMessage({ id: "fiche.list.intro" })),
+      ETATS_EN_COURS.map((etat) => h(SectionEtat, { key: etat, etat, cycle, tableau })),
+    ),
   );
 }

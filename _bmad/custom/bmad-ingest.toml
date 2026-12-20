@@ -1,0 +1,9 @@
+# Team override of bmad-ingest for PMZilla Lab (R-20261127-38, plan of branch chore/bmad-v7, point 5; v7.1.0, R-20261130-03).
+# Committed. Since v7.1.0 the skill's template_libraries lists only "{project-root}/_bmad/custom/ingest-templates" (the home-folder library
+# is gone); the fact below stays as a harmless guard, and the restriction on GitHub URLs and gh is still written as a fact.
+
+[workflow]
+
+persistent_facts = [
+  "PMZilla Lab: use only the templates of the project, in {project-root}/_bmad/custom/ingest-templates and in the installed modules' ingest-templates folders. Never list, read or write ~/.bmad (the home-folder library is outside the project), never add a GitHub URL to template_libraries, and never run a gh command (CLAUDE.md forbids every gh command in a session).",
+]

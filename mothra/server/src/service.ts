@@ -1,8 +1,8 @@
 // Service layer: turns the rows of a view into the answer of the API (design D7 points 3 and 4): count columns become structured cells
 // (a NULL or a count under the threshold is masked, nothing of it kept), the other columns stay plain values. Only the columns of the
 // contract are copied: anything else a row holds is dropped here, and a second time by the response schema.
-import { masquerVue, partsDAttente } from "@mothra/contract";
-import type { EntreePartsDAttente, LigneBrute, PartsDAttente, ReponseVue, ValeurSimple, Vue } from "@mothra/contract";
+import { RefusVueFermee, masquerVue, partsDAttente, refuserSiFermee } from "@mothra/contract";
+import type { ContexteRefus, EntreePartsDAttente, LigneBrute, PartsDAttente, ReponseVue, ValeurSimple, Vue } from "@mothra/contract";
 
 import { BaseIndisponible } from "./db/acces.ts";
 import type { AccesVues, LigneBase } from "./db/acces.ts";
@@ -77,15 +77,21 @@ const VUE_HEBDO: Vue = {
   countColumns: ["tickets"],
 };
 
-export async function lireVueMasquee(acces: AccesVues, vue: Vue, seuil: number): Promise<ReponseVue> {
+// The refusal of the closed views (design V2, task 15.4a): decided before the access is called, for the view asked and, before its internal
+// read, for the weekly view. `refus` is the list and the dataset fixed at the start; a service built without them refuses every view (fail
+// closed). The refusal is not turned into DATABASE_UNAVAILABLE, and its error names no view.
+export async function lireVueMasquee(acces: AccesVues, vue: Vue, seuil: number, refus?: ContexteRefus): Promise<ReponseVue> {
+  refuserSiFermee(refus, vue);
   let lignes: LigneBase[];
   let hebdo: LigneBase[] | undefined;
   try {
     lignes = await acces.lireVue(vue);
     if (vue.name === "v_team_lead_time_throughput") {
+      refuserSiFermee(refus, VUE_HEBDO);
       hebdo = await acces.lireVue(VUE_HEBDO);
     }
-  } catch {
+  } catch (erreur) {
+    if (erreur instanceof RefusVueFermee) throw erreur;
     throw new BaseIndisponible();
   }
   const brutesHebdo: LigneBrute[] | undefined = hebdo?.map(normaliser).map((ligne) => ({

@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_roadmap_github import Base, feature, sous_issue  # noqa: E402
+import roadmap  # noqa: E402
 import roadmap_model as rm  # noqa: E402
 
 NOM = "Zorglubian"      # nom fictif de la liste de noms sensibles
@@ -331,7 +332,7 @@ class TestNotesPubliques(TestNotesBase):
         code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public")
         self.assertEqual(code, 0, erreur)
         self.assertEqual(sortie, "## outillage\n\n- Livraison publique\n")      # titre inchangé, en français
-        self.assertEqual(erreur, "roadmap : not listed: 2 closed feature(s) without edition:public\n")
+        self.assertEqual(erreur, "roadmap : not listed: closed feature(s) without edition:public: #101, #103\n")
         self.assertNotIn("Première", sortie + erreur)
         self.assertAucuneEcriture()
 
@@ -340,7 +341,23 @@ class TestNotesPubliques(TestNotesBase):
         self.depot(faite(1, "Privée", labels=base))
         code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public")
         self.assertEqual((code, sortie), (0, ""))
-        self.assertIn("not listed: 1 closed feature(s) without edition:public", erreur)
+        self.assertIn("not listed: closed feature(s) without edition:public: #101", erreur)
+
+    def test_public_numeros_croissants_sans_titre(self):
+        base = [rm.LABEL_FEATURE, rm.label_theme("outillage")]
+        self.depot(faite(9, "Neuvième secrète", labels=base), faite(2, "Deuxième secrète", labels=base),
+                   faite(30, "Trentième", labels=base + [self.ETIQUETTE]))
+        code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public")
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(sortie, "## outillage\n\n- Trentième\n")
+        self.assertEqual(erreur, "roadmap : not listed: closed feature(s) without edition:public: #102, #109\n")
+        self.assertNotIn("secrète", erreur)
+
+    def test_public_pas_de_ligne_quand_tout_est_etiquete(self):
+        base = [rm.LABEL_FEATURE, rm.label_theme("outillage"), self.ETIQUETTE]
+        self.depot(faite(1, "Publique", labels=base))
+        code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public")
+        self.assertEqual((code, sortie, erreur), (0, "## outillage\n\n- Publique\n", ""))
 
     def test_sans_public_les_trois_sont_listees(self):
         self.trois_features()
@@ -348,6 +365,184 @@ class TestNotesPubliques(TestNotesBase):
         self.assertEqual(code, 0, erreur)
         self.assertEqual(sortie, "## outillage\n\n- Première livraison\n- Livraison publique\n- Troisième livraison\n")
         self.assertEqual(erreur, "")
+
+
+class TestNotesStrictes(TestNotesBase):
+    """`release-notes --public --strict [--not-public N,…]` (change release-notes-public-strict, D2 à D4) : une décision par feature fermée."""
+    ETIQUETTE = "edition:public"
+    BASE = [rm.LABEL_FEATURE, rm.label_theme("outillage")]
+
+    def strict(self, *extra, jalon="Hydra"):
+        return self.lance("release-notes", "--milestone", jalon, "--public", "--strict", *extra)
+
+    def deux_decidees_une_non(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]), faite(2, "Écartée", labels=self.BASE),
+                   faite(3, "Indécise", labels=self.BASE))
+
+    def test_indecise_code_6_sans_notes(self):
+        self.deux_decidees_une_non()
+        code, sortie, erreur = self.strict("--not-public", "102")
+        self.assertEqual((code, sortie), (6, ""))
+        self.assertEqual(erreur.splitlines(), [
+            "undecided: #103 closed without edition:public; label it or list it in --not-public",
+            "refused: 1 closed feature(s) without a public-edition decision; no notes printed"])
+        self.assertNotIn("Indécise", erreur)
+
+    def test_une_ligne_par_indecise_numeros_croissants(self):
+        self.depot(faite(5, labels=self.BASE), faite(1, labels=self.BASE))
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie), (6, ""))
+        lignes = erreur.splitlines()
+        self.assertEqual([l.split(" closed")[0] for l in lignes[:2]], ["undecided: #101", "undecided: #105"])
+        self.assertEqual(lignes[2], "refused: 2 closed feature(s) without a public-edition decision; no notes printed")
+
+    def test_tout_decide_code_0_notes_et_ligne_des_exclues(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]), faite(2, "Écartée", labels=self.BASE),
+                   faite(3, "Autre écartée", labels=self.BASE))
+        code, sortie, erreur = self.strict("--not-public", "#103,102")
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(sortie, "## outillage\n\n- Publique\n")
+        self.assertEqual(erreur, "roadmap : not listed: closed feature(s) excluded by --not-public: #102, #103\n")
+        self.assertNotIn("without edition:public", erreur)
+        self.assertAucuneEcriture()
+
+    def test_tout_etiquete_sans_exclusion_pas_de_ligne(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]))
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie, erreur), (0, "## outillage\n\n- Publique\n", ""))
+
+    def test_ouvertes_ne_bloquent_pas_et_restent_signalees(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]), feature(2, "Ouverte"))
+        code, sortie, erreur = self.strict()
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(erreur, "roadmap : not listed: 1 open feature(s)\n")
+
+    def test_decision_publique_repartit(self):
+        feats = [faite(1, labels=self.BASE + [self.ETIQUETTE]), faite(2, labels=self.BASE), faite(3, labels=self.BASE)]
+        issues = [roadmap.normalise(n) for n in feats]
+        r = roadmap.decision_publique(issues, [102], issues=issues, jalon="Hydra")
+        self.assertEqual(([i["number"] for i in r.etiquetees], [i["number"] for i in r.exclues],
+                          [i["number"] for i in r.indecises], r.perimees), ([101], [102], [103], []))
+
+    def test_decision_publique_causes_perimees(self):
+        etiquetee = faite(1, labels=self.BASE + [self.ETIQUETTE])
+        ok = faite(2, labels=self.BASE)
+        tache = faite(3, labels=[rm.LABEL_TASK])
+        ailleurs = faite(4, labels=self.BASE, milestone="Griffon")
+        ouverte = feature(5, "Ouverte")
+        abandon = faite(6, labels=self.BASE, raison="NOT_PLANNED")
+        issues = [roadmap.normalise(n) for n in (etiquetee, ok, tache, ailleurs, ouverte, abandon)]
+        faites = [i for i in issues if i["number"] in (101, 102)]
+        r = roadmap.decision_publique(faites, [999, 103, 104, 105, 106, 101, 102, 102], issues=issues, jalon="Hydra")
+        self.assertEqual(r.perimees, [
+            (999, "unknown issue"), (103, "not a feature"), (104, "not in milestone Hydra"), (105, "open"),
+            (106, "closed as not planned"), (101, "already labelled edition:public"), (102, "listed twice")])
+
+    def test_exclusion_perimee_code_2_une_ligne_par_numero(self):
+        self.depot(faite(1, labels=self.BASE + [self.ETIQUETTE]), faite(2, labels=self.BASE), feature(3, "Ouverte"),
+                   faite(4, labels=self.BASE, raison="NOT_PLANNED"), faite(5, labels=self.BASE, milestone="Griffon"),
+                   idee(900, "Une idée", state="CLOSED", milestone="Hydra"), faite(6, labels=self.BASE))
+        code, sortie, erreur = self.strict("--not-public", "101,103,104,105,900,999,106,106,102")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertEqual(erreur.splitlines(), [
+            "usage: --not-public #101: already labelled edition:public",
+            "usage: --not-public #103: open",
+            "usage: --not-public #104: closed as not planned",
+            "usage: --not-public #105: not in milestone Hydra",
+            "usage: --not-public #900: not a feature",
+            "usage: --not-public #999: unknown issue",
+            "usage: --not-public #106: listed twice"])
+
+    def test_exclusion_perimee_passe_avant_les_indecises(self):
+        self.deux_decidees_une_non()
+        code, sortie, erreur = self.strict("--not-public", "999")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertIn("usage: --not-public #999: unknown issue", erreur)
+        self.assertNotIn("undecided", erreur)
+
+    def test_usage_strict_sans_public(self):
+        self.depot(faite(1))
+        code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--strict")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertIn("usage: --strict needs --public", erreur)
+
+    def test_usage_not_public_sans_strict(self):
+        self.depot(faite(1))
+        code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public", "--not-public", "101")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertIn("usage: --not-public needs --strict", erreur)
+
+    def test_usage_liste_mal_formee(self):
+        self.depot(faite(1, labels=self.BASE))
+        for liste in ("abc", "101,,102", "", "R-1", "101;102"):
+            code, sortie, erreur = self.strict("--not-public", liste)
+            self.assertEqual((code, sortie), (2, ""), liste)
+            self.assertIn("usage: --not-public takes issue numbers separated by commas", erreur, liste)
+
+    def test_jalon_inconnu_code_2(self):
+        self.depot(faite(1))
+        code, sortie, erreur = self.strict(jalon="Inconnu")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertIn("usage: unknown milestone Inconnu", erreur)
+
+    def test_sans_lecture_en_direct_code_5_instantane_non_lu(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]))
+        self.lance("check")
+        self.assertTrue(self.cache().exists())
+        os.environ["FAKE_GH_MODE"] = "offline"
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie), (5, ""))
+        self.assertIn("GitHub unreachable; a strict check needs a live read", erreur)
+        self.assertNotIn("cache", erreur)
+
+    def test_sans_instantane_code_5(self):
+        self.depot(faite(1))
+        os.environ["FAKE_GH_MODE"] = "offline"
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie), (5, ""))
+        self.assertIn("GitHub unreachable; a strict check needs a live read", erreur)
+
+    def test_issues_json_accepte_sans_gh(self):
+        fichier = self.dir / "issues-lues.json"
+        issues = [roadmap.normalise(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]))]
+        fichier.write_text(json.dumps({"date": "2026-10-11", "issues": issues, "milestones": {"Hydra": "open"}}), encoding="utf-8")
+        os.environ["FAKE_GH_MODE"] = "offline"
+        code, sortie, erreur = self.strict("--issues-json", str(fichier))
+        self.assertEqual((code, sortie, erreur), (0, "## outillage\n\n- Publique\n", ""))
+        self.assertEqual(self.appels(), [])
+
+    def test_lecture_directe_reecrit_l_instantane(self):
+        self.depot(faite(1, "Publique", labels=self.BASE + [self.ETIQUETTE]))
+        self.assertFalse(self.cache().exists())
+        self.assertEqual(self.strict()[0], 0)
+        self.assertTrue(self.cache().exists())
+
+    def test_garde_des_noms_en_mode_strict(self):
+        self.depot(faite(1, f"Avec {NOM} dedans", labels=self.BASE + [self.ETIQUETTE]))
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie), (3, ""))
+        self.assertIn("refused: sensitive name in notes", erreur)
+        self.assertNotIn(NOM, erreur)
+
+    def test_garde_liste_absente_code_4_en_mode_strict(self):
+        os.environ["PMZILLA_LAB_SENSITIVE_NAMES"] = str(self.dir / "absente.txt")
+        self.depot(faite(1, labels=self.BASE + [self.ETIQUETTE]))
+        code, sortie, erreur = self.strict()
+        self.assertEqual((code, sortie), (4, ""))
+        self.assertIn("guard could not run: sensitive-names list absent", erreur)
+
+    def test_le_garde_ne_passe_pas_quand_une_indecise_refuse(self):
+        self.depot(faite(1, f"Avec {NOM}", labels=self.BASE + [self.ETIQUETTE]), faite(2, labels=self.BASE))
+        code, _, erreur = self.strict()
+        self.assertEqual(code, 6)
+        self.assertNotIn("sensitive", erreur)
+
+    def test_sans_strict_aucune_decision(self):
+        """Sans --strict, la sortie de --public ne change ni de code ni de flux (D1 seule)."""
+        self.deux_decidees_une_non()
+        code, sortie, erreur = self.lance("release-notes", "--milestone", "Hydra", "--public")
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(sortie, "## outillage\n\n- Publique\n")
 
 
 if __name__ == "__main__":

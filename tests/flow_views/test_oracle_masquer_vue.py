@@ -396,9 +396,11 @@ class OrdreDeLaLigneProduit(unittest.TestCase):
         lignes = [libre(S1, "A", 6, 2), version_equipe(S1, "A", 4, 3), libre(S1, "B", 6, 5), version_equipe(S1, "B", 1, 1),
                   libre(S1, fv.PRODUIT, 12, 7), version_produit(S1, 1, 1), version_produit(S1, 4, 3)]
         # Revue finale du 2026-11-04 (point 2) : l'attendu d'origine, en égalité stricte sur les cinq cellules, (S1, B, sans affects) comprise, est rétabli.
-        # Ce n'est pas un sur-masquage : sous la lecture « U = 0 », D_P + m_P = 30 et D_P >= 30 donnent D_P = 30, P.sans = 30 et A.sans = 15 (valeur
-        # unique au premier passage, A.créés et B.créés étant publiés) ; A.sans, première dans l'ordre des clés, masque sa voisine la plus petite
-        # (B.sans) ; au second passage, P.créés épinglé masque A.créés. La condition de R-20261104-12 (un oracle qui montre B.sans sûre) n'est pas remplie.
+        # Ce n'est pas un sur-masquage. Sur les données actuelles (A 6 / 2, B 6 / 5, produit 12 / 7 ; revue 16.1, D3) : sous la lecture « U = 0 » de la ligne de
+        # A, D_A + m_A = 4 et D_A >= 4 donnent D_A = 4 et A.sans = 6 - 4 = 2 (valeur unique au premier passage, A.créés publié) ; A.sans, première dans l'ordre
+        # des clés, masque sa voisine, prise par position (la première des candidates dans l'ordre des clés, D19 ; plus « la plus petite ») : B.sans ; au
+        # second passage, P.créés épinglé masque A.créés. (Données d'origine, avant R-20261106-24 : D_P + m_P = 30, A.sans = 15, voisine la plus petite.)
+        # La condition de R-20261104-12 (un oracle qui montre B.sans sûre) n'est pas remplie.
         self.assertEqual(masquees_photo(lignes),
                          {(S1, "A", "defects_without_affects"), (S1, fv.PRODUIT, "defects_without_affects"), (S1, fv.PRODUIT, "defects_created"),
                           (S1, "A", "defects_created"), (S1, "B", "defects_without_affects")})

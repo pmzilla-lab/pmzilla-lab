@@ -27,6 +27,7 @@ import { CLES_CONVICTION } from "../convictions.ts";
 import { GabaritFiche } from "../gabarits/GabaritFiche.ts";
 import { BadgeVerdict } from "./BadgeVerdict.ts";
 import { libelleEquipe } from "./libelleEquipe.ts";
+import { TitreSection } from "./TitreSection.ts";
 import type { TableauEnMemoire } from "./libelleEquipe.ts";
 import { BarreParts, CompositionTrimestres, HorsEchelle } from "./BarreParts.ts";
 import { CLES_ANNEE_FIGEE, clesAnneeGroupee } from "./annee-groupee.ts";
@@ -63,16 +64,16 @@ export const CLES_CONSTAT: Record<CodeConstatDeVerdict, string> = {
 };
 
 // A message with elements among its values, as one node: one ICU message per line.
-function message(intl: IntlShape, id: string, valeurs: Record<string, ReactNode>): ReactElement {
+export function message(intl: IntlShape, id: string, valeurs: Record<string, ReactNode>): ReactElement {
   return h(Fragment, null, Children.toArray(intl.formatMessage({ id }, valeurs)));
 }
 
-function trimestre(intl: IntlShape, t: MethodeFiche["period"]["quarters"][number] | undefined): string {
+export function trimestre(intl: IntlShape, t: MethodeFiche["period"]["quarters"][number] | undefined): string {
   if (t === undefined) return intl.formatMessage({ id: "fiche.quarter.unknown" });
   return intl.formatMessage({ id: "fiche.quarter" }, { quarter: String(t.quarter), year: String(t.year) });
 }
 
-function dateCourte(intl: IntlShape, iso: string): string {
+export function dateCourte(intl: IntlShape, iso: string): string {
   return intl.formatDate(iso, { dateStyle: "medium", timeZone: "UTC" });
 }
 
@@ -295,19 +296,19 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
       "section",
       { className: "carte encart", "data-encart": "question" },
       // The headings are h2: the page holds the h1 of the statement, then the insets and the competing explanations at the same level.
-      h("h2", { className: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.managementQuestion" })),
+      h(TitreSection, { classe: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.managementQuestion" })),
       h("p", { className: "encart-texte encart-question" }, intl.formatMessage({ id: question !== undefined && Object.hasOwn(CLES_QUESTION, question) ? CLES_QUESTION[question] : "fiche.form.question.none" })),
     ),
     h(
       "section",
       { className: "carte encart", "data-encart": "effet" },
-      h("h2", { className: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.effect" })),
+      h(TitreSection, { classe: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.effect" })),
       h("p", { className: "encart-texte" }, h(TexteLangue, { texte: fiche.effect })),
     ),
     h(
       "section",
       { className: "carte encart", "data-encart": "cause" },
-      h("h2", { className: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.cause" })),
+      h(TitreSection, { classe: "encart-titre" }, intl.formatMessage({ id: "conviction.inset.cause" })),
       h("p", { className: "encart-texte" }, h(TexteLangue, { texte: fiche.cause })),
     ),
   );

@@ -18,7 +18,7 @@ RACINE = Path(__file__).resolve().parents[2]
 DOSSIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(DOSSIER))
 import jeu_synthetique as jeu  # noqa: E402
-from test_chargeur import FausseConnexion  # noqa: E402
+from test_chargeur import FausseConnexion, connecteur_avec_sonde  # noqa: E402
 
 MARQUEUR = "synthetic_dataset_marker"
 ROLE_DES_VUES = "pmzilla_flow_views"
@@ -114,9 +114,7 @@ class MarqueurDansLeChargement(unittest.TestCase):
         conn = ConnexionAuxRoles()
         ouvertures = []
 
-        def connecteur(*args, **kwargs):
-            ouvertures.append(kwargs)
-            return conn
+        connecteur = connecteur_avec_sonde(conn, ouvertures)
 
         with contextlib.redirect_stdout(io.StringIO()):
             code = jeu.main([], env=self.ENV, connecter=connecteur)
@@ -129,9 +127,12 @@ class MarqueurDansLeChargement(unittest.TestCase):
 
     def test_un_chargement_refuse_ne_pose_pas_de_marqueur(self):
         conn = ConnexionAuxRoles(cles_reelles=3)
+        ouvertures = []
         with contextlib.redirect_stderr(io.StringIO()):
-            code = jeu.main([], env=self.ENV, connecter=lambda *a, **k: conn)
+            code = jeu.main([], env=self.ENV, connecter=connecteur_avec_sonde(conn, ouvertures))
         self.assertEqual(code, 2)
+        self.assertEqual(len(ouvertures), 2)                       # la sonde de la garde est passee, le refus vient du chargement
+        self.assertTrue(any("count(*)" in s for s in conn.instructions))  # la requete des cles reelles a ete posee
         self.assertEqual(ddl(conn), [])
 
 

@@ -4,7 +4,8 @@
 // without a statement key in a catalogue fails the test `conviction sans énoncé : <kind>`. The keys of the sheet page (insets, captions,
 // bars) come with lot 3b.
 // Replaces: nothing. Removal: permanent; the texts are validated by the author (Q130) before the train.
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import { GRAPHIQUES_DE_FICHE, METHODES } from "@mothra/contract/listes-fiche";
+import type { CodeMethode, GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
 
 import type { LienId } from "./api/fiche.ts";
 
@@ -18,7 +19,23 @@ export interface ClesConviction {
 export const HYPOTHESE_DU_GENRE: Record<GraphiqueDeFiche, LienId> = {
   lead_cycle_h1: "h1_first_half",
   lead_cycle_h5: "h5",
+  // The governance wait (the convictions Jira of Mothra, #695, slice 0, design D8): hypothesis 1, first half (the wait upstream of the
+  // commitment; R-20261124-61 F1 (b)). It shares this hypothesis with the lead time sheets: the kind of a sheet is found by `genreDeFiche`.
+  epic_governance_wait: "h1_first_half",
 };
+
+// The method of the sheets of each kind: the lead time sheets share one, conviction 2 has its own.
+const METHODE_DU_GENRE: Record<GraphiqueDeFiche, CodeMethode> = {
+  lead_cycle_h1: METHODES[0],
+  lead_cycle_h5: METHODES[0],
+  epic_governance_wait: METHODES[1],
+};
+
+// The kind of a sheet, by its method and its hypothesis together (R-20261124-61 F1 (b)): never by the hypothesis alone, which two kinds share.
+// Replaces: the search of the kind by the hypothesis only. Removal: permanent while two kinds share a hypothesis.
+export function genreDeFiche(fiche: { method: { method: string; hypothesis: LienId } }): GraphiqueDeFiche | undefined {
+  return GRAPHIQUES_DE_FICHE.find((g) => METHODE_DU_GENRE[g] === fiche.method.method && HYPOTHESE_DU_GENRE[g] === fiche.method.hypothesis);
+}
 
 export const CLES_CONVICTION: Record<GraphiqueDeFiche, ClesConviction> = {
   lead_cycle_h1: {
@@ -28,5 +45,9 @@ export const CLES_CONVICTION: Record<GraphiqueDeFiche, ClesConviction> = {
   lead_cycle_h5: {
     enonce: "conviction.statement.lead_cycle_h5",
     nav: "conviction.nav.lead_cycle_h5",
+  },
+  epic_governance_wait: {
+    enonce: "conviction.statement.epic_governance_wait",
+    nav: "conviction.nav.epic_governance_wait",
   },
 };

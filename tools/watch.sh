@@ -3,20 +3,20 @@
 # Lancé chaque matin par launchd (com.pmzilla.watch.plist). Journal : ~/Library/Logs/pmzilla-watch.log
 # Code de sortie : 0 si toutes les étapes ont réussi, 1 si l'une a échoué (collecte, pré-tri, liste à lire,
 # indexation). Le journal le dit en toute fin et une notification macOS nomme les étapes en échec.
-# Le tableau de bord (jamais bloquant) et l'absence d'Ollama (pré-tri et indexation reportés au prochain passage)
-# ne comptent pas comme des échecs. Mais si Ollama est absent et que la dernière indexation réussie date de plus de
+# L'absence d'Ollama (pré-tri et indexation reportés au prochain passage)
+# ne compte pas comme un échec. Mais si Ollama est absent et que la dernière indexation réussie date de plus de
 # PMZILLA_INDEXATION_MAX_JOURS jours (3 par défaut ; à régler dans le .plist, clé EnvironmentVariables), une
 # notification macOS le dit, sans changer le code de sortie. La date de la dernière indexation réussie est dans
 # $PMZILLA_LAB_DATA/derniere-indexation (par défaut ~/.pmzilla-lab) ; c'est la seule source de cette date.
 # L'état de la veille et du pré-tri vit dans la même base : après le contrôle du cache de uv et avant la collecte, l'étape
 # « base de données » lance « watch_lab.py check-db --wait N » (N : PMZILLA_WATCH_DB_WAIT secondes, 120 par défaut ; une valeur qui
 # n'est pas un entier vaut 120). Si la base ne répond pas (code 4) ou n'a pas les tables (code 5), le jour est sauté : ni collecte,
-# ni pré-tri, ni listes à lire, ni indexation (rien n'est écrit ailleurs, aucun fichier de repli) ; le tableau de bord est quand
-# même généré, une seule notification nomme l'étape « base de données » et le code de sortie est 1. La veille ne démarre jamais la base.
+# ni pré-tri, ni listes à lire, ni indexation (rien n'est écrit ailleurs, aucun fichier de repli) ; la veille des composants
+# tourne quand même, une seule notification nomme l'étape « base de données » et le code de sortie est 1. La veille ne démarre jamais la base.
 # L'indexation écrit directement dans la base PostgreSQL ; si la base ne répond pas, l'étape en échec est
 # « indexation (base injoignable) ». Après une indexation réussie : sonde de l'index BM25 (jamais un échec).
 # Aucun fichier SQLite n'est lu ni écrit.
-# Veille des composants (R-41), juste avant le tableau de bord, quoi qu'il soit arrivé à la base et à Ollama :
+# Veille des composants (R-41), juste avant les tests de mutation, quoi qu'il soit arrivé à la base et à Ollama :
 # « composants.py check --if-due » (une vérification complète par semaine, le jour réglé ou au premier passage suivant). Code 1 :
 # une notification (nouveautés à examiner) ; autre code que 0 et 1 : une ligne au journal et une notification. Jamais comptée parmi
 # les étapes en échec, jamais de changement du code de sortie. La veille ne nettoie jamais le cache de uv et n'installe rien.
@@ -40,15 +40,15 @@
 # la veille dès le premier démarrage du jour. Lancement planifié dû pendant une fin de branche (verrou de fin tenu, lu par
 # « uv run tools/pilot.py freeze --check », code 4) : sortie 0 sans rien écrire, nouvel essai au passage horaire (D8, Q278) ; autre code que
 # 0 et 4 : le passage a lieu, avec la ligne « verrou de fin illisible (code <n>) : passage lancé ». Jamais en lancement manuel.
-# Résumé du matin (R-50) : en fin de passage planifié terminé ou en échec, après le tableau de bord et l'écriture finale du repère,
+# Résumé du matin (R-50) : en fin de passage planifié terminé ou en échec, après l'écriture finale du repère,
 # « morning_summary.py --notify --failed-steps <étapes> » (variable PMZILLA_SUMMARY_NOTIFY=1), par le lien du dossier du labo. Il envoie
 # l'unique notification du passage, celle d'un échec comprise. S'il rend autre chose que 0 ou ne peut pas être lancé, la notification
 # d'échec part comme avant ; un passage réussi reste alors silencieux. Il ne change ni le code de sortie ni la ligne de fin.
 #
 # Dossiers de code et de contenu (run-worktree D2, D5). Dossier de code : où le lien de ce script se résout (liens suivis) ; les outils
-# (dont composants.py et dashboard.py), watch_paths.py, la version de Python épinglée et le script de réveil du contrôle du cache de uv
+# (dont composants.py), watch_paths.py, la version de Python épinglée et le script de réveil du contrôle du cache de uv
 # y sont lus. Dossier de contenu : PMZILLA_LAB_WORKSPACE (par défaut le dépôt de développement, par Git), exporté aux outils ; la collecte,
-# l'indexation et le tableau de bord y travaillent. Un passage qui a lieu écrit les deux dossiers après l'en-tête (et après la ligne de
+# et l'indexation y travaillent. Un passage qui a lieu écrit les deux dossiers après l'en-tête (et après la ligne de
 # rattrapage). Si le dossier de contenu est le dossier d'exécution (PMZILLA_LAB_RUN), le passage s'arrête juste après l'écriture du
 # début dans le repère : phrase clé, une notification, repère « echoue » code 1, verrou libéré, sortie 1. Aucun repère propre à ce
 # script : le verrou de R-44 est le seul marqueur.
@@ -364,7 +364,7 @@ veiller_composants() {
   local code=0
   uv run "$RACINE_CODE/tools/composants.py" check --if-due || code=$?
   if (( code == 1 )); then
-    notifier "Composants : nouveautés à examiner. Voir le tableau de bord."
+    notifier "Composants : nouveautés à examiner. Voir uv run tools/composants.py status."
   elif (( code != 0 )); then
     echo "Veille des composants impossible (code $code)"
     notifier "Veille des composants impossible. Voir le journal de la veille."
@@ -496,9 +496,6 @@ fi
 
 veiller_composants
 tester_mutation
-
-# Tableau de bord (page HTML locale) : son échec ne fait jamais échouer la veille
-uv run "$RACINE_CODE/tools/dashboard.py" || echo "Tableau de bord non généré (voir ci-dessus)"
 
 CODE=0
 if (( ${#FAILED[@]} > 0 )); then

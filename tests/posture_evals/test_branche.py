@@ -59,8 +59,11 @@ class Depot(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.ws = self.tmp / "workspace"
         self.ws.mkdir()
-        env = {"GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig"), "GIT_CONFIG_SYSTEM": "/dev/null"}
-        patch = mock.patch.dict(os.environ, env)
+        # Configuration git héritée de l'environnement (compteur, clés/valeurs, forme paramètres) neutralisée : jamais subie par le dépôt jetable.
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")) and k != "GIT_CONFIG_PARAMETERS"}
+        env.update({"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig"), "GIT_CONFIG_SYSTEM": "/dev/null"})
+        patch = mock.patch.dict(os.environ, env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
         git(self.ws, "init", "-q", "-b", "main")

@@ -21,18 +21,12 @@ import { BarreFiltres } from "../src/composants/BarreFiltres.ts";
 import { catalogues } from "../src/i18n/langue.ts";
 import { PageConviction } from "../src/pages/PageConviction.ts";
 import { PageTableau } from "../src/pages/PageTableau.ts";
+import { lignesLeadCycle, MODE_SYNTHETIQUE_NOMS, reponseServie } from "./reponses-contrat.ts";
 import { rendre } from "./rendu.ts";
 
-const valeur = (n: number) => ({ state: "value" as const, value: n });
-const point = (trimestre: string) => ({ quarter: trimestre, lead: valeur(20), cycle: valeur(8), items: valeur(30) });
-
-const REPONSE: ReponseLeadCycle = {
-  threshold: 5,
-  dataDate: "2026-10-27",
-  dataset: "synthetic",
-  product: [],
-  teams: [{ team: "team-a", teamId: identifiantEquipe("team-a"), points: [point("2026-Q1"), point("2026-Q2")] }],
-};
+// The answer of the dashboard as the service serves it with the team names on (R-20261115-63, task 19.9): the contract's functions applied to the
+// synthetic rows of reponses-contrat.ts (three teams, three closed quarters each, no product series).
+const REPONSE: ReponseLeadCycle = reponseServie(MODE_SYNTHETIQUE_NOMS, lignesLeadCycle(), "2026-10-27") as ReponseLeadCycle;
 
 const SANS_FILTRES: FiltresEcran = { team: undefined, from: undefined, to: undefined };
 
@@ -109,7 +103,7 @@ test("H-08 : la barre ne produit pas une plage inversée (début après la fin)"
 
 test("H-09 : sans équipe ni trimestre dans la réponse, aucun panneau n'est monté (donc aucune requête sans bornes)", () => {
   // audit-kraken/lots/L5.md, H-09 : from et to sont omis (api/http.ts), le serveur répond 400 et la page affiche une erreur interne
-  const html = page(SANS_FILTRES, { ...REPONSE, teams: [], product: [] });
+  const html = page(SANS_FILTRES, reponseServie(MODE_SYNTHETIQUE_NOMS, [], "2026-10-27") as ReponseLeadCycle);
   assert.ok(!html.includes("data-panel="), "aucun panneau sans trimestre à demander");
 });
 

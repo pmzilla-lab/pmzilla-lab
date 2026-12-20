@@ -1426,8 +1426,7 @@ class CommentaireDeCloture(Base):
         self.assertEqual(code, 0, err)
         cs = self.comments()
         self.assertEqual(len(cs), 1)
-        self.assertEqual(cs[0]["body"], "<!-- roadmap-close -->\nClosed on branch chore/r65-fixes, before the merge; "
-                                       "the user merges with bash tools/finish_train.sh.")
+        self.assertEqual(cs[0]["body"], "<!-- roadmap-close -->\nClosed on branch chore/r65-fixes, before the merge.")
         ecritures = self.calls(writes_only=True)
         idx = lambda pred: next(k for k, c in enumerate(ecritures) if pred(c))
         statut = idx(lambda c: "updateProjectV2ItemFieldValue" in (c["stdin"] or ""))

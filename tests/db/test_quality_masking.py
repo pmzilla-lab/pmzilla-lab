@@ -36,14 +36,16 @@ SANS_EQUIPE = "(sans équipe)"
 # --- référence en mémoire (la règle de la migration, écrite une seconde fois pour la vérifier) ------------------------------------------
 
 def masquer_comptes(comptes):
-    """Les quatre comptes d'une ligne : sous 5 masqué ; si un compte est sous 5, les plus petits sont masqués tant que leur somme est sous 5."""
-    une = any(c < SEUIL for c in comptes)
-    resultat, avant = list(comptes), 0
-    for i in sorted(range(len(comptes)), key=lambda k: (comptes[k], k)):
-        if comptes[i] < SEUIL or (une and avant < SEUIL):
-            resultat[i] = None
-        avant += comptes[i]
-    return resultat
+    """Les quatre comptes d'une ligne, sous A1 (correction de D2, D19 ; R-20261122-44, R-20261112-42) : un compte sous 5 est masqué (primaire) ; avec k comptes masqués et S leur
+    somme (audited moins les comptes publiés), le contrôle réussit quand k >= 2, S >= 5, S != 0 et S != 4 k ; sinon tous les comptes sont masqués, jamais le plus petit visible.
+    Remplace : le complément par les plus petits comptes de 0016."""
+    cachees = [c for c in comptes if c < SEUIL]
+    k, somme = len(cachees), sum(cachees)
+    if k == 0:
+        return list(comptes)
+    if k >= 2 and somme >= SEUIL and somme != 0 and somme != (SEUIL - 1) * k:
+        return [None if c < SEUIL else c for c in comptes]
+    return [None] * len(comptes)
 
 
 def masquer(n):
@@ -62,18 +64,38 @@ def ligne_visible(audites, comptes):
     return (masquer(audites), *masquer_comptes(comptes))
 
 
+def intervalle_equipe(audites, comptes, colonne):
+    """Intervalle public d'une cellule d'équipe masquée (A1q, D19), lu sur l'image de sa ligne : audited masqué : [1, 4] pour audited, [0, 4] pour un verdict ; audited publié et
+    au moins un verdict publié : la projection de la boîte [0, 4]^h de somme S ; audited publié et tous les verdicts masqués : [0, audited]."""
+    visible = ligne_visible(audites, comptes)
+    if visible[0] is None:
+        return (1, SEUIL - 1) if colonne == 0 else (0, SEUIL - 1)
+    cachees = [i for i in range(4) if visible[i + 1] is None]
+    if len(cachees) < 4:
+        somme = audites - sum(comptes[i] for i in range(4) if visible[i + 1] is not None)
+        return max(0, somme - (SEUIL - 1) * (len(cachees) - 1)), min(SEUIL - 1, somme)
+    return 0, audites
+
+
 def secondaire(produit_visible, lignes_equipe_brutes):
-    """Vrai si la ligne du produit doit être masquée : une colonne où la cellule du produit est visible a une seule cellule d'équipe
-    masquée, ou des cellules masquées de somme sous 5. `lignes_equipe_brutes` : liste de (audited, [quatre comptes])."""
+    """Vrai si la ligne du produit doit être masquée, sous A1q (D19, R-20261122-44) : une colonne où la cellule du produit est visible a des cellules d'équipe masquées dont le
+    contrôle de A1 échoue (k >= 2, S >= 5, S != Σlo, S != Σhi, avec S le produit moins les cellules d'équipe publiées et les bornes des intervalles publics).
+    `lignes_equipe_brutes` : liste de (audited, [quatre comptes]). Remplace : la règle secondaire de 0016 (D18)."""
     for colonne in range(5):
         if produit_visible[colonne] is None:
             continue
-        masquees = []
+        masquees, publiees = [], 0
         for audites, comptes in lignes_equipe_brutes:
             brut = (audites, *comptes)[colonne]
             if ligne_visible(audites, comptes)[colonne] is None:
-                masquees.append(brut)
-        if masquees and (len(masquees) == 1 or sum(masquees) < SEUIL):
+                masquees.append(intervalle_equipe(audites, comptes, colonne))
+            else:
+                publiees += brut
+        if not masquees:
+            continue
+        somme = produit_visible[colonne] - publiees
+        bas, haut = sum(a for a, _ in masquees), sum(b for _, b in masquees)
+        if len(masquees) < 2 or somme < SEUIL or somme == bas or somme == haut:
             return True
     return False
 
@@ -206,11 +228,13 @@ class SansBase(unittest.TestCase):
             visibles = ligne_visible(audites, list(comptes))
             self.assertEqual(fuites_ligne(audites, list(comptes), visibles), [], comptes)
 
-    def test_un_seul_compte_sous_5_en_masque_un_second_jamais_audited(self):
-        self.assertEqual(ligne_visible(63, [3, 20, 20, 20]), (63, None, None, 20, 20))       # égalité : l'ordre des colonnes
-        self.assertEqual(ligne_visible(29, [20, 3, 6, 0]), (29, 20, None, None, None))      # 3 + 0 sous 5 : le 6 est masqué aussi
-        self.assertEqual(ligne_visible(23, [3, 20, 0, 0]), (23, None, None, None, None))    # 3 + 0 + 0 sous 5 : le 20 aussi
-        self.assertEqual(ligne_visible(12, [6, 6, 0, 0]), (12, None, 6, None, None))        # deux zéros : leur somme nulle les redonnerait
+    def test_un_controle_de_a1_qui_echoue_masque_tous_les_verdicts_jamais_audited(self):
+        # aligné sur D19 (R-20261122-44) : le contrôle échoue (k < 2, S < 5, S = 0 ou S = 4 k), tous les verdicts sont masqués, audited jamais
+        self.assertEqual(ligne_visible(63, [3, 20, 20, 20]), (63, None, None, None, None))   # k = 1
+        self.assertEqual(ligne_visible(29, [20, 3, 6, 0]), (29, None, None, None, None))    # k = 2, S = 3 sous 5 : le 20 et le 6 sont masqués aussi
+        self.assertEqual(ligne_visible(23, [3, 20, 0, 0]), (23, None, None, None, None))    # k = 3, S = 3
+        self.assertEqual(ligne_visible(12, [6, 6, 0, 0]), (12, None, None, None, None))     # k = 2, S = 0 : deux zéros, le 6 est masqué aussi
+        self.assertEqual(ligne_visible(40, [3, 4, 15, 18]), (40, None, None, 15, 18))        # k = 2, S = 7 : le contrôle réussit, seuls les verdicts sous 5 sont masqués
 
     def test_toute_ligne_de_couverture_jusqu_a_40_sans_fuite(self):
         for collectes in range(41):
@@ -227,9 +251,10 @@ class SansBase(unittest.TestCase):
         self.assertEqual(ligne_produit_visible(60, [20, 20, 10, 10], [(30, [10, 10, 5, 5]), (30, [10, 10, 5, 5])]), (60, 20, 20, 10, 10))
 
     def test_une_colonne_masquee_au_produit_ne_declenche_pas_le_masquage_secondaire(self):
-        # aucun « sans objet » ni « indéterminé » nulle part : les zéros sont masqués au produit comme aux équipes, rien ne se soustrait
+        # aucun « sans objet » ni « indéterminé » nulle part : les zéros sont masqués au produit comme aux équipes, rien ne se soustrait ;
+        # aligné sur D19 (R-20261122-44) : deux zéros masqués de somme 0 font échouer A1 sur chaque ligne, le produit masque donc tous ses verdicts
         equipes = [(30, [15, 15, 0, 0]), (20, [10, 10, 0, 0])]
-        self.assertEqual(ligne_produit_visible(50, [25, 25, 0, 0], equipes), (50, None, 25, None, None))
+        self.assertEqual(ligne_produit_visible(50, [25, 25, 0, 0], equipes), (50, None, None, None, None))
 
     def test_jeux_tires_au_hasard_sans_fuite(self):
         for graine in range(200):
@@ -324,11 +349,12 @@ class AvecBase(unittest.TestCase):
             self.assertEqual(obtenu, reference, graine)
             self.assertEqual(toutes_les_fuites(obtenu, *bruts), [], graine)
 
-    def test_un_compte_masque_seul_en_masque_un_second(self):
+    def test_un_controle_de_a1_qui_echoue_masque_tous_les_verdicts(self):
+        # aligné sur D19 (R-20261122-44) : 3 et 0 masqués, S = 3 sous 5, le contrôle échoue et le 20 et le 6 sont masqués aussi
         verdicts = ["met"] * 20 + ["not_met"] * 3 + ["not_applicable"] * 6
         elements = [(f"ZZM-{i}", "story", ("Equipe Zzalpha",), False, {"c1": v}) for i, v in enumerate(verdicts)]
         self.charger(elements)
-        self.assertEqual(self.vues()["quality_by_team"][("Equipe Zzalpha", "story", "c1")], (29, 20, None, None, None))
+        self.assertEqual(self.vues()["quality_by_team"][("Equipe Zzalpha", "story", "c1")], (29, None, None, None, None))
 
     def test_une_seule_petite_equipe_masque_la_ligne_du_produit(self):
         elements = [(f"ZZM-{i}", "story", ("Equipe Zzalpha",), False, {"c1": VERDICTS[i % 4]}) for i in range(40)]

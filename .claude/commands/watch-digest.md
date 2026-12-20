@@ -3,14 +3,7 @@ description: Weekly digest of the watch (veille), by theme and by posture, check
 argument-hint: "[number of days, 7 by default]"
 ---
 
-This command is written in English, but the user is served in their own language: answer and write the digest in the language of the user's request (French by default when the request is in French). Fixed formulas are written in the language of the response, in the form given in `tests/postures/vocabulaire.yaml`. Each is given here in both languages (fr / en):
-
-- posture tag: `[Posture : X]` / `[Posture: X]`
-- missing from the library: "hors bibliothèque" / "outside the library"
-- inference: "J'en déduis" or "Hypothèse" / "I infer" or "Hypothesis"
-- analogy: "transposition par analogie, non portée par l'auteur" / "transposition by analogy, not made by the author"
-- Critic section title: "Ce que Critic conteste" / "What Critic challenges"
-- reading of the critique: "Ma lecture de cette critique" / "My reading of this critique"
+This command is written in English, but the user is served in their own language: answer and write the digest in the language of the user's request, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`.
 
 Produce the weekly digest of the PMZilla Lab watch. Period: the last $ARGUMENTS days (7 if nothing is given).
 
@@ -78,13 +71,7 @@ Template. Section titles follow the language of the digest (fr / en):
 - fr: « Auteur ou site (AAAA-MM-JJ) : montre, sur des données de flux d'une équipe, que… » or « J'en déduis que les trois articles de la semaine reposent sur le même cas. »
 - en: "Author or site (YYYY-MM-DD): shows, on one team's flow data, that…" or "I infer that the three articles of the week rest on the same case."
 
-Citation rules (aligned with the "Veille" rule of `CLAUDE.md`):
-
-- Every paragraph that states something relying on a source contains at least one complete short reference. For an article: author or site, and YYYY-MM-DD copied from the "Sources" line. For a book: *Author, Title*, section. A reference always names the author or the site, even when just cited: never "his demonstration", "from the same site" or "the author" alone. A reference without a date is incomplete.
-- Every paragraph that states something without a source starts with "I infer" or "Hypothesis". A transition sentence or a question does not need one (this covers the "Questions to ask yourself" subsection). A bullet counts as a paragraph.
-- A paragraph or bullet that summarizes or compares several articles names each one with its date, or starts with "I infer".
-- The author of an article is the one in the `author` field, with no co-author added; when none is given, cite the site as the library returns it, without inventing a name. An article whose link cannot be found is not cited.
-- The "Sources" section is always the last of the file: the books cited appear in the text or in a section placed before "Sources", the open question, if there is one, comes just before it, and nothing follows it. It contains only the list of articles, no book and no subsection. In "Sources", the title is the one of the article as in the watch inventory, never reworded.
+Citation rules: those of the "Watch (veille)" rule of `CLAUDE.md` (Citing an article, The Sources section, Rereading before answering) apply to the digest and to the file. The "Questions to ask yourself" subsection is a question, exempt from the reference. In "Sources", the title is the one of the article as in the watch inventory, never reworded.
 
 Writing rules:
 - In the language of the user, French by default. Keep the trade terms in English (discovery, delivery, outcome, product trio, flow metrics…).
@@ -95,20 +82,10 @@ Writing rules:
 
 ## 6. Review before saving (mandatory step)
 
-Before saving, re-read the digest paragraph by paragraph, conclusion included, and correct before writing the file:
+Before saving, re-read the digest paragraph by paragraph, conclusion included, and correct before writing the file, with the "Rereading before answering" and "Final check" rules of `CLAUDE.md` ("Watch (veille)"). In addition:
 
-1. Every paragraph or bullet that relies on one or more articles contains at least one complete short reference (author or site, YYYY-MM-DD copied from the "Sources" line; for a book, *Author, Title*, section). A reference without a date is incomplete, and a reference always names the author or the site, never "the author" alone.
-2. Every paragraph or bullet without a source starts with "I infer" or "Hypothesis" (a transition sentence or a question is exempt).
-3. Every paragraph or bullet that summarizes or compares several articles names each one with its date, or starts with "I infer".
-4. The mandatory opening is respected: the introduction, each theme and each "What the authors say" subsection open with a named and dated reference or with "I infer" / "Hypothesis", never with a general summary, a transition sentence or a generality.
-5. Every author or site cited in the text, quotations included, has its line in "Sources", and conversely. The title in "Sources" is the one of the inventory, never reworded; an article with no link is not cited.
-6. "Sources" is the last section, contains only the article list, and the open question, if there is one, comes just before it.
+- The mandatory opening is respected: the introduction, each theme and each "What the authors say" subsection open with a named and dated reference or with "I infer" / "Hypothesis", never with a general summary, a transition sentence or a generality.
 
 ## 7. End
 
-Save nothing in Git. The final message is **single** and follows the restitution rule of `CLAUDE.md`, in this order:
-
-1. **The digest**: the path of the file, then the digest in three lines and its key points. These lines follow the same rule as the digest: each one opens with a named and dated short reference (author or site, YYYY-MM-DD, copied from the Sources line) or with « J'en déduis » / « Hypothèse » ("I infer" / "Hypothesis"); none states anything from an article without one of the two.
-2. **`[Posture : Critic]`** (fr) / **`[Posture: Critic]`** (en): a short section that summarizes Critic's objections in a few lines. The complete answer stays in the file.
-3. **"Ma lecture de cette critique"** (fr) / **"My reading of this critique"** (en): what you keep, what you set aside and why.
-4. **"Sources"**, always last: one line per article cited in the message, in the same format as the file's. Never a message that announces that Critic is examining the digest and that the result will follow.
+Save nothing in Git. The final message is **single** and follows the restitution rule of `CLAUDE.md` (Routing protocol, step 4), then the "Sources" section, always last, as the "Watch (veille)" rule requires. In (a), **the digest**: the path of the file, then the digest in three lines and its key points. These lines follow the same rule as the digest: each one opens with a named and dated short reference (author or site, YYYY-MM-DD, copied from the Sources line) or with « J'en déduis » / « Hypothèse » ("I infer" / "Hypothesis"); none states anything from an article without one of the two. In (b), the complete answer of Critic stays in the file. "Sources": one line per article cited in the message, in the same format as the file's.

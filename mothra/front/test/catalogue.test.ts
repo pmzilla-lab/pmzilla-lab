@@ -42,8 +42,8 @@ test("the page shows the colour swatches of the former page pastilles", () => {
 const IMAGE_INTEGREE = /<img\b[^>]*\bsrc="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"[^>]*>/g;
 
 // public/logos/ is excluded from the public edition: this case skips when the file is absent (R-20261114-107; the static test of tests/build_edition guards the skip).
-const FICHIER_LOGO = `${FRONT}public/logos/mothra-logo-clair.svg`;
-const SKIP_SANS_LOGO = existsSync(FICHIER_LOGO) ? false : "public/logos/mothra-logo-clair.svg absent (excluded from the public edition)";
+const FICHIER_LOGO = `${FRONT}public/logos/pmzilla-logo-clair-transparent.svg`;
+const SKIP_SANS_LOGO = existsSync(FICHIER_LOGO) ? false : "public/logos/pmzilla-logo-clair-transparent.svg absent (excluded from the public edition)";
 
 test("the page embeds the shipped light logo, byte for byte, and no other image", { skip: SKIP_SANS_LOGO }, () => {
   const images = PAGE.match(/<img\b[^>]*>/g) ?? [];
@@ -53,7 +53,7 @@ test("the page embeds the shipped light logo, byte for byte, and no other image"
   const fichier = readFileSync(FICHIER_LOGO);
   for (const [, base64] of integrees) assert.deepEqual(Buffer.from(base64, "base64"), fichier);
   // The French specimens carry the French name: each image has the accessible name of one of the two catalogues, never none.
-  const noms = [catalogues.en["logo.mothra.alt"], catalogues.fr["logo.mothra.alt"]];
+  const noms = [catalogues.en["logo.pmzilla.alt"], catalogues.fr["logo.pmzilla.alt"]];
   assert.ok(images.every((i) => noms.some((nom) => i.includes(`alt="${nom}"`))), "nom accessible du logo");
 });
 

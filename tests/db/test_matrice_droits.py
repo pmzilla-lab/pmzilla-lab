@@ -57,8 +57,19 @@ def vues_du_contrat() -> set:
 VUES_INTERNES = {"v_team_weekly_resolved"}
 
 
+# La vue de l'attente de gouvernance des epics (conviction 2, tâche 3.1, D22, R-20261124-58 D1 (a)) : dans le contrat de Mothra, accordée au rôle de Mothra par sa propre
+# migration et non par 0039 : élément ajouté à la liste fermée par une décision (R-20261116-09), aucune assertion retirée. Retrait : jamais, tant que sa migration l'accorde.
+VUES_ACCORDEES_APRES_0039 = {"v_epic_governance_wait"}
+
+
 def vues_attendues() -> set:
-    return vues_du_contrat() | VUES_INTERNES
+    """Les vues du contrat et la vue interne : ce que la migration 0039 accorde (la vue de la gouvernance vient de sa propre migration)."""
+    return (vues_du_contrat() - VUES_ACCORDEES_APRES_0039) | VUES_INTERNES
+
+
+def vues_lues_par_mothra() -> set:
+    """Les vues que le rôle de Mothra lit au total : celles de 0039 et la vue de l'attente de gouvernance (les trois vues du cycle sont retirées, change mothra-cycle-preparation-removal)."""
+    return vues_attendues() | VUES_ACCORDEES_APRES_0039
 
 
 def declares_relation(matrice: dict, schema: str, nom: str, genre: str) -> dict:
@@ -171,11 +182,23 @@ class SansBase(unittest.TestCase):
             if exception["cible"].get("nom") in ("pdb", "paradedb"):
                 self.assertIn("#727", exception["retrait"], exception["nom"])
 
+    def test_la_fonction_sans_accent_de_knowledge_declare_les_deux_roles_de_knowledge_avec_execute(self):
+        declares = self.matrice["fonctions"]["knowledge.immutable_unaccent"]
+        self.assertTrue(set(declares) == {"pmzilla_knowledge", "pmzilla_knowledge_ro"}
+                        and all(set(droits) == {"EXECUTE"} for droits in declares.values()),
+                        f"matrice_droits.json : knowledge.immutable_unaccent : rôles déclarés {sorted(declares)}, "
+                        "attendus pmzilla_knowledge et pmzilla_knowledge_ro")
+
+    def test_aucune_exception_de_public_ne_vise_une_fonction(self):
+        for exception in self.matrice["exceptions_public"]:
+            self.assertNotEqual(exception["cible"]["genre"], "fonction",
+                                f"matrice_droits.json : exception PUBLIC sur une fonction : {exception['nom']}")
+
     def test_le_role_de_mothra_lit_exactement_les_vues_du_contrat_et_la_vue_interne_dans_la_matrice(self):
         """La matrice n'est pas une copie libre : les vues de pmzilla_mothra_views sont celles de contrats/vues.json plus la vue interne, avec SELECT seul."""
         lues = {nom: droits["pmzilla_mothra_views"] for nom, droits in self.matrice["relations"]["flow"]["objets"].items()
                 if "pmzilla_mothra_views" in droits}
-        self.assertEqual(set(lues), vues_attendues())
+        self.assertEqual(set(lues), vues_lues_par_mothra())
         for nom, droits in lues.items():
             self.assertEqual(set(droits), {"SELECT"}, nom)
         for schema, config in self.matrice["relations"].items():

@@ -10,6 +10,8 @@ ou un verrou dont le processus est prouvé mort (dit sur une ligne) la laissent 
 périmé par l'âge dont le processus vit refusent (« vérification impossible », échec fermé, classe D de #629) ; l'auteur retire alors le verrou périmé
 dans son Terminal, depuis l'espace de travail : python3 tools/finish_lock.py debloquer (refusé en session, jamais sur un verrou tenu). Ni lancement vert, ni garde des noms : le contenu fusionné a été contrôlé des deux
 côtés. Aucune variable ne lève ce refus. Le hook lit le verrou seulement : il ne le crée, ne le retire ni ne le modifie jamais.
+R-20261128-40 : l'import de finish_lock et `main()` sont sous `except BaseException` (code 1). Remplace : l'import nu et `sys.exit(main())`, qui laissaient une
+SystemExit(0) de finish_lock sortir en code 0. Retrait : permanent.
 """
 import atexit
 import os
@@ -25,7 +27,12 @@ atexit.register(shutil.rmtree, sys.pycache_prefix, True)
 
 OUTILS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, OUTILS)
-import finish_lock  # noqa: E402
+# R-20261128-40. Remplace : l'import nu, où une SystemExit(0) de finish_lock sortait en code 0 et laissait passer la fusion. Retrait : permanent.
+try:
+    import finish_lock  # noqa: E402
+except BaseException as erreur:   # noqa: BLE001 : SystemExit et KeyboardInterrupt comprises, la fusion est refusée
+    print(f"pre-merge-commit : vérification impossible (finish_lock en échec : {type(erreur).__name__}), fusion refusée", file=sys.stderr)
+    sys.exit(1)
 
 
 def main():
@@ -64,4 +71,10 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # R-20261128-40. Remplace : `sys.exit(main())`, où une SystemExit(0) levée sous main() sortait en code 0. Retrait : permanent.
+    try:
+        code = main()
+    except BaseException as erreur:   # noqa: BLE001 : toute sortie ou interruption sous main() refuse la fusion
+        print(f"pre-merge-commit : vérification impossible ({type(erreur).__name__}), fusion refusée", file=sys.stderr)
+        code = 1
+    sys.exit(code)

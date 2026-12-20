@@ -37,7 +37,10 @@ test("the floor of five is a constant of the code", () => {
 
 test("the contract lists the status by team view and the five aggregated views of slice 1, with their count columns", () => {
   const lu = chargerContrat(CONTRAT_REEL);
-  assert.equal(lu.views.length, 7); // status by team, the five aggregated views of slice 1 (task 15.2), then the created and done view (task 36.1)
+  assert.equal(lu.views.length, 8); // status by team, the five aggregated views of slice 1 (task 15.2), the created and done view (task 36.1), then the governance wait view (conviction 2, task 3.1)
+  assert.deepEqual(lu.views[7].countColumns, ["epics_n", "skipped_governance_n", "truncated_history_n"]);
+  assert.deepEqual(lu.views[7].plainColumns, ["period"]);
+  assert.equal(lu.views[7].name, "v_epic_governance_wait");
   assert.deepEqual(lu.views[6].countColumns, ["created", "done"]);
   assert.deepEqual(lu.views[6].plainColumns, ["team", "quarter_start", "type_group"]);
   assert.equal(lu.views[6].name, "v_team_flow_inout");

@@ -36,32 +36,33 @@ CETTE_SUITE = "correspondance_suites"
 
 DOSSIERS_DE_DONNEES = {
     "fixtures_library": "bibliothèque inventée importée par les suites du lot 4 (hybrid_search, library_backend, parity)",
-    "fixtures_watch": "faux magasin en mémoire de la veille et du pré-tri (fake_store.py), importé par les suites watch_store, watch_lab, watch_triage, watch_sh et dashboard",
+    "fixtures_watch": "faux magasin en mémoire de la veille et du pré-tri (fake_store.py), importé par les suites watch_store, watch_lab, watch_triage et watch_sh",
     "e2e": "spec Playwright du passage de bout en bout de Mothra, lancée par tests/run_e2e.sh sous dbtest --e2e, pas une suite du runner",
     "postures": "jeu d'essai des postures (cas, contextes neutres, vocabulaire), lu par posture_evals",
     "sandbox_sonde": "table des cas et verdict de la sonde du bac à sable, lus par la suite sandbox_config et par sonde.sh (K4), pas une suite du runner",   # R-20261109-16 (1)
 }
 
 SUITES_TRANSVERSALES = {
+    "agents_declares": "agents déclarés sous .claude/agents/ couverts par N1 et la garde de session (#722, R-20261115-10), pas un outil",
     CETTE_SUITE: "contrôle la correspondance entre tools/ et tests/ (R-42)",
     "db_backup_plist": "modèle launchd tools/com.pmzilla.db-backup.plist, pas un script",
     "db_scripts": "scripts shell de la base (db_up.sh, db_backup.sh, db_restore_test.sh, dbtest.sh)",
+    "dbtest_npm": "contrôle des dépendances npm de Mothra avant le conteneur de tools/dbtest.sh (fix-dbtest-npm-ci), séparé de db_scripts, pas un tools/dbtest_npm.py ni .sh",
     "fin_piege": "gabarit du piège de sortie des fichiers de fin tools/etapes/modele-piege-fin.sh, pas un outil (R-148/u14)",
     "finish_codes": "registre des codes de sortie des scripts de fin, tools/finish_codes.yaml (R-148/u17), pas un outil",
     "hooks": "hooks Git de tools/hooks/ (pre-commit, post-commit, commit-msg, pre-push)",
     "installation": "liens et hooks de l'installation (install_links.sh, install_hooks.sh)",
     "forme_p_mac": "mode privilégié -p du vrai /bin/bash 3.2 du Mac sur la forme des enveloppes figées (bash-sandbox-n2, D13, tâche 19.1), pas un tools/<nom>.py ni .sh",
-    "finish_train_fin": "tests des codes, des messages et de la question d'arrivée de tools/finish_train.sh, séparés de finish_train pour la durée (R-20261029-38)",
-    "finish_train_reprise": "tests de la reprise et du nettoyage de tools/finish_train.sh, séparés de finish_train pour la durée (R-20261029-38)",
-    "finish_train_npm": "tests npm de Mothra et du verrou du matin de tools/finish_train.sh, séparés de finish_train pour la durée (R-20261029-38)",
-    "finish_train_base": "tests de la base, de la construction, du contenu, du lanceur dbtest et de ls_norm de tools/finish_train.sh, séparés de finish_train pour la durée (R-20261029-38)",
     "library_backend":"choix de la voie de la bibliothèque et tools/knowledge_library.py",
+    "migrations_groupees": "geste de l'auteur tools/etapes/migrations_groupees.zsh (script zsh de fichier d'étape, hors tools/<nom>.py ni .sh), testé par tests/migrations_groupees/",
     "mothra_donnees": "jeu synthétique du schéma flow et son chargeur (tests/mothra_donnees/jeu_synthetique.py), pas un outil de tools/ (#240)",
     "mothra_consignes":"consignes de session mothra/CLAUDE.md écrites par l'auteur, pas un outil (mothra-session-guards, D7)",
     "oracle_masquage": "oracle de masquage sans base (tests/oracle_masquage/oracle_masquage.py) contre tools/flow_views.py, pas un outil de tools/ (R-20261104-20)",
     "outils_figes": "enveloppes figées du dossier tools/outils_figes/ (bac à sable N2, K3), pas un tools/<nom>.py ni .sh",
     "parity": "tools/library_parity.py (nom court) et le jeu figé de requêtes",
     "postures_skills": "skills de posture traduits en anglais, pas un outil",
+    "protections_conservees": "ce que le lot de retrait de l'ancien a gardé (fragments deny, listes, garde de session) et le compte des suites de protection, rétablis le 16/12 après le retrait de tools/retrait_ancien.py ; transversale, pas un outil",
+    "retrait_ancien": "test shell du crochet tools/hooks/pre-push (noms de main), seul reste de la suite du lot de retrait de l'ancien (tools/retrait_ancien.py retiré le 16/12) ; testé par le crochet, pas un outil",
     "private_guards": "réglages réels de la veille suivis (watch/sources.yaml, watch/tri.yaml)",
     "references_postures": "références des postures et sanctum (tools/references_postures.yaml)",
     "sqlite_guard": "garde-fou : plus de SQLite dans tools/ ni dans les fixtures de tests/ (change remove-sqlite)",
@@ -75,9 +76,30 @@ SUITES_TRANSVERSALES = {
 }
 
 EXCEPTIONS_OUTILS = {
-    "db_rehearsal": "testé par tests/db_scripts/test_db_rehearsal.sh, suite transversale db_scripts (R-86)",
     "db_container_common": "fonctions communes de db_restore_test.sh et db_rehearsal.sh, testées par la suite transversale db_scripts (R-86)",
 }
+
+# Outils livrés que seules des suites de la liste fermée de l'atelier couvrent (guard-edition-workshop-suites, D7). Remplace : rien.
+# Retrait : avec la liste fermée des suites d'atelier de edition/manifest.yaml. Dépôt privé, vérification réelle : non utilisée (chaque outil
+# doit y avoir sa suite) ; édition simulée : ajoutée aux exceptions (une suite livrée qui couvre l'outil le fait signaler) ; arbre généré
+# (manifeste absent) : ajoutée aux exceptions.
+OUTILS_COUVERTS_HORS_EDITION = {
+    "clearance_masquage": "workshop tool: couvert par les suites exclues voie_protegee et preuve_mecanique ; importé par tools/finish_checks.py",
+    "delais_livraison": "workshop tool: couvert par la suite exclue dossier_nuit ; importé par tools/mesures_auteur.py",
+    "dossier_nuit": "workshop tool: couvert par la suite exclue dossier_nuit ; importe tools/backlog.py, exclu",
+    "dossier_nuit_messages": "workshop tool: couvert par la suite exclue dossier_nuit ; messages de tools/dossier_nuit" ".py",
+    "porte_masquage_messages": "workshop tool: couvert par les suites exclues finish_checks et voie_protegee ; importé par tools/porte_masquage.py",
+    "route_r2": "workshop tool: couvert par les suites exclues finish_checks et voie_protegee",
+    "tri_gardes": "workshop tool: couvert par la suite exclue preuve_mecanique ; importé par tools/finish_checks.py",
+}
+SUITES_D_ATELIER = ("agents_declares", "copie_epinglee", "dossier_nuit", "finish_checks", "preuve_mecanique",
+                    "protections_conservees", "select_suites", "settings_deny", "spec_sources", "voie_protegee")
+
+
+def exceptions_du_mode(edition: bool) -> dict:
+    """Exceptions d'outils appliquées : celles du dépôt, plus la déclaration d'atelier dans l'édition (simulée ou générée)."""
+    return {**EXCEPTIONS_OUTILS, **OUTILS_COUVERTS_HORS_EDITION} if edition else dict(EXCEPTIONS_OUTILS)
+
 
 MOTIF_TEST = re.compile(r"^tests/([^/]+)/(?:.+/)?test_[^/]*\.(?:py|sh)$")
 MOTIF_OUTIL = re.compile(r"^tools/([^/]+)\.(?:py|sh)$")
@@ -326,6 +348,33 @@ class FauxDepot(unittest.TestCase):
     def test_sans_manifeste(self):
         self.assertIsNone(regles_du_manifeste(self.racine))
 
+    def fausse_edition(self, avec_suite_livree: str | None = None):
+        """Faux arbre : les sept outils déclarés d'atelier, un outil non déclaré, aucune suite (sauf celle nommée)."""
+        for nom in OUTILS_COUVERTS_HORS_EDITION:
+            self.ecrire(f"tools/{nom}.py")
+        self.ecrire("tools/intrus.py")
+        if avec_suite_livree:
+            self.ecrire("tests/livree/test_livree.py", f"import {avec_suite_livree}\n")
+
+    def test_depot_prive_la_declaration_d_atelier_n_est_pas_utilisee(self):
+        self.fausse_edition()
+        messages = ecarts(self.racine, self.suivis, {}, {}, exceptions_du_mode(edition=False), frozenset())
+        signales = {m.split(" ")[0] for m in messages if "sans suite" in m}
+        self.assertEqual(signales, {f"tools/{n}.py" for n in [*OUTILS_COUVERTS_HORS_EDITION, "intrus"]})
+
+    def test_edition_simulee_une_declaration_perimee_est_signalee(self):
+        self.fausse_edition(avec_suite_livree="route_r2")
+        messages = ecarts(self.racine, self.suivis, {}, {}, exceptions_du_mode(edition=True), frozenset())
+        perimees = [m for m in messages if "alors qu'une suite le couvre : retirer l'exception" in m]
+        self.assertEqual(len(perimees), 1)
+        self.assertIn("EXCEPTIONS_OUTILS déclare route_r2", perimees[0])
+
+    def test_arbre_genere_les_outils_declares_sont_acceptes_et_l_intrus_est_signale(self):
+        self.fausse_edition()
+        messages = ecarts(self.racine, self.suivis, {}, {}, exceptions_du_mode(edition=True), frozenset(EXCEPTIONS_OUTILS))
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("tools/intrus.py sans suite", messages[0])
+
 
 class DepotReel(unittest.TestCase):
     def suivis(self) -> list[str]:
@@ -339,7 +388,8 @@ class DepotReel(unittest.TestCase):
         regles = regles_du_manifeste(RACINE) if OUTIL_DE_DEVELOPPEMENT else None
         # Manifeste présent (dépôt de développement) : tout est vérifié. Absent (arbre de l'édition) : voir l'en-tête.
         hors = set() if regles is not None else set(SUITES_TRANSVERSALES) | set(EXCEPTIONS_OUTILS) | set(DOSSIERS_DE_DONNEES)   # R-20261109-18
-        messages = ecarts(RACINE, suivis, DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS, hors)
+        # Dépôt privé : la déclaration d'atelier n'est pas utilisée ; arbre généré : ajoutée aux exceptions (guard-edition-workshop-suites, D7).
+        messages = ecarts(RACINE, suivis, DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES, exceptions_du_mode(edition=regles is None), hors)
         self.assertEqual(messages, [], "\n" + "\n".join(messages))
 
     @unittest.skipUnless(OUTIL_DE_DEVELOPPEMENT, "outil de développement absent : arbre de l'édition")
@@ -351,11 +401,20 @@ class DepotReel(unittest.TestCase):
         hors = declarations_hors_edition(suivis, regles, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS,
                                          DOSSIERS_DE_DONNEES)   # R-20261109-18
         messages = ecarts(RACINE, arbre_de_l_edition(suivis, regles), DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES,
-                          EXCEPTIONS_OUTILS, hors)
+                          exceptions_du_mode(edition=True), hors)
         self.assertEqual(messages, [], "\n" + "\n".join(messages))
 
+    def test_la_declaration_d_atelier_est_fermee_a_sept_outils_avec_sa_phrase_cle(self):
+        self.assertEqual(sorted(OUTILS_COUVERTS_HORS_EDITION), sorted(
+            ["clearance_masquage", "delais_livraison", "dossier_nuit", "dossier_nuit_messages", "porte_masquage_messages",
+             "route_r2", "tri_gardes"]))
+        for nom, raison in OUTILS_COUVERTS_HORS_EDITION.items():
+            self.assertTrue(raison.startswith("workshop tool:"), nom)
+            self.assertTrue(any(s in raison for s in SUITES_D_ATELIER), f"{nom} : la raison ne nomme aucune suite exclue")
+            self.assertNotIn(nom, EXCEPTIONS_OUTILS, nom)
+
     def test_chaque_declaration_a_sa_raison(self):
-        for liste in (DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS):
+        for liste in (DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS, OUTILS_COUVERTS_HORS_EDITION):
             for nom, raison in liste.items():
                 self.assertTrue(raison.strip(), nom)
 

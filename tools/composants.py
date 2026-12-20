@@ -6,17 +6,19 @@
 PMZilla Lab : veille des composants (change components-watch, R-41).
 
     uv run tools/composants.py inventory [--verify]
+    uv run tools/composants.py status
     uv run tools/composants.py check [--if-due] [--only NOM] [--timeout SECONDES]
 
 `inventory` lit l'inventaire docs/pmzilla/composants.yaml, résout la version utilisée de chaque composant là où elle est fixée
-(verrous des scripts, .python-version, docker-compose.yml, manifeste BMAD, constante de l'outil
+(verrous des scripts, .python-version, docker-compose.yml, bmod.toml des modules BMAD v7 et borne d'en-tête de leurs scripts, constante de l'outil
 de bibliothèque, configuration par défaut du pré-tri) et affiche une ligne par composant : nom · genre · version · où elle est fixée.
 Le Node de Mothra (genre node-runtime) est lu dans mothra/.node-version : trois segments numériques, sinon « version de Node de
 Mothra invalide » (code 1). Les genres npm-runtime (npm, version = engines.npm de mothra/package.json) et npm-package (une entrée par
 dépendance directe de la racine et des trois paquets de mothra/, version lue dans mothra/package-lock.json, absent toléré tant que
 l'auteur n'a pas lancé npm install) sont contrôlés par --verify : dépendance non épinglée, engines.node différent de mothra/.node-version,
 engines.npm non exact, verrou en désaccord. Aucun réseau, aucune écriture. `--verify` reconstitue en plus la liste des composants utilisés depuis les sources du dépôt (en-têtes
-PEP 723 et verrous de tools/, .python-version, docker-compose.yml, modèles Ollama, prérequis d'installation, manifeste BMAD,
+PEP 723 et verrous de tools/, .python-version, docker-compose.yml, modèles Ollama, prérequis d'installation, bmod.toml des modules BMAD,
+en-têtes PEP 723 des scripts de _bmad/,
 configuration OpenSpec, dépendances du lanceur de tests, images et CLI OpenSpec de ci/Dockerfile) et nomme ce qu'il
 faut ajouter ou retirer ; il contrôle aussi que l'étiquette de l'image et l'empreinte notée en commentaire vont ensemble, et que
 ci/Dockerfile épingle chaque image par étiquette et empreinte sha256, la CLI OpenSpec à version exacte et le Python de .python-version
@@ -34,11 +36,20 @@ chaque paire notifiée (notified_dates). Il lance `uv lock --script <copie> --up
 temporaires de chaque script et de son verrou. Il n'installe, ne met à jour, ne tire et ne démarre rien, n'écrit aucun fichier du dépôt, n'envoie aucune
 authentification et ne relance aucune requête ; une source injoignable rend le composant incomplet, jamais la veille en échec.
 Résultat : fichier d'état $PMZILLA_LAB_DATA/composants-etat.json (défaut ~/.pmzilla-lab ; droits du seul propriétaire, écriture
-atomique), lu par le tableau de bord. --if-due : seulement si aucune tentative aujourd'hui et si c'est le jour hebdomadaire ou que la
+atomique), lu par la commande `status`. --if-due : seulement si aucune tentative aujourd'hui et si c'est le jour hebdomadaire ou que la
 dernière vérification complète a plus de 7 jours (ou n'existe pas). --only NOM : un composant, sans toucher à l'état. Le code 1 dit
 une nouveauté pas encore notifiée, ou, le jour hebdomadaire, aucune vérification complète depuis plus de N semaines (au plus une
 fois par semaine). Lancé par la veille (tools/watch.sh, avec --if-due) ou par l'utilisateur dans le Terminal ; la session ne le lance
 pas (fiche C18).
+
+`status` (retrait de la page HTML locale, R-147, design D6) imprime, en français, ce que `check` a enregistré dans composants-etat.json : la dernière
+vérification complète (« (périmée) » au-delà de la limite de l'état, « jamais (périmée) » sans vérification), la dernière tentative, « Vérification
+incomplète : N source(s) injoignable(s) » le cas échéant, « Composants à jour : N », puis une ligne par nouveauté, déjà notifiée comprise
+(`nom · utilisée → disponible · nature · drapeaux · travail`, les drapeaux omis quand il n'y en a pas) ou « Aucune nouveauté ». Hors réseau, sans
+lancer de commande ni de vérification, sans rien écrire, sans adresse. Code 0 quand l'état est lu, quel qu'il soit ; code 2 avec « État des composants
+absent : lancer uv run tools/composants.py check » (fichier absent) ou « État des composants illisible » (illisible ou autre version), sur la sortie d'erreur.
+La logique est dans `resume_etat` (l'état et le jour rendent un dictionnaire) ; l'impression ne fait que la mettre en forme.
+Remplace : la section des composants de la page retirée, son seul lecteur. Retrait : avec la veille des composants.
 
 Variables d'environnement : PMZILLA_LAB_DATA, PMZILLA_LAB_TODAY (AAAA-MM-JJ, tests), PMZILLA_COMPOSANTS_DAY (jour hebdomadaire,
 lundi par défaut), PMZILLA_COMPOSANTS_STALE_WEEKS (3 par défaut), PMZILLA_COMPOSANTS_TIMEOUT (secondes, 5 par défaut ; une valeur
@@ -48,6 +59,7 @@ PMZILLA_COMPOSANTS_OLLAMA_LOCAL, PMZILLA_COMPOSANTS_NODE.
 
 Codes de sortie
 inventory : 0 inventaire lisible (et, avec --verify, cohérent avec les sources), 1 différences ou champs fautifs, 2 usage ou inventaire absent ou illisible
+status : 0 état lu, 2 état absent ou illisible
 check : 0 rien à notifier, 1 quelque chose à notifier (nouveauté pas encore notifiée, ou trop longtemps sans vérification complète), 2 usage, inventaire invalide, état illisible ou non inscriptible
 
 Option (pour les tests) : --root DOSSIER, racine du dépôt à lire (défaut : le dépôt de ce script).
@@ -93,7 +105,12 @@ PAQUETS_NPM_MOTHRA = ("contract", "server", "front")  # espaces de travail par d
 MOTIF_NPM_EXACT = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 RUBRIQUES_NPM = ("dependencies", "devDependencies", "optionalDependencies")
 IMAGE_NODE = "library/node"                           # base Node de ci/Dockerfile, nom rendu par _nom_image
-MANIFESTE_BMAD = "_bmad/_config/manifest.yaml"
+SKILLS_BMAD = ".claude/skills"                        # BMAD v7 : un bmod-<module>/bmod.toml par module installé (code, version)
+MODULE_BMB = ".claude/skills/bmad-bmb-setup/assets/module.yaml"   # module externe bmb : code et module_version (aucun bmod.toml)
+SCRIPTS_BMAD = ("_bmad/scripts", "_bmad/method/scripts")   # scripts copiés par `bmad setup`, en-tête PEP 723
+LIEU_BMOD = "bmod.toml"
+LIEU_MODULE_YAML = "module.yaml"                      # module externe bmb : sa version est la module_version de son module.yaml
+LIEU_ENTETE_BMAD = "BMAD script header"               # borne d'un paquet dans l'en-tête PEP 723 d'un script de _bmad/ (sans verrou)
 CONFIG_OPENSPEC = "openspec/config.yaml"
 LANCEUR = "tests/run_all.sh"
 INSTALL_SH = "tools/install_lab.sh"
@@ -109,11 +126,12 @@ DEPOTS_GITHUB = {"ghcr.io/astral-sh/uv": "astral-sh/uv"}   # image publiée au r
 # Outils du dépôt privé seulement (le manifeste de l'édition les exclut) : leurs dépendances ne comptent que s'ils sont là.
 PRIVES = {"build_edition", "publish_edition"}
 
-CHAMPS = ("name", "kind", "pinned_in", "channel", "upstream", "procedure", "flags")
+CHAMPS = ("name", "kind", "pinned_in", "channel", "upstream", "procedure", "flags", "pin")
+MOTIF_PIN = re.compile(r"^==\d+\.\d+\.\d+$")   # pin : version exacte d'un paquet sans verrou (borne d'en-tête BMAD), R-20261127-53
 OBLIGATOIRES = ("name", "kind", "pinned_in", "upstream", "procedure")
 GENRES = ("python-package", "python-runtime", "node-runtime", "npm-package", "npm-runtime", "tool", "docker-image", "ollama-model",
           "bmad-module")
-LIEUX = ("lock files", ".python-version", NODE_MOTHRA, NPM_PACKAGE, NPM_VERROU, "docker-compose.yml", "BMAD manifest",
+LIEUX = ("lock files", ".python-version", NODE_MOTHRA, NPM_PACKAGE, NPM_VERROU, "docker-compose.yml", LIEU_BMOD, LIEU_MODULE_YAML, LIEU_ENTETE_BMAD,
          "library tool constant", "sorting configuration", LIEU_CI, "not pinned")
 CANAUX = ("Homebrew formula", "Homebrew cask", "official installer", "npm registry", "Xcode Command Line Tools", "fnm")
 SOURCES = ("PyPI", "uv Python list", "npm registry", "Homebrew API", "GitHub releases", "Docker Hub tags", "Ollama registry",
@@ -121,7 +139,6 @@ SOURCES = ("PyPI", "uv Python list", "npm registry", "Homebrew API", "GitHub rel
 SUIVI_LOCAL = "local version only"   # version locale relevée, aucune source amont, jamais de nouveauté (git des outils Xcode)
 MARQUES = ("requires-reindex", "major-watch-only")
 NON_EPINGLE = "non épinglé"
-INSTALLATION_BMAD = "bmad-method"   # l'installation BMAD elle-même, nom du paquet npm
 
 
 class InventaireIllisible(Exception):
@@ -413,15 +430,59 @@ def openspec_ci(racine: Path) -> str | None:
     return None
 
 
-def manifeste_bmad(racine: Path) -> dict | None:
-    texte = lire(racine, MANIFESTE_BMAD)
-    if texte is None:
-        return None
+def modules_bmad(racine: Path) -> dict[str, tuple[str, str]]:
+    """{code du module BMAD: (version, fichier qui la dit)}. BMAD v7 : le bmod.toml de chaque module installé (table [bmod], clés code
+    et version) ; le module externe bmb, qui n'a pas de bmod.toml, dit son code et sa module_version dans son module.yaml. Un fichier
+    illisible, ou sans code ou sans version en texte, ne déclare rien. Aucun script de BMAD n'est lancé : lecture seule."""
+    modules: dict[str, tuple[str, str]] = {}
+    dossier = racine / SKILLS_BMAD
+    for chemin in sorted(dossier.glob("bmod-*/bmod.toml")) if dossier.is_dir() else []:
+        relatif = chemin.relative_to(racine).as_posix()
+        try:
+            table = tomllib.loads(chemin.read_text(encoding="utf-8")).get("bmod")
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        if isinstance(table, dict) and isinstance(table.get("code"), str) and table["code"] \
+                and isinstance(table.get("version"), str) and table["version"]:
+            modules[table["code"]] = (table["version"], relatif)
+    texte = lire(racine, MODULE_BMB)
+    if texte is not None:
+        try:
+            donnees = yaml.safe_load(texte)
+        except yaml.YAMLError:
+            donnees = None
+        if isinstance(donnees, dict) and isinstance(donnees.get("code"), str) and donnees["code"] \
+                and donnees.get("module_version") is not None:
+            modules[donnees["code"]] = (str(donnees["module_version"]), MODULE_BMB)
+    return modules
+
+
+def bornes_entete(texte: str) -> dict[str, str]:
+    """{paquet normalisé: borne} du bloc `# /// script` ('' sans borne), comme l'écrit le script (« jinja2>=3.1 » donne « >=3.1 »)."""
+    bloc = re.search(r"^# /// script\n((?:#.*\n)+?)# ///", texte, re.M)
+    if not bloc:
+        return {}
+    corps = "\n".join(ligne[1:] for ligne in bloc.group(1).splitlines())
     try:
-        donnees = yaml.safe_load(texte)
-    except yaml.YAMLError:
-        return None
-    return donnees if isinstance(donnees, dict) else None
+        dependances = tomllib.loads(corps).get("dependencies", [])
+    except tomllib.TOMLDecodeError:
+        return {}
+    bornes = {}
+    for dependance in dependances:
+        if isinstance(dependance, str):
+            nom = normaliser(dependance)
+            reste = re.sub(r"^[^\[<>=!~; @]+(\[[^\]]*\])?", "", dependance.strip(), count=1)
+            bornes.setdefault(nom, reste.split(";")[0].replace(" ", ""))
+    return bornes
+
+
+def scripts_bmad(racine: Path) -> list[Path]:
+    """Scripts .py copiés par `bmad setup` sous _bmad/ (en-têtes PEP 723 lus, jamais lancés)."""
+    scripts: list[Path] = []
+    for dossier in SCRIPTS_BMAD:
+        if (racine / dossier).is_dir():
+            scripts += sorted((racine / dossier).glob("*.py"))
+    return scripts
 
 
 def prerequis(racine: Path) -> list[tuple[str, str]]:
@@ -489,13 +550,11 @@ def sources_utilisees(racine: Path) -> dict[str, tuple[str, str]]:
         ajouter("homebrew", "tool", INSTALL_SH)
     for outil, source in prerequis(racine):
         ajouter(outil, "tool", source)
-    bmad = manifeste_bmad(racine)
-    if bmad:
-        if isinstance(bmad.get("installation"), dict):
-            ajouter(INSTALLATION_BMAD, "bmad-module", MANIFESTE_BMAD)
-        for module in bmad.get("modules") or []:
-            if isinstance(module, dict) and module.get("name"):
-                ajouter(str(module["name"]), "bmad-module", MANIFESTE_BMAD)
+    for code, (_, source) in modules_bmad(racine).items():
+        ajouter(code, "bmad-module", source)
+    for script in scripts_bmad(racine):
+        for paquet in dependances_en_tete(script.read_text(encoding="utf-8", errors="replace")):
+            ajouter(paquet, "python-package", script.relative_to(racine).as_posix())
     if (racine / CONFIG_OPENSPEC).is_file():
         ajouter("openspec", "tool", CONFIG_OPENSPEC)
     for nom, _, _ in images_ci(racine):
@@ -516,6 +575,7 @@ class Composant:
     procedure: str
     channel: str | None = None
     flags: list[str] = field(default_factory=list)
+    pin: str | None = None
 
 
 def titres_du_guide(racine: Path) -> set[str]:
@@ -563,6 +623,12 @@ def charger_inventaire(racine: Path) -> tuple[list[Composant], list[str]]:
                 problemes.append(f"Valeur inconnue : {nom}, channel")
         elif "channel" in entree:
             problemes.append(f"Champ inconnu : {nom}, channel")
+        if "pin" in entree:
+            # seule exception à « la version n'est jamais recopiée » : un paquet que BMAD télécharge sans verrou (jinja2), version exacte
+            if lieu != LIEU_ENTETE_BMAD:
+                problemes.append(f"Champ inconnu : {nom}, pin")
+            elif not isinstance(entree["pin"], str) or not MOTIF_PIN.match(entree["pin"]):
+                problemes.append(f"Valeur inconnue : {nom}, pin")
         marques = entree.get("flags", [])
         if not isinstance(marques, list) or any(m not in MARQUES for m in marques):
             problemes.append(f"Valeur inconnue : {nom}, flags")
@@ -571,7 +637,7 @@ def charger_inventaire(racine: Path) -> tuple[list[Composant], list[str]]:
             problemes.append(f"Procédure introuvable dans le guide d'installation : {nom}")
         if len(problemes) == avant:
             composants.append(Composant(name=nom, kind=kind, pinned_in=lieu, upstream=source, procedure=str(procedure),
-                                        channel=entree.get("channel"), flags=list(marques)))
+                                        channel=entree.get("channel"), flags=list(marques), pin=entree.get("pin")))
     return composants, problemes
 
 
@@ -621,12 +687,17 @@ class Resolveur:
             return (verrou_npm_versions(self.racine)[0] or {}).get(c.name)
         if c.pinned_in == "docker-compose.yml":
             return next((etiquette for nom, etiquette in images_compose(self.racine) if nom == c.name), None)
-        if c.pinned_in == "BMAD manifest":
-            bmad = manifeste_bmad(self.racine) or {}
-            if c.name == INSTALLATION_BMAD:
-                return str((bmad.get("installation") or {}).get("version") or "") or None
-            module = next((m for m in bmad.get("modules") or [] if isinstance(m, dict) and m.get("name") == c.name), None)
-            return str(module.get("version")) if module and module.get("version") else None
+        if c.pinned_in in (LIEU_BMOD, LIEU_MODULE_YAML):
+            module = modules_bmad(self.racine).get(c.name)
+            return module[0] if module else None
+        if c.pinned_in == LIEU_ENTETE_BMAD:
+            if c.pin:
+                return c.pin             # la version exacte écrite dans l'inventaire prime sur la borne de l'en-tête
+            for script in scripts_bmad(self.racine):
+                bornes = bornes_entete(script.read_text(encoding="utf-8", errors="replace"))
+                if c.name in bornes:
+                    return bornes[c.name] or "sans borne"
+            return None
         if c.pinned_in in ("library tool constant", "sorting configuration"):
             modele = modele_bibliotheque(self.racine) if c.pinned_in == "library tool constant" else modele_tri(self.racine)
             if modele and separer_modele(modele)[0] == c.name:
@@ -844,7 +915,7 @@ BASES = {
     "ollama_local": ("PMZILLA_COMPOSANTS_OLLAMA_LOCAL", "http://127.0.0.1:11434"),
 }
 DEPOT_HOMEBREW = "Homebrew/brew"
-PAQUETS_NPM = {"claude": "@anthropic-ai/claude-code", "openspec": "@fission-ai/openspec", INSTALLATION_BMAD: "bmad-method"}
+PAQUETS_NPM = {"claude": "@anthropic-ai/claude-code", "openspec": "@fission-ai/openspec"}
 # Nom amont d'un paquet Homebrew quand il diffère du nom de l'outil (la cask « ollama » est devenue « ollama-app »).
 NOMS_HOMEBREW = {"ollama": "ollama-app"}
 COMMANDES_VERSION = {"homebrew": ["brew", "--version"], "colima": ["colima", "version"]}
@@ -1139,7 +1210,9 @@ def verifier_composant(c: Composant, racine: Path, resolveur: Resolveur, lecteur
     if utilisee in ("absent", "introuvable", "illisible"):
         return r
     try:
-        if c.kind == "python-package":
+        if c.kind == "python-package" and c.pinned_in == LIEU_ENTETE_BMAD:
+            pass          # une borne d'en-tête (« >=3.1 ») n'est pas une version à comparer ; BMAD reste figé sur son commit
+        elif c.kind == "python-package":
             r.nouveautes = classer("pep440", utilisee, candidates_pypi(lecteur, c.name))
         elif c.kind == "python-runtime":
             r.nouveautes = classer("python", utilisee, versions_python_uv(secondes))
@@ -1181,11 +1254,7 @@ def verifier_composant(c: Composant, racine: Path, resolveur: Resolveur, lecteur
         elif c.kind in ("npm-package", "npm-runtime"):
             r.nouveautes = classer("semver", utilisee, candidates_npm(lecteur, c.name))
         elif c.kind == "bmad-module":
-            paquet = paquet_bmad(racine, c.name)
-            if paquet is None:
-                r.suit = INSTALLATION_BMAD                        # module intégré : il suit l'installation
-                return r
-            r.nouveautes = classer("semver", utilisee, candidates_npm(lecteur, paquet))
+            pass          # BMAD v7 (R-20261127-41, -42) : commit figé, ni paquet npm ni source amont ; une montée est une décision de l'auteur
         elif c.kind == "tool":
             if c.upstream == "Homebrew API":
                 r.nouveautes = classer("homebrew", utilisee, candidates_homebrew(lecteur, c.name, c.channel == "Homebrew cask"))
@@ -1204,15 +1273,6 @@ def verifier_composant(c: Composant, racine: Path, resolveur: Resolveur, lecteur
     except SourceInjoignable as e:
         r.incomplet = e.type_erreur
     return r
-
-
-def paquet_bmad(racine: Path, nom: str) -> str | None:
-    """Paquet npm d'un composant BMAD : l'installation, ou le paquet d'un module externe ; None pour un module intégré."""
-    if nom == INSTALLATION_BMAD:
-        return PAQUETS_NPM[INSTALLATION_BMAD]
-    bmad = manifeste_bmad(racine) or {}
-    module = next((m for m in bmad.get("modules") or [] if isinstance(m, dict) and m.get("name") == nom), {})
-    return module.get("npmPackage") or None
 
 
 def commande_check(racine: Path, si_due: bool, seulement: str | None, option_delai: str | None) -> int:
@@ -1325,6 +1385,84 @@ def commande_check(racine: Path, si_due: bool, seulement: str | None, option_del
     return 1 if nouvelles or alerte else 0
 
 
+# --- état lu hors réseau : la commande `status` (retrait de la page HTML locale, R-147, design D6) -------------------------------------
+
+DRAPEAUX_FR = {"requires-reindex": "réindexation nécessaire", "major-watch-only": "veille seule : migration nécessaire"}
+
+
+def resume_etat(etat: dict, aujourdhui: dt.date) -> dict:
+    """L'état (version 1) et le jour rendent un dictionnaire : dernière vérification complète et son retard, dernière tentative, incomplétude,
+    composants à jour, nouveautés (déjà notifiées comprises). Aucune mise en forme, aucun accès au réseau ni aux fichiers."""
+    complete = date_ou_none(etat.get("last_complete"))
+    tentative = date_ou_none(etat.get("last_attempt"))
+    semaines = etat.get("stale_weeks")
+    limite = dt.timedelta(weeks=semaines if isinstance(semaines, int) and not isinstance(semaines, bool) and semaines > 0 else SEMAINES_DEFAUT)
+    a_jour, nouveautes = 0, []
+    for nom, comp in sorted((etat.get("components") or {}).items()):
+        if not isinstance(comp, dict):
+            continue
+        novelties = comp.get("novelties") or []
+        if not novelties and not comp.get("incomplete"):
+            a_jour += 1
+        drapeaux = [d for d in (comp.get("flags") or []) if isinstance(d, str)]
+        for n in novelties:
+            nature = n.get("nature", "")
+            montres = [DRAPEAUX_FR.get(d, d) for d in drapeaux if d != "major-watch-only" or nature == "major"]
+            if comp.get("pinned") is False:
+                montres.append("non épinglé")
+            travail = f"Mettre à jour {nom} {n.get('used', '')} → {n.get('available', '')}"
+            if comp.get("procedure"):
+                travail += f" ({comp['procedure']})"
+            nouveautes.append({"name": nom, "used": n.get("used", ""), "available": n.get("available", ""),
+                               "nature": NATURES_FR.get(nature, nature), "flags": montres, "job": travail})
+    return {"last_complete": complete.isoformat() if complete else None, "stale": complete is None or aujourdhui - complete > limite,
+            "last_attempt": tentative.isoformat() if tentative else None,
+            "incomplete": etat.get("complete", True) is False, "unreachable": int(etat.get("unreachable") or 0),
+            "up_to_date": a_jour, "novelties": nouveautes}
+
+
+def lignes_etat(resume: dict) -> list[str]:
+    sortie = []
+    if resume["last_complete"]:
+        sortie.append(f"Dernière vérification complète : {resume['last_complete']}" + (" (périmée)" if resume["stale"] else ""))
+    else:
+        sortie.append("Dernière vérification complète : jamais (périmée)")
+    if resume["last_attempt"]:
+        sortie.append(f"Dernière tentative : {resume['last_attempt']}")
+    if resume["incomplete"]:
+        sortie.append(f"Vérification incomplète : {resume['unreachable']} source(s) injoignable(s)")
+    sortie.append(f"Composants à jour : {resume['up_to_date']}")
+    for n in resume["novelties"]:
+        champs = [n["name"], f"{n['used']} → {n['available']}", n["nature"]]
+        if n["flags"]:
+            champs.append(", ".join(n["flags"]))
+        champs.append(n["job"])
+        sortie.append(" · ".join(champs))
+    if not resume["novelties"]:
+        sortie.append("Aucune nouveauté")
+    return sortie
+
+
+def commande_status() -> int:
+    env = os.environ
+    chemin = dossier_donnees(env) / FICHIER_ETAT
+    if not chemin.exists():
+        print("État des composants absent : lancer uv run tools/composants.py check", file=sys.stderr)
+        return 2
+    try:
+        etat = lire_etat(chemin)
+        if etat.get("version") != 1:
+            raise EtatIllisible("version")
+        aujourdhui = date_ou_none(env.get("PMZILLA_LAB_TODAY")) or dt.date.today()
+        lignes = lignes_etat(resume_etat(etat, aujourdhui))
+    except (EtatIllisible, AttributeError, TypeError, ValueError):
+        print("État des composants illisible", file=sys.stderr)
+        return 2
+    for ligne in lignes:
+        print(ligne)
+    return 0
+
+
 # --- commandes ----------------------------------------------------------------------------------------------------------------
 
 def commande_inventory(racine: Path, verifier: bool) -> int:
@@ -1367,11 +1505,14 @@ def analyseur() -> argparse.ArgumentParser:
     chk.add_argument("--only", metavar="NOM", default=None, help="un seul composant (vérification à la main, état inchangé)")
     chk.add_argument("--timeout", metavar="SECONDES", default=None, help="délai de chaque requête (défaut 5)")
     chk.add_argument("--root", type=Path, default=None, help=argparse.SUPPRESS)
+    sous.add_parser("status", help="affiche l'état enregistré par check (hors réseau, rien n'est lancé ni écrit)")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = analyseur().parse_args(argv)
+    if args.commande == "status":
+        return commande_status()
     racine = (args.root or RACINE).resolve()
     if args.commande == "inventory":
         return commande_inventory(racine, args.verify)

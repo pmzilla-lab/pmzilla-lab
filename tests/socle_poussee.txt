@@ -1,0 +1,4 @@
+# Plancher avant poussee (change test-strategy-escapes, decision de l'auteur) : une suite par ligne ; les sorties sont calculees par tools/echappements.py socle.
+manual
+outils_figes
+select_suites

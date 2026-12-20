@@ -38,12 +38,21 @@ def avec_bornes(vue, colonnes, borne):
 
 
 class RetardLitBornes(unittest.TestCase):
-    def test_le_drapeau_de_complement_est_lu_dans_bornes(self):
-        # items 26 = 6 + 5 + 5 + deux tranches masquées de somme 10 : avec le complément, la borne haute est max(4, 5) = 5 et 10 = 2 x 5
+    def test_le_drapeau_de_complement_n_est_plus_lu_pour_les_tranches_du_retard(self):
+        """Réécrit (R-20261112-42 et R-20261122-32, revue 26.6) : sous D19 (a1n) la borne haute d'une tranche masquée est seuil - 1 ; le drapeau de complément de BORNES
+        n'est plus lu pour le retard. Données cohérentes : items 23 = 6 + 5 + 5 + deux tranches masquées de somme 7 ; le même résultat avec le drapeau vrai et faux."""
         tranches = [None, None, 6, 5, 5]
-        self.assertEqual(retard(26, tranches), [[0, "before_or_at_resolution"], [0, "within_7_days"], [0, "later"], [0, "no_history"]])
-        with avec_bornes(fv.VUE_RETARD, fv.SEAUX_RETARD, (0, False)):                  # sans complément : borne haute 4, 10 n'est pas 8
-            self.assertEqual(retard(26, tranches), [[0, "before_or_at_resolution"], [0, "within_7_days"]])
+        attendu = [[0, "before_or_at_resolution"], [0, "within_7_days"]]
+        self.assertEqual(retard(23, tranches), attendu)
+        with avec_bornes(fv.VUE_RETARD, fv.SEAUX_RETARD, (0, True)):
+            self.assertEqual(retard(23, tranches), attendu)
+        with avec_bornes(fv.VUE_RETARD, fv.SEAUX_RETARD, (0, False)):
+            self.assertEqual(retard(23, tranches), attendu)
+        # le contrôle échoue à la borne haute seuil - 1 : S = 8 = 2 x 4, tous les termes sont masqués, drapeau vrai ou faux
+        tout = [[0, c] for c in fv.SEAUX_RETARD]
+        self.assertEqual(retard(24, tranches), tout)
+        with avec_bornes(fv.VUE_RETARD, fv.SEAUX_RETARD, (0, True)):
+            self.assertEqual(retard(24, tranches), tout)
 
     def test_la_borne_basse_est_lue_dans_bornes(self):
         tranches = [None, None, 6, 6, 6]                                                  # S = 10 ; borne haute 4 sans complément
@@ -60,10 +69,15 @@ class IdentifiantsLitBornes(unittest.TestCase):
         liees = {"v_teams": (NOMS_EQUIPES, equipes)}
         return masquees(fv.masquer_vue("v_team_jira_ids", NOMS_IDS, ids, 5, liees=liees), ["tickets"])
 
-    def test_le_drapeau_de_complement_est_lu_dans_bornes(self):
-        self.assertEqual(self.sorties(), [[0, "tickets"], [1, "tickets"]])                 # la borne haute est 6 : 8 n'est pas 12
-        with avec_bornes("v_team_jira_ids", ("tickets",), (1, False)):                    # borne haute 4 : 8 = 2 x 4, le 6 est masqué à son tour
-            self.assertEqual(self.sorties(), [[0, "tickets"], [1, "tickets"], [2, "tickets"]])
+    def test_le_drapeau_de_complement_n_est_plus_lu_pour_les_identifiants(self):
+        """Réécrit (R-20261112-42 et R-20261122-32, revue 26.6) : sous D19 la borne haute d'un identifiant masqué est seuil - 1 (4) : S = 14 - 6 = 8 = 2 x 4, le contrôle
+        échoue et les trois identifiants sont masqués (A1e publie le compte : 14 - 3 = 11) ; le même résultat avec le drapeau vrai et faux."""
+        tout = [[0, "tickets"], [1, "tickets"], [2, "tickets"]]
+        self.assertEqual(self.sorties(), tout)
+        with avec_bornes("v_team_jira_ids", ("tickets",), (1, True)):
+            self.assertEqual(self.sorties(), tout)
+        with avec_bornes("v_team_jira_ids", ("tickets",), (1, False)):
+            self.assertEqual(self.sorties(), tout)
 
 
 class PhotoLitBornes(unittest.TestCase):

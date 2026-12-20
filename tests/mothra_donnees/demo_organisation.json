@@ -1,0 +1,38 @@
+{
+  "produit": "Démo Papillonnerie",
+  "value_streams": [
+    {
+      "nom": "Démo Valbrume",
+      "equipes": [
+        "Démo Grumolin",
+        "Démo Pistrelle",
+        "Démo Quobard"
+      ]
+    },
+    {
+      "nom": "Démo Ferlune",
+      "equipes": [
+        "Démo Brindoux",
+        "Démo Falsimar",
+        "Démo Nivelot"
+      ]
+    },
+    {
+      "nom": "Démo Ombrevive",
+      "equipes": [
+        "Démo Osmigrue",
+        "Démo Tarlipon",
+        "Démo Vélimbe"
+      ]
+    },
+    {
+      "nom": "Démo Zéphirel",
+      "equipes": [
+        "Démo Clafoutor",
+        "Démo Mirlibulle",
+        "Démo Zubrolette",
+        "Démo Trouvaille"
+      ]
+    }
+  ]
+}

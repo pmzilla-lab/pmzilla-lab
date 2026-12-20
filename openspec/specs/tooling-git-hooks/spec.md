@@ -1,7 +1,7 @@
 # tooling-git-hooks Specification
 
 ## Purpose
-Git hooks, installed from a tracked folder, that protect confidentiality at commit time (pre-commit for sensitive names, commit-msg for personal identifiers and sensitive names in the message, pre-push for sensitive names in the messages of the commits that leave), require a green test run of what is committed (pre-commit) and of what is pushed to `main` (pre-push), and optionally trigger the posture evaluation run after a commit (post-commit).
+Git hooks, installed from a tracked folder, that protect confidentiality at commit time (pre-commit for sensitive names, commit-msg for personal identifiers and sensitive names in the message, pre-push for sensitive names in the messages of the commits that leave), and optionally trigger the posture evaluation run after a commit (post-commit).
 
 ## Requirements
 
@@ -199,134 +199,6 @@ The system SHALL, when installed as the repository commit-msg hook, run the pers
 
 Source: tests/hooks/test_commit_msg.sh
 
-### Requirement: Pre-commit requires a green run of the index, complete on main
-The system SHALL make the pre-commit hook refuse a commit on `main` or on a detached head when the complete-run fingerprint is absent or differs from the fingerprint of the index, with the current message asking to run the runner first. The hook SHALL NOT accept a targeted fingerprint on `main` or on a detached head.
-
-#### Scenario: Main with only a targeted fingerprint
-- **WHEN** a commit is attempted on `main` and only the targeted fingerprint matches the index
-- **THEN** the commit is refused and the message asks for the complete run
-
-#### Scenario: Commit of all tracked changes
-- **WHEN** a commit stages tracked changes itself at commit time, so that the index it commits has no recorded fingerprint
-- **THEN** the commit is refused; it is accepted when the index was already green before
-
-#### Scenario: Detached head
-- **WHEN** a commit is attempted on a detached head with only the targeted fingerprint matching
-- **THEN** the commit is refused
-
-Source: tests/hooks/test_pre_commit_green.sh
-
-### Requirement: Pre-commit accepts a targeted or complete green run of the index on a work branch
-The system SHALL make the pre-commit hook, on any branch other than `main` or a detached head, accept the commit when either the complete-run fingerprint or the targeted-run fingerprint equals the fingerprint of the index, and SHALL make it otherwise refuse with a message asking to run the runner's targeted option after `git add`.
-
-#### Scenario: Branch with a matching targeted fingerprint
-- **WHEN** a commit is attempted on a work branch and the targeted fingerprint equals the index fingerprint
-- **THEN** the green-run check passes
-
-#### Scenario: Branch without fingerprint
-- **WHEN** a commit is attempted on a work branch and no fingerprint matches the index
-- **THEN** the commit is refused and the message names the targeted option
-
-#### Scenario: Index changed after the targeted run
-- **WHEN** a file is staged after the targeted green run
-- **THEN** the commit is refused
-
-Source: tests/hooks/test_pre_commit_green.sh
-
-### Requirement: The owner bypass skips only the pre-commit green-run check
-The documented owner bypass variable SHALL skip the green-run check of the pre-commit hook only, and the sensitive-names check SHALL apply in every case.
-
-#### Scenario: Owner bypass
-- **WHEN** the bypass variable is set
-- **THEN** the green-run check is skipped and the sensitive-names check still applies
-
-Source: tests/hooks/test_pre_commit_green.sh; the sensitive-names check under the bypass: tests/hooks/test_pre_commit.sh (which sets the bypass)
-
-### Requirement: Pre-push requires a green complete run of the pushed main
-The system SHALL provide a pre-push hook that, for each pushed reference updating the remote `main`, checks in this order: the complete-run fingerprint, then the command line of the proof function of change ci-local-runner (design D8, Q217, R-20261101-116) for the tree of the pushed commit, accepting the push on a matching fingerprint or on `conteneur`; when none holds, and the working tree is clean and the current head is the pushed commit, the hook SHALL run the complete runner itself, without the variable reserved to git commit, and accept only on a green run, and SHALL refuse otherwise. A proof call that fails or exits other than 0 with `conteneur` SHALL count as no proof, and the hook SHALL go on to the runner fallback. It SHALL NOT accept the `ciblee` proof, nor accept a push because the proof call failed.
-
-#### Scenario: Matching fingerprint
-- **WHEN** `main` is pushed and the complete-run fingerprint equals the pushed tree
-- **THEN** the push proceeds without running tests
-
-#### Scenario: Container proof of the pushed tree
-- **WHEN** the CI proof file and the Mac record hold the pushed tree
-- **THEN** the push of `main` passes without a test run
-
-#### Scenario: No fingerprint, clean tree at the pushed commit
-- **WHEN** `main` is pushed, the proof function returns neither `complete` nor `conteneur`, the tree is clean and the head is the pushed commit
-- **THEN** the hook runs the complete runner and the push proceeds only if it passes
-
-#### Scenario: Proof call fails, clean tree at the pushed commit
-- **WHEN** the proof helper cannot run, no fingerprint matches, the tree is clean and the head is the pushed commit
-- **THEN** the hook runs its fake runner and the push proceeds only if it passes
-
-#### Scenario: Proof call fails, other state
-- **WHEN** the proof helper cannot run, no fingerprint matches and the working tree is dirty
-- **THEN** the hook refuses with `pre-push : main exige une exécution complète réussie de l'arbre poussé`
-
-Source: tests/hooks/test_pre_push.sh
-
-### Requirement: The pre-push hook refuses a push of main it cannot check
-The system SHALL make the pre-push hook refuse a push of the remote `main` when neither the complete-run fingerprint nor the container proof (`complete` or `conteneur`) holds for the pushed tree and the working tree is not clean, the head is not the pushed commit or the pushed tree cannot be read (change tooling-specs-apres-b9, design D5). It SHALL NOT accept a light fingerprint, `ciblee` or a failed proof call, nor refuse a push whose container proof holds.
-
-#### Scenario: No fingerprint, other state
-- **WHEN** `main` is pushed, no complete-run fingerprint matches, the container proof does not hold, and the working tree is dirty or the head differs from the pushed commit
-- **THEN** the push is refused with `pre-push : main exige une exécution complète réussie de l'arbre poussé` and the runner does not run
-
-#### Scenario: Rules replaced and removal
-- **WHEN** the origin of this requirement is checked
-- **THEN** it replaces the wording that named the complete-run fingerprint only (finding 5 of the B9 review, R-20261106-49); the container part falls with the container route of the hook
-
-#### Scenario: Head other than the pushed commit
-- **WHEN** a commit that is not the current head is pushed to the remote `main` without a matching fingerprint or container proof
-- **THEN** the push is refused and the runner does not run
-
-#### Scenario: Pushed tree unreadable
-- **WHEN** the pushed commit's tree cannot be read
-- **THEN** the push is refused with the message and the runner does not run
-
-#### Scenario: Container proof with a tree that is not clean
-- **WHEN** `main` is pushed, no complete-run fingerprint matches, the proof function returns `conteneur` for the pushed tree and the working tree is dirty
-- **THEN** the push passes and no test runs
-
-Source: tests/hooks/test_pre_push.sh (dirty tree without fingerprint, push of another commit to `main`, unreadable tree; the container proof is absent from its throwaway data folder); the container proof with a tree that is not clean: untested (the acceptance case of the container block runs on a clean tree at the pushed commit).
-
-### Requirement: Pushes of other references pass the pre-push test-run check
-Pushes of references other than the remote `main`, and deletions of remote references, SHALL pass the test-run check of the pre-push hook (the check of commit-message names below applies to every pushed reference).
-
-#### Scenario: Work branch
-- **WHEN** a work branch whose outgoing commit messages hold no listed name is pushed
-- **THEN** the hook does not check the test run
-
-#### Scenario: Remote branch deletion
-- **WHEN** a push deletes a remote work branch
-- **THEN** the hook does not check anything
-
-Source: tests/hooks/test_pre_push.sh
-
-### Requirement: The pre-push test-run check tests only the pushed tree and never accepts a targeted fingerprint
-The pre-push hook SHALL NOT run tests on a tree other than the pushed one, and SHALL NOT accept a targeted fingerprint nor a light fingerprint: only the complete-run fingerprint of the pushed tree, or the container proof of that tree, or the hook's own green complete run on that tree, lets `main` leave (the light path is withdrawn, change finish-single-b7-b9, design D8). The hook SHALL NOT source `tools/light_finish.sh` nor read the main-validation record.
-
-#### Scenario: Targeted fingerprint only
-- **WHEN** `main` is pushed and only the targeted fingerprint equals the pushed tree, and the runner fails
-- **THEN** the push is refused
-
-#### Scenario: Light fingerprint only
-- **WHEN** `main` is pushed, a light fingerprint equal to the pushed tree exists, no complete-run fingerprint matches, and the working tree is not clean
-- **THEN** the push is refused with `pre-push : main exige une exécution complète réussie de l'arbre poussé`
-
-Source: tests/hooks/test_pre_push.sh
-
-### Requirement: The pre-push runner is replaceable and the owner bypass skips the test-run check
-The runner command of the pre-push hook SHALL be replaceable through an environment variable for the hook's tests. The owner bypass variable of the green-run check SHALL skip the test-run check of the pre-push hook.
-
-#### Scenario: Another commit pushed to main
-- **WHEN** a commit that is not the current head is pushed to the remote `main` without a matching fingerprint
-- **THEN** the push is refused without running the runner; with the owner bypass variable it proceeds
-
-Source: tests/hooks/test_pre_push.sh
-
 ### Requirement: Commit messages never carry a listed name
 The system SHALL make the commit-msg hook refuse a commit whose message, up to git's scissors line and comment lines included, holds a name of the two lists the pre-commit hook reads (the sensitive-names list and the distinctive names of the team-names extract), with the same matching rules, reporting the line number of the message and never the name nor the message text.
 
@@ -441,22 +313,14 @@ The system SHALL make the pre-commit hook refuse any commit whose repository top
 - **THEN** the run-tree refusal does not apply
 
 ### Requirement: The pre-commit hook refuses a commit during another process's finish
-The system SHALL make the `pre-commit` hook, as its first check, refuse the commit with `pre-commit : fin de branche en cours (<branche>), commit refusé` when the finish lock of multi-session-piloting design D5 is held by a live process, the committer's lock token is unset or differs from it, and the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`) covers the commit: the committing worktree is in the lock's list, the commit writes `main`, or the lock holds no readable list. A matching token, a stale lock (D6), or a commit in a worktree that the lock does not list and that does not write `main` SHALL let the other checks run as before. It SHALL NOT be lifted by the owner bypass variable, keep a freeze rule of its own beside `freeze_scope()`, and SHALL NOT create, remove or change the lock.
+The system SHALL make the `pre-commit` hook, as its first check, refuse the commit with `pre-commit : fin de branche en cours (<branche>), commit refusé` when the finish lock of multi-session-piloting design D5 is held by a live process and the committer's lock token is unset or differs from it. A matching token or a stale lock (D6) SHALL let the other checks run as before. It SHALL NOT be lifted by the owner bypass variable, and SHALL NOT create, remove or change the lock.
 
 #### Scenario: Agent commit during a finish
-- **WHEN** a lock of a live process lists the committing worktree and a commit is made without a token in a temporary repository
+- **WHEN** a lock of a live process is held and a commit is made without a token in a temporary repository
 - **THEN** the commit is refused with that phrase and the branch tip is unchanged
 
-#### Scenario: Commit in a worktree outside the train
-- **WHEN** a lock of a live process lists other worktrees and a commit is made without a token on a work branch of a worktree that the lock does not list
-- **THEN** the hook goes on to its other checks
-
 #### Scenario: Commit on main during a finish
-- **WHEN** a lock of a live process is held and a commit on `main` is made without a token from a worktree that the lock does not list
-- **THEN** the commit is refused with that phrase
-
-#### Scenario: Lock without a readable list
-- **WHEN** a lock of a live process holds no readable list and a commit is made without a token
+- **WHEN** a lock of a live process is held and a commit on `main` is made without a token
 - **THEN** the commit is refused with that phrase
 
 #### Scenario: Owner bypass set
@@ -662,21 +526,6 @@ The system SHALL make the `reference-transaction` hook refuse, in the `prepared`
 #### Scenario: Tidying of references
 - **WHEN** the session marker is set and `git pack-refs --all` or `git gc` would remove the loose file of `main`
 - **THEN** the removal is refused, `pack-refs` exits in error, `gc -q` exits 0 and `main` keeps its value as a loose file
-
-### Requirement: The finish's own restoring steps carry the lock token
-The system SHALL make every Git command the finishing scripts run under the lock carry the lock token, including the merge of `main`, the move of `main` by the finishing script, `git merge --abort`, the switch back after a refusal or an interruption, and any reset on a failure path, so the hooks of this capability never refuse the finish itself (finish-under-lock design D17).
-
-#### Scenario: Abort after a refused merge
-- **WHEN** the worktree finish's merge of `main` fails in a temporary repository with both hooks installed
-- **THEN** `git merge --abort` succeeds and the script exits 46
-
-#### Scenario: Interrupted finish restores its state
-- **WHEN** the worktree finish is interrupted after it started a merge, with both hooks installed
-- **THEN** the merge is aborted and the interruption line of design D11 is printed
-
-#### Scenario: Main moved by the finish
-- **WHEN** the finishing script moves `main` to the merged tip with both hooks installed
-- **THEN** `main` moves and the success line of design D12 is printed
 
 ### Requirement: The install script installs six hooks
 The system SHALL make `tools/install_hooks.sh` install `pre-merge-commit` and `reference-transaction` as relative links like the four existing hooks, and `--verify` SHALL report all six.

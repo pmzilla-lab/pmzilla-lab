@@ -2,7 +2,7 @@
 # Jumeau de tools/lab_paths.py : mêmes noms, même ordre, même échec. Se SOURCE, sous bash comme sous zsh :
 #
 #     . "$(dirname "$0")/lab_paths.sh"      (ou le chemin du fichier)
-#     lab_paths_init || exit $?             pose LAB_CODE_ROOT, LAB_CONTENT_ROOT, LAB_FOLDER, LAB_RUN_TREE, LAB_DATA_FOLDER, LAB_BACKUPS_FOLDER, LAB_CONTEXT_FOLDER, LAB_WORKTREES_FOLDER
+#     lab_paths_init || exit $?             pose LAB_CODE_ROOT, LAB_CONTENT_ROOT, LAB_FOLDER, LAB_RUN_TREE, LAB_DATA_FOLDER, LAB_BACKUPS_FOLDER, LAB_CONTEXT_FOLDER, LAB_WORKTREES_FOLDER, LAB_PINNED_TREE (copie épinglée)
 #     lab_paths_worktrees_folder <racine de contenu>   dossier des worktrees d'une racine donnée, sans Git (lab-folder-layout, D1)
 #     liste=$(lab_paths_local_file sensitive_names)    chemin d'un fichier local du registre (jamais ouvert ici)
 #
@@ -85,7 +85,9 @@ lab_paths_init() {
   # Dossier de contexte (organisation-context, D16) : PMZILLA_LAB_CONTEXT quand elle est non vide, sinon « contexte » sous le dossier du lab.
   if [ -n "${PMZILLA_LAB_CONTEXT:-}" ]; then LAB_CONTEXT_FOLDER=$(_lp_tilde "$PMZILLA_LAB_CONTEXT"); else LAB_CONTEXT_FOLDER="$LAB_FOLDER/contexte"; fi
   LAB_WORKTREES_FOLDER=$(lab_paths_worktrees_folder "$LAB_CONTENT_ROOT")
-  export LAB_CODE_ROOT LAB_CONTENT_ROOT LAB_FOLDER LAB_RUN_TREE LAB_DATA_FOLDER LAB_BACKUPS_FOLDER LAB_CONTEXT_FOLDER LAB_WORKTREES_FOLDER
+  # Copie épinglée (test-strategy-pinned-copy, D1) : PMZILLA_LAB_PINNED quand elle est non vide, sinon « copie-epinglee » sous le dossier du lab ; jamais imprimée ni créée ici.
+  if [ -n "${PMZILLA_LAB_PINNED:-}" ]; then LAB_PINNED_TREE=$(_lp_tilde "$PMZILLA_LAB_PINNED"); else LAB_PINNED_TREE="$LAB_FOLDER/copie-epinglee"; fi
+  export LAB_CODE_ROOT LAB_CONTENT_ROOT LAB_FOLDER LAB_RUN_TREE LAB_DATA_FOLDER LAB_BACKUPS_FOLDER LAB_CONTEXT_FOLDER LAB_WORKTREES_FOLDER LAB_PINNED_TREE
 }
 
 # Chemin absolu d'un fichier local du registre (mêmes noms que LOCAL_FILES du module Python) ; code 2 pour un nom inconnu.

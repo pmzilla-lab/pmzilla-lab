@@ -14,9 +14,9 @@ import { controlerProvenance } from "./logos.ts";
 
 const FRONT = new URL("..", import.meta.url).pathname;
 const DOSSIER = `${FRONT}public/logos/`;
-const LOGO = "/logos/mothra-logo-clair.svg";
-const ICONE = "/logos/mothra-icone-clair.svg";
-const FAVICON = "/logos/mothra-favicon.svg";
+const LOGO = "/logos/pmzilla-logo-clair-transparent.svg";
+const ICONE = "/logos/pmzilla-icone.svg";
+const FAVICON = "/logos/pmzilla-favicon.svg";
 
 test("a SVG without the C2PA provenance block fails and the failure names the file", () => {
   const bloc = '<svg xmlns="http://www.w3.org/2000/svg"><metadata><c2pa:manifest xmlns:c2pa="http://c2pa.org/manifest">AAAA</c2pa:manifest></metadata></svg>';
@@ -33,8 +33,10 @@ const SKIP_SANS_LOGOS = existsSync(DOSSIER) ? false : "public/logos/ absent (exc
 
 test("each SVG of public/logos keeps its C2PA provenance block, and the three chosen logos are there", { skip: SKIP_SANS_LOGOS }, () => {
   const noms = readdirSync(DOSSIER).filter((n) => n.endsWith(".svg")).sort();
-  assert.deepEqual(noms, ["mothra-favicon.svg", "mothra-icone-clair.svg", "mothra-logo-clair.svg"]);
-  assert.deepEqual(controlerProvenance(noms.map((nom) => ({ nom: `public/logos/${nom}`, contenu: readFileSync(`${DOSSIER}${nom}`, "utf8") }))), []);
+  assert.deepEqual(noms, ["pmzilla-favicon.svg", "pmzilla-icone.svg", "pmzilla-logo-clair-transparent.svg"]);
+  // The favicon and the icon are generated from the silhouette and carry no C2PA block (I13): exempt by exact name, here and nowhere else.
+  const GENERES = ["pmzilla-favicon.svg", "pmzilla-icone.svg"];
+  assert.deepEqual(controlerProvenance(noms.filter((n) => !GENERES.includes(n)).map((nom) => ({ nom: `public/logos/${nom}`, contenu: readFileSync(`${DOSSIER}${nom}`, "utf8") }))), []);
 });
 
 function page(langue: Langue): string {
@@ -49,14 +51,14 @@ test("the side column shows the light logo with its accessible name from the cat
     const html = page(langue);
     const colonne = /<aside[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
     const alt = (cle: string) => catalogues[langue][cle].replace("'", "&#x27;");
-    assert.match(colonne, new RegExp(`<img[^>]*src="${LOGO}"[^>]*alt="${alt("logo.mothra.alt")}"|<img[^>]*alt="${alt("logo.mothra.alt")}"[^>]*src="${LOGO}"`), langue);
+    assert.match(colonne, new RegExp(`<img[^>]*src="${LOGO}"[^>]*alt="${alt("logo.pmzilla.alt")}"|<img[^>]*alt="${alt("logo.pmzilla.alt")}"[^>]*src="${LOGO}"`), langue);
     // The link of the mark holds the logo alone: its accessible name is the alternative text of the image.
-    assert.match(colonne, new RegExp(`<a href="#/"[^>]*><img[^>]*alt="${alt("logo.mothra.alt")}"[^>]*/?></a>`), langue);
-    assert.doesNotMatch(html, /mothra-(logo|icone)-sombre|favicon/);
+    assert.match(colonne, new RegExp(`<a href="#/"[^>]*><img[^>]*alt="${alt("logo.pmzilla.alt")}"[^>]*/?></a>`), langue);
+    assert.doesNotMatch(html, /(?:mothra|pmzilla)-(?:logo|icone)-sombre|favicon/);
     // No screen shows the icon any more: the rendering does not name its file.
     assert.doesNotMatch(html, new RegExp(ICONE.replace(/[.]/g, "\\.")), langue);
   }
-  assert.notEqual(catalogues.en["logo.mothra.alt"], catalogues.fr["logo.mothra.alt"]);
+  assert.notEqual(catalogues.en["logo.pmzilla.alt"], catalogues.fr["logo.pmzilla.alt"]);
   assert.equal("logo.icone.alt" in catalogues.en, false);
 });
 

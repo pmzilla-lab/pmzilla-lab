@@ -14,7 +14,7 @@ import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { VUES_DE_LA_FICHE, creerCalculCorps } from "../src/fiches/corps.ts";
 import { empreinte } from "../src/fiches/depot.ts";
 import { lireVueMasquee } from "../src/service.ts";
-import { SENTINELLE, contrat } from "./aide.ts";
+import { SENTINELLE, contrat, refusSynthetique } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 const DATE = "2026-10-05";
@@ -79,7 +79,7 @@ const SEUILS: Array<[string, number]> = [
 
 async function empreintePubliee(a: Acces): Promise<string> {
   const depot = new DepotMemoire();
-  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1" });
+  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   const calcul = creerCalculCorps({
     acces: a,
     contrat,
@@ -87,6 +87,7 @@ async function empreintePubliee(a: Acces): Promise<string> {
     depot,
     identifiantEquipe,
     mode: { jeu: "synthetic", comptesAutorises: false },
+    refus: refusSynthetique(),
   });
   const id = await depot.creer({ chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
   const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE });
@@ -103,7 +104,7 @@ test("the published fingerprint is the one of the masked views, not of the raw r
 
   const nomsDesVues = Object.entries(VUES_DE_LA_FICHE) as Array<[string, string]>;
   const masquees = Object.fromEntries(
-    await Promise.all(nomsDesVues.map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, SEUIL)])),
+    await Promise.all(nomsDesVues.map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, SEUIL, refusSynthetique())])),
   );
   const brutes = Object.fromEntries(nomsDesVues.map(([cle, nom]) => [cle, a.lignes.get(nom) ?? []]));
 

@@ -74,7 +74,7 @@ test("point 12: the common form rules hold no value written in place of a token,
   for (const selecteur of ['.page input[type="text"]', ".page fieldset", ".page legend", '.page input[type="radio"]', ".fiche-champ-langue"]) {
     const { declarations } = regleDe(selecteur);
     assert.deepEqual(enDur(declarations), [], selecteur);
-    for (const jeton of declarations.matchAll(/var\((--[a-z0-9-]+)\)/g)) assert.match(jeton[1], /^--(?:border-width|color-border|color-surface|color-text|radius|space-\d|font-family|font-size-base|font-size-small)$/, selecteur);
+    for (const jeton of declarations.matchAll(/var\((--[a-z0-9-]+)\)/g)) assert.match(jeton[1], /^--(?:border-width|color-border|color-surface|color-text|radius|space-\d|font-family|font-size-base|font-size-small|font-weight-bold)$/, selecteur);
   }
 });
 
@@ -244,6 +244,9 @@ const EN_SEUILS: Record<string, string> = {
   attachment_threshold_points: "10",
   sample_median_min_items: "10",
   sample_p85_min_items: "20",
+  // R-20261116-09: the closed list of the thresholds gains the two of conviction 2 (#695, task 4.1; design D10); shown as numbers.
+  c2_governance_days_max: "30",
+  c2_governance_share_max: "40",
 };
 
 function valeurAffichee(html: string, code: string, langue: Langue): string | undefined {

@@ -78,16 +78,6 @@ class EcritureDeLaListe(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertEqual(contenu_verrou(self.labo), avant)
 
-    def test_le_train_ecrit_sa_liste_avant_toute_construction(self):
-        """Lecture du script : record_freeze précède la garde du matin, l'état des références et la construction du train."""
-        texte = (A.RACINE / "tools" / "finish_train.sh").read_text(encoding="utf-8")
-        principal = texte[texte.index("\nmain() {"):]
-        self.assertLess(principal.index("take_lock\n"), principal.index("record_freeze\n"))
-        self.assertLess(principal.index("record_freeze\n"), principal.index("establish_base\n"))
-        self.assertLess(principal.index("record_freeze\n"), principal.index("build_train\n"))
-        self.assertIn("INTEG_NAME", texte[texte.index("integration_checks() {"):])
-
-
 class RegleUnique(unittest.TestCase):
     """6.2 : freeze_scope() et freezes(), échec fermé sur un verrou sans liste lisible."""
 

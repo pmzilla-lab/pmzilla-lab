@@ -1,7 +1,6 @@
 // Filter bar and panels of the second screen (mothra-slices task 42.3, design D35), on the synthetic dataset of the throwaway database:
 // the filters kept in the address with one team, an address without a team or with several, the whole product and a multi-team scope
-// answered 422 SCOPE_INVALID by the panel routes, and one panel per hypothesis (task 37.2). The page "preparation of a cycle" is NOT covered
-// here: it is out of slice 1 (R-20261102-64 (1)); its spec (tests/e2e/cycle-preparation.spec.ts) is resumed after 2026-11-26.
+// answered 422 SCOPE_INVALID by the panel routes, and one panel per hypothesis (task 37.2).
 // Teams and quarters are read from the dashboard's own answer (opaque identifiers, closed quarters aligned on the loading instant), never
 // written here. The bar has no product option (R-20261031-61, Q110 a): the whole product is reached through the routes, not through the bar.
 // Run: the same pass as the other specs (bash tools/dbtest.sh --e2e, or the e2e phase of the local CI); nothing in this file starts a server.
@@ -23,8 +22,12 @@ const PANNEAUX = [
 async function equipesEtTrimestres(request: APIRequestContext): Promise<{ equipes: string[]; trimestres: string[] }> {
   const reponse = await request.get(`${BASE}/api/dashboards/lead_cycle`);
   expect(reponse.status()).toBe(200);
-  const corps = (await reponse.json()) as { product: Array<{ quarter: string }>; teams: Array<{ teamId: string; points: Array<{ quarter: string }> }> };
-  const equipes = corps.teams.map((e) => e.teamId).sort((a, b) => a.localeCompare(b));
+  const corps = (await reponse.json()) as { product: Array<{ quarter: string }>; teams: Array<{ teamId: string; team?: string; points: Array<{ quarter: string }> }> };
+  // The order of the product's selectors (libelleEquipe.ts, ordreEquipes): the alphabetical order of the displayed names when the answer holds a name, else of the identifiers;
+  // ties broken by identifier. Written here again, never read from the page, so that a broken order of the bar turns the tests red.
+  const avecNoms = corps.teams.some((e) => e.team !== undefined && e.team !== "");
+  const cle = (e: { teamId: string; team?: string }): string => (avecNoms ? (e.team ?? e.teamId) : e.teamId);
+  const equipes = [...corps.teams].sort((a, b) => cle(a).localeCompare(cle(b)) || a.teamId.localeCompare(b.teamId)).map((e) => e.teamId);
   expect(equipes.length).toBeGreaterThan(0);
   const etiquettes = [...corps.product, ...corps.teams.flatMap((e) => e.points)].map((p) => p.quarter).filter((q) => TRIMESTRE.test(q));
   const trimestres = [...new Set(etiquettes)].sort();
@@ -69,7 +72,7 @@ test.describe("filter bar kept in the address", () => {
     await ouvrir(page, "#/tableau");
     await expect(page.locator('select[name="team"]')).toHaveValue(equipes[0]);
     const valeurs = await page.locator('select[name="team"] option').evaluateAll((options) => options.map((o) => (o as HTMLOptionElement).value));
-    // The bar lists the teams by identifier, alphabetical order, each once, and no empty (product) value.
+    // The bar lists the teams in the product's order (displayed name when shown, else identifier), each once, and no empty (product) value.
     expect(valeurs).toEqual(equipes);
     expect(valeurs).not.toContain("");
   });

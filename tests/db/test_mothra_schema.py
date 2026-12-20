@@ -24,6 +24,11 @@ except ImportError:             # pragma: no cover : psycopg est toujours fourni
 
 ROLE = "pmzilla_mothra"
 TABLES = {"users", "sheets", "published_versions", "threshold_history"}
+TABLES_EN_BASE = TABLES | {"user_roles"}         # le texte de la migration 0024 en crée quatre ; la base migrée en compte une de plus (#714, 3.1, L2)
+# Liste fermée étendue par le besoin mothra-bigroom-release-calendar (BR22 ; élément ajouté par une décision, R-20261116-09) : quatre tables du calendrier de release.
+TABLES_EN_BASE = TABLES_EN_BASE | {"big_room_releases", "big_room_release_dates", "big_room_iteration_dates", "organisation_settings"}
+# Liste fermée étendue par le besoin mothra-bigroom-release-calendar, 1b (migration 0052 ; élément ajouté par une décision, R-20261116-09) : trois tables d'état courant de l'organisation et trois tables d'une release.
+TABLES_EN_BASE = TABLES_EN_BASE | {"products", "value_streams", "team_attachments", "big_room_release_names", "big_room_release_value_streams", "big_room_release_teams"}
 TABLES_FIGEES = ("published_versions", "threshold_history")
 COLONNES_INTERDITES = re.compile(r"(?i)(^|_)(name|names|e_?mail|mail|password|passwd|secret|key|title|description|attendees|attendee|"
                                  r"assignee|reporter|person)($|_)")
@@ -166,11 +171,13 @@ class BaseJetable(unittest.TestCase):
         """Une ligne par table, posée sous le propriétaire (le jeu d'essai n'est pas écrit par le rôle testé)."""
         c = self.conn()
         c.execute("SET ROLE pmzilla_owner")
-        c.execute("INSERT INTO mothra.users (id, role) VALUES ('u1', 'author'), ('u2', 'reviewer')")
+        c.execute("INSERT INTO mothra.users (id) VALUES ('u1'), ('u2')")
+        c.execute("INSERT INTO mothra.user_roles (user_id, role) VALUES ('u1', 'author'), ('u2', 'reviewer')")
         c.execute("INSERT INTO mothra.sheets (kind, created_by) VALUES ('h5', 'u1')")
         c.execute("INSERT INTO mothra.published_versions (sheet_id, version, content, fingerprint, published_by) "
                   "VALUES (1, 1, '{}', %s, 'u1')", (EMPREINTE,))
-        c.execute("INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by) VALUES ('t1', 1.5, '2026-10-28', 'u1')")
+        c.execute("INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by, set_by_role) "
+                  "VALUES ('t1', 1.5, '2026-10-28', 'u1', 'author')")
         c.commit()
 
 
@@ -178,12 +185,13 @@ class DroitsDuStockage(BaseJetable):
     def test_matrice_des_droits_du_role_de_stockage(self):
         self.prepare()
         c = self.conn()
-        for table in TABLES:
+        for table in TABLES_EN_BASE:
             self.execute(c, ROLE, f"SELECT count(*) FROM mothra.{table}")           # select accepté sur chaque table, users comprise (S3)
         # insertion seule sur les tables figées
         self.execute(c, ROLE, "INSERT INTO mothra.published_versions (sheet_id, version, content, fingerprint, published_by) "
                               "VALUES (1, 2, '{}', %s, 'u1')", (EMPREINTE,))
-        self.execute(c, ROLE, "INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by) VALUES ('t1', 2, '2026-10-29', 'u1')")
+        self.execute(c, ROLE, "INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by, set_by_role) "
+                              "VALUES ('t1', 2, '2026-10-29', 'u1', 'author')")
         for table, colonne in (("published_versions", "published_by"), ("threshold_history", "set_by")):
             self.refuse(c, ROLE, f"UPDATE mothra.{table} SET {colonne} = {colonne}")       # colonne ordinaire : pas une colonne d'identité
             self.refuse(c, ROLE, f"DELETE FROM mothra.{table}")
@@ -210,7 +218,7 @@ class DroitsDuStockage(BaseJetable):
         self.prepare()
         c = self.conn()
         for role in AUTRES_ROLES_REFUSES:
-            for table in TABLES:
+            for table in TABLES_EN_BASE:
                 self.refuse(c, role, f"SELECT 1 FROM mothra.{table}")
                 self.refuse(c, role, f"INSERT INTO mothra.{table} DEFAULT VALUES")
 
@@ -242,8 +250,13 @@ class DroitsDuStockage(BaseJetable):
                     "INSERT INTO mothra.sheets (kind, created_by, effect_text) VALUES ('h5', 'u1', %s)"):
             with self.assertRaises(errors.CheckViolation):
                 self.execute(c, ROLE, sql, ("x" * 501 if "lang" in sql else "x",))
-        with self.assertRaises(errors.CheckViolation):
-            self.execute(c, ROLE, "INSERT INTO mothra.users (id, role) VALUES ('u3', 'admin')")
+        # R-20261116-23, Q2 : le refus de 'admin' sur users.role (la colonne n'existe plus) devient deux refus sur user_roles, dans ce même test
+        self.execute(c, ROLE, "INSERT INTO mothra.users (id) VALUES ('u3'), ('u4')")
+        with self.assertRaises(errors.CheckViolation):                  # un code de rôle inconnu
+            self.execute(c, ROLE, "INSERT INTO mothra.user_roles (user_id, role) VALUES ('u3', 'root')")
+        self.execute(c, ROLE, "INSERT INTO mothra.user_roles (user_id, role) VALUES ('u3', 'admin')")
+        with self.assertRaises(errors.UniqueViolation):                 # un second administrateur
+            self.execute(c, ROLE, "INSERT INTO mothra.user_roles (user_id, role) VALUES ('u4', 'admin')")
 
 
 if __name__ == "__main__":

@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { preparer } from "../src/demarrage.ts";
+import { demarrer, preparer } from "../src/demarrage.ts";
 import type { OptionsDemarrage } from "../src/demarrage.ts";
+import { BaseIndisponible } from "../src/db/acces.ts";
 import { RefusDemarrage } from "../src/refus.ts";
 import { AccesFictif, CHEMIN_CONTRAT, SECRET_SENTINELLE, envMinimal } from "./aide.ts";
+import { DepotMemoire } from "./depot-memoire.ts";
 
 function essai(env: Record<string, string | undefined>, options: Partial<OptionsDemarrage> = {}): { refus: RefusDemarrage | null; acces: number } {
   let acces = 0;
@@ -200,6 +202,113 @@ test("a database host that is not local exits 4 with NOT_LOOPBACK, never echoing
     assert.ok(!String(refus?.message).includes(hote));
     assert.equal(acces, 0);
   }
+});
+
+// Task 5.4 (design L5): the administrator setting is checked at start, after DATASET_MISMATCH, under the storage role (the double stands for
+// it). The setting is not wired to the guard in slice 0 (D-W2-2): these tests concern the start only.
+async function essaiAdmin(
+  env: Record<string, string | undefined>,
+  depot: unknown,
+  marqueur = true,
+): Promise<{ refus: RefusDemarrage | null; fermetures: number; ecoute: boolean | null }> {
+  let fermetures = 0;
+  let ecoute: boolean | null = null;
+  try {
+    const serveur = await demarrer(env, {
+      cheminContrat: CHEMIN_CONTRAT,
+      creerAcces: () => new AccesFictif(),
+      // Object.assign keeps the methods of the double's prototype (a spread would drop them).
+      creerStockage: () => Object.assign(depot as object, { roleCourant: async () => "x", fermer: async () => void (fermetures += 1) }),
+      lireMarqueur: async () => marqueur,
+      journal: false,
+      avertir: () => {},
+    });
+    ecoute = serveur.app.server.listening;
+    await serveur.app.close();
+  } catch (erreur) {
+    assert.ok(erreur instanceof RefusDemarrage, "a start refusal was expected");
+    return { refus: erreur, fermetures, ecoute };
+  }
+  return { refus: null, fermetures, ecoute };
+}
+
+function depotAvecAdmin(): DepotMemoire {
+  const depot = new DepotMemoire();
+  depot.utilisateurs.add("admin-a");
+  depot.roles.set("admin-a", ["admin"]);
+  depot.utilisateurs.add("lead-a");
+  depot.roles.set("lead-a", ["agile_lead", "author"]);
+  return depot;
+}
+
+test("without MOTHRA_ADMIN_USER the start asks nothing of the stored roles and succeeds", async () => {
+  const depot = depotAvecAdmin();
+  let questions = 0;
+  depot.estAdministrateur = async () => (questions += 1, true);
+  const { refus, ecoute } = await essaiAdmin(envMinimal(), depot);
+  assert.equal(refus, null);
+  assert.equal(ecoute, false);
+  assert.equal(questions, 0);
+});
+
+test("MOTHRA_ADMIN_USER naming the user that holds admin starts", async () => {
+  assert.equal((await essaiAdmin(envMinimal({ MOTHRA_ADMIN_USER: "admin-a" }), depotAvecAdmin())).refus, null);
+});
+
+test("MOTHRA_ADMIN_USER naming a user without admin, or no user, exits 4 with ADMIN_UNKNOWN, naming neither the identifier nor the database", async () => {
+  for (const nom of ["lead-a", "agile-lead-1", "ghost-user-7"]) {
+    const { refus, fermetures } = await essaiAdmin(envMinimal({ MOTHRA_ADMIN_USER: nom }), depotAvecAdmin());
+    assert.equal(refus?.code, "ADMIN_UNKNOWN", nom);
+    assert.equal(refus?.sortie, 4, nom);
+    assert.equal(refus?.phrase, "mothra: refused (ADMIN_UNKNOWN)", nom);
+    assert.ok(!String(refus?.message).includes(nom) && !String(refus?.message).includes("mothra_test"), nom);
+    assert.equal(fermetures, 1, "the storage pool is closed on the refusal");
+  }
+});
+
+test("ADMIN_UNKNOWN comes after DATASET_MISMATCH: the dataset refusal wins and the roles are not asked", async () => {
+  const depot = depotAvecAdmin();
+  let questions = 0;
+  depot.estAdministrateur = async () => (questions += 1, false);
+  const { refus } = await essaiAdmin(envMinimal({ MOTHRA_ADMIN_USER: "ghost-user-7" }), depot, false);
+  assert.equal(refus?.code, "DATASET_MISMATCH");
+  assert.equal(questions, 0);
+});
+
+test("a storage access that cannot say who is the administrator refuses the setting, it never grants it", async () => {
+  const { refus } = await essaiAdmin(envMinimal({ MOTHRA_ADMIN_USER: "admin-a" }), {});
+  assert.equal(refus?.code, "ADMIN_UNKNOWN");
+  assert.equal(refus?.sortie, 4);
+});
+
+test("a storage access that fails while asked refuses the start, it never grants it", async () => {
+  const depot = depotAvecAdmin();
+  depot.estAdministrateur = async () => {
+    throw new BaseIndisponible();
+  };
+  let fermetures = 0;
+  await assert.rejects(
+    demarrer(envMinimal({ MOTHRA_ADMIN_USER: "admin-a" }), {
+      cheminContrat: CHEMIN_CONTRAT,
+      creerAcces: () => new AccesFictif(),
+      creerStockage: () => Object.assign(depot as object, { roleCourant: async () => "x", fermer: async () => void (fermetures += 1) }),
+      lireMarqueur: async () => true,
+      journal: false,
+      avertir: () => {},
+    }),
+    (erreur: unknown) => erreur instanceof BaseIndisponible,
+  );
+  assert.equal(fermetures, 1, "the storage pool is closed on the failure");
+});
+
+test("a malformed MOTHRA_ADMIN_USER is a configuration refusal (5) that asks nothing of the storage", async () => {
+  const depot = depotAvecAdmin();
+  let questions = 0;
+  depot.estAdministrateur = async () => (questions += 1, true);
+  const { refus } = await essaiAdmin(envMinimal({ MOTHRA_ADMIN_USER: "Admin A" }), depot);
+  assert.equal(refus?.code, "SETTING_INVALID");
+  assert.equal(refus?.sortie, 5);
+  assert.equal(questions, 0);
 });
 
 test("a refusal phrase holds the code and the variable's name, never the secret", () => {

@@ -40,11 +40,14 @@ const NOUVELLES: ReadonlyArray<[string, string, "text" | "interface"]> = [
   ["state-insufficient-border", "bg", "interface"],
 ];
 const TOTAL_ATTENDU = 33 + NOUVELLES.length;
+// Task 4.2 (design I1): the 11 pairs the PMZilla Lab identity adds (its own test, identite-jetons.test.ts, checks each); the former pair "text on accent-bg"
+// is replaced by "on-accent on accent-bg", so it adds none.
+const PAIRES_DE_L_IDENTITE = 11;
 
 test("the source declares exactly the 33 earlier pairs and the 22 pairs of the redesign and of lot 3b, each with its kind", () => {
   assert.equal(NOUVELLES.length, 22);
   assert.equal(TOTAL_ATTENDU, 55);
-  assert.equal(REEL.pairs.length, TOTAL_ATTENDU);
+  assert.equal(REEL.pairs.length, TOTAL_ATTENDU + PAIRES_DE_L_IDENTITE);
   for (const [fg, bg, kind] of NOUVELLES) {
     const trouvees = REEL.pairs.filter((p) => p.foreground === fg && p.background === bg);
     assert.deepEqual(trouvees.map((p) => p.kind), [kind], `${fg} sur ${bg}`);
@@ -190,6 +193,8 @@ test("main.ts imports the font style sheets of the local Fontsource packages, no
     "@fontsource/ibm-plex-sans/latin-700.css",
     "@fontsource/ibm-plex-serif/latin-500.css",
     "@fontsource/ibm-plex-serif/latin-600.css",
+    "@fontsource/outfit/latin-700.css",
+    "@fontsource/outfit/latin-800.css",
   ]);
   assert.ok(!/https?:|\/\/fonts\./.test(main));
 });

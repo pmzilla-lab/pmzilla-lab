@@ -80,6 +80,7 @@ class Base(unittest.TestCase):
         (self.racine / "tools").mkdir()
         shutil.copy(RACINE_DEPOT / "tools" / "preuve_arbre.py", self.racine / "tools" / "preuve_arbre.py")
         shutil.copy(RACINE_DEPOT / "tools" / "lab_paths.py", self.racine / "tools" / "lab_paths.py")
+        shutil.copy(RACINE_DEPOT / "tools" / "famille_outillage.py", self.racine / "tools" / "famille_outillage.py")   # train-proof-time-tooling-family (I1) : preuve_arbre.py importe ce module
         (self.racine / "tools" / "ci_local.sh").write_text(FAUX_CI)
         (self.racine / "tools" / "morning_state.sh").write_text(FAUX_MATIN)
         self.donnees = self.home / ".pmzilla-lab"
@@ -107,7 +108,7 @@ class Base(unittest.TestCase):
 
     def lancer(self, *arguments, session="1", **variables):
         retirees = ("PMZILLA_ENTREES_JUGE_CHANGEES", "PMZILLA_NO_EVALS", "RUN_ALL_ROOT", "FINISH_LOCK_TOKEN", "DBTEST_PORT", "CLAUDECODE",
-                    "PMZILLA_FINISH_LOCK_MAX_AGE", "PMZILLA_LAB_DATA", "CI_LOCAL_DOCKER", "CI_LOCAL_PREUVES_INDEX", "RUN_ALL_RED_DIR", "SANDBOX_RUNTIME")
+                    "PMZILLA_FINISH_LOCK_MAX_AGE", "PMZILLA_LAB_DATA", "CI_LOCAL_DOCKER", "CI_LOCAL_PREUVES_INDEX", "RUN_ALL_RED_DIR", "SANDBOX_RUNTIME", "RUN_ALL_SUITE_TIMEOUT")
         env = {k: v for k, v in os.environ.items() if k not in retirees}
         env.update({"RUN_ALL_DEPS": "", "PMZILLA_LAB_DATA": str(self.donnees), "RUN_ALL_DURATIONS": str(self.durees), "TMPDIR": str(self.tmp_session)})
         if session is not None:
@@ -274,7 +275,7 @@ class StagedAvecEnveloppe(Base):
         self.assertEqual(resultat.returncode, 10, resultat.stdout)
         self.intactes()
 
-    def test_avec_la_ligne_verte_les_suites_du_mac_tournent_et_l_empreinte_ciblee_est_ecrite(self):
+    def test_avec_la_ligne_verte_les_suites_du_mac_tournent_et_aucune_empreinte_ciblee_n_est_ecrite(self):
         self.selecteur(SELECTEUR_DEUX)
         self.preuve("alpha")
         resultat = self.lancer("--staged")
@@ -283,8 +284,8 @@ class StagedAvecEnveloppe(Base):
         self.assertNotRegex(resultat.stdout, r"(alpha|gamma)\s+\d+ tests")
         self.assertNotIn(PREFIXE_LIGNE, resultat.stdout)
         self.assertNotIn(FIN_AUCUNE_EMPREINTE, resultat.stdout)
-        self.assertIn(f"run_all : empreinte ciblée écrite (conteneur et Mac) pour l'index {self.arbre[:12]}\n", resultat.stdout)
-        self.assertEqual(self.ciblee().read_text().strip(), self.arbre)
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
         self.assertEqual(self.empreintes["pmzilla-run-all-ok"].read_text(), "a-conserver-pmzilla-run-all-ok", "jamais l'empreinte complète")
         self.assertEqual(self.appels(), [], "le lanceur ne lance ni le script de la CI ni l'enveloppe")
 
@@ -293,15 +294,15 @@ class StagedAvecEnveloppe(Base):
         self.preuve("alpha")
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 1, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (suites propres au Mac rouges)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
-    def test_toutes_les_suites_du_mac_ecrivent_l_empreinte_sans_ligne_de_preuve(self):
+    def test_toutes_les_suites_du_mac_n_ecrivent_aucune_empreinte_sans_ligne_de_preuve(self):
         self.selecteur(SELECTEUR_BETA)
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertNotIn(PREFIXE_LIGNE, resultat.stdout)
-        self.assertEqual(self.ciblee().read_text().strip(), self.arbre)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
         self.assertEqual(self.appels(), [])
 
     def test_execution_complete_sans_ligne_complet_la_ligne_run_index_sans_suite(self):

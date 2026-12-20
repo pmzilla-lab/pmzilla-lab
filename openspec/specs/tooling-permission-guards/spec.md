@@ -150,19 +150,6 @@ Source: tests/settings_deny/test_settings_deny.py (DossiersDeLaVeille, test_doss
 - **WHEN** a reader command targets a file of that folder by relative, absolute or home path
 - **THEN** it is denied, while reading a watch tool script is not
 
-### Requirement: The branch-finishing script is denied to the session
-The system SHALL deny the session the launch of the branch-finishing script through every supported launcher and path form (relative, absolute, home-relative, bare), so that only the user runs it in the Terminal. It SHALL NOT deny reading the script's text, running its shell test suite directly or through the test runner, or running the test runner itself.
-
-#### Scenario: Launch forms
-- **WHEN** a command launches the finishing script with any supported launcher and path form
-- **THEN** a deny rule matches it
-
-#### Scenario: Allowed commands
-- **WHEN** the session reads the script, runs its test suite, or runs the test runner
-- **THEN** no deny rule matches
-
-Source: tests/settings_deny/test_settings_deny.py (test_script_de_fin_de_branche_interdit_a_la_session)
-
 ### Requirement: The settings file holds only deny rules, one allow rule and the hooks
 The system SHALL keep in the shared settings file only a permissions section and a hooks section. Adding any other permission or hook SHALL make a test fail until the test expects it. The session SHALL NOT edit the settings file.
 
@@ -171,7 +158,7 @@ The system SHALL keep in the shared settings file only a permissions section and
 - **THEN** the test fails
 
 #### Scenario: Other hook added
-- **WHEN** a hook other than the two session-start hooks and the pipe-guard entry is added
+- **WHEN** a hook other than the two session-start hooks and the `PreToolUse` guard entry is added
 - **THEN** the test fails
 
 Source: tests/settings_deny/test_settings_autres_regles.py; tests/settings_deny/test_settings_hook_garde_tubes.py
@@ -185,30 +172,34 @@ The permissions section SHALL hold deny rules and a single allow rule, `Bash(uv 
 
 Source: tests/settings_deny/test_settings_autres_regles.py
 
-### Requirement: The hooks section holds the session-start hooks and the pipe-guard entry
-The hooks section SHALL hold the two session-start hooks, the one that lists the due reviews of the cases module and the one that prints the queue reminder line from the reader's cache, and one `PreToolUse` entry with matcher `Bash` that holds, in this order, the three guards of design D12 of change session-guard-n1, each launched with `python3 -I` from the absolute path of the workspace copy written from `$HOME`: the pipe-guard tool with `--event pre` (design D9 of change deny-rules-review, chosen by the author on 2026-10-19), which only reports and never blocks a command; the npm guard; and the session guard. The npm guard and the session guard SHALL each carry `onFailure: block` and a timeout of 10 seconds (R-20261113-19). A missing guard, another order, a guard launched through the project-folder variable or without `-I`, a mixed form and the `PostToolUse` form SHALL make a test fail; the test SHALL NOT admit the form posed before P2.
+### Requirement: The hooks section holds the session-start hooks and the PreToolUse guard entry
+The hooks section SHALL hold the two session-start hooks, the one that lists the due reviews of the cases module and the one that prints the queue reminder line from the reader's cache, and one `PreToolUse` entry with matcher `Bash` that holds, in this order, the npm guard and the session guard of design D12 of change session-guard-n1, as the scenario "Two-guard entry posed" states. Any other form SHALL make a test fail; the test SHALL NOT admit the form posed before P2.
 
 #### Scenario: Reminder hook missing
 - **WHEN** the session-start hooks hold only the due-reviews hook
 - **THEN** the test fails and names the queue reminder
 
-#### Scenario: Pipe-guard entry posed
-- **WHEN** the hooks section holds the two session-start hooks and one `PreToolUse` entry with matcher `Bash` running, in this order, the pipe-guard tool with `--event pre`, the npm guard and the session guard (the form of design D12), each by `python3 -I` and the absolute workspace path written from `$HOME`, the last two with `onFailure: block` and a timeout of 10
+#### Scenario: Two-guard entry posed
+- **WHEN** the hooks section holds the two session-start hooks and one `PreToolUse` entry with matcher `Bash` running, in this order, the npm guard and the session guard, each by `python3 -I` and the absolute workspace path written from `$HOME`, with `onFailure: block` and a timeout of 10 (R-20261113-19)
 - **THEN** the test passes
 
+#### Scenario: Removed pipe guard in the entry
+- **WHEN** the entry also launches the pipe guard, removed by R-20261204-31
+- **THEN** the test fails
+
 #### Scenario: Form before P2
-- **WHEN** the `PreToolUse` entry launches the pipe guard and the npm guard through the project-folder variable, without `-I` and without the session guard
+- **WHEN** the `PreToolUse` entry launches the npm guard through the project-folder variable, without `-I` and without the session guard
 - **THEN** the test fails and names the guard
 
 #### Scenario: Mixed form
-- **WHEN** the entry holds the three guards but one of them is launched through the project-folder variable, or the session guard lacks `onFailure: block`
+- **WHEN** the entry holds the guards but one of them is launched through the project-folder variable or without `-I`, in another order, or the session guard lacks `onFailure: block`
 - **THEN** the test fails and names the guard
 
 #### Scenario: Former PostToolUse form
-- **WHEN** the hooks section holds the pipe-guard entry under `PostToolUse` with `--event post`, alone or beside the `PreToolUse` entry
-- **THEN** the test fails and names form A as not admitted
+- **WHEN** the hooks section holds a `PostToolUse` entry, alone or beside the `PreToolUse` entry
+- **THEN** the test fails
 
-Source: tests/settings_deny/test_settings_autres_regles.py; tests/settings_deny/test_settings_hook_garde_tubes.py (strict hook tests changed by tasks 8.3 and 14.1, R-20261113-17 and R-20261113-41)
+Source: tests/settings_deny/test_settings_autres_regles.py; tests/settings_deny/test_settings_hook_garde_tubes.py (strict hook tests changed by tasks 8.3 and 14.1, R-20261113-17 and R-20261113-41, and by the removal of the pipe guard, R-20261204-31)
 
 ### Requirement: The install script is denied to the session
 The system SHALL deny the session every launch of the install script's bootstrap and orchestrator, whatever the launcher and path form. The launchers are the shells, the Python launcher, the Python interpreters and direct execution. The path forms are relative, absolute, home-relative and bare. The deny rules are those of design D6, posed in the settings file by the author; the session SHALL NOT edit the settings file.
@@ -317,7 +308,11 @@ The system SHALL deny the session, with `gh` written bare, by its absolute path 
 Source: tests/settings_deny/test_settings_deny_github.py
 
 ### Requirement: GitHub reading and the queue tools stay allowed
-The system SHALL NOT deny, by any deny rule, listing and viewing issues, listing labels, the authentication status, the queue reader, the GitHub write tool, reading the tools or running their suites. The session guard of change session-guard-n1 SHALL still refuse every `gh` command outside `gh issue view`, `gh issue list` and `gh --version`, label listing and the authentication status included, and the GitHub write tool from a copy other than the workspace's. It SHALL NOT refuse the queue reader, the workspace copy of the write tool, reading the tools or running their suites.
+The system SHALL NOT deny, by any deny rule, listing and viewing issues, listing labels, the authentication status, the queue reader, the GitHub write tool, reading the tools or running their suites. The session guard of change session-guard-n1 SHALL still refuse the `gh` commands and copies of the write tool of the scenario "Kept refusals". It SHALL NOT refuse the queue reader, the workspace copy of the write tool, reading the tools or running their suites.
+
+#### Scenario: Kept refusals
+- **WHEN** the session runs a `gh` command outside `gh issue view`, `gh issue list` and `gh --version`, label listing and the authentication status included, or the GitHub write tool from a copy other than the workspace's
+- **THEN** the session guard of change session-guard-n1 refuses it
 
 #### Scenario: Allowed commands
 - **WHEN** the session lists or views issues, runs the queue reader or the workspace copy of the GitHub write tool, or runs their suites
@@ -341,19 +336,6 @@ Source: tests/settings_deny/test_settings_deny_github.py (IMPORT, roadmap_import
 #### Scenario: Cross-check
 - **WHEN** a command launches the import tool's cross-check
 - **THEN** a deny rule matches it
-
-### Requirement: The worktree-finishing script is denied to the session
-The system SHALL deny the session the launch of the worktree-finishing script through every supported launcher and path form (relative, absolute, home-relative, bare), help included, so that only the user runs it in the Terminal. The deny rules are added to the settings file by the author. It SHALL NOT deny reading the script, running its suite or running the test runner.
-
-#### Scenario: Launch from the session
-- **WHEN** a command launches the worktree-finishing script with any supported launcher and path form, with or without the help option
-- **THEN** a deny rule matches it
-
-#### Scenario: Reading and testing stay allowed
-- **WHEN** a command reads the script, runs its shell suite directly or runs the test runner on that suite
-- **THEN** no deny rule matches
-
-Source: tests/settings_deny/test_settings_deny.py (test_script_de_fin_de_worktree_interdit_a_la_session)
 
 ### Requirement: The retention tool is denied to the session
 The system SHALL deny the session every launch of the retention tool, whatever the subcommand (`check`, `purge`, with or without `--apply`), the launcher (Python launcher, Python interpreters, direct execution) and the path form (relative, absolute, home-relative, bare). The deny rules are those of design D18, added by the user; the session SHALL NOT edit the settings file. The system SHALL NOT deny reading the tool's source, running its test suite or running the test runner.
@@ -444,9 +426,7 @@ Source: tests/settings_deny/test_settings_deny_publication.py; tests/settings_de
 - **THEN** a deny rule matches
 
 ### Requirement: The doctor is allowed to the session, its wrapper is not
-The system SHALL let the session run the doctor script in every launch form, with no deny rule matching it, and SHALL deny the session every launch form of the doctor's scheduled wrapper, which regenerates the dashboard and so opens a database session. The author adds the wrapper rules; the session SHALL NOT edit the settings file.
-
-Source: tests/settings_deny/test_settings_deny_doctor.py; tests/settings_deny/test_settings_deny_doctor_sh.py
+The system SHALL let the session run the doctor script in every launch form, with no deny rule matching it, and SHALL deny the session every launch form of the doctor's scheduled wrapper, which records the doctor's state and may send a notification, which a session must not do (change remove-dashboard, design D8; author's decision R-20261124-01, question 5). The author adds the wrapper rules; the session SHALL NOT edit the settings file.
 
 #### Scenario: Doctor launch
 - **WHEN** the session runs the doctor script through the Python launcher, with or without its options
@@ -455,6 +435,8 @@ Source: tests/settings_deny/test_settings_deny_doctor.py; tests/settings_deny/te
 #### Scenario: Wrapper launch
 - **WHEN** the session launches the doctor's scheduled wrapper by path or through a shell
 - **THEN** a deny rule matches it
+
+Source: tests/settings_deny/test_settings_deny_doctor.py; tests/settings_deny/test_settings_deny_doctor_sh.py
 
 ### Requirement: The session cannot delete or move files of the data folder
 The system SHALL deny the session `rm`, `rmdir`, `mv` and `rsync` on any path that contains the data folder name, in every path form (relative, absolute, home-relative), so that the SQLite files and the labelled copy of design D11 are removed or moved by the user only. It SHALL NOT deny the test runner, the test suites, or commands on temporary folders. The rules are those of design D15, added by the author.
@@ -495,7 +477,7 @@ Source: tests/settings_deny/test_settings_deny_morning_summary.py
 
 #### Scenario: No new hook
 - **WHEN** the settings file is loaded after this change
-- **THEN** its hooks are only the two session-start hooks and, once posed, the pipe-guard entry, none of them naming the summary script
+- **THEN** its hooks are only the two session-start hooks and the `PreToolUse` guard entry, none of them naming the summary script
 
 ### Requirement: The run tree is not editable by the session
 The system SHALL deny the session the edit, write and notebook-edit tools on any path inside the run tree, and Git commands that change it through its folder option, in every path form. It SHALL NOT deny reading the run tree. The deny rules are those of design D6, added by the author; the session SHALL NOT edit the settings file.

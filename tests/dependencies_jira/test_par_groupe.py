@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_dependencies_jira import AUJOURDHUI, Base, t
+from test_dependencies_jira import Base, encadrer, minuit_simule, retrouver_rapport, t
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tests" / "flux_jira"))      # à la fin : test_language existe aussi là-bas
@@ -77,15 +77,13 @@ class ParGroupe(Base):
     def calcul_par(self, par: str, *extra: str, nom: str = "g") -> tuple[dict, str]:
         export = self.csv(TICKETS)
         sortie = self.lancer("compute", export, "--name", nom, "--by", par, *extra)
-        fichier = self.ws / "Flux-Lab" / "rapports" / f"dependances-{nom}-{par}-{AUJOURDHUI.isoformat()}.json"
-        return json.loads(fichier.read_text(encoding="utf-8")), sortie
+        return json.loads(self.rapport_ecrit(f"{nom}-{par}", "json").read_text(encoding="utf-8")), sortie
 
     def test_matrice_par_mission_team_deux_lignes_internes_dites_totaux_egaux(self):
         self.referentiel()
         export = self.csv(TICKETS)
         self.lancer("compute", export, "--name", "e")
-        equipe = json.loads((self.ws / "Flux-Lab" / "rapports" / f"dependances-e-{AUJOURDHUI.isoformat()}.json")
-                            .read_text(encoding="utf-8"))
+        equipe = json.loads(self.rapport_ecrit("e", "json").read_text(encoding="utf-8"))
         r, sortie = self.calcul_par("mission-team")
         self.assertEqual(r["par"], "mission-team")
         groupes = {g for ligne in r["matrice_totale"] for g in ligne[:2]}
@@ -97,7 +95,7 @@ class ParGroupe(Base):
         self.assertEqual(r["dependances"], equipe["dependances"])
         self.assertEqual(sum(n for *_, n in r["matrice_totale"]), sum(n for *_, n in equipe["matrice_totale"]))
         self.assertEqual(sum(n for *_, n in r["matrice_ouverte"]), sum(n for *_, n in equipe["matrice_ouverte"]))
-        md = (self.ws / "Flux-Lab" / "rapports" / f"dependances-g-mission-team-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        md = self.rapport_ecrit("g-mission-team", "md").read_text(encoding="utf-8")
         self.assertIn("| MT-Frobnic | 5 | 1 |", md)                     # l'interne de la Mission Team est dit dans le rapport
         self.assertIn("Mission Team", md)
 
@@ -122,8 +120,7 @@ class ParGroupe(Base):
             "teams:\n  - name: Libelle-Quimbo\n    jira_team_ids: ['50']\n", encoding="utf-8")
         tickets = TICKETS + [t("QQQ-1", "Libelle-Quimbo", sortants=["BBB-4"]), t("BBB-4", "Eq-Beta", entrants=["QQQ-1"])]
         sortie = self.lancer("compute", self.csv(tickets), "--name", "g", "--by", "mission-team")
-        fichier = self.ws / "Flux-Lab" / "rapports" / f"dependances-g-mission-team-{AUJOURDHUI.isoformat()}.json"
-        r = json.loads(fichier.read_text(encoding="utf-8"))
+        r = json.loads(self.rapport_ecrit("g-mission-team", "json").read_text(encoding="utf-8"))
         self.assertEqual(r["equipes_tickets"], {"MT-Frobnic": 6, "MT-Plinth": 2, "hors référentiel": 2})
         self.assertNotIn("Libelle-Quimbo", json.dumps(r, ensure_ascii=False))
         self.assertNotIn("Libelle-Quimbo", sortie)
@@ -141,7 +138,7 @@ class ParGroupe(Base):
         self.referentiel()
         export = self.csv(TICKETS)
         self.lancer("compute", export, "--name", "g", "--by", "mission-team", "--language", "en")
-        md = (self.ws / "Flux-Lab" / "rapports" / f"dependances-g-mission-team-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        md = self.rapport_ecrit("g-mission-team", "md").read_text(encoding="utf-8")
         self.assertIn("outside the referential", md)
         self.assertNotIn("hors référentiel", md)
 
@@ -165,7 +162,7 @@ class ParGroupe(Base):
     def test_aucun_ratio_aucun_classement_effectif_dans_le_resume_de_structure_seul(self):
         self.referentiel()
         self.calcul_par("mission-team")
-        md = (self.ws / "Flux-Lab" / "rapports" / f"dependances-g-mission-team-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        md = self.rapport_ecrit("g-mission-team", "md").read_text(encoding="utf-8")
         # l'effectif n'apparaît que dans les lignes du tableau de structure (Mission Team | équipes | effectif)
         for effectif in ("4101", "4202", "4303", "8303"):
             for ligne in md.splitlines():
@@ -187,9 +184,8 @@ class ParGroupe(Base):
         plus = TICKETS + [t(f"AAA-{i}", "Eq-Alpha", sortants=[f"GGG-{i}"]) for i in (3, 4)] + \
             [t(f"GGG-{i}", "Eq-Gamma", entrants=[f"AAA-{i}"]) for i in (3, 4)]
         self.lancer("compute", self.csv(plus), "--name", "g", "--by", "mission-team")
-        chemin = self.ws / "Flux-Lab" / "rapports" / f"dependances-g-mission-team-{AUJOURDHUI.isoformat()}"
-        md = chemin.with_suffix(".md").read_text(encoding="utf-8")
-        r = json.loads(chemin.with_suffix(".json").read_text(encoding="utf-8"))
+        md = self.rapport_ecrit("g-mission-team", "md").read_text(encoding="utf-8")
+        r = json.loads(self.rapport_ecrit("g-mission-team", "json").read_text(encoding="utf-8"))
         self.assertNotIn("la plus chargée", md)
         paires = [(a, b) for a, b, _ in r["matrice_totale"]]
         self.assertEqual(paires, sorted(paires))
@@ -221,12 +217,32 @@ class ParGroupe(Base):
                 mock.patch.object(dj, "FLUX_DIR", racine), mock.patch.object(dj, "CONFIG_FILE", racine / "flux.yaml"), \
                 mock.patch.object(dj, "REPORT_DIR", racine / "rapports"), contextlib.redirect_stdout(io.StringIO()):
             os.environ.pop("CLAUDECODE", None)
-            dj.main(args)
-        fichier = racine / "rapports" / f"dependances-db-mission-team-{AUJOURDHUI.isoformat()}.json"
-        r_db = json.loads(fichier.read_text(encoding="utf-8"))
+            jours = encadrer(lambda: dj.main(args))
+        r_db = json.loads(retrouver_rapport(racine / "rapports", "db-mission-team", "json", jours).read_text(encoding="utf-8"))
         for cle in ("matrice_totale", "matrice_ouverte", "dependances_internes", "equipes_tickets", "aretes", "structure"):
             self.assertEqual(r_db[cle], r_csv[cle], cle)
         self.assertEqual(r_db["export"], "base")
+
+    def test_rapport_par_groupe_retrouve_a_minuit(self):
+        self.referentiel()
+        with minuit_simule():
+            r, _ = self.calcul_par("mission-team")
+        self.assertTrue(r["matrice_totale"])
+
+    def test_voie_base_rapport_retrouve_a_minuit(self):
+        self.referentiel()
+        racine = self.ws / "Flux-Lab"
+        export = self.csv(TICKETS, nom="base.csv")
+        with mock.patch.object(dj, "CONFIG_FILE", racine / "flux.yaml"):
+            donnees = chargeur.lire_export_dependances(Path(export), dj.config())
+        magasin = types.SimpleNamespace(lire_dependances=lambda settings: dict(donnees))
+        with minuit_simule(), mock.patch.dict(sys.modules, {"flow_store": magasin}), mock.patch.dict(os.environ), \
+                mock.patch.object(dj, "FLUX_DIR", racine), mock.patch.object(dj, "CONFIG_FILE", racine / "flux.yaml"), \
+                mock.patch.object(dj, "REPORT_DIR", racine / "rapports"), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("CLAUDECODE", None)
+            jours = encadrer(lambda: dj.main(["compute", "--by", "mission-team", "--name", "db"]))
+            fichier = retrouver_rapport(racine / "rapports", "db-mission-team", "json", jours)
+        self.assertEqual(json.loads(fichier.read_text(encoding="utf-8"))["export"], "base")
 
     def test_voie_base_referentiel_absent_code_1_avant_toute_lecture(self):
         racine = self.ws / "Flux-Lab"

@@ -28,7 +28,7 @@ ICI = Path(__file__).resolve().parent
 REFERENCE_EN = ICI / "reference_en.md"
 CHAMP = base.CHAMP
 DECLAREES = ("declared_labels:\n  up_merge:\n    prefix: um-\n    labels: [um-legal, um-hotfix]\n"
-             "  cycle:\n    prefix: cy-\n    labels: [cy-a, cy-b]\n")
+             "  epic_review:\n    prefix: cy-\n    labels: [cy-a, cy-b]\n")
 REFERENTIEL = ("source_date: 2026-10-01\nsites: [Site 1]\ndepartments:\n  - name: Departement 1\n    site: Site 1\n    headcount: 9\n"
                "    teams: [Equipe A, Equipe B, Equipe D]\nteams:\n  - name: Equipe A\n    headcount: 3\n    jira_team_ids: ['1']\n"
                "  - name: Equipe B\n    headcount: 3\n    jira_team_ids: ['2']\n  - name: Equipe D\n    headcount: 3\n")

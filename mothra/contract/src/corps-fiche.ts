@@ -131,7 +131,14 @@ export function verifierCreation(chart: string, historique: readonly EntreeHisto
   if (!estGraphiqueDeFiche(chart)) {
     throw new GraphiqueInconnu();
   }
-  equipeDeLaPortee(scope);
+  if (chart === "epic_governance_wait") {
+    // Conviction 2 is a product-level sheet only (design D2): a team scope is refused as the scope of the other kinds is when it is not a team.
+    if (porteeDeScope(scope)?.kind !== "product") {
+      throw new PorteeNonServie();
+    }
+  } else {
+    equipeDeLaPortee(scope);
+  }
   lireSeuils(historique, codesRequis(chart), null);
 }
 
@@ -206,6 +213,10 @@ function maxDate(dates: string[]): string {
 
 export function corpsDepuisVues(entree: EntreeCorps): CorpsDepuisVues {
   if (!estGraphiqueDeFiche(entree.chart)) {
+    throw new GraphiqueInconnu();
+  }
+  // The body of conviction 2 is built from its own view by `corpsGouvernance` (corps-gouvernance.ts), never from the five views of this function.
+  if (entree.chart === "epic_governance_wait") {
     throw new GraphiqueInconnu();
   }
   const graphique: GraphiqueDeFiche = entree.chart;
@@ -544,4 +555,4 @@ export function corpsDepuisVues(entree: EntreeCorps): CorpsDepuisVues {
 }
 
 // The codes of every threshold the sheets read (all kinds together), for the check of the server at start and in the tests.
-export const TOUS_LES_CODES_SEUILS: readonly string[] = [...CODES_SEUILS.h5, ...CODES_SEUILS.h1, ...CODES_SEUILS.attachment, ...CODES_SEUILS.sample];
+export const TOUS_LES_CODES_SEUILS: readonly string[] = [...CODES_SEUILS.h5, ...CODES_SEUILS.h1, ...CODES_SEUILS.attachment, ...CODES_SEUILS.sample, ...CODES_SEUILS.c2];

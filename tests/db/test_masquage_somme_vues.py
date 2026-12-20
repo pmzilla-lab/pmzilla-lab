@@ -63,7 +63,7 @@ class MarqueurEtColonnes(AvecBase):
         """La migration de la propagation des bornes (groupe 6, D15) relève le marqueur à 2 ; celle des sommes le posait à 1 (D9)."""
         c = self.conn()
         c.execute("SET ROLE pmzilla_flow")
-        self.assertEqual(c.execute("SELECT flow.masking_version()").fetchone()[0], 2)
+        self.assertEqual(c.execute("SELECT flow.masking_version()").fetchone()[0], 3)       # 2 -> 3 : la migration de la correction de D2 (0044, tâche 27.1) relève le marqueur
         c.execute("RESET ROLE")
         c.commit()
         for role in ("pmzilla_flow_views", "pmzilla_flow_ro", "pmzilla_quality_views", "pmzilla_cases", "pmzilla_knowledge_ro"):
@@ -173,7 +173,9 @@ class ContreExemplesRetard(AvecBase):
             for colonne in COLONNES_RETARD[2:]:
                 self.assertIsNone(ligne[colonne], f"{ligne['team']} {colonne}")
 
-    def test_x9_produit_des_colonnes_un_a_quatre_masque_la_cinq_reste(self):
+    def test_x9_produit_toutes_les_colonnes_masquees_et_les_items_publies(self):
+        """Aligné sur D19 (R-20261112-42, R-20261122-44 ; revue-attendus-base.md) : chaque équipe n'a qu'un terme primaire (k = 1), A1 masque ses cinq tranches, D3 masque
+        alors les cinq colonnes du produit ; le contrôle de A1 du produit réussit sur les intervalles publics et les items (286) restent publiés."""
         c = self.conn()
         self.creer_equipes(c, "ABCD")
         for equipe, (nom, valeurs) in enumerate((("A", (10, 2, 20, 20, 20)), ("B", (10, 1, 20, 20, 20)),
@@ -182,7 +184,7 @@ class ContreExemplesRetard(AvecBase):
         produit = self.retard(c)["(produit)"]
         for colonne in COLONNES_RETARD[3:7]:
             self.assertIsNone(produit[colonne], colonne)
-        self.assertEqual((produit["items"], produit["no_history"]), (286, 80))
+        self.assertEqual((produit["items"], produit["no_history"]), (286, None))
 
 
 class ContreExemplesEquipes(AvecBase):
@@ -238,10 +240,11 @@ class ContreExemplesEquipes(AvecBase):
         self.ticket(c, "PROJ-22", 1, "Blocked", "In Progress")                      # 23 tickets : 10 + 12 visibles, une cellule masquée de 1
         self.assertIsNone(self.tickets_de_la_vue(c)["A"])                          # sans la règle, 23 - 22 = 1 donnerait la cellule masquée
 
-    def test_x2_deux_identifiants_de_quatre_tickets_le_nom_est_masque(self):
+    def test_x2_deux_identifiants_de_quatre_tickets_le_nom_est_publie_les_identifiants_masques(self):
+        # aligné sur D19 (R-20261122-44, image du cas X2) : A1e 8 - 2 x 1 = 6 publie le compte ; A1 échoue (S = 8 = 2 x 4) mais les deux identifiants sont déjà masqués
         c = self.conn()
         self.nom_avec_identifiants(c, (("id1", 4), ("id2", 4)))
-        self.assertIsNone(self.tickets_de_la_vue(c)[self.NOM])                      # 8 = 2 x 4 : chaque identifiant se lirait 4
+        self.assertEqual(self.tickets_de_la_vue(c)[self.NOM], 8)
         self.assertEqual(set(self.tickets_de_la_vue(c, "v_team_jira_ids").values()), {None})
 
     def test_x2b_un_identifiant_de_vingt_huit_pour_trente_le_nom_est_masque(self):
@@ -264,17 +267,19 @@ class ContreExemplesEquipes(AvecBase):
         self.assertIsNone(self.tickets_de_la_vue(c)[self.NOM])                      # 23 - (10 + 12) = 1 : la cellule de statut masquée se lirait
         self.assertIsNone(self.tickets_de_la_vue(c, "v_team_jira_ids")[(self.NOM, "id1")])
 
-    def test_m2a_identifiants_4_4_et_6_pour_un_nom_de_14_borne_haute_du_plus_petit_visible(self):
+    def test_m2a_identifiants_4_4_et_6_pour_un_nom_de_14_le_controle_echoue_et_le_6_est_masque(self):
+        # aligné sur D19 (R-20261122-44) : S = 8 = 2 x 4, la somme des bornes hautes : A1 échoue et masque aussi le 6 ; A1e (14 - 3 = 11) publie le compte
         c = self.conn()
         self.nom_avec_identifiants(c, (("id1", 4), ("id2", 4), ("id3", 6)))
-        self.assertEqual(self.tickets_de_la_vue(c)[self.NOM], 14)                   # la somme masquée 8 n'est pas 2 x max(4, 6) : rien à masquer
+        self.assertEqual(self.tickets_de_la_vue(c)[self.NOM], 14)
         identifiants = self.tickets_de_la_vue(c, "v_team_jira_ids")
-        self.assertEqual((identifiants[(self.NOM, "id1")], identifiants[(self.NOM, "id2")], identifiants[(self.NOM, "id3")]), (None, None, 6))
+        self.assertEqual((identifiants[(self.NOM, "id1")], identifiants[(self.NOM, "id2")], identifiants[(self.NOM, "id3")]), (None, None, None))
 
-    def test_m2a_identifiants_3_et_5_pour_un_nom_de_8_le_complement_masque_le_nom(self):
+    def test_m2a_identifiants_3_et_5_pour_un_nom_de_8_le_5_est_masque_et_le_nom_publie(self):
+        # aligné sur D19 (R-20261122-44, image du cas X2f) : k = 1, A1 échoue et masque le 5 ; D2 ne masque pas le compte, A1e le publie (8 - 2 x 1 = 6)
         c = self.conn()
         self.nom_avec_identifiants(c, (("id1", 3), ("id2", 5)))
-        self.assertIsNone(self.tickets_de_la_vue(c)[self.NOM])                      # 3 masqué se lit par 8 - 5 : le 5 est masqué, puis 8 = 2 x 4
+        self.assertEqual(self.tickets_de_la_vue(c)[self.NOM], 8)
         self.assertEqual(set(self.tickets_de_la_vue(c, "v_team_jira_ids").values()), {None})
 
     def test_x2c_comptes_egaux_le_nom_est_montre(self):
@@ -655,10 +660,10 @@ class PariteRetard(AvecBase):
         return self.comparer(graine, paniers)
 
     def test_cas_fixe_x19_le_produit_complete_en_chaine_comme_le_python(self):
-        """Revue 3, M1 (cas partagé X19) : A = (4, 4, 5, 5, 6), B = (6, 6, 5, 5, 7) ; produit (10, 10, 10, 10, 13), b1 et b2 cachés par D3. La
-        règle du produit boucle : b3 puis b4 sont masqués, b5 et les items restent. Une seule étape ne masquerait que b3."""
+        """Revue 3, M1 (cas partagé X19), aligné sur D19 (R-20261122-44) : A = (4, 4, 5, 5, 6), B = (6, 6, 5, 5, 7). A échoue A1 (S = 8 = somme des bornes hautes) et masque
+        ses cinq tranches ; D3 masque les cinq colonnes du produit, dont le contrôle réussit ; les items (53) restent publiés."""
         produit = self.comparer("X19", {"A": (4, 4, 5, 5, 6), "B": (6, 6, 5, 5, 7)})["(produit)"]
-        self.assertEqual([produit[c] for c in COLONNES_RETARD[2:]], [53, None, None, None, None, 13])
+        self.assertEqual([produit[c] for c in COLONNES_RETARD[2:]], [53, None, None, None, None, None])
 
     def comparer(self, graine, paniers):
         c = self.conn()

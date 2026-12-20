@@ -13,7 +13,7 @@ import { creerCalculTableau } from "../src/fiches/tableau.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirTableau } from "../src/service.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { SENTINELLE, contrat } from "./aide.ts";
+import { SENTINELLE, contrat, refusReel, refusSynthetique } from "./aide.ts";
 import { controler } from "./controle.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
@@ -47,15 +47,17 @@ class AccesLead implements AccesVues {
 
 async function depotAvecEchantillons(): Promise<DepotMemoire> {
   const depot = new DepotMemoire();
-  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1" });
-  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1" });
+  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
+  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   return depot;
 }
 
 async function monter(mode: ModeDonnees, depot?: DepotMemoire) {
   const d = depot ?? (await depotAvecEchantillons());
-  const calcul = creerCalculTableau({ acces: new AccesLead(), contrat, seuil: 5, depot: d, identifiantEquipe, aujourdhui: () => "2026-10-05" });
-  const { app } = construireServeur({ contrat, acces: new AccesLead(), reglageSeuil: null, journal: false, tableaux: { ...calcul, mode } });
+  // R-20261124-20 block 1: the real list of the closed views and the dataset of the mode, the one parameter added.
+  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
+  const calcul = creerCalculTableau({ acces: new AccesLead(), contrat, seuil: 5, depot: d, identifiantEquipe, aujourdhui: () => "2026-10-05", refus });
+  const { app } = construireServeur({ contrat, acces: new AccesLead(), reglageSeuil: null, journal: false, refus, tableaux: { ...calcul, mode } });
   return { app, calcul };
 }
 
@@ -74,16 +76,14 @@ test("synthetic dataset: the complete answer, counts included, with the code dat
 });
 
 test("real dataset, counts not allowed: medians with their states, no items in the series, the product row or the points, no sentinel", async () => {
+  // R-20261124-20 block 2 (model R-20261116-47): the lead time view is closed on real data, the dashboard answers the refusal; the original
+  // assertions are listed by name in docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view.
   const { app } = await monter(REEL);
   const r = await app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" });
-  assert.equal(r.statusCode, 200);
-  const corps = r.json() as { dataset: string; teams: Array<{ points: Array<Record<string, unknown>> }>; product: unknown[] };
-  assert.equal(corps.dataset, "real");
-  assert.deepEqual(sentinelles(corps), []);
+  assert.equal(r.statusCode, 500);
+  assert.deepEqual(r.json(), { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" });
+  assert.deepEqual(sentinelles(r.json()), []);
   assert.ok(!r.body.includes('"items"'));
-  assert.equal(corps.teams[0].points.length, 4);      // three quarters and the pooled year (before: four quarters, 5)
-  assert.deepEqual(corps.teams[0].points[0].lead, { state: "value", value: 15 });
-  assert.deepEqual(Object.keys(corps.teams[0].points[0]).sort(), ["cycle", "lead", "quarter"]);
   await app.close();
 });
 
@@ -165,7 +165,9 @@ test("the no real data walk of tasks 6.7 and 18.2 extended to the dashboard rout
   for (const mode of [SYNTHETIQUE, REEL]) {
     const { app } = await monter(mode);
     const r = await app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" });
-    assert.equal(r.statusCode, 200);
+    // R-20261124-20 block 2: on real data the lead time view is closed, the answer is the refusal (original assertion for the real mode:
+    // status 200, listed in docs/pmzilla/mothra-tests-bascules-refus.md).
+    assert.equal(r.statusCode, mode === REEL ? 500 : 200);
     assert.deepEqual(controler("GET /api/dashboards/lead_cycle", r.json(), [], [SENTINELLE]), []);
     await app.close();
   }

@@ -3,11 +3,11 @@
 #
 #     bash tools/outils_figes/rafraichir.sh <dépôt> <dossier des outils figés> [--extrait-du-train]
 #
-# Le troisième argument, exactement `--extrait-du-train`, est posé par la fin d'un train seulement (tools/finish_train.sh) : le dossier source est alors extrait du commit
+# Le troisième argument, exactement `--extrait-du-train`, est posé par une fin de branche seulement (le train, retiré) : le dossier source est alors extrait du commit
 # fusionné par `git show`, sans .git, et les contrôles Git ne s'appliquent pas ; un dossier source qui a un .git est alors refusé. Sans lui (appel à la main), le dossier
 # source doit avoir son .git et les trois contrôles Git s'appliquent ; sans .git il est refusé. Tout autre troisième argument, ou plus de trois arguments : usage (code 2).
 #
-# Lancé par la fin d'un train quand le train change une source figée (tools/finish_train.sh, après le push), et par le fichier d'étape de l'auteur
+# Lancé par le fichier d'étape de l'auteur
 # à la répétition. Jamais par une session : le dossier des outils figés est hors de ses écritures.
 #  - lit la liste fermée <dépôt>/tools/outils_figes/liste.txt (lignes `E <nom>` : une enveloppe, copiée à la racine du dossier ; `C <chemin>` : une
 #    dépendance, copiée sous copie/<chemin>) ; toutes les sources doivent exister avant la première copie (sinon code 4, rien n'est copié) ;
@@ -115,8 +115,7 @@ temp="$dest/empreintes.sha256.nouveau.$$"
 } | sort -k2 > "$temp" && mv -f -- "$temp" "$dest/empreintes.sha256" || { rm -f -- "$temp"; dire "relevé impossible à écrire"; exit 4; }
 
 # R-20261110-03, -04 : un rafraîchissement réussi retire la note du retard (voisine du dossier des outils figés, dans le dossier de données) ; en échec (codes 2 et 4
-# plus haut) la note reste. Dans la fin d'un train, ce script tourne sur un dossier de préparation : la note du dossier de données y est retirée par l'échange
-# (frozen_swap de tools/finish_train.sh), seulement une fois l'échange fait. Remplace : rien. Retrait : avec le bac à sable (R-20261110-03, -04).
+# plus haut) la note reste. Sur un dossier de préparation, la note du dossier de données est retirée par l'échange, seulement une fois l'échange fait. Remplace : rien. Retrait : avec le bac à sable (R-20261110-03, -04).
 rm -f -- "$(dirname -- "$dest")/outils-figes-en-retard" 2>/dev/null
 
 printf 'outils figés : %s fichier(s) copié(s), relevé de %s ligne(s) écrit\n' "$n" "$((n + 1))"

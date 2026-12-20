@@ -45,7 +45,7 @@ class FigeesEnRetard(Labo):
         for argv in ((), ("--language", "en")):
             with self.subTest(argv=argv):
                 lignes = self.lignes(*argv)
-                self.assertEqual(len(lignes), 5)       # le titre et les quatre parties habituelles
+                self.assertEqual(len(lignes), 8)       # le titre, les quatre parties habituelles et les trois parties de mesure (reduire-gestes-auteur-mesure ; « À coller » retirée avec le train)
                 self.assertFalse([l for l in lignes if "main" in l])
 
     def test_note_illisible_une_ligne_qui_le_dit_sans_trace(self):

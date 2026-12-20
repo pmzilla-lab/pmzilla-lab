@@ -6,13 +6,13 @@ Describes the declared Jira labels and fix versions: how they are declared in th
 ## Requirements
 
 ### Requirement: Declared labels in the flow settings
-The system SHALL read the declared labels from the `declared_labels` block of the flow settings, organised by role (`up_merge`, `cycle`, `epic_review`, `pilot_domain`, `ready`, `confirmation`), each role giving a prefix and its declared labels, every declared label starting with its role's prefix.
+The system SHALL read the declared labels from the `declared_labels` block of the flow settings, organised by role (`up_merge`, `epic_review`, `pilot_domain`, `ready`, `confirmation`), each role giving a prefix and its declared labels, every declared label starting with its role's prefix. It SHALL NOT accept a role `cycle` (R-20261205-06).
 
 Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees). New roles untested until implemented.
 
 #### Scenario: Labels by role
-- **WHEN** the block declares a cycle role with its prefix and two labels starting with that prefix
-- **THEN** the two labels are read as declared labels of the cycle role
+- **WHEN** the block declares an Epic Review role with its prefix and two labels starting with that prefix
+- **THEN** the two labels are read as declared labels of the Epic Review role
 
 ### Requirement: No declared-labels block, no label
 Without the `declared_labels` block, the system SHALL read and store no label.
@@ -32,26 +32,17 @@ Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees). New 
 - **WHEN** the `ready` role holds an empty value
 - **THEN** the block is read without message and the Ready label is not configured
 
-### Requirement: Confirmation meanings and cycle keys of labels
-Each confirmation label SHALL declare its meaning, taken in or not taken in; each cycle label MAY name the cycle key of the `cycles` block that it plans (design D4b of the epic flow report change). The system SHALL NOT deduce a cycle key from the text of a label.
-
-Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees). New roles untested until implemented.
-
-#### Scenario: Cycle label without a cycle key
-- **WHEN** a cycle label names no cycle key, and its text contains a string that looks like a cycle key
-- **THEN** the label is read without a cycle key
-
 ### Requirement: Malformed declared-labels block stops the reading tool
-The system SHALL read the declared-labels block with the strict loader; an unknown role, a label outside its prefix or a label declared twice SHALL stop the reading tool with exit code 1, naming the key path and line, never a value.
+The system SHALL read the declared-labels block with the strict loader; an unknown role, the former role `cycle` included, a label outside its prefix or a label declared twice SHALL stop the reading tool with exit code 1, naming the key path and line, never a value.
 
 Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees)
 
 #### Scenario: Label outside its prefix
-- **WHEN** a cycle label does not start with the cycle prefix
+- **WHEN** an Epic Review label does not start with the Epic Review prefix
 - **THEN** the tool stops with exit code 1, names the key path and line, and does not echo the label
 
 ### Requirement: Declared-label rule broken stops the reading tool
-An up-merge role without both labels, a `pilot_domain` role without exactly one label, a `ready` role with more than one label, a confirmation label without its meaning or a cycle key that the `cycles` block does not declare SHALL stop the reading tool with exit code 1, naming the key path and line, never a value.
+An up-merge role without both labels, a `pilot_domain` role without exactly one label, a `ready` role with more than one label, a confirmation label without its meaning, or a `cycle_keys` key in any role SHALL stop the reading tool with exit code 1, naming the key path and line, never a value.
 
 Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees). New roles untested until implemented.
 
@@ -60,7 +51,7 @@ Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees). New 
 - **THEN** the tool stops with exit code 1, names the key path and line, and echoes neither label
 
 #### Scenario: Unknown cycle key
-- **WHEN** a cycle label names a cycle key that the `cycles` block does not declare
+- **WHEN** a role of the block holds a `cycle_keys` key naming a cycle key
 - **THEN** the tool stops with exit code 1, names the key path and line, and echoes neither the label nor the key
 
 ### Requirement: Only declared labels are stored
@@ -87,7 +78,7 @@ Undeclared labels SHALL be discarded in memory after counting. The system SHALL 
 Source: tests/export_jira_api/test_export_jira_api.py (NouveauxComportements.test_champs_demandes_sans_etiquette_ni_version); tests/history_jira/test_collecte_etendue.py; tests/history_jira/test_magasin_base.py
 
 #### Scenario: Mixed labels
-- **WHEN** a ticket carries one declared cycle label and two undeclared labels
+- **WHEN** a ticket carries one declared Epic Review label and two undeclared labels
 - **THEN** the export requests no label, the history collection stores a period for the declared label alone, and neither the database nor the console holds the two others
 
 ### Requirement: Look-alike labels counted, never listed
@@ -96,21 +87,21 @@ The system SHALL count, at export, the distinct undeclared labels that start wit
 Source: tests/export_jira_api/test_referentiel_et_etiquettes.py (EtiquettesProches)
 
 #### Scenario: Renamed label in the application
-- **WHEN** a ticket carries a label that starts with the cycle prefix but is not declared
+- **WHEN** a ticket carries a label that starts with the Epic Review prefix but is not declared
 - **THEN** the console prints "undeclared labels with a declared prefix: 1" and no label text
 
 ### Requirement: Jira labels only
 The system SHALL read labels only from Jira issues through the Jira API and SHALL NOT call a Confluence API or read a Confluence page. Every report section built on labels SHALL name them "Jira labels" in English and "étiquettes Jira" in French. The system SHALL stay read-only towards Jira: it SHALL NOT add, remove or rename a label or a fix version.
 
-Source: tests/export_jira_api/test_referentiel_et_etiquettes.py (JiraSeulement); tests/flux_jira/test_cycles_commande.py (Etiquettes)
+Source: tests/export_jira_api/test_referentiel_et_etiquettes.py (JiraSeulement); wording untested
 
 #### Scenario: Calls recorded
 - **WHEN** an export and a history collection run against the fake server
 - **THEN** every recorded call is a read of the Jira API, none targets a Confluence path, and none is a write method
 
 #### Scenario: Report wording
-- **WHEN** the cycles report is written in English
-- **THEN** its label section is titled with "Jira labels"
+- **WHEN** a report section built on labels is written in English
+- **THEN** it is titled with "Jira labels"
 
 ### Requirement: Fix versions stored with their periods
 The system SHALL read, in the history collection, the add and remove events and the current fix versions of each ticket it queries, and store in the database the version periods of each ticket; the export SHALL NOT request the fix versions (design D5 of the database-only change).
@@ -122,81 +113,28 @@ Source: tests/history_jira/test_collecte_etendue.py; tests/history_jira/test_mag
 - **THEN** the database holds a closed period for the first and an open period for the second, and the console shows counts only
 
 ### Requirement: Version names never printed nor reported
-The system SHALL NOT print a version name and SHALL NOT write a version name in a report: reports use the cycle key of the jira-flow-cycles capability.
+The system SHALL NOT print a version name and SHALL NOT write a version name in a report.
 
 Source: tests/history_jira/test_collecte_etendue.py; tests/history_jira/test_magasin_base.py (skipped without the disposable database)
 
 #### Scenario: Report on a versioned ticket
 - **WHEN** a report covers a ticket that has a fix version
-- **THEN** the report names the cycle key, never the version name, and the console prints no version name
+- **THEN** the report holds no version name, and the console prints no version name
 
 ### Requirement: Exactly one up-merge label
-The system SHALL count the tickets that carry both declared up-merge labels at the same time, at export (current labels) and in the cycles report (per cycle), and print the two-labels key phrase of design D19 with the count. It SHALL NOT list the tickets, SHALL NOT pick one of the two labels for them, and SHALL leave them out of the up-merge share with the count stated.
+The system SHALL count, at export, the tickets that currently carry both declared up-merge labels, and print the two-labels key phrase of design D19 with the count. It SHALL NOT list the tickets, nor pick one of the two labels for them.
 
-Source: tests/export_jira_api/test_referentiel_et_etiquettes.py; tests/flux_jira/test_cycles_*.py
+Source: tests/export_jira_api/test_referentiel_et_etiquettes.py
 
 #### Scenario: Two labels
 - **WHEN** one ticket carries the legal and the hotfix up-merge labels
-- **THEN** the console prints "up-merge items with two labels: 1" and no key, and the cycles report counts it apart
+- **THEN** the console prints "up-merge items with two labels: 1" and no key
 
-### Requirement: Epic Review submissions, passes and rejections
-The system SHALL compute in the cycles report, per cycle, from the declared Epic Review label periods of epics, in the convention of design D6 (label removed on pass and on rejection): the number of submissions, each add of the label counting one submission. The section labels SHALL be those of design D19.
+### Requirement: Confirmation meanings of labels
+Each confirmation label SHALL declare its meaning, taken in or not taken in. The system SHALL NOT deduce a meaning from the text of a label.
 
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
+Source: tests/flux_config/test_nouveaux_blocs.py (TestEtiquettesDeclarees)
 
-#### Scenario: Submissions counted
-- **WHEN** three adds of the Epic Review label fall in a cycle
-- **THEN** the section gives three submissions for that cycle
-
-### Requirement: Epic Review submissions only without a validated mapping
-Without a validated Discovery Workflow mapping, the Epic Review section SHALL give the submissions only, with the not-validated key phrase of design D19, and SHALL compute neither passes nor rejections.
-
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
-
-#### Scenario: Mapping not validated
-- **WHEN** the settings hold a mapping without a validation date and three adds and two removals fall in a cycle
-- **THEN** the section gives three submissions, holds "Discovery Workflow mapping not validated: submissions only", and gives no pass and no rejection count
-
-### Requirement: Epic Review removals classified by status
-Only when the Discovery Workflow mapping is validated, the system SHALL classify each removal of the Epic Review label by the status the epic holds at the end of the removal day: a pass when that status maps to a review-passed column of the mapping, a rejection when it maps to another column, and "status not mapped" when it maps to no column.
-
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
-
-#### Scenario: Pass and rejection
-- **WHEN** the mapping is validated, one removal is followed the same day by a status of a review-passed column and another by a status of another column
-- **THEN** the section counts one pass and one rejection
-
-#### Scenario: Status not mapped
-- **WHEN** the mapping is validated and the epic's status at the end of the removal day is in no column
-- **THEN** that removal is counted under "status not mapped", neither as a pass nor as a rejection
-
-### Requirement: Epic Review removal day in the export time zone
-The system SHALL read the removal day of the Epic Review label and its end in the export time zone (the configured zone of the jira-flow-export capability), never in UTC.
-
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
-
-#### Scenario: Removal day in the export time zone
-- **WHEN** the mapping is validated, the export time zone is two hours ahead of UTC, the label is removed at 20:00 local time, the epic moves to a review-passed column at 21:00 local time, then to another mapped column at 01:00 local time the next day (23:00 UTC on the removal day)
-- **THEN** the status read at the end of the local removal day is the review-passed one and the removal is counted as a pass, not as the rejection a UTC reading would give
-
-### Requirement: Epic Review passes inferred from the status only
-The system SHALL NOT count a removal of the Epic Review label as a pass by itself, SHALL NOT infer a pass or a rejection from anything other than the epic's status, and SHALL NOT name an epic, a team or a person in the Epic Review section.
-
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
-
-#### Scenario: Removal followed by another column
-- **WHEN** the mapping is validated and the label is removed from an epic whose status at the end of the removal day maps to a column that is not review-passed
-- **THEN** the removal is counted as a rejection, not as a pass, and the section names no epic, team or person
-
-### Requirement: Delay to Epic Review
-The system SHALL compute in the cycles report the delay to Epic Review, from the start point of design D6 (first entry into the start column of the validated mapping) to the first add of the Epic Review label, only when the Discovery Workflow mapping is validated. Without a validated mapping it SHALL NOT compute the delay and SHALL NOT take the epic creation or the cycle label as a substitute start.
-
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview: test_delai_*)
-
-#### Scenario: Mapping validated
-- **WHEN** the mapping is validated and an epic entered the start column ten days before its first add
-- **THEN** the delay distribution includes ten days
-
-#### Scenario: Mapping not validated
-- **WHEN** the mapping has no validation date
-- **THEN** no delay is written
+#### Scenario: Confirmation without a meaning
+- **WHEN** a confirmation label declares no meaning
+- **THEN** the reading tool stops with exit code 1, names the key path and line, and does not echo the label

@@ -16,7 +16,6 @@ import datetime
 import re
 import shutil
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 from yaml_strict import ErreurConfig
@@ -62,8 +61,8 @@ ANCIENS_ALIAS = {"types_exclus": "types_portefeuille"}
 # clés qui ne changent pas
 INCHANGEES = {"jira_site", "jira_email", "jql_export", "jql_exports", "export_points_field",
               "flow_views_min_cell",
-              # R-58 : identifiant cloud, échéance du jeton, étiquettes déclarées, cycles, patches, Discovery Workflow, conservation
-              "jira_cloud_id", "jira_token_expires", "jira_token_warning_days", "declared_labels", "cycles", "patches",
+              # R-58 : identifiant cloud, échéance du jeton, étiquettes déclarées, patches, Discovery Workflow, conservation
+              "jira_cloud_id", "jira_token_expires", "jira_token_warning_days", "declared_labels", "patches",
               "discovery_workflow", "retention", "epic_types",
               # version-quality-photo D4 : types de tickets comptés comme défauts (outil des photos de qualité par version ; sans défaut)
               "defect_types",
@@ -87,6 +86,8 @@ INCHANGEES = {"jira_site", "jira_email", "jql_export", "jql_exports", "export_po
               # l'organisation, hors Git ; lue par flow_delivery.configurer, validée par `_valider_delivery_fields`).
               # Remplace : la table écrite en dur dans flow_delivery.py. Retrait : permanent (aucun identifiant réel dans le dépôt)
               "delivery_fields"}
+# blocs de premier niveau retirés avec le cycle de huit semaines : un fichier qui les porte encore est refusé par `to_internal`
+CLES_RETIREES = frozenset({"cycles"})
 # réglage refusé dans tous les lecteurs (le PO responsable n'est pas stocké, conception D3) : le message porte la phrase clé
 # de la conception D19 dans les deux langues (ErreurConfig n'a pas de langue)
 REGLAGE_REFUSE = "export_po_field"
@@ -187,6 +188,8 @@ def _vers_interne(raw: dict | None, source: str) -> dict:
         if cle in ANCIENS_ALIAS:
             raise _refus(source, lignes, cle, "", f"« {cle} » n'existe plus ; utiliser « {TOP[ANCIENS_ALIAS[cle]]} »")
         interne = _cle_interne(cle, TOP, "", source, lignes)
+        if cle in CLES_RETIREES:                  # bloc retiré avec le cycle de huit semaines (R-20261205-06) : la clé et sa ligne, jamais la valeur
+            raise _refus_reglage(source, raw, cle, cle, "n'existe pas")
         if interne in SOUS_TABLES and isinstance(valeur, dict):
             table = SOUS_TABLES[interne]
             convertie = {}
@@ -336,19 +339,19 @@ def migrate_file(chemin: Path, dry_run: bool = False) -> list[str]:
 # Réglages du change R-58 : validation à la lecture (to_internal) et lecteurs normalisés
 # ---------------------------------------------------------------------------
 
-CLE_CYCLE = re.compile(r"^(?P<annee>\d{4})-(?:C(?P<n>[1-6])|(?P<eoy>EOY))$")
 CLE_PATCH = re.compile(r"^(?P<annee>\d{4})-Q[1-4]$")
-ROLES_ETIQUETTES = ("up_merge", "cycle", "epic_review", "pilot_domain", "ready", "confirmation")
-SOUS_CLES_ROLE = {"cycle": ("cycle_keys",), "confirmation": ("meanings",)}      # clés propres à un rôle, en plus de prefix et labels
+ROLES_ETIQUETTES = ("up_merge", "epic_review", "pilot_domain", "ready", "confirmation")
+SOUS_CLES_ROLE = {"confirmation": ("meanings",)}      # clés propres à un rôle, en plus de prefix et labels
 SENS_CONFIRMATION = ("taken_in", "not_taken_in")
-CHAMPS_CYCLE = {"fix_version", "start", "end", "up_merge_provision", "base_version"}
-CHAMPS_DISCOVERY = {"columns", "start_column", "review_passed_columns", "validated_on", "ready_column", "active_columns"}
+CHAMPS_DISCOVERY = {"columns", "start_column", "review_passed_columns", "validated_on", "ready_column", "active_columns",
+                    # change des rôles de colonne du référentiel, conception R6 : deux clés facultatives, sans seconde date
+                    "governance_statuses", "epic_commitment_column"}
+COLONNES_ROLE_DISCOVERY = ("epic_commitment_column",)      # une colonne de `columns`
 # réglage de conservation -> (défaut, minimum). max_file_age_days garde son nom (change database-only, Q4) : il ne s'applique plus
 # qu'aux fichiers de points ; les fichiers laissés par la voie CSV sont hors règle quel que soit leur âge.
 CHAMPS_RETENTION = {"period_days": (365, 1), "max_file_age_days": (365, 0), "labelled_backup_days": (30, 1),
                     "offsite_flow_age_days": (35, 1)}
 ETIQUETTE_SAUVEGARDE = re.compile(r"[a-z0-9]+")
-DUREE_CYCLE_JOURS = 53        # huit semaines, du lundi au vendredi
 PERIODE_MAX_JOURS = 365
 
 
@@ -395,11 +398,9 @@ def _valider_nouveaux_blocs(interne: dict, source: str, lignes: dict) -> None:
         raise _refus_reglage(source, interne_lignes(lignes), "history_not_found_limit", "history_not_found_limit",
                              "doit être un entier supérieur à zéro")
     if "declared_labels" in interne:
-        _valider_etiquettes(interne["declared_labels"], source, lignes, interne.get("cycles"))
-    if "cycles" in interne:
-        _valider_cycles(interne["cycles"], source, lignes)
+        _valider_etiquettes(interne["declared_labels"], source, lignes)
     if "patches" in interne:
-        _valider_patches(interne["patches"], interne.get("cycles"), source, lignes)
+        _valider_patches(interne["patches"], source, lignes)
     if "discovery_workflow" in interne:
         _valider_discovery(interne["discovery_workflow"], source, lignes)
     if "retention" in interne:
@@ -518,12 +519,11 @@ def _bloc_dict(valeur, source: str, parent_lignes: dict, cle: str, chemin: str):
     return valeur
 
 
-def _valider_etiquettes(bloc, source: str, lignes: dict, cycles_bloc=None) -> None:
+def _valider_etiquettes(bloc, source: str, lignes: dict) -> None:
     """declared_labels : rôle -> {prefix, labels}. up_merge : exactement deux étiquettes (la première est le légal, la
     seconde le hotfix). Chaque étiquette commence par le préfixe de son rôle ; aucune n'est déclarée deux fois.
     Rôles de epic-flow-report (conception D4b) : pilot_domain (exactement une étiquette), ready (au plus une ; valeur vide ou absente =
-    non configurée, sans message), confirmation (chaque étiquette a son sens dans `meanings` : taken_in ou not_taken_in) ; une étiquette
-    de cycle peut nommer dans `cycle_keys` la clé du bloc `cycles` qu'elle planifie. Jamais une valeur dans un message."""
+    non configurée, sans message), confirmation (chaque étiquette a son sens dans `meanings` : taken_in ou not_taken_in). Jamais une valeur dans un message."""
     bloc = _bloc_dict(bloc, source, lignes, "declared_labels", "declared_labels")
     deja: dict[str, str] = {}
     for role, contenu in bloc.items():
@@ -555,8 +555,6 @@ def _valider_etiquettes(bloc, source: str, lignes: dict, cycles_bloc=None) -> No
             raise _refus_reglage(source, contenu, "labels", f"{chemin}.labels", "doit déclarer au plus une étiquette (Ready)")
         if role == "confirmation":
             _valider_sens(contenu, etiquettes, source, bloc, role, chemin)
-        if role == "cycle" and "cycle_keys" in contenu:
-            _valider_cles_de_cycle(contenu, etiquettes, cycles_bloc, source, bloc, role, chemin)
         for e in etiquettes:
             if not e.startswith(prefixe):
                 raise _refus_reglage(source, contenu, "labels", f"{chemin}.labels",
@@ -576,86 +574,9 @@ def _valider_sens(contenu, etiquettes: list, source: str, bloc, role: str, chemi
                              f"doit donner à chaque étiquette de confirmation son sens ({', '.join(SENS_CONFIRMATION)})")
 
 
-def _valider_cles_de_cycle(contenu, etiquettes: list, cycles_bloc, source: str, bloc, role: str, chemin: str) -> None:
-    """Rôle cycle : `cycle_keys` associe une étiquette déclarée à une clé du bloc `cycles` ; la clé n'est jamais déduite du texte."""
-    cles = contenu.get("cycle_keys")
-    declarees = cycles_bloc if isinstance(cycles_bloc, dict) else {}
-    if not isinstance(cles, dict) or any(e not in etiquettes for e in cles) or any(not isinstance(v, str) or v not in declarees
-                                                                                    for v in cles.values()):
-        raise _refus_reglage(source, bloc, role, f"{chemin}.cycle_keys",
-                             "doit associer des étiquettes de ce rôle à des clés du bloc cycles")
-
-
-def _valider_cycles(bloc, source: str, lignes: dict) -> None:
-    """cycles : clé AAAA-Cn / AAAA-EOY -> {fix_version, start, end, up_merge_provision?, base_version?}."""
-    bloc = _bloc_dict(bloc, source, lignes, "cycles", "cycles")
-    vues_versions: dict[str, str] = {}
-    base_par_annee: dict[str, str] = {}
-    par_annee: dict[str, list] = {}
-    for cle, c in bloc.items():
-        m = CLE_CYCLE.match(str(cle))
-        chemin = f"cycles.{cle}"
-        if not m:       # la clé peut être un numéro de version : elle n'est pas répétée
-            raise _refus_reglage(source, bloc, cle, "cycles", "contient une clé qui n'a pas la forme AAAA-Cn (n de 1 à 6) "
-                                 "ou AAAA-EOY")
-        c = _bloc_dict(c, source, bloc.lignes if hasattr(bloc, "lignes") else {}, cle, chemin)
-        for sous in c:
-            if sous not in CHAMPS_CYCLE:
-                raise _refus_reglage(source, c, sous, f"{chemin}.{sous}", f"n'existe pas (clés : {', '.join(sorted(CHAMPS_CYCLE))})")
-        version = c.get("fix_version")
-        if not (isinstance(version, str) and version.strip()):
-            raise _refus_reglage(source, bloc, cle, f"{chemin}.fix_version", "doit être une chaîne non vide")
-        if version in vues_versions:
-            raise _refus_reglage(source, bloc, cle, chemin,
-                                 f"a la même version corrigée que « cycles.{vues_versions[version]} » (une version, une clé)")
-        vues_versions[version] = cle
-        debut, fin = _date(c.get("start")), _date(c.get("end"))
-        if debut is None:
-            raise _refus_reglage(source, bloc, cle, f"{chemin}.start", "doit être une date AAAA-MM-JJ")
-        if fin is None:
-            raise _refus_reglage(source, bloc, cle, f"{chemin}.end", "doit être une date AAAA-MM-JJ")
-        if debut.weekday() != 0:
-            raise _refus_reglage(source, bloc, cle, f"{chemin}.start", "doit être un lundi")
-        if fin.weekday() != 4:
-            raise _refus_reglage(source, bloc, cle, f"{chemin}.end", "doit être un vendredi")
-        if fin <= debut:
-            raise _refus_reglage(source, bloc, cle, chemin, "finit avant de commencer")
-        if "up_merge_provision" in c:
-            p = c["up_merge_provision"]
-            if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
-                raise _refus_reglage(source, bloc, cle, f"{chemin}.up_merge_provision",
-                                     "doit être un nombre entre 0 et 1")
-        if "base_version" in c:
-            if not isinstance(c["base_version"], bool):
-                raise _refus_reglage(source, bloc, cle, f"{chemin}.base_version", "doit valoir true ou false")
-            if c["base_version"]:
-                if m["eoy"]:
-                    raise _refus_reglage(source, bloc, cle, f"{chemin}.base_version",
-                                         "n'est permis que sur un cycle AAAA-Cn")
-                if m["annee"] in base_par_annee:
-                    autre = base_par_annee[m["annee"]]
-                    raise _refus_reglage(source, bloc, cle, f"{chemin}.base_version",
-                                         f"est déjà posé sur « cycles.{autre} » ({_ligne(bloc, autre).strip(' :')}) "
-                                         "(une version de base par année)")
-                base_par_annee[m["annee"]] = cle
-        if not m["eoy"]:
-            par_annee.setdefault(m["annee"], []).append((debut, fin, cle))
-            if (fin - debut).days != DUREE_CYCLE_JOURS:
-                print(f"PMZilla Lab, avertissement : {source} : le cycle {cle} ne dure pas huit semaines.", file=sys.stderr)
-    # cycles consécutifs, dans une même année seulement (la version de fin d'année est hors de la chaîne)
-    for cycles_annee in par_annee.values():
-        cycles_annee.sort()
-        for (_, fin_prec, _), (debut, _, cle) in zip(cycles_annee, cycles_annee[1:]):
-            if debut != fin_prec + datetime.timedelta(days=3):
-                raise _refus_reglage(source, bloc, cle, f"cycles.{cle}.start",
-                                     "ne commence pas le lundi qui suit la fin du cycle précédent")
-
-
-def _valider_patches(bloc, cycles_bloc, source: str, lignes: dict) -> None:
-    """patches : clé AAAA-Qn -> liste de versions de correctif ; une version n'est que dans une clé, et pas dans `cycles`."""
+def _valider_patches(bloc, source: str, lignes: dict) -> None:
+    """patches : clé AAAA-Qn -> liste de versions de correctif ; une version n'est que dans une clé."""
     bloc = _bloc_dict(bloc, source, lignes, "patches", "patches")
-    versions_cycles = {c.get("fix_version"): k for k, c in cycles_bloc.items() if isinstance(c, dict)} \
-        if isinstance(cycles_bloc, dict) else {}
     vues: dict[str, str] = {}
     for cle, versions in bloc.items():
         if not CLE_PATCH.match(str(cle)):
@@ -667,9 +588,6 @@ def _valider_patches(bloc, cycles_bloc, source: str, lignes: dict) -> None:
             if v in vues:
                 raise _refus_reglage(source, bloc, cle, chemin,
                                      f"a une version déjà donnée à « patches.{vues[v]} » (une version, une clé)")
-            if v in versions_cycles:
-                raise _refus_reglage(source, bloc, cle, chemin,
-                                     f"a une version déjà donnée à « cycles.{versions_cycles[v]} » (une version, une clé)")
             vues[v] = cle
 
 
@@ -722,6 +640,22 @@ def _valider_discovery(bloc, source: str, lignes: dict) -> None:
     if prete is not None and prete in actives:
         raise _refus_reglage(source, bloc, "active_columns", "discovery_workflow.active_columns",
                              "contient la colonne Ready (ready_column)")
+    # change des rôles de colonne du référentiel (conception R6) : rôles, colonne d'engagement des epics, statuts de gouvernance ;
+    # jamais la valeur dans un message ; le bloc garde sa seule date `validated_on` (R1)
+    for cle in COLONNES_ROLE_DISCOVERY:
+        if cle in bloc and (not isinstance(bloc[cle], str) or bloc[cle] not in colonnes):
+            raise _refus_reglage(source, bloc, cle, f"discovery_workflow.{cle}", "n'est pas une colonne déclarée dans columns")
+    if "governance_statuses" in bloc:
+        gouvernance = bloc["governance_statuses"]
+        if not isinstance(gouvernance, list) or not all(isinstance(s, str) for s in gouvernance):
+            raise _refus_reglage(source, bloc, "governance_statuses", "discovery_workflow.governance_statuses",
+                                 "doit être une liste de statuts")
+        if any(s not in statut_vers_colonne for s in gouvernance):
+            raise _refus_reglage(source, bloc, "governance_statuses", "discovery_workflow.governance_statuses",
+                                 "contient un statut qui n'est pas dans la correspondance de columns")
+        if len(gouvernance) != len(set(gouvernance)):
+            raise _refus_reglage(source, bloc, "governance_statuses", "discovery_workflow.governance_statuses",
+                                 "contient un statut donné deux fois")
 
 
 def _valider_retention(bloc, source: str, lignes: dict) -> None:
@@ -857,17 +791,6 @@ def _valider_moteur(bloc, source: str) -> None:
 
 # --- lecteurs normalisés : reçoivent le dictionnaire rendu par to_internal (déjà validé) ---
 
-@dataclass(frozen=True)
-class Cycle:
-    """Un cycle des réglages : clé neutre, version corrigée, bornes (lundi, vendredi), part de montée de version
-    prévue (None si absente) et drapeau « version de base »."""
-    key: str
-    fix_version: str
-    start: datetime.date
-    end: datetime.date
-    provision: float | None
-    base_version: bool
-
 
 def cloud_id(interne: dict) -> str | None:
     """Identifiant cloud de `jira_cloud_id` (None si absent). La forme sûre est vérifiée par l'outil Jira."""
@@ -898,17 +821,10 @@ def declared_labels(interne: dict) -> dict | None:
     for role, c in (bloc or {}).items():
         c = c or {}
         sortie[role] = {"prefix": c.get("prefix"), "labels": list(c.get("labels") or [])}
-        for cle in SOUS_CLES_ROLE.get(role, ()):          # cycle_keys (cycle), meanings (confirmation) : seulement quand écrits
+        for cle in SOUS_CLES_ROLE.get(role, ()):          # meanings (confirmation) : seulement quand écrits
             if cle in c:
                 sortie[role][cle] = dict(c[cle])
     return sortie
-
-
-def cycles(interne: dict) -> list[Cycle]:
-    """Cycles triés par date de début (liste vide sans bloc)."""
-    return sorted((Cycle(cle, c["fix_version"], _date(c["start"]), _date(c["end"]), c.get("up_merge_provision"),
-                         bool(c.get("base_version", False))) for cle, c in (interne.get("cycles") or {}).items()),
-                  key=lambda x: (x.start, x.key))
 
 
 def patches(interne: dict) -> dict[str, list[str]]:
@@ -926,7 +842,9 @@ def discovery_workflow(interne: dict) -> dict | None:
     return {"columns": {n: list(s) for n, s in bloc["columns"].items()}, "start_column": bloc.get("start_column"),
             "review_passed_columns": list(bloc.get("review_passed_columns", [])), "validated_on": validee,
             "validated": validee is not None, "ready_column": bloc.get("ready_column"),
-            "active_columns": list(bloc.get("active_columns", []))}
+            "active_columns": list(bloc.get("active_columns", [])),
+            "governance_statuses": list(bloc.get("governance_statuses", [])),
+            "epic_commitment_column": bloc.get("epic_commitment_column")}
 
 
 def delivery_fields(interne: dict) -> dict:
@@ -944,6 +862,13 @@ def defect_types(interne: dict) -> list[str]:
     """Types de tickets comptés comme défauts (outil des photos de qualité par version, D4). Liste vide sans réglage : aucun repli sur un
     nom de type écrit en dur, l'outil refuse alors de photographier."""
     return [t.strip() for t in interne.get("defect_types", [])]
+
+
+def excluded_resolutions(interne: dict) -> list[str]:
+    """Résolutions « non faites » (réglage `excluded_resolutions`, nom interne `motifs_exclus`), copiées par le chargeur des définitions dans une
+    table du référentiel que lit la vue de l'attente de gouvernance des epics. Sans doublon de casse (première occurrence gardée) ; liste vide sans
+    réglage : aucun repli sur un nom écrit en dur, aucun epic n'est alors écarté par la vue (R-20261126-15 (2))."""
+    return _sans_doublons(t.strip() if isinstance(t, str) else t for t in interne.get("motifs_exclus") or [])
 
 
 # Types de liens qui comptent comme dépendance (comparés sans casse) : défauts uniques du rapport des dépendances et du chargeur des

@@ -9,7 +9,7 @@
 # Source unique, aucune copie ailleurs. Lecteurs :
 #   - tools/finish_checks.py (contrôle 14, modes branch et tree) : l'union des lectures à origin/main, à main local et au sommet (ou à l'arbre donné) ;
 #   - tests/db/test_couverture_base.py : le test statique qui garde cette liste à jour (R-85 : les outils qui touchent la base, pas seulement les tests) ;
-#   - tools/finish_train.sh ne la lit jamais : il lit le contrôle 14 de finish_checks.py.
+#   - aucun script de fin ne la lit : le contrôle 14 de finish_checks.py la lit.
 # Absente partout ou illisible : contrôle 14 refusé du module (« liste des chemins de la base absente ou illisible »), jamais sans objet.
 # Retrait : permanent tant qu'une fin exige le passage dbtest quand le code de la base a changé. Fichier de l'outillage protégé
 # (tools/finish_protected.txt, classe juge) : toute branche qui le modifie reçoit une revue complète Opus qui vérifie qu'aucune entrée n'est retirée sans
@@ -20,7 +20,6 @@ tools/db*
 tools/flow_*
 tools/book_usage.py
 tools/cases_store.py
-tools/dashboard.py
 tools/dependencies_jira.py
 tools/export_jira_api.py
 tools/export_jira_api_equipes.py
@@ -36,6 +35,7 @@ tools/journal_lab.py
 tools/knowledge_library.py
 tools/library_parity.py
 tools/messages.py
+tools/mothra_accounts*
 tools/pmzilla_lab_library.py
 tools/posture_eval*
 tools/sensitive_names.py
@@ -55,12 +55,13 @@ tools/install_lab_database.py
 tests/db/
 tests/fixtures_library/
 tests/mothra_donnees/
+tests/mothra_accounts/test_bootstrap_admin_base.py
+tests/simulation_geste/test_controles.py
 mothra/server/src/db/
 mothra/server/test/db/
 tests/book_usage/test_book_usage_db.py
 tests/cases_store/test_cases_store.py
 tests/cases_store/test_load_fixture.py
-tests/dashboard/test_dashboard_db.py
 tests/flow_import/test_derivation_base.py
 tests/flow_import/test_reconstruction_base.py
 tests/flow_import/test_versions_courantes_base.py
@@ -82,7 +83,6 @@ tests/flow_store/aide_scripts.py
 tests/flow_store/test_couverture_historique.py
 tests/flow_store/test_flow_store.py
 tests/flow_store/test_lecteur_epics.py
-tests/flow_store/test_lecteurs_cycles.py
 tests/flow_store/test_sortis_de_l_export.py
 tests/flow_store/test_erreurs_scripts.py
 tests/flow_views/test_flow_views.py

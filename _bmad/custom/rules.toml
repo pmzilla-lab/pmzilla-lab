@@ -1,0 +1,22 @@
+# Règles communes aux agents BMAD (R-20261202-34). Retrait : à la revue des agents (R-20261127-39).
+
+[[rules]]
+id = "lab-entrees-citees"
+match = "bmad-agent-*"
+surface = "agent"
+
+[rules.agent]
+persistent_facts = [
+  "PMZilla Lab: before you call anything \"already decided\" or leave it as is, check that every entry, spec, change, branch and worktree you cite exists and matches the decision in force in the register.",
+  "Toute entrée citée porte son titre et ce qu'elle apporte en une phrase ; jamais un numéro seul.",
+  # R-20261203-15. Raison : 10 questions sur 27 (Sally, Winston) appliquaient une règle en vigueur ; même défaut chez Sofia.
+  "Avant de poser une question, chercher au registre (grep par sujet, invariant et ADR touchés) et dans regles-processus.md si elle est tranchée ; une question qui applique une règle en vigueur est écrite comme application, pas posée.",
+  # R-20261203-15. Raison : chiffres faux de Winston (43 fichiers au lieu de 38, environ 1 600 lignes au lieu de 2 202).
+  "Un nombre ou un compte cité vient d'une commande ; sinon il est dit estimé.",
+  # R-20261204-12 (Q4, corrigée par l'auteur). Raison : une vue Mothra construite sans se poser la question peut être illisible par une posture et coûter un second change.
+  "Pas de section obligatoire. Au cadrage d'une spec, se demander si un échange Mothra ↔ postures apporte un usage utile ; si oui, le spécifier comme une exigence de la spec ; si non, rien n'est écrit (W19 de regles-processus.md ; exemples : big room et assessment probablement oui, création d'atelier peu de sens).",
+  # R-20261203-29. Raison : chaque change se montre et se valide seul (décision de l'auteur du 3/12).
+  "Tout besoin à découper l'est en changes fonctionnels, chacun livrant un usage complet de bout en bout ; jamais en tranches techniques (schéma, API, écran).",
+  # R-20261203-30. Raison : Sally n'avait aucune consigne sur le design system et sa consigne BMAD vise un DESIGN.md parallèle
+  "Mothra, design system (D32, R-20261103-18) : la seule source des valeurs visuelles est mothra/front/src/styles/tokens.json (tokens.css généré par npm run generate-tokens, jamais édité à la main), les composants sont dans mothra/front/src/composants. Aucune couleur, taille, espacement, police, graisse ou interligne en dur, aucun style en ligne. Une valeur ou un composant manquant est d'abord ajouté au design system (jeton, ou composant réutilisable présent au catalogue npm run catalogue), puis utilisé dans l'écran. DESIGN.md (R-20261130-15, Sally seule autrice) ne porte que des règles d'usage, jamais une valeur ni un jeton ; aucun second fichier de jetons. Sally spécifie en noms de jetons et de composants existants ou à ajouter ; Amelia livre le jeton ou le composant dans le même change que l'écran.",
+]

@@ -1,9 +1,10 @@
 // The options of the lead time / cycle time chart (design D19, D22, D32). A pure builder: no ECharts import, no DOM, no text, no colour
 // and no style of its own. The labels come from the catalogue (given by the caller), the colours and the border, font and pattern
 // styles from the design tokens (read from the computed style of the page, one CSS variable per entry). A masked or insufficient
-// measure has no point in the series: the gap is told by a marked quarter (a band over the whole quarter, drawn by a custom series
+// measure, or a quarter without a row (the gap point), has no point in the series, and no series connects across it: the gap is told by a marked quarter (a band over the whole quarter, drawn by a custom series
 // because a mark area from a category to itself has no width), never by a value estimated, interpolated or recalculated.
-import type { Mesure, PointTrimestre } from "@mothra/contract";
+import { estPointSansDonnees } from "@mothra/contract/reponse";
+import type { Mesure, PointSansDonnees, PointTrimestre } from "@mothra/contract";
 import { ANNEE_GROUPEE } from "@mothra/contract/listes-fiche";
 
 import { GLYPHES_ICONES } from "./glyphes.ts";
@@ -14,6 +15,9 @@ export interface Libelles {
   axis: string;
   masked: string;
   insufficient: string;
+  // The label of a quarter without a row of the view (`tableau.noData`). Optional only while four existing tests build their labels without it
+  // (they are not this change's to edit); the chart of the page always gives it. A gap band without label is drawn with an empty text.
+  noData?: string;
   // A quarter as the API sends it, shown through the catalogue.
   quarter: (brut: string) => string;
 }
@@ -109,10 +113,15 @@ export function lireStyle(element: Element, calculer: (element: Element) => Styl
   };
 }
 
-export type EtatTrimestre = "value" | "masked" | "insufficient_sample";
+// A point of the chart: a quarter with its measures, or the gap point of a quarter without a row (design D2).
+export type PointDeGraphique = PointTrimestre | PointSansDonnees;
 
-// A quarter is marked masked as soon as one of its measures is, insufficient when one is and none is masked; otherwise it has values.
-export function etatDuTrimestre(point: PointTrimestre): EtatTrimestre {
+export type EtatTrimestre = "value" | "masked" | "insufficient_sample" | "no_data";
+
+// A quarter is marked masked as soon as one of its measures is, insufficient when one is and none is masked; otherwise it has values. A gap
+// point is `no_data`, a state of its own: it is neither masked nor insufficient.
+export function etatDuTrimestre(point: PointDeGraphique): EtatTrimestre {
+  if (estPointSansDonnees(point)) return "no_data";
   const etats = [point.lead.state, point.cycle.state];
   if (etats.includes("masked")) return "masked";
   if (etats.includes("insufficient_sample")) return "insufficient_sample";
@@ -127,15 +136,16 @@ function valeurOuNull(mesure: Mesure): number | null {
 export interface Marque {
   rang: number;
   etat: Exclude<EtatTrimestre, "value">;
-  fond: string;
-  contour: string;
-  motif: string;
+  // The `no_data` band has no fill, no outline and no pattern (design D3): these three are then absent.
+  fond: string | undefined;
+  contour: string | undefined;
+  motif: string | undefined;
   couleurTexte: string;
-  styleTexte: string;
+  styleTexte: string | undefined;
   texte: string;
 }
 
-export function marquesDe(points: readonly PointTrimestre[], libelles: Libelles, palette: Palette, aspect: Style): Marque[] {
+export function marquesDe(points: readonly PointDeGraphique[], libelles: Libelles, palette: Palette, aspect: Style): Marque[] {
   const marques: Marque[] = [];
   points.forEach((point, rang) => {
     const etat = etatDuTrimestre(point);
@@ -161,6 +171,9 @@ export function marquesDe(points: readonly PointTrimestre[], libelles: Libelles,
         styleTexte: aspect.insufficientFontStyle,
         texte: [GLYPHES_ICONES.ellipsis, libelles.insufficient].join(" "),
       });
+    } else if (etat === "no_data") {
+      // Told apart from the two others by its absence of outline and its label, with no new colour: the text colour and the font of the chart.
+      marques.push({ rang, etat, fond: undefined, contour: undefined, motif: undefined, couleurTexte: palette.text, styleTexte: undefined, texte: libelles.noData ?? "" });
     }
   });
   return marques;
@@ -203,7 +216,7 @@ function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue):
     const rect = {
       type: "rect",
       shape: { x: centre - largeur / 2, y: zone.y, width: largeur, height: zone.height },
-      style: { fill: marque.fond, stroke: marque.contour, lineWidth: aspect.borderWidth, lineDash: marque.motif },
+      style: { fill: marque.fond, stroke: marque.contour, lineWidth: marque.etat === "no_data" ? 0 : aspect.borderWidth, lineDash: marque.motif },
     };
     if (partage && rang !== 0) return { type: "group", children: [rect] };
     return {
@@ -234,7 +247,7 @@ function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue):
 // quarters, not one per band (the labels overlapped, were cut and ran over the axis ticks). Only the marks of the quarters are compared
 // (the pooled year, marked or not, keeps its own label and never counts): a quarter with values, or masked, between two insufficient ones
 // is never crossed by the label. A mix of states keeps one label per band.
-function etendueUnique(points: readonly PointTrimestre[], marques: readonly Marque[], places: readonly number[]): Etendue | undefined {
+function etendueUnique(points: readonly PointDeGraphique[], marques: readonly Marque[], places: readonly number[]): Etendue | undefined {
   const trimestres = points.filter((p) => p.quarter !== ANNEE_GROUPEE).length;
   const marquesTrimestres = marques.filter((m) => points[m.rang].quarter !== ANNEE_GROUPEE);
   if (marquesTrimestres.length < 2 || marquesTrimestres.length !== trimestres || !marquesTrimestres.every((m) => m.etat === "insufficient_sample")) return undefined;
@@ -243,13 +256,13 @@ function etendueUnique(points: readonly PointTrimestre[], marques: readonly Marq
 
 // The place of each point on the category axis. The pooled year is an isolated point (author's answer Q4, R-20261104-42): one empty
 // category separates it from the last quarter, and no value is in it, so that no line segment joins the two.
-function placesSurAxe(points: readonly PointTrimestre[]): { places: number[]; total: number } {
+function placesSurAxe(points: readonly PointDeGraphique[]): { places: number[]; total: number } {
   const rang = points.findIndex((p) => p.quarter === ANNEE_GROUPEE);
   const espace = rang > 0;
   return { places: points.map((_, i) => (espace && i >= rang ? i + 1 : i)), total: points.length + (espace ? 1 : 0) };
 }
 
-export function construireOptions(points: readonly PointTrimestre[], libelles: Libelles, palette: Palette, aspect: Style): Record<string, unknown> {
+export function construireOptions(points: readonly PointDeGraphique[], libelles: Libelles, palette: Palette, aspect: Style): Record<string, unknown> {
   const marques = marquesDe(points, libelles, palette, aspect);
   const { places, total } = placesSurAxe(points);
   const sur = (valeurs: Array<number | null>): Array<number | null> => {
@@ -267,7 +280,7 @@ export function construireOptions(points: readonly PointTrimestre[], libelles: L
     {
       name: libelles.lead,
       type: "line",
-      data: sur(points.map((p) => valeurOuNull(p.lead))),
+      data: sur(points.map((p) => (estPointSansDonnees(p) ? null : valeurOuNull(p.lead)))),
       symbol: "circle",
       lineStyle: { color: palette.leadSeries, width: aspect.seriesWidth },
       itemStyle: { color: palette.leadSeries },
@@ -275,7 +288,7 @@ export function construireOptions(points: readonly PointTrimestre[], libelles: L
     {
       name: libelles.cycle,
       type: "line",
-      data: sur(points.map((p) => valeurOuNull(p.cycle))),
+      data: sur(points.map((p) => (estPointSansDonnees(p) ? null : valeurOuNull(p.cycle)))),
       symbol: "rect",
       lineStyle: { color: palette.cycleSeries, width: aspect.seriesWidth },
       itemStyle: { color: palette.cycleSeries },
@@ -300,7 +313,9 @@ export function construireOptions(points: readonly PointTrimestre[], libelles: L
       type: "category",
       data: categories,
       axisLine: { lineStyle: { color: palette.border } },
-      axisLabel: { color: palette.textMuted },
+      // Every category is labelled, the gap quarter's included: the quarter of a gap keeps its place on the axis (design D3), the automatic interval
+      // would drop it as soon as two labels touch.
+      axisLabel: { color: palette.textMuted, interval: 0 },
     },
     yAxis: {
       type: "value",

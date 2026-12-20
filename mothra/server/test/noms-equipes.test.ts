@@ -18,7 +18,7 @@ import { RefusDemarrage } from "../src/refus.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirTableau } from "../src/service.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 const NOM = "Équipe Exemple";
@@ -123,8 +123,8 @@ function ligne(debut: string | null, effectif: number) {
 
 async function options(): Promise<OptionsDemarrage> {
   const depot = new DepotMemoire();
-  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1" });
-  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1" });
+  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
+  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   return {
     cheminContrat: CHEMIN_CONTRAT,
     creerAcces: () => new AccesFictif([...DEBUTS.map((d) => ligne(d, 40)), ligne(null, 120)]),
@@ -136,29 +136,36 @@ async function options(): Promise<OptionsDemarrage> {
   };
 }
 
-async function reponseDuTableau(env: Record<string, string | undefined>): Promise<string> {
+async function reponseDuTableau(env: Record<string, string | undefined>, statut = 200): Promise<string> {
   const serveur = preparer(env, await options());
   const r = await serveur.app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" });
   await serveur.app.close();
-  assert.equal(r.statusCode, 200);
+  assert.equal(r.statusCode, statut);
   return r.body;
 }
+
+// R-20261124-20 block 2 (model R-20261116-47): on the real dataset the dashboard reads the lead time view, closed: it answers the refusal. The
+// original assertions of the next two tests for `real` (status 200 and the answer without the name, or with it) are listed by name in
+// docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view.
+const REFUS_MASQUAGE = { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" };
 
 test("the route, setting absent or false: the invented name is not in the answer, on the synthetic and on the real dataset", async () => {
   for (const jeu of ["synthetic", "real"]) {
     for (const extra of [{}, { [VARIABLES.afficherNomsEquipes]: "false" }]) {
-      const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, ...extra }));
+      const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, ...extra }), jeu === "real" ? 500 : 200);
       assert.ok(!corps.includes(NOM), `${jeu}: no name`);
       assert.ok(!corps.includes('"team":'), `${jeu}: no team field`);
-      assert.ok(corps.includes(identifiantEquipe(NOM)), `${jeu}: the identifier is served`);
+      if (jeu === "real") assert.deepEqual(JSON.parse(corps), REFUS_MASQUAGE);
+      else assert.ok(corps.includes(identifiantEquipe(NOM)), `${jeu}: the identifier is served`);
     }
   }
 });
 
 test("the route, setting true: the series carry the invented name, on the synthetic and on the real dataset", async () => {
   for (const jeu of ["synthetic", "real"]) {
-    const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, [VARIABLES.afficherNomsEquipes]: "true" }));
-    assert.equal((JSON.parse(corps) as ReponseLeadCycle).teams[0].team, NOM, jeu);
+    const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, [VARIABLES.afficherNomsEquipes]: "true" }), jeu === "real" ? 500 : 200);
+    if (jeu === "real") assert.deepEqual(JSON.parse(corps), REFUS_MASQUAGE);
+    else assert.equal((JSON.parse(corps) as ReponseLeadCycle).teams[0].team, NOM, jeu);
   }
 });
 
@@ -185,13 +192,14 @@ test("setting on: a sheet created, reviewed and published on the invented team k
   acces.lignes.set("v_team_ready_queue", [{ team: NOM, quarter_start: DEBUTS[2], ready: 12 }]);
   acces.lignes.set("v_team_blocked_share", [{ team: NOM, quarter_start: DEBUTS[2], blocked_n: 40, blocked: 8, share_percent: 20 }]);
   const depot = new DepotMemoire();
-  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1" });
+  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   const mode: ModeDonnees = { jeu: "synthetic", comptesAutorises: false, afficherNoms: true };
   const journal: string[] = [];
-  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode });
+  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode, refus: refusSynthetique() });
   const { app } = construireServeur({
     contrat,
     acces,
+    refus: refusSynthetique(),
     reglageSeuil: null,
     journal: { level: "info", stream: { write: (m: string) => void journal.push(m) } },
     fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: motifsDeNoms([NOM]), reduite: false, aujourdhui: () => "2026-11-12" },

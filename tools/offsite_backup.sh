@@ -19,8 +19,8 @@
 # fichiers en 600. Rotation après une copie vérifiée : N copies récentes plus la dernière de chacun des M derniers mois.
 # Dump flux (règle de conservation) : après une copie vérifiée et la rotation, le dump flow.dump est retiré de chaque copie de la base
 # plus vieille que OFFSITE_FLOW_AGE_DAYS (défaut 35 jours, entier au moins égal à 1 ; la date de la copie est celle de son nom) ; le
-# manifeste est réécrit sans ce fichier, puis vérifié, et une ligne « flux retiré : <copie> » est affichée par copie. Les dumps knowledge
-# et cases restent. Le dump flux de la copie complète (manifeste vérifié) la plus récente n'est jamais retiré. Les copies de sanctum
+# manifeste est réécrit sans ce fichier, puis vérifié, et une ligne « flux retiré : <copie> » est affichée par copie. Même règle, même âge
+# et même protection pour le seul fichier mothra.dump (ligne « mothra retiré : <copie> »). Les dumps knowledge et cases restent. Le dump flux de la copie complète (manifeste vérifié) la plus récente n'est jamais retiré. Les copies de sanctum
 # ne sont jamais touchées.
 # La sauvegarde de sanctum protégée de la rotation locale n'est copiée que sur --include-protected, une fois, et n'est jamais tournée.
 # Le rapport de restore-test reporte les tables MANQUE (noms et comptes), les lignes d'échec et, quand la copie est antérieure à une
@@ -411,21 +411,25 @@ copier_serie() {   # serie prefixe : 0 fait ou rien à faire, 1 échec (message 
   return 0
 }
 retirer_flux_anciens() {   # dossier-de-la-série-db : retire le dump flux des copies trop vieilles, réécrit et vérifie leur manifeste ; 1 si une vérification échoue
-  local dossier="$1" nom date_copie age protegee="" ko=0 anciennes=0 cible
+  local dossier="$1" nom date_copie age protegee="" ko=0 anciennes=0 cible avait_flux avait_mothra
   [ -d "$dossier" ] || { statut_ecrire flux "copies_flux_anciennes=0 age_jours=$FLUX_AGE date=$DATE"; return 0; }
   for nom in $(ls -1 "$dossier" | grep -E "^db-[0-9]{4}-[0-9]{2}-[0-9]{2}\$" | grep -vx "$PROTEGEE" | LC_ALL=C sort -r); do
     [ -d "$dossier/$nom" ] || continue
     if [ -z "$protegee" ] && copie_verifiee "$dossier/$nom"; then protegee="$nom"; fi   # la plus récente copie complète garde son dump flux
-    [ -f "$dossier/$nom/flow.dump" ] || continue
+    [ -f "$dossier/$nom/flow.dump" ] || [ -f "$dossier/$nom/mothra.dump" ] || continue
     date_copie="${nom#db-}"
     age=$(( $(jours "$DATE") - $(jours "$date_copie") ))
     [ "$age" -gt "$FLUX_AGE" ] || continue
-    if [ "$nom" = "$protegee" ] || ! copie_verifiee "$dossier/$nom"; then anciennes=$((anciennes + 1)); continue; fi
+    if [ "$nom" = "$protegee" ] || ! copie_verifiee "$dossier/$nom"; then [ -f "$dossier/$nom/flow.dump" ] && anciennes=$((anciennes + 1)); continue; fi   # le compte ne porte que sur le dump flux
     cible="$dossier/$nom"
-    awk -F'\t' '$3 != "flow.dump"' "$cible/$MANIFESTE" > "$cible/.manifeste-nouveau" && chmod 600 "$cible/.manifeste-nouveau" \
-      && rm -f "$cible/flow.dump" && mv "$cible/.manifeste-nouveau" "$cible/$MANIFESTE"
+    avait_flux=0; avait_mothra=0
+    [ -f "$cible/flow.dump" ] && avait_flux=1
+    [ -f "$cible/mothra.dump" ] && avait_mothra=1
+    awk -F'\t' '$3 != "flow.dump" && $3 != "mothra.dump"' "$cible/$MANIFESTE" > "$cible/.manifeste-nouveau" && chmod 600 "$cible/.manifeste-nouveau" \
+      && rm -f "$cible/flow.dump" "$cible/mothra.dump" && mv "$cible/.manifeste-nouveau" "$cible/$MANIFESTE"
     if copie_verifiee "$cible"; then
-      echo "flux retiré : $nom"
+      [ "$avait_flux" -eq 1 ] && echo "flux retiré : $nom"
+      [ "$avait_mothra" -eq 1 ] && echo "mothra retiré : $nom"
     else
       rm -f "$cible/.manifeste-nouveau"; RAISON="manifeste réécrit non vérifié : $nom"; echo "$RAISON"; ko=1
     fi

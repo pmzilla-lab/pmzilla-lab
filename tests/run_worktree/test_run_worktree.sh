@@ -488,12 +488,12 @@ nouveau; cree; avance; a_heure 07:30; matin_fini; export PMZILLA_RUN_MORNING_WIN
 code_et "ancienne variable du matin : l'ancienne fenêtre ne retient plus" 0 "mis à jour"
 
 # plus de constantes du matin : ni début, ni fin, ni heure de repli, ni états finaux, ni module de l'état du matin (statique, hors commentaires)
-! grep -v '^[[:space:]]*#' "$script" | grep -qE 'PMZILLA_RUN_MORNING_START|PMZILLA_RUN_MORNING_END|PMZILLA_RUN_FALLBACK_TIME|DEBUT_MATIN|FIN_MATIN|HEURE_REPLI|ETATS_FINAUX|garde_matin|morning_state|morning_watch_state|morning_backup_state'; SORTIE="constantes du matin dans le script"
-verifie "statique : le script ne contient plus ni début, fin, heure de repli, états finaux, garde du matin ni appel du module de l'état du matin" $?
+! grep -v '^[[:space:]]*#' "$script" | grep -qE 'PMZILLA_RUN_MORNING_START|PMZILLA_RUN_MORNING_END|PMZILLA_RUN_FALLBACK_TIME|DEBUT_MATIN|FIN_MATIN|HEURE_REPLI|ETATS_FINAUX|garde_matin|morning_state|morning_watch_state|morning_backup_state'; rc=$?; SORTIE="constantes du matin dans le script"
+verifie "statique : le script ne contient plus ni début, fin, heure de repli, états finaux, garde du matin ni appel du module de l'état du matin" $rc
 ! grep -v '^[[:space:]]*#' "$script" | grep -q 'PMZILLA_RUN_MORNING_WINDOW\|PMZILLA_RUN_BACKUP_WINDOW'; verifie "le script ne lit plus les anciennes variables de fenêtres" $?
 ! grep -v '^[[:space:]]*#' "$script" | grep -qF 'fenêtre'; verifie "la phrase de fenêtre est retirée du script" $?
-! grep -v '^[[:space:]]*#' "$script" | grep -qiE 'matin|morning'; SORTIE="phrase ou constante du matin dans le script"
-verifie "statique : aucune phrase du matin (matin, morning) dans le code du script, hors commentaires" $?
+! grep -v '^[[:space:]]*#' "$script" | grep -qiE 'matin|morning'; rc=$?; SORTIE="phrase ou constante du matin dans le script"
+verifie "statique : aucune phrase du matin (matin, morning) dans le code du script, hors commentaires" $rc
 
 # --- le script n'emploie aucune commande interdite et ne touche à aucun verrou ni repère
 sans_commentaires=$(grep -v '^[[:space:]]*#' "$script" 2>/dev/null)
@@ -520,6 +520,16 @@ v_run=$(constante "$script" PMZILLA_RUN_MARKER_MAX_AGE)
 # les constantes de db_backup.sh et offsite_backup.sh sont comparées dans leurs suites (tâche 8.3)
 SORTIE="run_worktree.sh=$v_run"
 [ "$v_run" = 21600 ]; verifie "l'âge maximal des repères par défaut vaut 21600 s dans run_worktree.sh" $?
+
+# --- retrait du tableau de bord (R-147), tâche 3.8 : chaque nom de SUPPLEMENTS est un script présent dans tools/ du dépôt
+# (un nom laissé après le retrait d'un script ferait échouer la préparation des dépendances après chaque `update`)
+supplements=$(sed -n 's/^SUPPLEMENTS=(\(.*\))[[:space:]]*$/\1/p' "$script" | head -1)
+SORTIE="SUPPLEMENTS introuvable dans le script"
+[ -n "$supplements" ]; verifie "la liste SUPPLEMENTS est lue dans le script" $?
+manquants=""
+for nom in $supplements; do [ -f "$racine/tools/$nom" ] || manquants="$manquants $nom"; done
+SORTIE="scripts de SUPPLEMENTS absents de tools/ :$manquants"
+[ -n "$supplements" ] && [ -z "$manquants" ]; verifie "chaque nom de SUPPLEMENTS est un script présent dans tools/" $?
 
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

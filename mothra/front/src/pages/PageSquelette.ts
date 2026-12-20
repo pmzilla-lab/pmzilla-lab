@@ -10,6 +10,7 @@ import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
 
 import { CLES_ERREUR, cleErreur } from "../api/vue.ts";
 import type { ReponseVue } from "../api/vue.ts";
+import { ErreurAvecReessai } from "../composants/ErreurAvecReessai.ts";
 import { CarteConviction } from "../composants/CarteConviction.ts";
 import { Tableau } from "../composants/Tableau.ts";
 import { GabaritIndicateurs } from "../gabarits/GabaritIndicateurs.ts";
@@ -23,13 +24,14 @@ export type EtatVue =
   | { genre: "erreur"; code: string }
   | { genre: "donnees"; reponse: ReponseVue };
 
-export function ContenuVue({ etat }: { etat: EtatVue }): ReactElement {
+// `reessayer`: the new read of the view asked by the Retry button (SERVER_UNREACHABLE only); without it the button reloads the page.
+export function ContenuVue({ etat, reessayer }: { etat: EtatVue; reessayer?: () => void }): ReactElement {
   const intl = useIntl();
   if (etat.genre === "chargement") {
     return h("p", { role: "status" }, intl.formatMessage({ id: "page.loading" }));
   }
   if (etat.genre === "erreur") {
-    return h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cleErreur(etat.code) }));
+    return h(ErreurAvecReessai, { code: etat.code, reessayer: reessayer ?? (() => globalThis.location?.reload()) });
   }
   return h(Tableau, { colonnes: etat.reponse.columns, lignes: etat.reponse.rows, seuil: etat.reponse.threshold });
 }

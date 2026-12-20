@@ -1,7 +1,7 @@
 # jira-flow-delivery-fields Specification
 
 ## Purpose
-TBD - created by archiving change jira-delivery-fields. Update Purpose after archive.
+Describes the delivery fields of the Jira export: the closed list of sprint, asset version, option and defect fields reduced to identifiers or presence flags before storage, the version tickets read in the reference project and joined by asset object, and the delivery rows derived at import. It also covers the pure functions of slips, epic flow and change failure counts that readers call, and the rule that only counts are ever printed.
 
 ## Requirements
 

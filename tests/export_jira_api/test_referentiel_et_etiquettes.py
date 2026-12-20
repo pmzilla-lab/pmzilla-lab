@@ -345,7 +345,7 @@ DECLAREES = """declared_labels:
   up_merge:
     prefix: um-
     labels: [um-legal, um-hotfix]
-  cycle:
+  epic_review:
     prefix: cy-
     labels: [cy-a, cy-b]
 """

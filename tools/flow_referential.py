@@ -1,14 +1,19 @@
 """Référentiel des cycles du schéma flow : structure, validation et écriture (change cycle-referential-schema, partie 1, conception D5).
 
-Le référentiel est la copie, pour les vues agrégées, de trois blocs des réglages de flux (les cycles neutres, le rôle de chaque étiquette déclarée,
-la correspondance des colonnes du Discovery Workflow avec sa date de validation). Il est écrit en entier par un chargeur, jamais à la main :
+Le référentiel est la copie, pour les vues agrégées, de deux blocs des réglages de flux (le rôle de chaque étiquette déclarée,
+la correspondance des colonnes du Discovery Workflow avec sa date de validation). Les cycles de huit semaines et les rôles de colonne en sont retirés (change mothra-cycle-preparation-removal, R-20261205-02). Il est écrit en entier par un chargeur, jamais à la main :
 le chargeur synthétique de Mothra aujourd'hui, le chargeur du référentiel réel en partie 2. Pas de ligne de commande en partie 1.
 
-    Referentiel          cycles, etiquettes, colonnes, statuts et valide_le (date ou None) : le contrat de données des deux chargeurs ;
+    Referentiel          etiquettes, colonnes, statuts et valide_le (date ou None) : le contrat de données des deux chargeurs ;
                          change flow-definitions-referential : statuts_flux, types_non_planifies et types_liens_bloquants (trois tuples,
                          vides par défaut : des définitions absentes sont valides et écrites en trois tables vidées)
     definir_statut(statut, segment, point_engagement)  le StatutFlux avec ses deux drapeaux (engagé, file Ready) : le seul endroit où ils
                          se calculent (conception D3) ; le point d'engagement est obligatoire, aucun défaut
+    Colonne.engagement_epic, Statut.gouvernance  change des rôles de colonne du référentiel (conception R3 et R4) : l'engagement des epics (au plus
+                         une colonne) et le statut de gouvernance, sous la seule date de validation. Ils remplacent `governance_statuses`, `commitment_column`
+                         et `validated_on` du bloc `epic_convictions` (D3 et D4 de la conviction 2) ; retrait : permanent tant que ces lecteurs lisent le
+                         référentiel. Jamais déduits d'un autre drapeau ; le drapeau d'engagement des epics n'est pas celui des statuts de flux
+                         (`commitment_flag`). Un code de constat, après ceux des cycles retirés : `epic_commitment_column`
     valider(ref, decl)   rend la liste des codes de constat (jamais une valeur), dans l'ordre de CODES ; decl est l'ensemble des étiquettes
                          déclarées par les réglages que lit le chargeur : toute étiquette hors de cet ensemble donne `label_undeclared`
     ecrire(conn, ref, decl)  refuse un référentiel invalide avant toute instruction, vérifie le rôle d'import, puis remplace tout le référentiel
@@ -21,7 +26,6 @@ et valide ou annule sa transaction. Le module ne lit aucun fichier et n'ouvre au
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -30,10 +34,12 @@ MESSAGE_INVALIDE = "référentiel des cycles invalide : "
 MESSAGE_ROLE = "référentiel des cycles : rôle d'écriture inattendu"
 
 # Les codes de constat, dans l'ordre de la table de la conception D5 (c'est l'ordre du message).
-CODES = ("cycle_key_form", "cycle_dates", "cycle_duplicate", "label_role", "label_duplicate", "label_undeclared", "label_cycle_key",
+CODES = ("label_role", "label_duplicate", "label_undeclared",
          "confirmation_meaning", "single_label_role", "column_duplicate", "start_column", "ready_column", "status_column",
-         # change flow-definitions-referential, conception D4 : les six codes des définitions, après les treize des cycles
-         "flow_status_duplicate", "flow_status_segment", "commitment_flag", "ready_flag", "unplanned_type", "blocking_link_type")
+         # change flow-definitions-referential, conception D4 : les six codes des définitions, après ceux du référentiel
+         "flow_status_duplicate", "flow_status_segment", "commitment_flag", "ready_flag", "unplanned_type", "blocking_link_type",
+         # change des rôles de colonne du référentiel, conception R5 : un code ajouté après eux, leur ordre inchangé
+         "epic_commitment_column")
 
 # Conception D2 : les segments calculés (dans l'ordre du rapport de flux), les segments non comptés, les genres et les sens permis.
 SEGMENTS_CALCULES = ("definition", "ready", "implementation", "review_verification", "acceptance")
@@ -42,14 +48,13 @@ SEGMENTS = SEGMENTS_CALCULES + SEGMENTS_NON_COMPTES
 GENRES_NON_PLANIFIE = ("defect",)
 SENS_LIEN = ("blocks", "waits_for")
 
-ROLES_ETIQUETTE = ("up_merge", "cycle", "epic_review", "pilot_domain", "ready", "confirmation")
+ROLES_ETIQUETTE = ("up_merge", "epic_review", "pilot_domain", "ready", "confirmation")
 ROLES_UNIQUES = ("pilot_domain", "ready")
 SENS_CONFIRMATION = ("taken_in", "not_taken_in")
-FORME_CLE_CYCLE = re.compile(r"[0-9]{4}-(C[1-6]|EOY)")
 
 # Ordre des suppressions : les enfants d'abord ; ordre des insertions : les parents d'abord, la ligne d'état en dernier.
-TABLES_A_VIDER = ("ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types",
-                  "ref_dw_statuses", "ref_dw_columns", "ref_labels", "ref_cycles", "ref_state")
+TABLES_A_VIDER = ("ref_not_done_resolutions", "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types",
+                  "ref_dw_statuses", "ref_dw_columns", "ref_labels", "ref_state")
 
 
 class ReferentielInvalide(Exception):
@@ -57,17 +62,9 @@ class ReferentielInvalide(Exception):
 
 
 @dataclass(frozen=True)
-class Cycle:
-    cle: str
-    debut: date
-    fin: date
-
-
-@dataclass(frozen=True)
 class Etiquette:
     etiquette: str
     role: str
-    cycle_cle: str | None
     sens: str | None
 
 
@@ -79,12 +76,14 @@ class Colonne:
     revue_passee: bool
     pret: bool
     active: bool
+    engagement_epic: bool = False       # R4 : au plus une colonne ; distinct des drapeaux d'engagement des statuts de flux
 
 
 @dataclass(frozen=True)
 class Statut:
     statut: str
     colonne: str
+    gouvernance: bool = False           # R3 : le statut est un statut de gouvernance, quelle que soit sa colonne
 
 
 @dataclass(frozen=True)
@@ -108,8 +107,12 @@ class TypeLienBloquant:
 
 
 @dataclass(frozen=True)
+class ResolutionNonFaite:
+    resolution: str                     # une résolution « non faite » des réglages de flux (`excluded_resolutions`), que la vue de l'attente de gouvernance des epics lit
+
+
+@dataclass(frozen=True)
 class Referentiel:
-    cycles: tuple[Cycle, ...]
     etiquettes: tuple[Etiquette, ...]
     colonnes: tuple[Colonne, ...]
     statuts: tuple[Statut, ...]
@@ -117,6 +120,7 @@ class Referentiel:
     statuts_flux: tuple[StatutFlux, ...] = ()
     types_non_planifies: tuple[TypeNonPlanifie, ...] = ()
     types_liens_bloquants: tuple[TypeLienBloquant, ...] = ()
+    resolutions_non_faites: tuple[ResolutionNonFaite, ...] = ()
 
 
 def _doublons(valeurs) -> bool:
@@ -165,25 +169,19 @@ def _drapeaux_incoherents(statuts, drapeau: str, seul_segment: str | None = None
 def valider(referentiel: Referentiel, etiquettes_declarees) -> list[str]:
     """Les codes de constat (chacun une fois, dans l'ordre de CODES) ; liste vide pour un référentiel valide. Jamais une valeur."""
     declarees = set(etiquettes_declarees)
-    cles_de_cycle = {c.cle for c in referentiel.cycles}
     noms_de_colonne = {c.nom for c in referentiel.colonnes}
     constats = {
-        "cycle_key_form": any(not isinstance(c.cle, str) or not FORME_CLE_CYCLE.fullmatch(c.cle) for c in referentiel.cycles),
-        "cycle_dates": any(c.fin < c.debut for c in referentiel.cycles),
-        "cycle_duplicate": _doublons(c.cle for c in referentiel.cycles),
         "label_role": any(e.role not in ROLES_ETIQUETTE for e in referentiel.etiquettes),
         "label_duplicate": _doublons(e.etiquette for e in referentiel.etiquettes),
         "label_undeclared": any(e.etiquette not in declarees for e in referentiel.etiquettes),
-        "label_cycle_key": any(e.cycle_cle is not None and (e.role != "cycle" or e.cycle_cle not in cles_de_cycle)
-                               for e in referentiel.etiquettes),
         "confirmation_meaning": any((e.sens not in SENS_CONFIRMATION) if e.role == "confirmation" else (e.sens is not None)
                                     for e in referentiel.etiquettes),
         "single_label_role": any(sum(1 for e in referentiel.etiquettes if e.role == role) > 1 for role in ROLES_UNIQUES),
         "column_duplicate": (_doublons(c.nom for c in referentiel.colonnes) or _doublons(c.position for c in referentiel.colonnes)
                              or any(c.position < 1 for c in referentiel.colonnes)),
-        # change flow-definitions-loader (conception D4) : seule une partie des cycles entièrement vide (composition « définitions seules »)
+        # change flow-definitions-loader (conception D4) : seule une partie du référentiel entièrement vide (composition « définitions seules »)
         # n'exige pas de colonne de départ ; dès qu'elle contient quelque chose, exactement une reste exigée
-        "start_column": (bool(referentiel.colonnes or referentiel.cycles or referentiel.etiquettes or referentiel.statuts
+        "start_column": (bool(referentiel.colonnes or referentiel.etiquettes or referentiel.statuts
                               or referentiel.valide_le is not None)
                          and sum(1 for c in referentiel.colonnes if c.depart) != 1),
         "ready_column": sum(1 for c in referentiel.colonnes if c.pret) > 1 or any(c.pret and c.active for c in referentiel.colonnes),
@@ -197,6 +195,8 @@ def valider(referentiel: Referentiel, etiquettes_declarees) -> list[str]:
                            or any(t.genre not in GENRES_NON_PLANIFIE for t in referentiel.types_non_planifies)),
         "blocking_link_type": (_doublons_ou_vides(t.type for t in referentiel.types_liens_bloquants)
                                or any(t.sens not in SENS_LIEN for t in referentiel.types_liens_bloquants)),
+        # change des rôles de colonne du référentiel (R4) : deux colonnes d'engagement des epics
+        "epic_commitment_column": sum(1 for c in referentiel.colonnes if c.engagement_epic) > 1,
     }
     return [code for code in CODES if constats[code]]
 
@@ -211,16 +211,16 @@ def ecrire(connexion, referentiel: Referentiel, etiquettes_declarees) -> None:
     with connexion.transaction():
         for table in TABLES_A_VIDER:
             connexion.execute(f"DELETE FROM flow.{table}")
-        for c in referentiel.cycles:
-            connexion.execute("INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES (%s, %s, %s)", (c.cle, c.debut, c.fin))
         for c in referentiel.colonnes:
-            connexion.execute("INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                              "VALUES (%s, %s, %s, %s, %s, %s)", (c.nom, c.position, c.depart, c.revue_passee, c.pret, c.active))
+            connexion.execute("INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, "
+                              "is_epic_commitment) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                              (c.nom, c.position, c.depart, c.revue_passee, c.pret, c.active, c.engagement_epic))
         for e in referentiel.etiquettes:
-            connexion.execute("INSERT INTO flow.ref_labels (label, role, cycle_key, meaning) VALUES (%s, %s, %s, %s)",
-                              (e.etiquette, e.role, e.cycle_cle, e.sens))
+            connexion.execute("INSERT INTO flow.ref_labels (label, role, meaning) VALUES (%s, %s, %s)",
+                              (e.etiquette, e.role, e.sens))
         for s in referentiel.statuts:
-            connexion.execute("INSERT INTO flow.ref_dw_statuses (status, column_name) VALUES (%s, %s)", (s.statut, s.colonne))
+            connexion.execute("INSERT INTO flow.ref_dw_statuses (status, column_name, is_governance) VALUES (%s, %s, %s)",
+                              (s.statut, s.colonne, s.gouvernance))
         for s in referentiel.statuts_flux:
             connexion.execute("INSERT INTO flow.ref_flow_statuses (status, segment, is_committed, is_ready_queue) VALUES (%s, %s, %s, %s)",
                               (s.statut, s.segment, s.engage, s.file_prete))
@@ -228,4 +228,6 @@ def ecrire(connexion, referentiel: Referentiel, etiquettes_declarees) -> None:
             connexion.execute("INSERT INTO flow.ref_unplanned_types (type, kind) VALUES (%s, %s)", (t.type, t.genre))
         for t in referentiel.types_liens_bloquants:
             connexion.execute("INSERT INTO flow.ref_blocking_link_types (type, direction) VALUES (%s, %s)", (t.type, t.sens))
+        for r in referentiel.resolutions_non_faites:
+            connexion.execute("INSERT INTO flow.ref_not_done_resolutions (resolution) VALUES (%s)", (r.resolution,))
         connexion.execute("INSERT INTO flow.ref_state (mapping_validated_on, loaded_at) VALUES (%s, now())", (referentiel.valide_le,))

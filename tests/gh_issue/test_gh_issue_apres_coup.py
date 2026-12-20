@@ -50,8 +50,7 @@ class FermetureApresCoup(Base):
         self.add_feature(1, status="In progress")
         code, _, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.comments()[0]["body"], "<!-- roadmap-close -->\nClosed on branch chore/r65-fixes, before the merge; "
-                                                    "the user merges with bash tools/finish_train.sh.")
+        self.assertEqual(self.comments()[0]["body"], "<!-- roadmap-close -->\nClosed on branch chore/r65-fixes, before the merge.")
 
     def test_rejeu_ne_double_pas_le_commentaire(self):
         self.add_feature(1, status="In progress")
@@ -79,6 +78,29 @@ class FermetureApresCoup(Base):
         self.no_leak(out, err)
         self.assertEqual(self.calls(writes_only=True), [])
         self.assertEqual(self.issue("R-1")["state"], "open")
+
+    def test_apres_coup_avec_edition_public_etiquette_avant_la_fermeture(self):
+        """github-status-lifecycle, tâche 3.0 (R-20261104-21, design D10)."""
+        self.add_feature(1, status="In progress")
+        avant = len(self.calls(writes_only=True))
+        code, out, err = self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte),
+                                      "--edition-public")
+        self.assertEqual(code, 0, err)
+        self.assertIn("label edition:public added to R-1", out)
+        self.assertIn("gh_issue: closed R-1", out)
+        self.assertIn("edition:public", sorted(l["name"] for l in self.issue("R-1")["labels"]))
+        self.assertEqual((self.issue("R-1")["state"], self.issue("R-1")["state_reason"]), ("closed", "completed"))
+        self.assertEqual(self.status_of("R-1"), "Done")
+        cs = self.comments()
+        self.assertEqual(len(cs), 1)
+        self.assertEqual(cs[0]["body"], "<!-- roadmap-close -->\nCouvre les branches déjà fusionnées : feat/a, feat/b ; idées #12 et #13.")
+        ecritures = self.calls(writes_only=True)[avant:]
+        etiquette = next(k for k, c in enumerate(ecritures)
+                         if c["stdin"] and "labels" in json.loads(c["stdin"]) and not c["args"][-3].endswith("/labels"))
+        fermeture = next(k for k, c in enumerate(ecritures)
+                         if c["args"][-3].endswith("/comments") or "updateProjectV2ItemFieldValue" in (c["stdin"] or "")
+                         or ("PATCH" in c["args"] and '"state": "closed"' in (c["stdin"] or "")))
+        self.assertLess(etiquette, fermeture)
 
 
 class DetacherUneSousIssue(Base):

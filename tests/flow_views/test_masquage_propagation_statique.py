@@ -244,11 +244,17 @@ class Marqueur(unittest.TestCase):
     def test_la_version_attendue_par_adopt_n_est_celle_du_marqueur(self):
         source = (RACINE / "tools" / "version_photo.py").read_text(encoding="utf-8")          # lu comme texte : sans les dépendances de l'outil
         attendue = int(re.search(r"(?m)^VERSION_MASQUAGE_ATTENDUE\s*=\s*(\d+)", source).group(1))
-        valeur = int(re.search(r"(?is)CREATE\s+OR\s+REPLACE\s+FUNCTION\s+flow\.masking_version\(\).*?SELECT\s+(\d+)", code()).group(1))
-        # Replaces: attendue == valeur, during group 6 only (R-20261104-45 (1), adopt-n expects 3, the migration of group 6 returns 2).
-        # Removal: falls with 7.0b, back to the equality. Decision R-20261104-49, answer Q3 (a).
+        # Decided question 27 (R-20261122-14 (1), R-20261112-42 and R-20261122-32): the marker is read in the flow migration with the highest number that redefines
+        # flow.masking_version(), not in the single file of group 6. Replaces: the reading of *_flow_masquage_propagation.sql. Removal: none while the marker exists.
+        valeur = None
+        for chemin in sorted(DOSSIER.glob("*.sql"), key=lambda m: int(m.name.split("_", 1)[0])):
+            trouve = re.search(r"(?is)CREATE\s+OR\s+REPLACE\s+FUNCTION\s+flow\.masking_version\(\).*?SELECT\s+(\d+)", re.sub(r"--[^\n]*", "", chemin.read_text(encoding="utf-8")))
+            if trouve:
+                valeur = int(trouve.group(1))
+        # Replaces: attendue == valeur, during group 6 only (R-20261104-45 (1), adopt-n expects 3, the migration of group 6 returns 2); from task 27.1 the migration of the
+        # correction of D2 returns 3 and adopt-n expects 4. Removal: falls with 7.0b, back to the equality. Decision R-20261104-49, answer Q3 (a).
         self.assertEqual(attendue, valeur + 1)
-        self.assertEqual(valeur, 2)
+        self.assertEqual(valeur, 3)
 
     def test_la_migration_des_sommes_garde_la_version_un(self):
         anciens = re.sub(r"--[^\n]*", "", fichier(SUFFIXE_SOMMES).read_text(encoding="utf-8"))

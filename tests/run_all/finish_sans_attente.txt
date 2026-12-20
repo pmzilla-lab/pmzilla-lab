@@ -1,0 +1,5 @@
+# Suites finish_* sans attente (run_all, test_chaque_suite_finish_est_sans_chevauchement_ou_exemptee_avec_sa_raison) : une ligne « <suite>:<python|shell> # <raison> » par suite.
+# Chacune est dans SANS_CHEVAUCHEMENT ou dans cette liste, avec ce qu'elle remplace (« Remplace : ») et sa condition de retrait (« Retrait : ») (R-20261029-40, point 3).
+# Une entrée de cette liste ne doit plus être dans SANS_CHEVAUCHEMENT. Publiée dans l'édition par un gabarit sans les entrées des suites exclues
+# (change guard-edition-workshop-suites, design D8) : une entrée dont la suite sort de l'édition quitte aussi le gabarit.
+finish_codes:python # aucune attente, seulement des délais de sécurité de 120 s sur des lancements de script. Remplace : rien. Retrait : quand un de ses tests ajoute une attente bornée ou une mesure de durée (elle passe alors dans SANS_CHEVAUCHEMENT).

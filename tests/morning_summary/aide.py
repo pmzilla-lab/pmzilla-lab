@@ -25,6 +25,17 @@ import roadmap_model as rm  # noqa: E402
 JOUR = "2026-10-14"
 HIER = "2026-10-13"
 SENTINELLE = "SENTINELLE-TEXTE-7431"
+# reduire-gestes-auteur-mesure (D4) : les trois parties de mesure (la quatrième, « À coller », est retirée avec le train : test-strategy-old-removal), remplacées par un faux neutre (la mesure a sa suite, mesures_auteur) ; les lignes qu'il donne :
+MESURES_FR = ["Fusions depuis la veille d'hier : 0 (automatiques 0, de l'auteur 0)", "Délai spec → production sur 14 jours : aucune fusion mesurée",
+              f"Gestes de l'auteur le {HIER} : 0 (trains 0, questions 0, scripts 0, réponses 0)"]
+MESURES_EN = ["Merges since yesterday's watch: 0 (automatic 0, by the author 0)", "Spec to production delay over 14 days: no measured merge",
+              f"Author's gestures on {HIER}: 0 (trains 0, questions 0, scripts 0, answers 0)"]
+
+
+def mesures_neutres(jour):
+    return {"merges": {"state": "ok", "n": 0, "auto": 0, "author": 0, "items": []}, "delay": {"state": "none"},
+            "gestures": {"state": "ok", "day": jour.isoformat(), "total": 0, "trains": 0, "questions": 0, "scripts": 0, "answers": 0, "rules": []},
+            "paste": {"state": "ok", "command": None, "branches": [], "waiting": []}}
 MOT_DE_PASSE = "SENTINELLE-MOT-DE-PASSE-12345"
 AUTEUR = "auteur-de-test"
 
@@ -66,6 +77,46 @@ class Labo(unittest.TestCase):
         for nom in ("PMZILLA_SUMMARY_NOTIFY", "STUB_EXIT", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_CASES_RO", "PMZILLA_LAB_DB_PASSWORD"):
             os.environ.pop(nom, None)
         self.reviews_demandes = []
+        self.rappels_a_jour()      # retrait de la page (R-147) : par défaut aucun rappel n'est dû, les lignes habituelles restent seules
+
+    # -- fichiers dont les rappels lisent le nom et la date (retrait de la page, R-147, design D4) ----------------------
+    def dossier_synthese(self):
+        return self.racine / "_bmad-output" / "pmzilla" / "veille"
+
+    def dossier_miroir(self):
+        return self.racine / "_bmad-output" / "pmzilla" / "miroir"
+
+    def dossier_rapports(self):
+        return self.racine / "Flux-Lab" / "rapports"
+
+    def synthese(self, date, contenu=""):
+        self.dossier_synthese().mkdir(parents=True, exist_ok=True)
+        (self.dossier_synthese() / f"synthese-{date}.md").write_text(contenu, encoding="utf-8")
+
+    def rapport_flux(self, date, serie="serie-a", prefixe="flux", contenu=""):
+        self.dossier_rapports().mkdir(parents=True, exist_ok=True)
+        (self.dossier_rapports() / f"{prefixe}-{serie}-{date}.md").write_text(contenu, encoding="utf-8")
+
+    def miroir(self, date, nom="miroir-test.md", contenu=""):
+        """Un fichier de miroir dont la date de modification est le midi du jour donné."""
+        self.dossier_miroir().mkdir(parents=True, exist_ok=True)
+        chemin = self.dossier_miroir() / nom
+        chemin.write_text(contenu, encoding="utf-8")
+        import datetime
+        midi = datetime.datetime.combine(datetime.date.fromisoformat(date), datetime.time(12, 0)).timestamp()
+        os.utime(chemin, (midi, midi))
+
+    def vider(self, dossier):
+        if dossier.is_dir():
+            for fichier in dossier.iterdir():
+                fichier.unlink()
+
+    def rappels_a_jour(self):
+        """Une synthèse et un miroir du jour, aucun rapport de flux : aucun des trois rappels n'est dû."""
+        self.vider(self.dossier_synthese())
+        self.vider(self.dossier_miroir())
+        self.synthese(JOUR)
+        self.miroir(JOUR)
 
     # -- écriture des fichiers lus ---------------------------------------------------------------------------------
     def stub(self, nom, texte):
@@ -103,7 +154,7 @@ class Labo(unittest.TestCase):
         (self.racine / ".pmzilla" / "cases.yaml").write_text(f"author: {AUTEUR}\n", encoding="utf-8")
 
     # -- lancement ------------------------------------------------------------------------------------------------
-    def lancer(self, *argv, bilans=None, **env):
+    def lancer(self, *argv, bilans=None, mesures=mesures_neutres, **env):
         """(code, sortie standard, erreur standard). `bilans` : liste rendue par la règle des bilans dus, ou exception levée."""
         def faux(auteur, jour):
             self.reviews_demandes.append((auteur, jour))
@@ -113,7 +164,7 @@ class Labo(unittest.TestCase):
         sortie, erreur = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
             try:
-                code = ms.main(list(argv), reviews=faux)
+                code = ms.main(list(argv), reviews=faux, mesures=mesures)
             except SystemExit as sortie_argparse:
                 code = sortie_argparse.code
         return code, sortie.getvalue(), erreur.getvalue()

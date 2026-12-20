@@ -19,7 +19,8 @@ export interface ResumeFiche {
   state: EtatFiche;
 }
 
-export type ListeurFiches = (etat: EtatEnCours) => Promise<ResumeFiche[]>;
+// Any state, the published one included (the conviction page opens the newest published sheet of a kind when it remembers none).
+export type ListeurFiches = (etat: EtatFiche) => Promise<ResumeFiche[]>;
 
 // What the two pages read and write through. The actions give back the result of the route: success, or the code of the refusal.
 export interface SourceCycleFiche {
@@ -32,7 +33,7 @@ export interface SourceCycleFiche {
 export const CLE_LISTES_FICHES = ["sheets"] as const;
 
 // One key per state, no retry: an error code is an answer, not a fault to hide (as the dashboard and the sheet).
-export function optionsListeFiches(lister: ListeurFiches, etat: EtatEnCours) {
+export function optionsListeFiches(lister: ListeurFiches, etat: EtatFiche) {
   return {
     queryKey: [...CLE_LISTES_FICHES, etat],
     queryFn: () => lister(etat),

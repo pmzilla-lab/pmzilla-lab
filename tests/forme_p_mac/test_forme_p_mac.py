@@ -253,5 +253,64 @@ EFFETS_SOUS_P = {"BASH_ENV": False, "ENV": False, "fonction exportée": False, "
 EFFETS_SOUS_P_SUITE = {"PATH": True, "IFS": False, "LANG": True, "LC_ALL": True, "LC_CTYPE": True, "POSIXLY_CORRECT": True}
 
 
+RACINE = Path(__file__).resolve().parents[2]
+SOURCE_ENVELOPPES = RACINE / "tools" / "outils_figes"
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.path.exists(BASH), "suite propre au Mac : /bin/bash 3.2 de macOS")
+class FormeUniqueDeGestes(unittest.TestCase):
+    """Tâche 1.5 de session-gestures-transfer (design D7 ; R-20261118-05 (1)) : la VRAIE enveloppe `gestes.sh` (et sa bibliothèque), lancée dans la chaîne exacte
+    `/bin/bash --noprofile --norc -p <enveloppe> <sous-commande>` sur le /bin/bash 3.2 du Mac, avec un environnement piégé (BASH_ENV, ENV, fonction exportée, SHELLOPTS avec un PS4 qui
+    écrit une trace). Le dossier jetable n'a pas de relevé des empreintes : l'enveloppe s'arrête à sa première vérification (code 97, ligne de `empreintes.sha256`) AVANT toute commande
+    qui toucherait Colima ou npm ; ce que le test éprouve est que rien du piège ne s'exécute. Chaque test a son contrôle de sensibilité : sans -p, BASH_ENV et le PS4 s'exécutent.
+    Remplace : rien. Retrait : avec le bac à sable."""
+
+    LIGNE_97 = "outil figé : empreinte différente de son relevé, rien n'est lancé : empreintes.sha256"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dossier = Path(self.tmp.name).resolve()
+        self.figes = self.dossier / "outils-figes"
+        self.figes.mkdir()
+        for nom in ("gestes.sh", "enveloppe.sh"):
+            (self.figes / nom).write_text((SOURCE_ENVELOPPES / nom).read_text(encoding="utf-8"), encoding="utf-8")
+        self.aux = self.dossier / "aux"
+        self.aux.mkdir()
+        (self.dossier / "bash_env.sh").write_text(f"touch '{self.aux}/trace-bash_env'\n", encoding="utf-8")
+        (self.dossier / "env.sh").write_text(f"touch '{self.aux}/trace-env'\n", encoding="utf-8")
+
+    def piege(self):
+        return {"PATH": "/usr/bin:/bin", "HOME": str(self.dossier), "BASH_ENV": str(self.dossier / "bash_env.sh"), "ENV": str(self.dossier / "env.sh"),
+                "BASH_FUNC_cut%%": "() {  echo DETOURNE\n}", "SHELLOPTS": "xtrace", "PS4": f"$(touch '{self.aux}/trace-ps4')+ "}
+
+    def lance(self, sous, avec_p=True, forger_le_marqueur=True):
+        chaine = (PREFIXE if avec_p else PREFIXE[:-1]) + [str(self.figes / "gestes.sh"), *sous]
+        if forger_le_marqueur:      # le marqueur forgé saute la relance : seul -p est mis à l'épreuve
+            return subprocess.run(["/usr/bin/python3", "-I", "-c", LANCEUR] + chaine, cwd=str(self.dossier), env=self.piege(), capture_output=True, text=True, timeout=60)
+        return subprocess.run(chaine, cwd=str(self.dossier), env=self.piege(), capture_output=True, text=True, timeout=60)
+
+    def traces(self):
+        return sorted(p.name for p in self.aux.iterdir())
+
+    def test_sous_p_rien_du_piege_ne_s_execute_pour_chaque_sous_commande(self):
+        for sous in (["colima-start"], ["cli", "openspec"]):
+            with self.subTest(sous=sous):
+                r = self.lance(sous)
+                self.assertEqual((r.returncode, r.stderr.strip()), (97, self.LIGNE_97), r.stderr)
+                self.assertEqual(self.traces(), [], "un effet du piège sous -p")
+
+    def test_sous_p_et_avec_la_relance_reelle_rien_ne_s_execute_non_plus(self):
+        r = self.lance(["colima-start"], forger_le_marqueur=False)
+        self.assertEqual((r.returncode, r.stderr.strip()), (97, self.LIGNE_97), r.stderr)
+        self.assertEqual(self.traces(), [])
+
+    def test_controle_de_sensibilite_sans_p_le_piege_s_execute(self):
+        r = self.lance(["colima-start"], avec_p=False)
+        self.assertNotEqual(r.returncode, 2, r.stderr)
+        self.assertIn("trace-bash_env", self.traces(), "sans -p, BASH_ENV aurait dû être lu")
+        self.assertIn("trace-ps4", self.traces(), "sans -p, SHELLOPTS=xtrace et le PS4 piégé auraient dû s'exécuter")
+
+
 if __name__ == "__main__":
     unittest.main()

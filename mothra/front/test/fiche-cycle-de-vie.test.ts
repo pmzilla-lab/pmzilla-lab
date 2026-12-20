@@ -177,7 +177,7 @@ test("a refused or malformed list is a code of the catalogue, never the body", a
   const panne: typeof fetch = async () => {
     throw new Error("network");
   };
-  await assert.rejects(listerFichesHttp("reviewed", panne), (e: unknown) => e instanceof ErreurApi && e.code === "INTERNAL");
+  await assert.rejects(listerFichesHttp("reviewed", panne), (e: unknown) => e instanceof ErreurApi && e.code === "SERVER_UNREACHABLE");
 });
 
 test("a review and a publication are POSTs to the route of the sheet with the caller's identifier, and send no content type (the body is empty)", async () => {
@@ -200,7 +200,7 @@ test("a refusal of the review or of the publication is its code: self review, no
   const panne: typeof fetch = async () => {
     throw new Error("network");
   };
-  assert.deepEqual(await publierFicheHttp("1", () => "agile-lead-1", panne), { ok: false, code: "INTERNAL" });
+  assert.deepEqual(await publierFicheHttp("1", () => "agile-lead-1", panne), { ok: false, code: "SERVER_UNREACHABLE" });
   const etrange: typeof fetch = async () => json({ error: "A_CODE_FROM_THE_FUTURE" }, 418);
   assert.deepEqual(await relireFicheHttp("1", () => "agile-lead-2", etrange), { ok: false, code: "INTERNAL" });
 });
@@ -215,7 +215,8 @@ test("the list shows the drafts to review and the reviewed sheets to publish, ea
   for (const langue of ["en", "fr"] as const) {
     const c = catalogues[langue];
     const html = await pageFiches(source(serveur, "agile-lead-2"), langue);
-    assert.match(html, /<section class="page" aria-labelledby="page-titre"><h2 id="page-titre">/, langue);
+    // The title is the h1 of the brand band (mothra-pmzilla-identity I5), which labels the section.
+    assert.match(html, /<h1 id="page-titre" class="bandeau-titre bandeau-titre-display">[^<]*<\/h1>.*<section class="page" aria-labelledby="page-titre">/, langue);
     assert.ok(texte(html).includes(c["fiche.list.title"]) && texte(html).includes(c["fiche.list.section.draft"]) && texte(html).includes(c["fiche.list.section.reviewed"]), langue);
     const lien = (id: string): string => new RegExp(`<a class="lien" href="#/fiche/${id}">([^<]*)</a>`).exec(html)?.[1] ?? "";
     assert.ok(lien("1").includes(c[CLES_CONVICTION.lead_cycle_h5.nav as keyof typeof en]), `kind ${langue}`);
@@ -251,7 +252,7 @@ test("the list holds a heading per section under the title, links only, no tab s
   const serveur = new ServeurFictif();
   serveur.ajouter({ id: "1" });
   const html = await pageFiches(source(serveur, undefined));
-  assert.deepEqual([...html.matchAll(/<h([1-6])/g)].map((m) => Number(m[1])), [2, 3, 3]);
+  assert.deepEqual([...html.matchAll(/<h([1-6])/g)].map((m) => Number(m[1])), [1, 3, 3]);
   assert.doesNotMatch(html, /tabindex|role="button"|<button|onclick/i);
   assert.doesNotMatch(html, /style=/);
 });
@@ -364,7 +365,7 @@ test("the application mounts the list on #/fiches and the screen of a sheet on #
   const liste = await application({ ecranInitial: "fiches" }, serveur);
   assert.ok(texte(liste).includes(en["fiche.list.title"]));
   assert.match(liste, /href="#\/fiche\/1"/);
-  assert.match(liste, /<a href="#\/fiches" class="nav-entree nav-entree-courante" aria-current="page">Sheets in progress<\/a>/);
+  assert.match(liste, /<a href="#\/fiches" class="nav-entree nav-entree-courante" aria-current="page"><svg(?:(?!<\/svg>)[\s\S])*<\/svg><span class="nav-etiquette">Sheets in progress<\/span><\/a>/);
   const ecran = await application({ ecranInitial: "fiche", ficheInitiale: "1" }, serveur);
   assert.match(ecran, /fiche-bouton">Mark as reviewed</);
   assert.match(ecran, /<a href="#\/fiches" class="nav-entree nav-entree-courante" aria-current="page">/);
@@ -385,9 +386,9 @@ test("the navigation entry is a link of the tools group, in both languages, curr
   for (const langue of ["en", "fr"] as const) {
     const libelle = catalogues[langue]["nav.sheets"];
     const courante = rendre(h(NavigationLaterale, { accueilCourant: false, convictions: [], tableau: { courant: false }, fiches: { courant: true } }), langue);
-    assert.match(courante, new RegExp(`<a href="#/fiches" class="nav-entree nav-entree-courante" aria-current="page">${libelle}</a>`), langue);
+    assert.match(courante, new RegExp(`<a href="#/fiches" class="nav-entree nav-entree-courante" aria-current="page"><svg(?:(?!</svg>)[\\s\\S])*</svg><span class="nav-etiquette">${libelle}</span></a>`), langue);
     const autre = rendre(h(NavigationLaterale, { accueilCourant: true, convictions: [], fiches: { courant: false } }), langue);
-    assert.match(autre, new RegExp(`<a href="#/fiches" class="nav-entree">${libelle}</a>`), langue);
+    assert.match(autre, new RegExp(`<a href="#/fiches" class="nav-entree"><svg(?:(?!</svg>)[\\s\\S])*</svg><span class="nav-etiquette">${libelle}</span></a>`), langue);
     assert.doesNotMatch(rendre(h(NavigationLaterale, { accueilCourant: true, convictions: [] }), langue), /href="#\/fiches"/);
   }
 });
@@ -425,7 +426,8 @@ test("the way is made of native links and buttons: no tab stop forced, no button
   const cycle = source(serveur, undefined);
   const pages = [await pageFiches(cycle), await pageFiche(serveur, cycle, "1"), await pageFiche(serveur, cycle, "2"), await application({ ecranInitial: "fiches" }, serveur)];
   for (const html of pages) {
-    assert.doesNotMatch(html, /tabindex|role="button"|onclick|href="javascript:/i);
+    // The only forced tab stop is the target of the skip link (requirement "A skip link leads to the main content"): `main` with tabindex="-1".
+    assert.doesNotMatch(html.replace(/(<main id="contenu-principal") tabindex="-1"/g, "$1"), /tabindex|role="button"|onclick|href="javascript:/i);
     // Every link has a target and a name; every button is a button of type "button" with a name.
     for (const lien of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
       assert.match(lien[1], /\bhref="#[^"]+"/, "link without a target");
@@ -456,7 +458,17 @@ test("every key of the life cycle screens is in both catalogues, with a text in 
 test("the two new pages name no verdict function and read the sheet through the existing reader and the existing cache key", () => {
   for (const nom of ["PageFiches.ts", "PageFiche.ts"]) {
     const contenu = readFileSync(`${FRONT}src/pages/${nom}`, "utf8");
-    assert.doesNotMatch(contenu.replace(/^\s*\/\/.*$/gm, ""), /h1Verdict|h5Verdict|verdictFinal|compositionConviction|fetch\(/, nom);
+    assert.doesNotMatch(contenu.replace(/^\s*\/\/.*$/gm, ""), /h1Verdict|h5Verdict|verdictFinal|compositionConviction|(?<![\w$])fetch\(/, nom);
   }
   assert.match(readFileSync(`${FRONT}src/pages/PageFiche.ts`, "utf8"), /optionsFiche/);
+});
+
+test("the direct-fetch check catches the global fetch( call and globalThis.fetch(, not refetch(", () => {
+  const motif = /(?<![\w$])fetch\(/;
+  assert.match("const r = await fetch(url);", motif);
+  assert.match("x = fetch(url)", motif);
+  assert.match("(fetch(url))", motif);
+  assert.doesNotMatch("query.refetch()", motif);
+  assert.doesNotMatch("void refetch();", motif);
+  assert.match("await globalThis.fetch(url)", motif);
 });

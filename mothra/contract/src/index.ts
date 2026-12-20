@@ -14,9 +14,9 @@ export {
   TRIMESTRES_RETENUS,
   identifiantEquipe,
   scopeFiche,
-  totalDePlage,
   verifierFiltres,
 } from "./filtres.ts";
+export { totalDePlage } from "./masquage-totaux.ts";
 export type { CodeFiltre, Filtres, OptionsFiltres, PeriodeCompte, Portee, ResultatFiltres } from "./filtres.ts";
 export { SchemaReponseVue, SchemaValeurDeLigne, estReponseVue, schemaReponseDeVue } from "./reponse.ts";
 export type { GenreDeLigne, LigneReponse, ReponseVue, ValeurSimple } from "./reponse.ts";
@@ -25,6 +25,7 @@ export {
   SchemaDemandeFiche,
   SchemaLigneTrimestre,
   SchemaMesure,
+  SchemaPointSansDonnees,
   SchemaPointTrimestre,
   SchemaReponseLeadCycle,
   SchemaReponseLeadCycleReduite,
@@ -36,6 +37,7 @@ export type {
   DemandeFiche,
   LigneTrimestre,
   Mesure,
+  PointSansDonnees,
   PointTrimestre,
   ReponseLeadCycle,
   ReponseLeadCycleReduite,
@@ -59,8 +61,8 @@ export {
   panneauCorrectionShare,
   panneauDefectsInout,
   panneauStoriesInout,
-  partDeDebitEnCorrection,
 } from "./panneaux.ts";
+export { partDeDebitEnCorrection } from "./masquage-totaux-pur.ts";
 export type {
   CodePanneau,
   EntreeBloque,
@@ -73,44 +75,6 @@ export type {
   PanneauReduit,
   PanneauStoriesInout,
 } from "./panneaux.ts";
-export {
-  CODES_AVIS,
-  CODES_ETAT_PAGE,
-  CODES_ETAT_VIDE,
-  CODES_REFUS_PAGE,
-  CODES_SOURCE_READY,
-  CODE_COMPTES_REELS_MASQUES,
-  CODE_DOMAINE_TROP_PETIT,
-  EQUIPES_MINIMUM_DOMAINE,
-  MOTIF_CLE_CYCLE,
-  SchemaCycleOffert,
-  SchemaDemandeCyclePreparation,
-  SchemaRefusCyclePreparation,
-  SchemaReponseCycleAffichee,
-  SchemaReponseCyclePreparation,
-  SchemaReponseCycleVide,
-  cadrerSelonMapping,
-  choisirCycle,
-  choisirEtats,
-  totalDesCellules,
-  verifierPorteeDomaine,
-} from "./cycle-preparation/index.ts";
-export type {
-  CodeAvis,
-  CodeEtatPage,
-  CodeEtatVide,
-  CodeRefusPage,
-  CodeSourceReady,
-  CycleCle,
-  CycleOffert,
-  DemandeCyclePreparation,
-  EntreeEtats,
-  EtatCycle,
-  ReponseCyclePreparation,
-  ResultatCycle,
-  ResultatEtats,
-  ResultatPortee,
-} from "./cycle-preparation/index.ts";
 export type {
   CelluleMasqueeContrat,
   CorpsFiche,
@@ -129,7 +93,7 @@ export type {
   Trimestre,
 } from "./fiche.ts";
 export { BORNES_SEUILS, codeDeSeuilConnu, couplesIncoherents, seuilDansLesBornes } from "./bornes-seuils.ts";
-export { ETIQUETTE_ANNEE_GROUPEE, tableauLeadCycle } from "./lead-cycle.ts";
+export { ETIQUETTE_ANNEE_GROUPEE, completerFenetre, estPointSansDonnees, tableauLeadCycle } from "./lead-cycle.ts";
 export {
   GraphiqueInconnu,
   PorteeNonServie,
@@ -158,6 +122,9 @@ export {
   estGraphiqueDeFiche,
   lireCodeMesure,
 } from "./listes-fiche.ts";
+export { KIND_GOUVERNANCE, corpsGouvernance, verdictGouvernance } from "./corps-gouvernance.ts";
+export type { EntreeGouvernance, EntreeVerdictGouvernance, ResultatVerdictGouvernance, VerdictGouvernance } from "./corps-gouvernance.ts";
+export type { ExplicationGouvernanceFiche, GouvernanceFiche, PartEcartee, PointGouvernance } from "./fiche.ts";
 export { porteeDeScope } from "./equipe.ts";
 export type { CodeJeuDeDonnees, CodeLimite, CodeMethode, GraphiqueDeFiche } from "./listes-fiche.ts";
 export { celluleDe, mesureDeStatistique } from "./lecture-vue.ts";
@@ -177,6 +144,11 @@ export { SchemaVues } from "./vues.ts";
 export type { Contrat, Vue } from "./vues.ts";
 export { RefusContrat, chargerContrat, lireContrat, seuilEffectif, validerContrat, vueAcceptee } from "./chargeur.ts";
 export type { CodeRefus } from "./chargeur.ts";
+export { CHEMIN_VUES_REFUSEES, chargerListeVuesRefusees, lireListeVuesRefusees, validerListeVuesRefusees } from "./chargeur.ts";
+export { SchemaVuesRefusees } from "./vues-refusees.ts";
+export type { ListeVuesRefusees } from "./vues-refusees.ts";
+export { RefusVueFermee, refuserSiFermee, vueFermee } from "./masquage-vues-refusees.ts";
+export type { ContexteRefus } from "./masquage-vues-refusees.ts";
 export { chargerCasParite, jouerCasParite } from "./parite.ts";
 export type { CasCellule, CasParite, CasSeuil, CasVue } from "./parite.ts";
 export {
@@ -222,9 +194,27 @@ export type {
 } from "./verdict.ts";
 export { chargerCasVerdict, jouerCasVerdict } from "./parite-verdict.ts";
 export type { CasVerdict } from "./parite-verdict.ts";
-export { TEXTE_LONGUEUR_MAX, ligneCorrespond, lireNoms, motifsDeNoms, verifierTexteEcrit } from "./texte.ts";
+export {
+  NOM_PRODUIT_LONGUEUR_MAX,
+  NOM_RELEASE_LONGUEUR_MAX,
+  TEXTE_LONGUEUR_MAX,
+  ligneCorrespond,
+  lireNoms,
+  motifsDeNoms,
+  verifierNomLibre,
+  verifierTexteEcrit,
+} from "./texte.ts";
 export type { RaisonTexte, ResultatTexte } from "./texte.ts";
 export { estDistinctif, nomsDistinctifsDeLExtrait } from "./noms.ts";
+export {
+  MOTIF_IDENTIFIANT_COMPTE,
+  SchemaChangementRoles,
+  SchemaCompte,
+  SchemaCompteSupprime,
+  SchemaCreationCompte,
+  SchemaListeComptes,
+  identifiantRefuseParLaForme,
+} from "./comptes.ts";
 export {
   QUESTIONS_DE_DIRECTION,
   SchemaQuestionDeDirection,
@@ -239,6 +229,7 @@ export {
   SchemaReponseSeuils,
   SchemaSeuilEnregistre,
   SchemaTexteLibre,
+  SchemaNomRefuse,
   SchemaTexteRefuse,
 } from "./fiche-schema.ts";
-export type { CreationFiche, EntreeSeuilRequete, EtatDeListe, FicheSansCorps, ModificationFiche, QuestionDeDirection, TexteRefuse } from "./fiche-schema.ts";
+export type { CreationFiche, EntreeSeuilRequete, EtatDeListe, FicheSansCorps, ModificationFiche, NomRefuse, QuestionDeDirection, TexteRefuse } from "./fiche-schema.ts";

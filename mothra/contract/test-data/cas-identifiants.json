@@ -1,0 +1,28 @@
+{
+  "description": "Agreement cases of the identifier judge (design L14, tasks 9.4 and 10.4): the same cases are played by the bootstrap tool (tests/mothra_accounts/test_juge_identifiants.py) and by the account routes of the server (POST /api/accounts). `verdict` is the verdict with the fictitious extract (server/test/listes/identifiants-avec-extrait/), `verdict_without_extract` the verdict on a folder without a neighbouring extract (server/test/listes/identifiants-sans-extrait/); `reason` is one of none, list_name, extract_name, generic_name, shape, pattern. Invented names only.",
+  "cases": [
+    { "name": "a plain pseudonym", "identifier": "lead-a", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "another plain pseudonym", "identifier": "admin-a", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "an underscore and a digit", "identifier": "lead_1", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a three-character name of the list keeps its case: lower case is not the name", "identifier": "xq-lead", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a name of the list at the start", "identifier": "bluthfield-lead", "reason": "list_name", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "a name of the list at the end", "identifier": "lead-bluthfield", "reason": "list_name", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "a name of the list, whole", "identifier": "bluthfield", "reason": "list_name", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "a name of the list glued to a letter after it", "identifier": "bluthfieldx", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a name of the list glued to a letter before it", "identifier": "xbluthfield", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a name of the list glued to a digit", "identifier": "bluthfield2", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a name of the list glued to an underscore", "identifier": "bluthfield_b", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a distinctive name of the extract at the end", "identifier": "lead-quillonbrook", "reason": "extract_name", "verdict": "refused", "verdict_without_extract": "accepted" },
+    { "name": "a distinctive name of the extract, whole", "identifier": "quillonbrook", "reason": "extract_name", "verdict": "refused", "verdict_without_extract": "accepted" },
+    { "name": "a distinctive name of the extract glued to a letter", "identifier": "quillonbrookx", "reason": "none", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "a name of the extract that the generic list holds", "identifier": "tarnowsky-lead", "reason": "generic_name", "verdict": "accepted", "verdict_without_extract": "accepted" },
+    { "name": "the shape of a ticket key", "identifier": "lead-12", "reason": "shape", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "another ticket key shape", "identifier": "proj-1234", "reason": "shape", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "the shape of an e-mail address", "identifier": "lead@x", "reason": "shape", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "outside the pattern: upper case", "identifier": "Lead-A", "reason": "pattern", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "outside the pattern: a dot", "identifier": "lead.a", "reason": "pattern", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "outside the pattern: a leading hyphen", "identifier": "-lead", "reason": "pattern", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "outside the pattern: a leading underscore", "identifier": "_lead", "reason": "pattern", "verdict": "refused", "verdict_without_extract": "refused" },
+    { "name": "outside the pattern: 65 characters", "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reason": "pattern", "verdict": "refused", "verdict_without_extract": "refused" }
+  ]
+}

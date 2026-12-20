@@ -5,8 +5,10 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { SchemaCellule } from "./cellule.ts";
+import { SchemaChangementRoles, SchemaCompte, SchemaCompteSupprime, SchemaCreationCompte, SchemaListeComptes } from "./comptes.ts";
 import { SchemaReponseVue } from "./reponse.ts";
 import { SchemaVues } from "./vues.ts";
+import { SchemaVuesRefusees } from "./vues-refusees.ts";
 
 const RACINE = new URL("../../../", import.meta.url);
 
@@ -34,9 +36,22 @@ function publier(schema: unknown): string {
 export function genererSchemas(): Record<string, string> {
   return {
     "contrats/schemas/cellule.schema.json": publier(SchemaCellule),
+    // The account bodies and answers of design L8 (task 9.1), one published file: a map from the name of the schema to the schema.
+    "contrats/schemas/comptes.schema.json": publier({
+      changementRoles: SchemaChangementRoles,
+      compte: SchemaCompte,
+      compteSupprime: SchemaCompteSupprime,
+      creationCompte: SchemaCreationCompte,
+      listeComptes: SchemaListeComptes,
+    }),
     "contrats/schemas/reponse-vue.schema.json": publier(SchemaReponseVue),
     "contrats/schemas/vues.schema.json": publier(SchemaVues),
   };
+}
+
+// The schema of the list of the closed views (task 15.4a), kept apart from `genererSchemas` so that the closed list of the schemas above is unchanged.
+export function genererSchemasDesListes(): Record<string, string> {
+  return { "contrats/schemas/vues-refusees.schema.json": publier(SchemaVuesRefusees) };
 }
 
 // `lire` returns the tracked content of a file, or undefined when it is missing. A stale or missing file is named, in French,
@@ -52,7 +67,7 @@ export function verifierFraicheur(attendus: Record<string, string>, lire: (chemi
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  for (const [chemin, contenu] of Object.entries(genererSchemas())) {
+  for (const [chemin, contenu] of Object.entries({ ...genererSchemas(), ...genererSchemasDesListes() })) {
     writeFileSync(new URL(chemin, RACINE), contenu);
     console.log(`écrit : ${chemin}`);
   }

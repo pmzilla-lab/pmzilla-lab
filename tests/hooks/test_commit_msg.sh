@@ -3,6 +3,7 @@
 # noms sensibles fictifs (liste et extrait des équipes inventés, PMZILLA_LAB_SENSITIVE_NAMES), copie de tools/commit_names_scan.py.
 # Aucune donnée réelle, aucun appel réseau. Lancement à la main : sh tests/hooks/test_commit_msg.sh
 set -u
+unset PMZILLA_LAB_WORKSPACE PMZILLA_LAB_DATA PMZILLA_LAB_WORKTREES PMZILLA_LAB_RUN PMZILLA_LAB_CONTEXT   # la passe de nuit les pose vers sa copie : ce test fabrique ses propres racines (incident de 01:43, 14/12)
 tools="$(cd "$(dirname "$0")/../../tools" && pwd)"
 tmp=$(mktemp -d) || exit 1
 tmp=$(cd "$tmp" && pwd -P)

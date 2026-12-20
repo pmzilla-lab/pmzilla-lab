@@ -6,20 +6,24 @@ import { useQuery } from "@tanstack/react-query";
 import { createElement as h, Fragment, useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 import { useIntl } from "react-intl";
-import type { GraphiqueDeFiche, PointDeFiche, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import { estPointSansDonnees } from "@mothra/contract/reponse";
+import type { GraphiqueDeFiche, PointDeFiche, PointSansDonnees, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
 
 import { adresseConviction } from "../api/adresse.ts";
 import { ecrireDerniereFiche, lireDerniereFiche } from "../api/derniereFiche.ts";
+import type { Droits } from "../api/comptes.ts";
 import { RefusFiche } from "../api/fiche.ts";
 import type { ModificationFiche, RefusTexte } from "../api/fiche.ts";
 import type { StockageIdentifiant } from "../api/identifiant.ts";
 import { optionsLeadCycle } from "../api/leadCycle.ts";
 import type { CreerFiche, SourceLeadCycle } from "../api/leadCycle.ts";
 import { cleErreur, ErreurApi, estCodeErreur } from "../api/vue.ts";
+import { ErreurAvecReessai } from "../composants/ErreurAvecReessai.ts";
 import { ChampsFiche, champsDeValeurs, valeursVides } from "../composants/ChampsFiche.ts";
 import type { ValeursChamps } from "../composants/ChampsFiche.ts";
+import { BandeauMarque } from "../composants/BandeauMarque.ts";
 import { BarreFiltres } from "../composants/BarreFiltres.ts";
 import { ChoixDesactive } from "../composants/ChoixDesactive.ts";
 import { cleEquipe, libelleEquipe, ordreEquipes } from "../composants/libelleEquipe.ts";
@@ -116,14 +120,16 @@ function premiereEquipe(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): { 
   return reponse.teams.find((e) => e.teamId === premier);
 }
 
-function pointsDe(reponse: ReponseLeadCycle | ReponseLeadCycleReduite, portee: string): readonly PointDeFiche[] {
+function pointsDe(reponse: ReponseLeadCycle | ReponseLeadCycleReduite, portee: string): readonly (PointDeFiche | PointSansDonnees)[] {
   return reponse.teams.find((e) => cleEquipe(e) === portee)?.points ?? reponse.product;
 }
 
 // Complement of A-05: every cell of the view (lead time, cycle time and, when the answer holds it, the items) is a masked cell for the scope
 // and the period shown. The service's states are read, nothing is computed, and no team or period is chosen from the data.
-export function toutEstMasque(points: readonly PointDeFiche[]): boolean {
-  return points.length > 0 && points.every((p) => [p.lead, p.cycle, p.items].every((cellule) => cellule === undefined || cellule.state === "masked"));
+// A gap point (a quarter without a row) is no cell: it is left out, so a scope whose other quarters are all masked reads as before the gap points.
+export function toutEstMasque(points: readonly (PointDeFiche | PointSansDonnees)[]): boolean {
+  const avecCellules = points.filter((p): p is PointDeFiche => !estPointSansDonnees(p));
+  return avecCellules.length > 0 && avecCellules.every((p) => [p.lead, p.cycle, p.items].every((cellule) => cellule === undefined || cellule.state === "masked"));
 }
 
 interface PropsContenu {
@@ -144,6 +150,8 @@ interface PropsContenu {
   genreBrouillon?: GraphiqueDeFiche;
   // The kinds whose conviction page is shipped: the link to the page is offered only for one of them (injectable, a test gives its own list).
   convictionsLivrees?: readonly GraphiqueDeFiche[];
+  // Whether the creation of a sheet is offered (create_sheet allowed to the caller); by default it is.
+  creationOfferte?: boolean;
 }
 
 // The date of the data in the language of the page; a date that does not parse is shown as received.
@@ -163,6 +171,7 @@ export function ContenuTableau({
   barre,
   genreBrouillon,
   convictionsLivrees = GRAPHIQUES_DE_FICHE, // R-20261103-24 Q4 (b): the contract's list, `CONVICTIONS_LIVREES` is removed
+  creationOfferte = true,
 }: PropsContenu): ReactElement {
   const intl = useIntl();
   const idTableau = useId();
@@ -200,11 +209,13 @@ export function ContenuTableau({
           ),
         ),
     // Audit #629, A-10 point 13: the button is next to the chart it makes a sheet of, in the head of the block, under the date line.
-    h(
-      "div",
-      { className: "tableau-actions" },
-      h("button", { type: "button", className: "bouton", disabled: sansDate, onClick: surFaire }, intl.formatMessage({ id: "tableau.makeSheet" })),
-    ),
+    creationOfferte
+      ? h(
+          "div",
+          { className: "tableau-actions" },
+          h("button", { type: "button", className: "bouton", disabled: sansDate, onClick: surFaire }, intl.formatMessage({ id: "tableau.makeSheet" })),
+        )
+      : null,
     barre ??
       h(
         "label",
@@ -229,21 +240,29 @@ export function ContenuTableau({
 
 // The labels of the two convictions, by literal key (the catalogue test finds every key used in the sources): the name of the menu, the one
 // name of each conviction (R-20261109-08 Q1 (a)).
-const LIBELLES_HYPOTHESE: Record<GraphiqueDeFiche, "conviction.nav.lead_cycle_h5" | "conviction.nav.lead_cycle_h1"> = {
+const LIBELLES_HYPOTHESE: Record<GraphiqueDeFiche, "conviction.nav.lead_cycle_h5" | "conviction.nav.lead_cycle_h1" | "conviction.nav.epic_governance_wait"> = {
   lead_cycle_h5: "conviction.nav.lead_cycle_h5",
   lead_cycle_h1: "conviction.nav.lead_cycle_h1",
+  epic_governance_wait: "conviction.nav.epic_governance_wait",
 };
+
+// The kinds of a product-level sheet (the convictions Jira of Mothra, #695, design D2): they are not made from the team form (its choice asks for a
+// team) and, on real data, they are not served (D9, 404). Replaces: nothing. Removal: with the creation of a product sheet from its own screen (task 5.2).
+export const GENRES_DE_PORTEE_PRODUIT: readonly GraphiqueDeFiche[] = ["epic_governance_wait"];
 
 // The creation form: a choice of the hypothesis, none chosen at first; the draft button stays disabled until one is chosen.
 // On real data the sheet of hypothesis 5 is not offered (author's decision R-20261031-19, Q48 (a): F-H5 is not validated by the oracle). The
 // code `dataset` comes from the service. Removal: with the author's decision of 12 November (R-20261031-18), with the server's refusal.
 // The form still draws a kind that is served but not offered, disabled with its reason (D18, lot 3d): never hidden, never enabled.
 export function graphiquesOfferts(reel: boolean): readonly GraphiqueDeFiche[] {
-  return reel ? GRAPHIQUES_FICHE.filter((g) => g !== "lead_cycle_h5") : GRAPHIQUES_FICHE;
+  const equipe = GRAPHIQUES_FICHE.filter((g) => !GENRES_DE_PORTEE_PRODUIT.includes(g));
+  return reel ? equipe.filter((g) => g !== "lead_cycle_h5") : equipe;
 }
 
 // The reason shown under a kind that is served and not offered (the only such kind is hypothesis 5, on real data), by literal key.
 const RAISON_NON_OFFERTE = "tableau.form.h5RealUnavailable";
+// The reason shown under a kind of the product level, which the team form never offers.
+const RAISON_NIVEAU_PRODUIT = "tableau.form.productLevelReason";
 
 // The kind the form asks the service for: the one chosen, when a team is chosen and the kind is offered; otherwise nothing is asked. The
 // decision of the form, so that no request is ever made for a disabled choice (D18, Q48 (a)).
@@ -279,7 +298,7 @@ function FormulaireFiche({
       "fieldset",
       null,
       h("legend", null, intl.formatMessage({ id: "tableau.form.legend" })),
-      GRAPHIQUES_FICHE.map((graphique) =>
+      GRAPHIQUES_FICHE.filter((graphique) => !GENRES_DE_PORTEE_PRODUIT.includes(graphique)).map((graphique) =>
         graphiquesOfferts(reel).includes(graphique)
           ? h(
               "label",
@@ -289,6 +308,9 @@ function FormulaireFiche({
             )
           : h(ChoixDesactive, { key: graphique, nom, valeur: graphique, libelle: LIBELLES_HYPOTHESE[graphique], raison: RAISON_NON_OFFERTE }),
       ),
+      // The convictions of the product level are drawn as disabled choices with their reason, never offered and never hidden: they are made
+      // from their own page, never for a team (R-20261124-61 F3, R-20261124-63 (1)).
+      GENRES_DE_PORTEE_PRODUIT.map((graphique) => h(ChoixDesactive, { key: graphique, nom, valeur: graphique, libelle: LIBELLES_HYPOTHESE[graphique], raison: RAISON_NIVEAU_PRODUIT })),
     ),
     h(ChampsFiche, { valeurs, surChangement: changerValeurs, refus }),
     sansEquipe ? h("p", { className: "tableau-date" }, intl.formatMessage({ id: "tableau.form.teamRequired" })) : null,
@@ -350,9 +372,12 @@ interface PropsPage {
   surFiltres?: (filtres: FiltresEcran) => void;
   // The kinds whose conviction page is shipped (the shell's list); by default the closed list of `convictions.ts`.
   convictionsLivrees?: readonly GraphiqueDeFiche[];
+  // The rights function of the caller (the shell's): the creation of a sheet is offered only when it allows create_sheet. Absent: the offer is
+  // unchanged, the server stays the authority.
+  droits?: Droits;
 }
 
-export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltres, convictionsLivrees }: PropsPage): ReactElement {
+export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltres, convictionsLivrees, droits }: PropsPage): ReactElement {
   const intl = useIntl();
   const { creer, simulee } = source;
   const requete = useQuery(optionsLeadCycle(source.lire));
@@ -364,6 +389,7 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
   // opaque identifier, and an address that asks for the product (or for an unknown identifier) falls back to it. The sheet is made for it.
   const equipeEffective = panneaux === undefined ? filtres.team : choisirEquipeEffective(requete.data, filtres.team);
   const porteeUtilisee = panneaux === undefined ? portee : (cleDe(requete.data?.teams.find((e) => e.teamId === equipeEffective)) ?? PRODUIT);
+  const creationOfferte = droits === undefined || droits("create_sheet");
   const faire = (): void => changerFiche(ouvrirFormulaire());
   const creerBrouillon = (graphique: GraphiqueDeFiche, champs: ModificationFiche): void => {
     // A draft just made is remembered for its conviction by `ouvrirBrouillon` (D11): the identifier only.
@@ -385,7 +411,7 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
   if (requete.isError) {
     // The code of the service's refusal, shown through its catalogue key; any other failure is the internal error.
     const code = requete.error instanceof ErreurApi ? requete.error.code : "INTERNAL";
-    corps = h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cleErreur(code) }));
+    corps = h(ErreurAvecReessai, { code, reessayer: () => void requete.refetch() });
   } else if (requete.data === undefined) {
     corps = h("p", { role: "status" }, intl.formatMessage({ id: "page.loading" }));
   } else if (panneaux === undefined) {
@@ -399,6 +425,7 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
       simulee,
       genreBrouillon,
       convictionsLivrees,
+      creationOfferte,
     });
   } else {
     // The bar offers the quarters of the answer; a bound left out is the oldest or the newest of them. Nothing is deduced from a clock.
@@ -420,15 +447,16 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
         barre,
         genreBrouillon,
         convictionsLivrees,
+        creationOfferte,
       }),
       // No quarter offered (no team in the answer): no panel, so no request without bounds (A-83).
       plage.from === undefined || plage.to === undefined ? null : h(SectionPanneaux, { lire: panneaux.lire, filtres: effectifs }),
     );
   }
   return h(
-    "section",
-    { className: "page", "aria-labelledby": "page-titre" },
-    h("h1", { id: "page-titre" }, intl.formatMessage({ id: "tableau.title" })),
-    corps,
+    Fragment,
+    null,
+    h(BandeauMarque, { titre: intl.formatMessage({ id: "tableau.title" }), famille: "display", taille: "petit", idTitre: "page-titre" }),
+    h("section", { className: "page", "aria-labelledby": "page-titre" }, corps),
   );
 }

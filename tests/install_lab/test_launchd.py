@@ -5,6 +5,7 @@ Tests de l'étape launchd du script d'installation (change install-script, desig
 """
 import os
 import plistlib
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -222,6 +223,155 @@ class Chargement(CasLaunchd):
         self.assertEqual(self.fx.appels_qui_changent(self.appels), [])
 
 
+ETIQUETTES_OFFSITE = ("com.pmzilla.offsite-copy", "com.pmzilla.offsite-restore-test")
+LIGNE_OFFSITE_ABSENT = ('step launchd: off-site jobs not installed: the off-site disk is not registered; '
+                        'run "bash tools/offsite_backup.sh setup /Volumes/<disk>", then the installer again')
+
+# Table d'exclusion de la garde de dérive (design D4) : un gabarit de tools/ installé à la main, avec une raison non vide.
+# Elle vit ici et non dans l'outil. Vide au départ : les six gabarits sont les six tâches.
+EXCLUSIONS: dict[str, str] = {
+    "com.pmzilla.portables-mac.plist": "installed by hand by the author (change portable-suites-macos-nightly, design D9)",
+}
+
+
+def ecarts_de_derive(gabarits, taches, exclusions):
+    """Liste les écarts entre les gabarits de tools/, les tâches de l'étape et la table d'exclusion (messages du design D4)."""
+    rendus = {t.gabarit for t in taches}
+    ecarts = [f"template not rendered by the launchd step and not excluded: {g}"
+              for g in sorted(gabarits) if g not in rendus and g not in exclusions]
+    for nom, raison in sorted(exclusions.items()):
+        if nom in rendus or nom not in gabarits or not str(raison).strip():
+            ecarts.append(f"exclusion entry is a job of the step, names no template, or has no reason: {nom}")
+    return ecarts
+
+
+class GardeDeDerive(unittest.TestCase):
+    """Chaque gabarit com.pmzilla.*.plist de tools/ est une tâche de l'étape ou une entrée de la table d'exclusion."""
+    def gabarits(self):
+        return {p.name for p in TOOLS_REELS.glob("com.pmzilla.*.plist")}
+
+    def test_chaque_gabarit_est_une_tache_ou_une_exclusion(self):
+        self.assertEqual(ecarts_de_derive(self.gabarits(), ll.TACHES, EXCLUSIONS), [])
+
+    def test_un_gabarit_ni_rendu_ni_exclu_est_nomme(self):
+        ecarts = ecarts_de_derive(self.gabarits() | {"com.pmzilla.nouveau.plist"}, ll.TACHES, EXCLUSIONS)
+        self.assertEqual(ecarts, ["template not rendered by the launchd step and not excluded: com.pmzilla.nouveau.plist"])
+
+    def test_une_entree_mauvaise_est_nommee(self):
+        # ensemble synthétique (les gabarits des tâches et un gabarit installé à la main) : le test ne dépend pas des gabarits
+        # réels de tools/, qu'une entrée de EXCLUSIONS peut couvrir (revue Opus 3.1, C1)
+        gabarits = {t.gabarit for t in ll.TACHES} | {"com.pmzilla.a-la-main.plist"}
+        message = "exclusion entry is a job of the step, names no template, or has no reason: "
+        self.assertEqual(ecarts_de_derive(gabarits, ll.TACHES, {"com.pmzilla.a-la-main.plist": "installed by hand"}), [])
+        self.assertEqual(ecarts_de_derive(gabarits, ll.TACHES, {"com.pmzilla.a-la-main.plist": " "}), [message + "com.pmzilla.a-la-main.plist"])
+        self.assertEqual(ecarts_de_derive(gabarits, ll.TACHES, {"com.pmzilla.inconnu.plist": "raison"}),
+                         ["template not rendered by the launchd step and not excluded: com.pmzilla.a-la-main.plist",
+                          message + "com.pmzilla.inconnu.plist"])
+        self.assertEqual(ecarts_de_derive(gabarits, ll.TACHES, {"com.pmzilla.doctor.plist": "raison",
+                                                               "com.pmzilla.a-la-main.plist": "raison"}),
+                         [message + "com.pmzilla.doctor.plist"])
+
+
+    def test_la_table_du_depot_a_des_raisons_non_vides(self):
+        for nom, raison in EXCLUSIONS.items():
+            self.assertTrue(str(raison).strip(), nom)
+
+
+class OrdreDesTaches(unittest.TestCase):
+    def test_les_deux_taches_offsite_suivent_la_sauvegarde_et_precedent_le_doctor(self):
+        self.assertEqual([t.gabarit for t in ll.TACHES],
+                         ["com.pmzilla.watch.plist", "com.pmzilla.watch-catchup.plist", "com.pmzilla.db-backup.plist",
+                          "com.pmzilla.offsite-copy.plist", "com.pmzilla.offsite-restore-test.plist", "com.pmzilla.doctor.plist"])
+
+    def test_seules_les_deux_taches_offsite_sont_optionnelles(self):
+        self.assertEqual({t.gabarit: t.optionnelle for t in ll.TACHES},
+                         {"com.pmzilla.watch.plist": False, "com.pmzilla.watch-catchup.plist": False,
+                          "com.pmzilla.db-backup.plist": False, "com.pmzilla.offsite-copy.plist": True,
+                          "com.pmzilla.offsite-restore-test.plist": True, "com.pmzilla.doctor.plist": False})
+
+
+class DisqueOffsite(CasLaunchd):
+    """Prérequis « disque hors site enregistré » (design D2, D3) : présence du fichier de configuration sous la maison factice."""
+    def setUp(self):
+        super().setUp()
+        for gabarit in ("com.pmzilla.offsite-copy.plist", "com.pmzilla.offsite-restore-test.plist"):
+            shutil.copy(TOOLS_REELS / gabarit, self.fx.racine / "tools" / gabarit)
+
+    def enregistrer_le_disque(self):
+        dossier = self.fx.maison / ".pmzilla-lab" / "offsite"
+        dossier.mkdir(parents=True, exist_ok=True)
+        (dossier / "configuration").write_text("", encoding="utf-8")
+
+    def test_disque_enregistre_les_six_taches_sont_installees(self):
+        self.enregistrer_le_disque()
+        r = self.lancer(reponses="y\n" * 20)
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+        uid = os.getuid()
+        for e in ETIQUETTES + ETIQUETTES_OFFSITE:
+            self.assertEqual(plistlib.loads(self.fichier(e).read_bytes())["Label"], e)
+            self.assertTrue(self.fx.a_drapeau(f"charge-{e}"))
+            self.assertIn(f"launchctl bootstrap gui/{uid} {self.fichier(e)}", self.appels)
+            self.assertIn(f"xattr -c {self.fichier(e)}", self.appels)
+        self.assertEqual([a for a in self.appels if a.startswith("launchctl kickstart")], [])
+        self.assertEqual(self.ctx.reportes, [])
+        self.assertNotIn("off-site jobs not installed", self.sortie)
+
+    def test_second_passage_saute_les_deux_taches_offsite(self):
+        self.enregistrer_le_disque()
+        self.lancer(reponses="y\n" * 20)
+        r = self.lancer()
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+        self.assertEqual(self.fx.appels_qui_changent(self.appels), [])
+        for gabarit in ("com.pmzilla.offsite-copy.plist", "com.pmzilla.offsite-restore-test.plist"):
+            self.assertIn(f"step launchd: job {gabarit} already done, skipped", self.sortie)
+
+    def test_valeur_de_l_etat_prime_sur_le_fichier(self):
+        r = self.lancer(reponses="y\n" * 20, etat={"ollama_ok": True, "base_ok": True, "offsite_ok": True})
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+        self.assertTrue(self.fichier("com.pmzilla.offsite-copy").exists())
+        self.enregistrer_le_disque()
+        autre = self.lancer(reponses="y\n" * 20, etat={"ollama_ok": True, "base_ok": True, "offsite_ok": False})
+        self.assertEqual(autre.etat, c.FAIT, self.sortie)
+        self.assertIn("off-site jobs not installed", self.sortie)
+
+    def test_sans_disque_les_deux_taches_ne_sont_ni_ecrites_ni_nommees(self):
+        r = self.lancer(reponses="y\n" * 20)
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+        for e in ETIQUETTES_OFFSITE:
+            self.assertFalse(self.fichier(e).exists())
+        self.assertEqual([a for a in self.appels if "offsite" in a], [])
+        self.assertEqual(self.sortie.count(LIGNE_OFFSITE_ABSENT), 1, self.sortie)
+        self.assertEqual(self.ctx.reportes, [])
+        for e in ETIQUETTES:
+            self.assertTrue(self.fx.a_drapeau(f"charge-{e}"))
+
+    def test_sans_disque_la_ligne_est_dite_une_fois_et_aucun_appel_ne_nomme_offsite_au_second_passage(self):
+        self.lancer(reponses="y\n" * 20)
+        r = self.lancer()
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+        self.assertEqual(self.sortie.count(LIGNE_OFFSITE_ABSENT), 1, self.sortie)
+        self.assertEqual([a for a in self.appels if "offsite" in a], [])
+
+    def test_sans_disque_le_passage_a_blanc_reste_fait_quand_les_quatre_sont_en_place(self):
+        self.installer_tout()
+        r = self.lancer(a_blanc=True)
+        self.assertEqual(r.etat, c.FAIT, self.sortie)
+
+    def test_sonde_vraie_sans_disque_quand_les_quatre_sont_en_place(self):
+        self.installer_tout()
+        self.assertTrue(self.sonde())
+
+    def test_sonde_vraie_avec_disque_quand_les_six_sont_en_place(self):
+        self.enregistrer_le_disque()
+        self.lancer(reponses="y\n" * 20)
+        self.assertTrue(self.sonde())
+
+    def test_sonde_fausse_avec_disque_quand_une_tache_offsite_manque(self):
+        self.installer_tout()
+        self.enregistrer_le_disque()
+        self.assertFalse(self.sonde())
+
+
 class ModelesSansDossierDeCode(unittest.TestCase):
     """Change run-worktree (D5) : aucun modèle rendu ne nomme un dossier de code ; chaque tâche lance un lien du dossier du labo."""
     MODELES = ("com.pmzilla.watch.plist", "com.pmzilla.watch-catchup.plist", "com.pmzilla.db-backup.plist",
@@ -257,6 +407,22 @@ class ViaOrchestrateur(CasDeBase):
         self.assertEqual(p.code, 0, p.texte)
         self.assertEqual(self.fx.empreinte(), avant)
         self.assertEqual(self.fx.appels_qui_changent(p.appels), [])
+
+    def test_passage_a_blanc_avec_disque_enregistre_nomme_les_taches_offsite_et_ne_change_rien(self):
+        self.fx.simulacre("launchctl", LAUNCHCTL)
+        self.fx.drapeau("links-ok")
+        for gabarit in ("com.pmzilla.offsite-copy.plist", "com.pmzilla.offsite-restore-test.plist"):
+            shutil.copy(TOOLS_REELS / gabarit, self.fx.racine / "tools" / gabarit)
+        dossier = self.fx.maison / ".pmzilla-lab" / "offsite"
+        dossier.mkdir(parents=True)
+        (dossier / "configuration").write_text("", encoding="utf-8")
+        avant = self.fx.empreinte()
+        p = self.fx.lancer("--mode", "fresh", "--dry-run", "--step", "launchd")
+        self.assertEqual(p.code, 0, p.texte)
+        self.assertEqual(self.fx.empreinte(), avant)
+        self.assertEqual(self.fx.appels_qui_changent(p.appels), [])
+        self.assertIn("com.pmzilla.offsite-copy", p.texte)
+        self.assertIn("com.pmzilla.offsite-restore-test", p.texte)
 
     def test_etape_declaree(self):
         self.assertEqual([(e.nom, e.depend) for e in ll.ETAPES], [("launchd", ("links",))])

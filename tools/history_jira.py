@@ -18,8 +18,8 @@ n'est écrit : la base (schéma flow) est la seule source et la seule destinatio
 
     uv run tools/history_jira.py collect [--team <nom>] [--refresh] [--strict]
         Lit dans la base, sous le rôle d'import pmzilla_flow (avec son propre mot de passe, Trousseau pmzilla-lab-db-pmzilla_flow), les
-        tickets à interroger : ceux sans historique, ceux non résolus et ceux mis à jour depuis la dernière collecte réussie moins un
-        jour (--refresh : tous les tickets retenus). Les tickets résolus depuis plus que la durée de conservation (réglage
+        tickets à interroger : ceux sans historique et ceux mis à jour depuis la dernière collecte réussie moins un
+        jour, résolus ou non (un ticket non résolu et immobile n'est plus réinterrogé ; --refresh : tous les tickets retenus). Les tickets résolus depuis plus que la durée de conservation (réglage
         retention.period_days, un an au plus) ne sont pas interrogés : ils sont comptés. Utilise l'API de récupération groupée des
         historiques si l'instance l'offre, sinon l'historique ticket par ticket. Délais d'attente, reprises avec attente croissante,
         Retry-After respecté (429). Écrit en UNE transaction les nouvelles transitions (jamais supprimées ni en double), l'indicateur
@@ -780,9 +780,10 @@ def fuseau_des_reglages(settings: dict):
 
 
 def a_reinterroger(ticket: dict, derniere_collecte: dt.datetime | None) -> bool:
-    """Vrai pour un ticket sans historique, non résolu, ou mis à jour depuis la dernière collecte réussie moins un jour (design D5).
-    Sans collecte antérieure, un ticket avec historique et résolu n'a aucune raison d'être réinterrogé."""
-    if not ticket["a_historique"] or ticket["resolu"] is None:
+    """Vrai pour un ticket sans historique, ou mis à jour depuis la dernière collecte réussie moins un jour, résolu ou non
+    (R-20261202-12 Q1, qui remplace en partie le design D5 : un ticket non résolu et immobile n'est plus réinterrogé).
+    Sans collecte antérieure, un ticket avec historique n'a aucune raison d'être réinterrogé."""
+    if not ticket["a_historique"]:
         return True
     maj = ticket.get("maj")
     return derniere_collecte is not None and maj is not None and maj > derniere_collecte - RECOUVREMENT
@@ -1087,9 +1088,9 @@ def collecter(args: argparse.Namespace, settings: dict, jours: int, declarees: s
     else:
         deja, a_interroger = [], []
         for ticket in tickets:
-            if a_reinterroger(ticket, derniere):
+            if a_reinterroger(ticket, derniere) or compteurs.get(ticket["cle"]):          # un compteur de 404 non nul reste interrogé (D1)
                 a_interroger.append(ticket)
-                reinterroges += bool(ticket["a_historique"] and ticket["resolu"] is not None)     # terminé et mis à jour
+                reinterroges += bool(ticket["a_historique"] and ticket["resolu"] is not None and a_reinterroger(ticket, derniere))     # terminé et mis à jour (pas le seul compteur de 404)
             else:
                 deja.append(ticket)
     epics = epics_interroges(tickets, settings)

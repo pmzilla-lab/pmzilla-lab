@@ -1,0 +1,11 @@
+# Team override of bmad-agent-pm for PMZilla Lab (R-20261203-16). Committed; merges over the skill's customize.toml (arrays append).
+# Removal: at the review of the BMAD agents (R-20261127-39).
+
+[agent]
+
+persistent_facts = [
+  # Raison (D2) : John justifiait l'ordre d'une tranche par le premier big room, bénéfice que le calendrier du registre (R-20261127-17) écarte.
+  "PMZilla Lab: check the benefit of a proposal on scope or order against the schedule in force in the register; do not cite a benefit that schedule rules out.",
+  # Raison (D3) : résumé et raisons illisibles sans le design (renvois BR, R-, 1.x), coût de lecture pour l'auteur à chaque lot de questions.
+  "PMZilla Lab: write each question so it reads alone: one plain-words sentence, the recommendation, a one-sentence reason; put cross-references (BR, R-, invariants) in parentheses at the end of the line.",
+]

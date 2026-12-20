@@ -103,7 +103,8 @@ test("a stale sheet is shown with its catalogue message, in English and in Frenc
       assert.match(html, /role="alert"/);
       assert.ok(html.includes(propre(catalogues[langue]["error.DATA_DATE_STALE"])), langue);
       assert.ok(!html.includes("DATA_DATE_STALE"), "the code itself is never shown");
-      assert.ok(!html.includes("<svg") && !html.includes("<canvas"), "no chart");
+      // The decorative silhouette of the brand band is the only drawing (mothra-pmzilla-identity I5).
+      assert.ok(!/<svg(?![^>]*class="silhouette )/.test(html) && !html.includes("<canvas"), "no chart");
       assert.ok(!html.includes(catalogues[langue]["fiche.method.show"]), "no method face, so no body");
     }
   }

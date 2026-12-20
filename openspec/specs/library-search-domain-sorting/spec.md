@@ -189,4 +189,4 @@ Source: `tests/sort_by_domain/test_sorting_exclusions.py` (GardesEtMapping)
 
 ## Open questions
 
-1. `tools/mapping_lab.py` comments are also read by the dashboard (per its docstring) to list missing books; that behavior belongs to another domain and is not specified here.
+1. The comments of `tools/mapping_lab.py` list the books to re-download; no tool reads them since change remove-dashboard.

@@ -21,7 +21,7 @@ class Inventaire(AvecDepot):
         self.assertIn(f"npm · npm-runtime · {NPM} · mothra/package.json", sortie)
         self.assertIn("alpha · npm-package · 1.0.0 · mothra/package-lock.json", sortie)
         self.assertIn("beta · npm-package · 2.0.0 · mothra/package-lock.json", sortie)
-        self.assertIn("Inventaire à jour : 24 composant(s)", sortie)   # 21 du faux dépôt (sans echarts depuis R-146) + npm, alpha, beta
+        self.assertIn("Inventaire à jour : 25 composant(s)", sortie)   # 22 du faux dépôt (sans echarts depuis R-146) + npm, alpha, beta
 
     def test_dependance_de_developpement_et_du_serveur_comptent(self):
         avec_npm(self.depot, dependances={}, dev={"gamma": "3.0.0"})

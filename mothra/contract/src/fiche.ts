@@ -4,11 +4,12 @@
 import type { Cellule } from "./cellule.ts";
 import type { QuestionDeDirection } from "./fiche-schema.ts";
 import type { Mesure, PointTrimestre } from "./lead-cycle.ts";
-import type { CodeJeuDeDonnees } from "./listes-fiche.ts";
+import type { CodeExplicationGouvernance, CodeJeuDeDonnees } from "./listes-fiche.ts";
 import type { PartsDAttente } from "./parts-attente.ts";
 import type {
   ConstatDeVerdict,
   EtatCouverture,
+  EtatExplication,
   EtatSignal,
   ExclusionsH5,
   Explication,
@@ -67,6 +68,35 @@ export interface RapportsH1 {
   pooledYear?: RapportsTrimestre;
 }
 
+// Conviction 2 (the convictions Jira of Mothra, #695, slice 0; design D6, D7b, D9, D11). The competing explanations of the governance wait,
+// the figures of its pooled year and the share of the epics left out for a truncated history, as `corpsGouvernance` gives them.
+// It holds no measure (`measure?: undefined`): none of the three has one in this change, and the field keeps readers of the union simple.
+export type ExplicationGouvernanceFiche = { name: CodeExplicationGouvernance; state: EtatExplication; reason?: string; measure?: undefined };
+
+// A measure of the pooled year of the view v_epic_governance_wait, with the three counts of its relation in the full form only (the reduced form
+// of D9 removes `epics`, `skipped` and `truncated`). The four measures carry the states of any measure: a value, masked, insufficient sample.
+export interface PointGouvernance {
+  quarter: string; // `pooled_year`
+  medianDays: Mesure;
+  p85Days: Mesure;
+  medianShare: Mesure;
+  p85Share: Mesure;
+  epics?: Cellule;
+  skipped?: Cellule;
+  truncated?: Cellule;
+}
+
+// The share of the committed epics left out for a truncated history, in percent, or a masked cell with its reason (a count it needs is masked):
+// never estimated. Full form only.
+export type PartEcartee = { state: "value"; value: number } | { state: "masked"; threshold: number; reason: "masked" };
+
+export interface GouvernanceFiche {
+  pooledYear?: PointGouvernance;
+  truncatedShare?: PartEcartee;
+  // The reasons of the non-verdict that are not an explanation: `mapping_changed_in_window`, `mapping_not_validated`.
+  reasons: Array<"mapping_changed_in_window" | "mapping_not_validated">;
+}
+
 export interface Seuil {
   code: string;
   value: number;
@@ -106,14 +136,17 @@ export interface CorpsFiche {
   managementQuestion?: QuestionDeDirection;
   effect?: TexteLibre;
   cause?: TexteLibre;
-  verdict: VerdictOuEchantillon;
+  // `masked`, `not_comparable` and `not_measurable` are verdicts of conviction 2 only (design D7); the sheets of the lead time dashboard never hold them.
+  verdict: VerdictOuEchantillon | "masked" | "not_comparable" | "not_measurable";
   verdictReasons: RaisonVerdict[];
   h1Reasons: MotifH1[];
   h5Reasons: MotifH5[];
   // Audit #629, A-01 (Q6): why the verdict is what it is, as codes (the sentence under the badge). Given by the verdict functions at each
   // computation. Optional: a version frozen before this field holds none, and the page then tells nothing rather than guess.
   verdictFindings?: ConstatDeVerdict[];
-  explanations: ExplicationFiche[];
+  explanations: Array<ExplicationFiche | ExplicationGouvernanceFiche>;
+  // Conviction 2 only: the figures of the pooled year, the share of the truncated histories and the reasons that are not an explanation.
+  governance?: GouvernanceFiche;
   // Optional so that a body without chart figures stays valid; the computed body always carries it.
   chart?: GraphiqueFiche;
   // Context only, never the team's measure: the product share of unplanned work, labelled "product level".

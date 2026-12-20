@@ -96,17 +96,17 @@ Source: tests/flux_config/test_nouveaux_blocs.py (TestDiscoveryWorkflow); Ready 
 ### Requirement: Unvalidated Discovery Workflow mapping
 Without a validation date, the system SHALL compute nothing on the mapping and SHALL say so in the report that would use it.
 
-Source: tests/flux_jira/test_cycles_calcul.py (EpicReview)
+Source: tests/flux_jira/test_epics_commande.py (RapportReduit)
 
 #### Scenario: Not validated
 - **WHEN** the block holds columns but no validation date
-- **THEN** the cycles report says the mapping is not validated and computes no delay, no pass and no rejection
+- **THEN** the epic flow report says the mapping is not validated and computes no duration, no column and no age
 
 ### Requirement: Optional keys of the Discovery Workflow mapping
-The cycles report and the epic statuses report SHALL read the block with or without the two optional keys, without any message.
+The epic statuses report and the epic flow report SHALL read the block with or without the two optional keys, without any message.
 
 Source: Ready and active columns untested until implemented.
 
 #### Scenario: Optional keys absent
 - **WHEN** the block holds neither a Ready column nor active columns
-- **THEN** the cycles report and the epic statuses report read it without any message, as before this change
+- **THEN** the epic statuses report and the epic flow report read it without any message

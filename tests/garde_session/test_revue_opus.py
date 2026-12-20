@@ -116,6 +116,22 @@ class Constat4OptionsQuiLancent(Base):
                     "git grep -l --no-index foo", "git fetch origin", "git fetch --all", "git fetch --prune origin", "git --exec-path", "git log --exclude=x"))
 
 
+class ValeurSepareeDUneLettreAValeur(Base):
+    """#799 : la valeur séparée d'une lettre à valeur (`-e --open`) n'est pas une option."""
+
+    def test_valeur_separee_passe(self):
+        self.passe(("git grep -n -e --open motif", "git grep -e --open-files-in-pager -- .", "git grep -ni -e --open", "git grep -nie --open",
+                    "git grep -efoo motif", "git rebase -s ours main"))
+
+    def test_refus_gardes(self):
+        self.refuse("A6-commande", ("git grep -O motif", "git grep -Oless motif", "git grep --open-files-in-pager motif", "git grep --open motif",
+                                    "git rebase -x cmd", "git rebase --exec cmd", "git grep -e motif -O"))
+
+    def test_valeur_facultative_de_s_ne_saute_rien(self):
+        """`-S` de rebase a une valeur facultative, collée seulement : le mot suivant reste une option."""
+        self.refuse("A6-commande", ("git rebase -S -x cmd", "git rebase -S --exec cmd", "git rebase -iS -x cmd", "git grep -e -- -O"))
+
+
 class Constat5DossierCourant(Base):
     def commandes_vers_l_espace(self):
         return (f"cd {self.a.espace} && git restore x", f'cd "$HOME/PMZilla-Lab/workspace" && git restore x', f"cd -P {self.a.espace} && git restore x",

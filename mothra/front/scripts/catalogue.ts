@@ -21,6 +21,13 @@ import { IntlProvider } from "react-intl";
 
 import { BadgeVerdict, ETATS_BADGE } from "../src/composants/BadgeVerdict.ts";
 import { Banniere } from "../src/composants/Banniere.ts";
+import { BandeauMarque } from "../src/composants/BandeauMarque.ts";
+import { BoutonRepli } from "../src/composants/BoutonRepli.ts";
+import { LienEvitement } from "../src/composants/LienEvitement.ts";
+import { MotifBarres } from "../src/composants/MotifBarres.ts";
+import { NOMS_PICTOGRAMMES, Pictogramme } from "../src/composants/Pictogramme.ts";
+import { Mascotte } from "../src/composants/Mascotte.ts";
+import { Silhouette } from "../src/composants/Silhouette.ts";
 import { BarreParts, CompositionTrimestres } from "../src/composants/BarreParts.ts";
 import type { MarqueursBarre, PropsBarreParts } from "../src/composants/BarreParts.ts";
 import { CelluleInsuffisante, CelluleMasquee } from "../src/composants/Cellule.ts";
@@ -29,6 +36,7 @@ import { CarteConviction } from "../src/composants/CarteConviction.ts";
 import { EtatVide } from "../src/composants/EtatVide.ts";
 import { ExplicationsConcurrentes } from "../src/composants/ExplicationsConcurrentes.ts";
 import { FicheConviction } from "../src/composants/FicheConviction.ts";
+import { FicheGouvernance } from "../src/composants/FicheGouvernance.ts";
 import { NavigationLaterale } from "../src/composants/NavigationLaterale.ts";
 import { StatutFiche } from "../src/composants/StatutFiche.ts";
 import { TableauStabilite } from "../src/composants/TableauStabilite.ts";
@@ -43,6 +51,7 @@ import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
 import { catalogues } from "../src/i18n/langue.ts";
 import type { Langue } from "../src/i18n/langue.ts";
 import { MARQUE } from "../src/marque.ts";
+import { CAS_GOUVERNANCE, ficheGouvernance } from "../test/fiches-gouvernance.ts";
 import { CAS_H1, ficheH1 } from "../test/fiches-h1.ts";
 import { CAS_H5, ficheH5 } from "../test/fiches-h5.ts";
 import { valeurJeton } from "./generer-jetons.ts";
@@ -165,12 +174,16 @@ function sections(): string[] {
   // The side navigation in each of its states: home current, a conviction current, the dashboard current, no dashboard entry (the source is
   // not given), no conviction served (lot 3a: none is shipped).
   // The entry of the sheets in progress (audit 629, A-04) is offered with the source of the life cycle: in the state `fiches` it is the current one.
+  // Several columns and shells share the page: each takes its own ids (one id per specimen).
+  let rangId = 0;
+  const idUnique = (base: string): string => `${base}-${(rangId += 1)}`;
   const navigation = (etat: "accueil" | "conviction" | "tableau" | "sans-tableau" | "sans-conviction" | "fiches") =>
     h(NavigationLaterale, {
       accueilCourant: etat === "accueil" || etat === "sans-tableau" || etat === "sans-conviction",
       convictions: etat === "sans-conviction" ? [] : GRAPHIQUES_DE_FICHE.map((genre, rang) => ({ genre, courante: etat === "conviction" && rang === 0 })),
       tableau: etat === "sans-tableau" ? undefined : { courant: etat === "tableau" },
       fiches: etat === "fiches" ? { courant: true } : undefined,
+      id: idUnique("navigation-laterale"),
     });
   const accueil = h(GabaritIndicateurs, { titre: "home.title", introduction: "home.intro", cartes: cartesDeLaPage(), pied: h("p", null, "-") });
   const fiche = h(GabaritFiche, { enonce: "conviction.statement.lead_cycle_h1", preuve: h(EtatVide, { phrase: "tableau.form.teamRequired", action: { cle: "tableau.title", adresse: "#/tableau" } }) });
@@ -181,8 +194,30 @@ function sections(): string[] {
       specimen("synthetic dataset (French)", rendre(h(Banniere, { jeu: "synthetic" }), "fr")),
       specimen("real data, reduced form", rendre(h(Banniere, { jeu: "real" }))),
       specimen("real data, reduced form (French)", rendre(h(Banniere, { jeu: "real" }), "fr")),
-      specimen("answer without a dataset code or not known yet: no banner (the shell draws none)", rendre(h(Coquille, { navigation: navigation("accueil") }, h("p", null, "-")))),
+      specimen("answer without a dataset code or not known yet: no banner (the shell draws none)", rendre(h(Coquille, { navigation: navigation("accueil"), idPrincipal: idUnique("contenu-principal") }, h("p", null, "-")))),
     ]),
+    // The components of the identity (mothra-pmzilla-identity I5, I6), in the catalogue before any screen uses them.
+    section("Silhouette", (["grande", "petite"] as const).flatMap((taille) =>
+      (["bandeau", "colonne"] as const).map((lieu) => specimen(`${taille === "grande" ? "large" : "small"} size, ${lieu === "bandeau" ? "on the band" : "in the side column"}`, rendre(h(Silhouette, { taille, lieu })))),
+    )),
+    section("Mascot", [specimen("neutral pose, on the band of the home", rendre(h("div", { className: "bandeau-marque bandeau-accueil" }, h(Mascotte))))]),
+    // The components of the navigation (mothra-identity-navigation N1 to N3), each in all its states.
+    section("Pictogram", NOMS_PICTOGRAMMES.map((nom) => specimen(nom, rendre(h("span", { className: "nav-entree" }, h(Pictogramme, { nom }), nom))))),
+    section("Collapse button", [false, true].map((replie) => specimen(replie ? "collapsed (expand)" : "expanded (collapse)", rendre(h(BoutonRepli, { replie, controle: "navigation-laterale", surBascule: () => undefined }))))),
+    section("Skip link", [
+      specimen("at rest (out of sight until it takes the focus)", rendre(h(LienEvitement, { cible: "contenu-principal" }))),
+      specimen("focused (shown on the screen)", rendre(h("div", { className: "lien-evitement-montre" }, h(LienEvitement, { cible: "contenu-principal" })))),
+    ]),
+    section("Side navigation, collapsed", [specimen("collapsed column: pictograms only, labels in the accessible tree", rendre(h(NavigationLaterale, { accueilCourant: true, convictions: [], tableau: { courant: false }, fiches: { courant: false }, replie: true, id: idUnique("navigation-laterale"), surBascule: () => undefined })))]),
+    section("Section motif", [specimen("five bars before a section title", rendre(h("h2", { className: "section-titre" }, h(MotifBarres), "Section title")))]),
+    section("Brand band", (["accueil", "petit"] as const).flatMap((taille) =>
+      (["heading", "display"] as const).flatMap((famille) =>
+        [undefined, "Secondary text"].map((secondaire) =>
+          specimen(`${taille === "accueil" ? "home" : "small"} size, ${famille === "heading" ? "statement title (Plex Serif)" : "display title (Outfit)"}, ${secondaire === undefined ? "without" : "with"} secondary text`,
+            rendre(h(BandeauMarque, { titre: "Band title", famille, taille, texteSecondaire: secondaire }))),
+        ),
+      ),
+    )),
     section("Side navigation", [
       specimen("home current", rendre(navigation("accueil"))),
       specimen("conviction current", rendre(navigation("conviction"))),
@@ -284,6 +319,21 @@ function sections(): string[] {
       specimen("sheet page confirmed, both window limit codes: the same mention", rendre(h(FicheConviction, { fiche: sansCodeDeFenetre(ficheH1("confirmed"), true), seuilMasquage: 5 }))),
       specimen("sheet page confirmed, neither window limit code (French)", rendre(h(FicheConviction, { fiche: sansCodeDeFenetre(ficheH1("confirmed")), seuilMasquage: 5 }), "fr")),
     ]),
+    // The sheet pages of conviction 2, the governance wait (the convictions Jira of Mothra, slice 0, task 5.1): computed by the contract from invented
+    // rows of the view, one per display state, on the complete answer and on the reduced one, then the cases the page tells apart.
+    section("Sheet pages computed by the contract (conviction 2, governance wait)", [
+      `<p class="catalogue-etiquette"><strong>${echapper("synthetic data, verdict catalogue")} / ${echapper("données synthétiques, catalogue des verdicts")}</strong></p>`,
+      ...CAS_GOUVERNANCE.flatMap((cas) =>
+        (["synthetic", "real"] as const).map((jeu) =>
+          specimen(`conviction 2 ${cas}, ${jeu === "real" ? "real data, reduced form" : "synthetic dataset"}`, rendre(h(FicheGouvernance, { fiche: ficheGouvernance(cas, { jeu }) }))),
+        ),
+      ),
+      specimen("conviction 2 not settled (French)", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled") }), "fr")),
+      specimen("conviction 2 not settled, real data, reduced form (French)", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled", { jeu: "real" }) }), "fr")),
+      specimen("conviction 2 refuted, the share of the truncated histories masked", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("refuted", { comptes: { tronques: { state: "masked", threshold: 5 } } }) }))),
+      specimen("conviction 2, the mapping validated inside the window: not comparable", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled", { mappingValidatedOn: "2026-02-10" }) }))),
+      specimen("conviction 2 refuted, method face open", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("refuted"), methodeOuverte: true }))),
+    ]),
     // The stability table of hypothesis 5 (lot 3c, D17): values, a masked measure, an insufficient measure, each position code, a missing position,
     // the judged quarter marked or not; every one from a sheet answer computed by the contract.
     section("Stability table (hypothesis 5)", [
@@ -324,8 +374,8 @@ function sections(): string[] {
       specimen("insufficient-sample cell (French)", rendre(h("table", null, h("tbody", null, h("tr", null, h(CelluleInsuffisante)))), "fr")),
     ]),
     section("Template: shell (side navigation, banner, main column)", [
-      specimen("shell, synthetic dataset", rendre(h(Coquille, { navigation: navigation("accueil"), jeu: "synthetic" }, h("p", null, "-")))),
-      specimen("shell, real data", rendre(h(Coquille, { navigation: navigation("accueil"), jeu: "real" }, h("p", null, "-")))),
+      specimen("shell, synthetic dataset", rendre(h(Coquille, { navigation: navigation("accueil"), jeu: "synthetic", idPrincipal: idUnique("contenu-principal") }, h("p", null, "-")))),
+      specimen("shell, real data", rendre(h(Coquille, { navigation: navigation("accueil"), jeu: "real", idPrincipal: idUnique("contenu-principal") }, h("p", null, "-")))),
     ]),
     section("Template: sheet page", [specimen("sheet page without a sheet", rendre(fiche))]),
     section("Template: indicators page", [specimen("home grid, one card per conviction", rendre(accueil))]),

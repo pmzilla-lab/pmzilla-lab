@@ -9,20 +9,20 @@
 # épinglés un à un (fiche Q2). La clé de l'image (hash de ce fichier, des entrées de l'inventaire, de .python-version, des
 # dépendances du lanceur, des verrous npm déclarés et de l'engines.npm de chaque suite npm) est posée par tools/ci_local.sh en étiquette et dans le tag.
 
-# Base : image officielle Node, version exacte 26.13.0 (LTS, amendement du 2026-11-04 de l'ADR 0005 ; égale à celle de mothra/.node-version, design D4 de mothra-node-lts), variante slim,
+# Base : image officielle Node, version exacte 26.13.1 (LTS, amendement du 2026-11-04 de l'ADR 0005 ; égale à celle de mothra/.node-version, design D4 de mothra-node-lts ; montée de 26.13.0 le 2026-11-16, #778), variante slim,
 # épinglée par l'empreinte de son index multi-architecture.
-FROM node:26.13.0-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
+FROM node:26.13.1-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
 
 # Outils système des suites (inventaire de la tâche 2.1) : Git, Bash, Zsh, Perl (shasum, repli de durée), lsof, procps (ps, pgrep).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git bash zsh perl lsof procps \
  && rm -rf /var/lib/apt/lists/*
 
-# uv copié de son image officielle ; étiquette = version d'uv du Mac de l'auteur (uv --version, 2026-10-20) ; montée en 0.13.6 le 2026-11-02 (lot A, R-20261102-4), puis en 0.13.7 le 2026-11-04 (R-20261104-64, mises à jour groupées avec Node 26.13.0).
-COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /uvx /usr/local/bin/
+# uv copié de son image officielle ; étiquette = version d'uv du Mac de l'auteur (uv --version, 2026-10-20) ; montée en 0.13.6 le 2026-11-02 (lot A, R-20261102-4), puis en 0.13.7 le 2026-11-04 (R-20261104-64, mises à jour groupées avec Node 26.13.0), puis en 0.13.8 le 2026-11-16 (#778, R-20261116-26).
+COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /uvx /usr/local/bin/
 
-# CLI OpenSpec (suites de la voie légère et des lecteurs OpenSpec) ; version = celle du Mac de l'auteur (openspec --version), alignée le 2026-11-02 sur 1.16.0 (lot A, R-20261102-4 ; précédemment 2026-10-22, idée #450).
-RUN npm install -g @fission-ai/openspec@1.16.0
+# CLI OpenSpec (suites de la voie légère et des lecteurs OpenSpec) ; version = celle du Mac de l'auteur (openspec --version), alignée le 2026-11-02 sur 1.16.0 (lot A, R-20261102-4 ; précédemment 2026-10-22, idée #450), montée en 2.0.0 le 2026-11-16 (#735, R-20261116-22, R-20261116-53), puis en 2.3.0 (publiée le 2026-12-02 ; actions de cycle de vie de openspec/config.yaml, R-20261203-05).
+RUN npm install -g @fission-ai/openspec@2.3.0
 
 # Python et cache uv hors du dossier personnel, lisibles par l'utilisateur non root de la base (node).
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
@@ -69,8 +69,8 @@ COPY --chown=node:node mothra/package.json mothra/package-lock.json mothra/.node
 COPY --chown=node:node mothra/contract/package.json /opt/ci/npm/mothra/contract/
 COPY --chown=node:node mothra/server/package.json /opt/ci/npm/mothra/server/
 COPY --chown=node:node mothra/front/package.json /opt/ci/npm/mothra/front/
-# npm de l'image (R-20261104-67, C2 (a)) : l'image Node fournit la version exigée par engines.npm de mothra/package.json (Node 26.13.0 livre
-# npm 11.20.0) ; on la VÉRIFIE ici, LUE à la construction (jamais recopiée dans ce fichier : une seule source), sans rien installer ; la
+# npm de l'image (R-20261104-67, C2 (a)) : l'image Node fournit la version exigée par engines.npm de mothra/package.json (Node 26.13.1 livre
+# npm 11.20.0, comme 26.13.0) ; on la VÉRIFIE ici, LUE à la construction (jamais recopiée dans ce fichier : une seule source), sans rien installer ; la
 # construction s'arrête bruyamment si le champ est absent ou si le npm de l'image diffère. Remplace : l'installation de npm@<engines.npm>
 # (R-20261101-112), retirée parce que sa condition de retrait est remplie. Retrait : quand engines.npm disparaît.
 RUN want=$(node -p "((require('/opt/ci/npm/mothra/package.json').engines || {}).npm) || ''") \

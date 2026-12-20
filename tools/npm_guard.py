@@ -10,23 +10,38 @@ commande illisible, analyse en échec, sous-commande npm inconnue ou hors de cet
 
     python3 tools/npm_guard.py   refusé : message sur la sortie d'erreur, code 2 (Claude Code bloque l'appel)
 
-Une seule exception (change npm-ci-session, R-20261031-53) : `npm ci` sans option, sous la forme « npm ci » ou « cd <dossier> && npm ci », dans
+Deux exceptions. Première (R-20261130-31, levées du point 10, D4 et D10) : `npm install`, `i`, `add` et `update` dans le dossier mothra d'un worktree de branche sans fin en cours (options
+et paquets à version exacte bornés), et `npm install -g @fission-ai/openspec@<version exacte>` seulement ; tools/npm_ci_conditions.py décide (forme_installation, echecs_installation) ; npm audit reste permis sans fix ;
+publish, exec, x, audit fix, npx, fnm exec, les abréviations et les alias restent refusés. Seconde (change npm-ci-session, R-20261031-53) : `npm ci` sans option, sous la forme « npm ci » ou « cd <dossier> && npm ci », dans
 le dossier mothra d'un worktree de branche, quand les conditions de R-20261030-11 (a) tiennent (tools/npm_ci_conditions.py, importé pour
 cette commande seule) : package.json, package-lock.json et .npmrc de mothra/ identiques à origin/main, arbre propre, aucune fin en cours.
 Elle remplace deux règles deny et les gestes de l'auteur sur les worktrees neufs, et tombe avec le changement qui donne un node_modules à
 un worktree sans npm ci de la session (design D11). Refusé avec une ligne propre à `npm ci`, qui nomme les conditions en échec.
 
 Entrée : le JSON du hook sur l'entrée standard (champ cwd compris). Entrée illisible (ou entrée standard non lisible) ou commande Bash sans
-chaîne : code 2 (« entrée illisible »). Autre outil que Bash, commande vide : code 0, aucune sortie. Toute exception de l'analyse : code 2. Bibliothèque standard seulement ; ne lit que l'entrée standard, n'écrit aucun fichier,
-n'imprime que les formes refusées (jamais la commande entière). Hors le cas de `npm ci`, ne lance aucune commande ; pour `npm ci`, le module
+chaîne : code 2 (« entrée illisible »). Autre outil que Bash, commande vide : code 0, aucune sortie. Toute exception de l'analyse : code 2. Bibliothèque standard seulement ; ne lit que l'entrée standard,
+n'imprime que les formes refusées (jamais la commande entière). Son seul fichier écrit est la ligne du journal des refus (change delivery-refusal-logs,
+design D2 et D4) : lancée comme hook, avec une entrée portant un `hook_event_name` et un `session_id`, elle ajoute après son verdict et sa sortie une
+ligne `npm`, `refus` et le code de `cause_npm` (jamais le mot écrit), par tools/journal_refus.py, importé seulement dans le bloc `__main__`, dans une fonction appelée après le verdict,
+sous `except BaseException` ; un échec ou un module introuvable ne change ni le code ni les sorties ; `main` appelée sans `journaliser` n'écrit rien.
+R-20261128-40 : tout `except` qui protège le verdict est `except BaseException` (remplace `except Exception`, qui laissait passer SystemExit(0) et donc la commande ;
+retrait : permanent), l'import de journal_refus est passé après le verdict (remplace l'import avant `main` ; retrait : permanent) et `sys.pycache_prefix` est posé
+en lancement comme hook (remplace `dont_write_bytecode` seul ; retrait : permanent).
+Limite : du code d'un module voisin qui appelle os._exit, remplace sys.exit, pose un atexit, lance un fil ou ne rend pas la main (borne de 10 s, puis onFailure) change encore le code, de même qu'un module qui rend une valeur permissive ; seule la classe (A) de ses fichiers le couvre (R-20261128-39 (2), R-20261128-40, R-20261128-44). Un paquet ou une extension .so du même nom dans tools/ masquerait le module : réserve de R-20261128-39, non fermée ici.
+Remplace : la promesse d'une garde sans aucune écriture de fichier. Retrait : permanent tant que les gardes ont `onFailure: block`. Hors le cas de `npm ci`, ne lance aucune commande ; pour `npm ci`, le module
 des conditions lance seulement des lectures de Git (aucun fetch, aucune écriture, ni npm ni node). Limites : un programme écrit dans un fichier puis
 lancé, un autre langage qui lance npm (osascript, awk, perl, python -c, alias git, make -f -), un alias ou une fonction du shell de
-l'auteur ne sont pas examinés ; pour `npm ci`, les limites de D12 (configuration npm de l'utilisateur, Node, origin/main plus ancien que main).
+l'auteur, un mot réservé désactivé ou redéfini par la commande (zsh `disable -r case` puis eval : attaque délibérée, limite déclarée, R-20261129-26) ne sont pas examinés ; pour `npm ci`, les limites de D12 (configuration npm de l'utilisateur, Node, origin/main plus ancien que main).
 """
 import json
 import os
 import re
 import sys
+
+if __spec__ is None:   # lancée comme script (jamais importée : un import garde le préfixe de son processus)
+    # R-20261128-40. Lancée comme hook, aucun .pyc de tools/__pycache__ n'est lu à l'import des modules voisins : le préfixe est un chemin qui ne peut pas être un
+    # dossier (os.devnull), donc aucun code compilé n'y existe ni ne peut y être posé. Remplace : `dont_write_bytecode` seul. Retrait : permanent.
+    sys.pycache_prefix = os.devnull
 
 # Sous `python3 -I` (lancement par chemin absolu, change session-guard-n1, D2), Python n'ajoute pas le dossier du script à sys.path : le dossier de ce
 # fichier, liens suivis, passe en tête avant tout import d'un module voisin (npm_ci_conditions). Jamais le dossier courant. Remplace : le lancement par
@@ -145,7 +160,7 @@ def avec_rappel(commande: str, rappel) -> list:
     _poser_rappel(rappel)
     try:
         analyser_script(commande, {}, 0, refus)
-    except Exception:   # RecursionError comprise : dans le doute, analyse en échec
+    except BaseException:   # RecursionError comprise, et SystemExit (R-20261128-40) : dans le doute, analyse en échec
         refus.append("analyse impossible")
     finally:
         _poser_rappel(None)
@@ -792,6 +807,91 @@ def sauter_options(args: list, avec_valeur=frozenset()) -> list:
     return args
 
 
+MOTS_QUI_GARDENT_LA_TETE = {"then", "do", "else", "{"}   # mots réservés, en tête eux-mêmes, après lesquels `case` reste une commande
+SEPARATEURS_AVANT_CASE = {";", "&&", "||", "|", "("}   # le saut de ligne est déjà le jeton « ; »
+SEPARATEURS_DE_MOT = re.compile(r"[^\s;&|()<>]+")
+
+
+def _mot_case_deguise(texte: str) -> bool:
+    """Vrai si un mot du texte s'écrit « case » une fois guillemets et barres obliques inverses retirés sans l'être tel quel :
+    le shell n'y voit pas le mot réservé, mais le découpage ne garde pas cette différence."""
+    return any(m != "case" and re.sub(r"['\"\\\\]", "", m) == "case" for m in SEPARATEURS_DE_MOT.findall(texte))
+
+
+def _sans_motifs_de_case(jetons: list, texte: str = "") -> list:
+    """Retire les motifs des clauses `case MOT in MOTIF) … ;; esac` : un motif (joker, `a|b`) n'est pas une commande.
+    Forme stricte : `[(] MOT {| MOT} )` après `in` ou `;;`, `;&`, `;;&` ; le `)` devient un séparateur. Toute autre forme laisse les jetons
+    tels quels, donc analysés comme avant (aucun refus relâché hors de cette forme). Les substitutions d'un motif sont déjà dans subs.
+    Remplace : le refus des motifs de case lus comme des commandes. Retrait : permanent, avec la garde."""
+    if "$'" in texte or '$"' in texte or _mot_case_deguise(texte):   # $'case', $"case", 'case', \case : le jeton ressemble au mot réservé sans l'être, on ne touche à rien
+        return jetons
+    sortie, pile = [], []   # pile : un état par case ouvert, [« entete », n] [« motif », 0] ou [« corps », profondeur de parenthèses]
+    i, n = 0, len(jetons)
+    tete = True   # position de commande : au début, après un séparateur, après un mot réservé qui la garde (if, then, do, !, {…)
+
+    while i < n:
+        genre, valeur = jetons[i]
+        if pile and pile[-1][0] == "motif":
+            j, mots = i, 0
+            if jetons[j] == ("op", "("):
+                j += 1
+            while j < n and jetons[j] == ("op", ";"):   # sauts de ligne avant le motif
+                j += 1
+            if j < n and jetons[j] == ("w", "esac"):
+                pile.pop()
+                sortie.extend(jetons[i:j + 1])
+                tete = False
+                i = j + 1
+                continue
+            while j < n and jetons[j][0] == "w":
+                mots += 1
+                j += 1
+                if j < n and jetons[j] == ("op", "|"):
+                    j += 1
+                    continue
+                break
+            if mots and j < n and jetons[j] == ("op", ")") and jetons[j - 1] != ("op", "|"):
+                sortie.append(("op", ";"))
+                tete = True
+                pile[-1] = ["corps", 0]
+                i = j + 1
+                continue
+            pile.pop()   # forme inattendue : ce case n'est plus suivi, ses jetons restent analysés
+            continue
+        if pile and pile[-1][0] == "entete":
+            if genre == "w" and valeur == "in" and pile[-1][1] == 1:
+                pile[-1] = ["motif", 0]
+                sortie.append(jetons[i])
+                tete = False
+                i += 1
+                continue
+            if genre == "w" and pile[-1][1] == 0:
+                pile[-1][1] = 1
+            else:
+                pile.pop()
+                continue
+        elif pile and pile[-1][0] == "corps":
+            if genre == "op" and valeur in (";;", ";&", ";;&"):
+                pile[-1] = ["motif", 0]
+            elif genre == "op" and valeur == "(":
+                pile[-1][1] += 1
+            elif genre == "op" and valeur == ")" and pile[-1][1] > 0:
+                pile[-1][1] -= 1
+            elif genre == "w" and valeur == "esac" and tete and pile[-1][1] == 0:
+                pile.pop()
+        if genre == "w" and valeur == "case" and tete and (not pile or pile[-1][0] == "corps"):
+            pile.append(["entete", 0])
+        sortie.append(jetons[i])
+        if genre == "op":
+            tete = valeur in SEPARATEURS_AVANT_CASE
+        elif genre == "w":
+            tete = tete and valeur in MOTS_QUI_GARDENT_LA_TETE
+        else:   # redirection : après elle, aucun mot n'est plus réservé
+            tete = False
+        i += 1
+    return sortie
+
+
 def analyser_script(texte: str, env: dict, profondeur: int, refus: list, incertain: bool = False):
     if profondeur > PROFONDEUR_MAX:
         refus.append("commande trop imbriquée")
@@ -804,6 +904,7 @@ def analyser_script(texte: str, env: dict, profondeur: int, refus: list, incerta
         return
     if _RAPPEL is not None:
         _RAPPEL.jetons(jetons)
+    jetons = _sans_motifs_de_case(jetons, texte)
     for sous in subs:
         analyser_script(sous, env, profondeur + 1, refus, incertain)
     for mots in segments(jetons):
@@ -1155,7 +1256,7 @@ def refus_de(commande: str) -> list:
     refus = []
     try:
         analyser_script(commande, {}, 0, refus)
-    except Exception:   # RecursionError comprise : dans le doute, refusé
+    except BaseException:   # RecursionError comprise, et SystemExit (R-20261128-40) : dans le doute, refusé
         refus.append("analyse impossible")
     vus = []
     for motif in refus:
@@ -1164,7 +1265,7 @@ def refus_de(commande: str) -> list:
     return vus
 
 
-MESSAGE = ("garde npm : refusé : {formes}. Une session ne lance ni installation, ni mise à jour, ni retrait, ni liaison, ni "
+MESSAGE = ("garde npm : refusé : {formes}. Une session ne lance ni installation hors de mothra/ d'un worktree, ni mise à jour hors de mothra/ d'un worktree, ni retrait, ni liaison, ni "
            "publication de paquet, ni npx, npm exec ou node en évaluation (mothra/CLAUDE.md, « What a session never does »). Permis : "
            "npm test, npm run <script>, npm start, npm ls, view, outdated, audit sans fix, help, config get, npm --version, "
            "node --version et node <fichier>.")
@@ -1174,10 +1275,39 @@ class _EntreeIllisible(Exception):
     """L'entrée du hook n'est pas un JSON lisible, ou une commande Bash n'a pas de chaîne de commande."""
 
 
+PROFONDEUR_JSON_MAX = 64   # R-20261128-40 : l'entrée d'un hook Bash a 2 ou 3 niveaux. Remplace : la RecursionError du lecteur JSON de CPython 3.13 ou
+                           # antérieur, seule borne jusqu'ici (3.14 lit 100 000 niveaux sans erreur). Retrait : permanent.
+
+
+def _trop_profond(texte: str, limite: int = PROFONDEUR_JSON_MAX) -> bool:
+    """Vrai si l'imbrication des [ et des { hors des chaînes dépasse la limite : même verdict quelle que soit la version de Python."""
+    profondeur, dans_chaine, echappe = 0, False, False
+    for c in texte:
+        if dans_chaine:
+            if echappe:
+                echappe = False
+            elif c == "\\":
+                echappe = True
+            elif c == '"':
+                dans_chaine = False
+        elif c == '"':
+            dans_chaine = True
+        elif c in "[{":
+            profondeur += 1
+            if profondeur > limite:
+                return True
+        elif c in "]}":
+            profondeur -= 1
+    return False
+
+
 def _lire_commande(texte: str):
     """La commande Bash (chaîne, éventuellement vide), ou None pour un autre outil. Lève _EntreeIllisible quand l'entrée n'est pas un JSON
     d'objet avec un nom d'outil, ou quand l'outil Bash n'a pas de chaîne `command`. Échec fermé (A-45 de #629, R-20261107-30 point 7).
-    Remplace : le passage (code 0) d'une entrée illisible ou d'une commande Bash sans chaîne. Retrait : permanent."""
+    Remplace : le passage (code 0) d'une entrée illisible ou d'une commande Bash sans chaîne. Retrait : permanent.
+    Une imbrication de plus de 64 niveaux est une entrée illisible (R-20261128-40 ; remplace la RecursionError de CPython 3.13 ou antérieur ; retrait : permanent)."""
+    if _trop_profond(texte):
+        raise _EntreeIllisible
     try:
         donnees = json.loads(texte)
     except ValueError:
@@ -1205,11 +1335,52 @@ def _cwd_du_hook(entree: str):
 # Repli quand le module des conditions lui-même est inutilisable : la phrase de fin de D7 y est recopiée ; un test la compare à celle du module.
 MESSAGE_NPM_CI_ILLISIBLE = ("garde npm : npm ci refusé : vérification impossible. Une session lance npm ci seulement sous la forme « npm ci » ou "
                             "« cd <dossier> && npm ci », dans le dossier mothra d'un worktree propre, sans fin en cours, avec les package.json, "
-                            "package-lock.json et .npmrc de mothra/ identiques à origin/main. Un verrou modifié, avec son npm install et son "
-                            "audit, reste à l'auteur.")
+                            "package-lock.json et .npmrc de mothra/ identiques à origin/main. Un verrou modifié passe par "
+                            "tools/npm_verrou_session.py (bornes, sources, audit) ; hors de ses bornes, il reste à l'auteur.")
 
 
-def _npm_ci(commande: str, entree: str, worktrees) -> int:
+def cause_npm(formes) -> str:
+    """Le code de la liste fermée de D2 que porte la première forme refusée ; `autre` si elle n'en reconnaît aucune (défaut signalé par la suite npm_guard).
+    Le texte libre de la forme, qui peut citer le mot écrit, n'atteint jamais le journal. Remplace : rien. Retrait : avec le journal des refus."""
+    forme = formes[0] if formes else ""
+    if not isinstance(forme, str) or not forme:
+        return "autre"
+    if forme == "entrée illisible":
+        return "entree-illisible"
+    if forme == "analyse impossible":
+        return "analyse-impossible"
+    if forme.startswith("commande illisible") or forme == "commande trop imbriquée":
+        return "illisible"
+    if forme.startswith("npm exec"):
+        return "npx"
+    if forme.startswith("affectation ") or (forme.startswith("npm --") and "option qui lance un programme" in forme):
+        return "npm-option"
+    if forme.startswith("npm"):
+        return "npm-commande"
+    if forme.startswith("npx"):
+        return "npx"
+    if forme.startswith("node : fichier non résolu") or forme.startswith("nom de commande non résolu"):
+        return "nom-non-resolu"
+    if forme.startswith("node"):
+        return "node-eval"
+    if forme.split(" ", 1)[0] in GESTIONNAIRES:
+        return "gestionnaire"
+    if forme.startswith(("shell", "source d'un programme")) or forme.endswith("(shell non analysé)"):
+        return "shell"
+    return "autre"
+
+
+def _consigner(journaliser, cause: str):
+    """Appelle l'écrivain du journal, après la sortie de la garde ; rien si `journaliser` est None ; jamais d'exception."""
+    if journaliser is None:
+        return
+    try:
+        journaliser(cause)
+    except BaseException:   # le journal ne change jamais le verdict, SystemExit et KeyboardInterrupt comprises (R-20261128-40)
+        pass
+
+
+def _npm_ci(commande: str, entree: str, worktrees, journaliser=None) -> int:
     """Exception de R-20261031-53 à la règle « une session ne lance pas npm ci » : `npm ci` seul, dans le dossier mothra d'un worktree de
     branche, sous les conditions de R-20261030-11 (a) que lit tools/npm_ci_conditions.py (importé ici seulement). Remplace les deux règles
     deny de `npm ci` nu et de `cd … && npm ci` nu et les gestes de l'auteur sur les worktrees neufs ; tombe avec le changement qui donne
@@ -1221,13 +1392,40 @@ def _npm_ci(commande: str, entree: str, worktrees) -> int:
         if not echecs:
             return 0
         texte = npm_ci_conditions.message(echecs)
-    except Exception:
+        cause = {"forme": "npm-ci-forme", "impossible": "npm-ci-verification"}.get(echecs[0][0], "npm-ci-conditions")
+    except BaseException:   # R-20261128-40 : SystemExit(0) du module des conditions comprise, `npm ci` ne passe jamais
         texte = MESSAGE_NPM_CI_ILLISIBLE
+        cause = "npm-ci-verification"
     print(texte, file=sys.stderr)
+    _consigner(journaliser, cause)
     return 2
 
 
-def main(argv: list, entree: str, worktrees=None) -> int:
+MESSAGE_NPM_INSTALLATION_ILLISIBLE = ("garde npm : npm install refusé : vérification impossible. Une session lance npm install, i, add ou update seulement dans le dossier mothra d'un "
+                                      "worktree de branche sans fin en cours ; npm install -g seulement pour @fission-ai/openspec@<version exacte>.")
+INSTALLATION = re.compile(r"npm (install|update)( \(écrit « [^»]* »\))?")   # le motif de verdict_npm pour install et update écrits comme tels ou par un alias ; jamais install-test
+
+
+def _npm_installation(commande: str, entree: str, worktrees, journaliser=None) -> int:
+    """Exception de R-20261130-31 (levées du point 10, D4 et D10) à la règle « une session n'installe pas de paquet » : `npm install`, `i`, `add` ou `update`, dans le dossier
+    mothra d'un worktree de branche sans fin en cours, et `npm install -g @fission-ai/openspec@<version exacte>`, sous les formes que lit tools/npm_ci_conditions.py (importé ici
+    seulement). Remplace les règles deny de ces formes (erreur visée : un paquet installé dans l'espace de travail ou dans le dossier d'exécution, hors d'une branche relue).
+    Toute exception : refusé avec « vérification impossible ». Retrait : permanent."""
+    try:
+        import npm_ci_conditions
+        echecs = npm_ci_conditions.echecs_installation(commande, _cwd_du_hook(entree), worktrees)
+        if not echecs:
+            return 0
+        texte = npm_ci_conditions.message_installation(echecs)
+    except BaseException:   # R-20261128-40 : SystemExit(0) du module des conditions comprise, l'installation ne passe jamais
+        texte = MESSAGE_NPM_INSTALLATION_ILLISIBLE
+    print(texte, file=sys.stderr)
+    _consigner(journaliser, "npm-commande")
+    return 2
+
+
+def main(argv: list, entree: str, worktrees=None, journaliser=None) -> int:
+    """`journaliser(cause)` : l'écrivain du journal des refus, passé par le bloc `__main__` seulement ; None (tous les appels en processus) n'écrit rien."""
     try:
         commande = _lire_commande(entree)
         if not commande:
@@ -1235,13 +1433,16 @@ def main(argv: list, entree: str, worktrees=None) -> int:
         formes = refus_de(commande)
     except _EntreeIllisible:
         formes = ["entrée illisible"]
-    except Exception:   # toute exception, RecursionError et MemoryError comprises : dans le doute, refusé
+    except BaseException:   # toute exception, RecursionError, MemoryError, SystemExit et KeyboardInterrupt comprises (R-20261128-40) : dans le doute, refusé
         formes = ["analyse impossible"]
     if not formes:
         return 0
     if len(formes) == 1 and formes[0].startswith("npm ci"):   # `npm ci` écrit ci ou par un alias de npm : l'exception de _npm_ci
-        return _npm_ci(commande, entree, worktrees)
+        return _npm_ci(commande, entree, worktrees, journaliser=journaliser)
+    if len(formes) == 1 and INSTALLATION.fullmatch(formes[0]):   # install ou update, écrit tel quel ou par un alias : l'exception de _npm_installation décide de la forme exacte
+        return _npm_installation(commande, entree, worktrees, journaliser=journaliser)
     print(MESSAGE.format(formes="; ".join(formes)), file=sys.stderr)
+    _consigner(journaliser, cause_npm(formes))
     return 2
 
 
@@ -1249,7 +1450,15 @@ if __name__ == "__main__":
     # Remplace : la trace Python sur une entrée standard non lisible. Retrait : permanent
     try:
         _entree = sys.stdin.read()
-    except Exception:   # entrée standard fermée ou non décodable : refus (2) au lieu d'une trace
+    except BaseException:   # entrée standard fermée ou non décodable : refus (2) au lieu d'une trace
         print(MESSAGE.format(formes="entrée illisible"), file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(sys.argv[1:], _entree))
+    sys.dont_write_bytecode = True
+
+    def _journaliser(cause):
+        """L'écrivain du journal n'est importé qu'ici, après le verdict et la ligne de refus, par `_consigner` sous `except BaseException` (R-20261128-40) :
+        aucun code d'un module voisin ne tourne avant le verdict (design D4). Une entrée sans événement ni session n'écrit rien."""
+        import journal_refus
+        if journal_refus.entree_de_session(_entree):
+            journal_refus.consigner("npm", "refus", cause)
+    sys.exit(main(sys.argv[1:], _entree, journaliser=_journaliser))

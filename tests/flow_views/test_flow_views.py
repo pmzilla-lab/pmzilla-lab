@@ -164,10 +164,11 @@ class VuesDeQualite(unittest.TestCase):
         self.assertEqual(fv.VUES_EQUIPES, EQUIPES)
         self.assertEqual(set(fv.VUES), set(fv.VUES_FLOW) | set(EQUIPES) | {"v_team_fix_version_share"} | set(QUALITE)
                          | {"v_version_quality_photo", "v_team_fix_version_lag"} | set(fv.VUES_TRANCHE_1)
-                         | {"v_team_flow_inout", "v_team_delivery_fields_coverage"})        # douze vues depuis version-quality-photo, plus cinq (mothra-slices 15.2), plus la vue de 36.1, plus la couverture (jira-delivery-fields, R-20261102-16 à -36)
+                         | {"v_team_flow_inout", "v_team_delivery_fields_coverage"}        # douze vues depuis version-quality-photo, plus cinq (mothra-slices 15.2), plus la vue de 36.1, plus la couverture (jira-delivery-fields, R-20261102-16 à -36)
+                         | {fv.VUE_GOUVERNANCE})                                       # plus l'attente de gouvernance des epics (conviction 2, tâche 3.1)
         self.assertEqual(len(fv.VUES_TRANCHE_1), 5)
-        self.assertEqual(len(fv.VUES), 19)          # jira-delivery-fields, R-20261102-16 à -36 : 18 -> 19
-        self.assertEqual(len(set(fv.VUES)), 19)
+        self.assertEqual(len(fv.VUES), 20)          # jira-delivery-fields, R-20261102-16 à -36 : 18 -> 19 ; conviction 2 : 19 -> 20 ; les trois vues du cycle retirées (R-20261205-02)
+        self.assertEqual(len(set(fv.VUES)), 20)
 
     def test_les_trois_vues_sont_celles_de_la_migration(self):
         texte = (RACINE / "db" / "migrations" / "0010_quality_schema.sql").read_text(encoding="utf-8")
@@ -203,6 +204,9 @@ class VuesDeQualite(unittest.TestCase):
             def fetchall(self):
                 return []
 
+            def fetchone(self):      # la lecture du catalogue de la garde des migrations appliquées (D19, condition 1 (b)) : l'empreinte que le lecteur garde pour le schéma
+                return (fv.EMPREINTES_D2_A1N["quality"],)
+
         class Connexion:
             def execute(self, sql):
                 requetes.append(sql)
@@ -223,15 +227,23 @@ class VuesDeQualite(unittest.TestCase):
             for vue in QUALITE:
                 fv.lire(vue)
         self.assertEqual(roles, ["pmzilla_flow_views"] * 4 + ["pmzilla_quality_views"] * 3)
-        self.assertEqual(requetes, [f"SELECT * FROM flow.{v}" for v in fv.VUES_FLOW] + [f"SELECT * FROM quality.{v}" for v in QUALITE])
+        # levée de quality_by_team (tâche 26.7, R-20261124-48) : la lecture du catalogue de la garde passe juste avant son SELECT, sur la même connexion ; quality_by_product, encore
+        # listée, n'en a pas (refusée par son nom, sans cette lecture), pas plus que la vue de couverture (hors de migrationGuard)
+        self.assertEqual(requetes, [f"SELECT * FROM flow.{v}" for v in fv.VUES_FLOW]
+                         + [fv.requete_empreinte_d2_a1n("quality"), "SELECT * FROM quality.quality_by_team"]
+                         + [f"SELECT * FROM quality.{v}" for v in QUALITE[1:]])
 
     def test_la_commande_show_se_connecte_sous_le_role_des_vues_de_qualite(self):
         with mock.patch.object(db, "connect", side_effect=db.ErreurBase("injoignable")) as connexion:
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                self.assertEqual(fv.main(["show", "quality_by_product"]), 1)
-            connexion.assert_called_once_with(role="pmzilla_quality_views")
-            self.assertIn("injoignable", err.getvalue())
+                # R-20261116-47 : bascule vers le refus (quality_by_product est refusée avant toute connexion). Assertions d'origine : main(...) == 1,
+                # connexion.assert_called_once_with(role="pmzilla_quality_views") et "injoignable" dans la sortie d'erreur ; à rétablir à la levée du refus
+                # (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md).
+                self.assertEqual(fv.main(["show", "quality_by_product"]), 5)
+            connexion.assert_not_called()
+            self.assertIn("masquage non garanti", err.getvalue())
+            self.assertNotIn("injoignable", err.getvalue())
 
     def test_les_comptes_sont_masques_au_seuil_et_le_drapeau_ne_l_est_jamais(self):
         t = Messages(CATALOGS, "fr")
@@ -458,17 +470,25 @@ class AvecBase(unittest.TestCase):
         with mock.patch.object(db, "connect", side_effect=self.connexion_simulee):
             noms, _ = fv.lire("v_teams")
             self.assertEqual(noms, ["team", "team_type", "tickets"])
-            sortie = io.StringIO()
-            with contextlib.redirect_stdout(sortie):
-                self.assertEqual(fv.main(["show", "v_teams"]), 0)
-            self.assertRegex(sortie.getvalue(), r"Alpha\s+Development Team\s+12")
-            self.assertRegex(sortie.getvalue(), r"Beta\s+masqué")
-            sortie = io.StringIO()
-            with contextlib.redirect_stdout(sortie):
-                self.assertEqual(fv.main(["show", "v_team_jira_ids"]), 0)
-            self.assertRegex(sortie.getvalue(), r"Alpha\s+12\s+12")
-            self.assertRegex(sortie.getvalue(), r"Beta\s+21\s+masqué")
-            self.assertNotIn("PROJ-", sortie.getvalue())
+            # R-20261116-47 : bascule vers le refus (v_teams et v_team_jira_ids sont refusées ; la lecture des noms de colonnes ci-dessus ne sert aucune
+            # cellule et reste). Assertions d'origine, à rétablir à la levée du refus (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md) :
+            #   sortie = io.StringIO()
+            #   with contextlib.redirect_stdout(sortie):
+            #       self.assertEqual(fv.main(["show", "v_teams"]), 0)
+            #   self.assertRegex(sortie.getvalue(), r"Alpha\s+Development Team\s+12")
+            #   self.assertRegex(sortie.getvalue(), r"Beta\s+masqué")
+            #   sortie = io.StringIO()
+            #   with contextlib.redirect_stdout(sortie):
+            #       self.assertEqual(fv.main(["show", "v_team_jira_ids"]), 0)
+            #   self.assertRegex(sortie.getvalue(), r"Alpha\s+12\s+12")
+            #   self.assertRegex(sortie.getvalue(), r"Beta\s+21\s+masqué")
+            #   self.assertNotIn("PROJ-", sortie.getvalue())
+            for vue in ("v_teams", "v_team_jira_ids"):
+                sortie, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(err):
+                    self.assertEqual(fv.main(["show", vue]), 5)
+                self.assertEqual(sortie.getvalue(), "")
+                self.assertEqual(err.getvalue().splitlines(), [T("masking_not_guaranteed", view=vue)])
 
     def test_le_chemin_de_lecture_ne_permet_pas_de_lire_une_table(self):
         c = self.connexion_simulee()

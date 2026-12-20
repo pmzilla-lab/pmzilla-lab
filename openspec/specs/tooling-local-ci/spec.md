@@ -17,7 +17,15 @@ The system SHALL provide `tools/ci_local.sh` whose `run [<branche>]` runs `bash 
 - **THEN** the script exits 1 and its last line starts with `ci_local : verdict rouge (arbre`
 
 ### Requirement: The CI script refuses before starting any container
-The system SHALL exit 2 on usage, 3 when Docker or Colima does not answer, 4 outside the repository, for an unknown branch or an unclean tree, 5 for a missing or stale image or npm lock, 6 on a failed build, each with its phrase of design D2 of change local-ci-container, the phrase of code 5 for the CI image being `ci_local : image absente ou périmée pour cet arbre (lancer : cd <worktree> && bash tools/ci_local.sh up)` (change ci-local-runner, design D11, R-20261101-116). `<worktree>` SHALL be the worktree that holds the tested branch, read in `git worktree list` (the current checkout when `run` names no branch); when that branch has no worktree, the phrase SHALL give the command that creates one first, in the form of design D11 (Q229 (a), R-20261101-118). It SHALL NOT start a container after these codes, leave a tagged image after 6, build an image itself on a code 5, nor name a worktree that does not hold the tested branch.
+The system SHALL exit 2 on usage, 3 when Docker or Colima does not answer, 4 outside the repository, for an unknown branch or an unclean tree, 5 for a missing or stale image or npm lock, 6 on a failed build, each with its phrase (scenario "Phrases of the refusals"). It SHALL NOT start a container after these codes, leave a tagged image after 6, build an image itself on a code 5, nor name a worktree that does not hold the tested branch.
+
+#### Scenario: Phrases of the refusals
+- **WHEN** the script exits 2, 3, 4, 5 or 6 before any container
+- **THEN** each code comes with its phrase of design D2 of change local-ci-container, the phrase of code 5 for the CI image being `ci_local : image absente ou périmée pour cet arbre (lancer : cd <worktree> && bash tools/ci_local.sh up)` (change ci-local-runner, design D11, R-20261101-116)
+
+#### Scenario: Worktree named by the phrase of code 5
+- **WHEN** the phrase of code 5 for the CI image is printed
+- **THEN** `<worktree>` is the worktree that holds the tested branch, read in `git worktree list` (the current checkout when `run` names no branch); when that branch has no worktree, the phrase gives the command that creates one first, in the form of design D11 (Q229 (a), R-20261101-118)
 
 #### Scenario: Unclean tree
 - **WHEN** `run` gets no branch and the checkout holds an untracked non-ignored file
@@ -40,7 +48,15 @@ The system SHALL exit 2 on usage, 3 when Docker or Colima does not answer, 4 out
 - **THEN** `run` exits 5 and the phrase gives the `git worktree add` command for that branch before `cd` and `bash tools/ci_local.sh up`
 
 ### Requirement: The CI script honours the finish lock
-The system SHALL, when a live finish lock holds another token or no token is set, refuse `build` and `up` with code 7 and `ci_local : fin de branche en cours (<branche>), lancement refusé`, and refuse `run` with the same code and phrase only when the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`) covers it: the current worktree is in the lock's list, or the lock holds no readable list. Any other `run` SHALL wait in the queue behind the train's pass instead of exiting 7 (design D18 point 4). The script SHALL say and ignore a stale lock, and run normally with the matching `FINISH_LOCK_TOKEN` (design D2). It SHALL NOT create, remove or change the lock, nor keep a freeze rule of its own for `run` beside `freeze_scope()`.
+The system SHALL, when a live finish lock holds another token or no token is set, refuse `build` and `up` with code 7 and `ci_local : fin de branche en cours (<branche>), lancement refusé`, and refuse `run` with the same code and phrase only when the targeted freeze covers it (scenario "Targeted freeze of run"). It SHALL NOT create, remove or change the lock, nor keep a freeze rule of its own for `run` beside `freeze_scope()`.
+
+#### Scenario: Targeted freeze of run
+- **WHEN** a live finish lock holds another token or no token is set, and `run` starts
+- **THEN** `run` is refused with code 7 and the phrase only when the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`) covers it: the current worktree is in the lock's list, or the lock holds no readable list; any other `run` waits in the queue behind the train's pass instead of exiting 7 (design D18 point 4)
+
+#### Scenario: Stale lock and matching token
+- **WHEN** the lock is stale, or the caller carries the matching `FINISH_LOCK_TOKEN`
+- **THEN** the script says and ignores a stale lock, and runs normally with the matching token (design D2)
 
 #### Scenario: Lock of another finish
 - **WHEN** a live lock holds a token different from the caller's and lists the current worktree
@@ -103,7 +119,11 @@ The system SHALL end every run that started a container with the verdict line of
 - **THEN** one line says so and the exit code is the runner's
 
 ### Requirement: The CI run records its verdict for the tested tree
-The system SHALL keep, in the `verdicts` file of the lab data folder's `ci` folder, outside any `.git` folder, one line per tree (tree id, `vert` or `rouge`, image key) in its three-field format; `run` SHALL remove the tested tree's line before the containers start and write it once the run gave a verdict, with the phrases of design D7b of change local-ci-container, and SHALL write no line for a replay. It SHALL NOT write a branch, path, date or person, change another tree's line, leave a line after an interruption or codes 2 to 7, or change its exit code when the write fails.
+The system SHALL keep, in the `verdicts` file of the lab data folder's `ci` folder, outside any `.git` folder, one line per tree (tree id, `vert` or `rouge`, image key) in its three-field format, which `run` SHALL rewrite as the scenario "Line rewritten" states. It SHALL NOT write a branch, path, date or person, change another tree's line, leave a line after an interruption or codes 2 to 7, or change its exit code when the write fails.
+
+#### Scenario: Line rewritten
+- **WHEN** `run` tests a tree
+- **THEN** it removes the tested tree's line before the containers start and writes it once the run gave a verdict, with the phrases of design D7b of change local-ci-container, and it writes no line for a replay
 
 #### Scenario: Green verdict recorded
 - **WHEN** a run on a branch tip is green with a fake verdict file holding a line for another tree
@@ -158,7 +178,19 @@ The system SHALL include the shell suite `tests/ci_local`, listed in the runner,
 - **THEN** every case runs in a temporary folder and the suite reports its counts in the runner's shell format
 
 ### Requirement: A CI run tests the database suites on its own throwaway database
-The system SHALL start, for each CI run, a throwaway ParadeDB container from the image pinned in the `docker-compose.yml` of the tree the run proves (the commit, index tree or work tree whose archive is sent to the suites container), read through Git, with its data in memory, a random password and PostgreSQL on port 55432, and SHALL run the database phase against it (design D1, D2; change ci-local-base-image-from-tree, design D1, R-20261106-68). It SHALL exit 4 with `ci_local : image de la base introuvable (docker-compose.yml) ; rien n'est lancé`, before any container, when that tree holds no `docker-compose.yml` or no readable `image:` line. It SHALL NOT read the image from the `docker-compose.yml` of the repository that holds the running script, fall back to it, reuse a database between runs, publish a port, write the password to the output, an argument or a kept file, nor pass a `PMZILLA_LAB_DB_*` variable of the caller.
+The system SHALL start, for each CI run, a throwaway ParadeDB container from the image pinned in the `docker-compose.yml` of the tree the run proves, read through Git, and SHALL run the database phase against it (scenario "Tree proved and base settings"). It SHALL NOT read the image from the `docker-compose.yml` of the repository that holds the running script, fall back to it, reuse a database between runs or publish a port.
+
+#### Scenario: Tree proved and base settings
+- **WHEN** a CI run starts its base
+- **THEN** the tree it proves is the commit, index tree or work tree whose archive is sent to the suites container, and the base has its data in memory, a random password and PostgreSQL on port 55432 (design D1, D2; change ci-local-base-image-from-tree, design D1, R-20261106-68)
+
+#### Scenario: Compose absent or without an image line
+- **WHEN** the proved tree holds no `docker-compose.yml` or no readable `image:` line
+- **THEN** `run` exits 4 with `ci_local : image de la base introuvable (docker-compose.yml) ; rien n'est lancé`, before any container
+
+#### Scenario: Password and caller variables kept out
+- **WHEN** a CI run starts its base
+- **THEN** the password is written neither to the output, an argument nor a kept file, and no `PMZILLA_LAB_DB_*` variable of the caller is passed
 
 #### Scenario: Base started without a published port
 - **WHEN** a run starts with the fake Docker command
@@ -254,11 +286,15 @@ The system SHALL provide `bash tools/ci_local.sh run --rejeu portable <suite> [<
 - **THEN** the script exits 2 with the usage phrase and the fake Docker records nothing
 
 ### Requirement: A replayed suite name matches the train's set
-The system SHALL accept in `run --rejeu portable` only names matching `[A-Za-z0-9_]+`, the set of the train's check (design D9, Q230, R-20261101-118), and SHALL exit 2 with the usage phrase otherwise. It SHALL NOT accept a dot, a hyphen or any other character.
+The system SHALL accept in `run --rejeu portable` only names matching `[A-Za-z0-9_-]+` read under `LC_ALL=C` and not starting with a hyphen (design D9, Q230, R-20261116-14, R-20261116-16), and SHALL exit 2 with the usage phrase otherwise. It SHALL NOT accept a dot, a leading hyphen or any other character.
 
-#### Scenario: Name with a hyphen
-- **WHEN** `run --rejeu portable a-b` runs
+#### Scenario: Name with a leading hyphen
+- **WHEN** `run --rejeu portable -a` runs
 - **THEN** the script exits 2 with the usage phrase and the fake Docker records nothing
+
+#### Scenario: Names with an inner hyphen
+- **WHEN** `run --rejeu portable lock-hooks a-b` runs with the fake Docker command
+- **THEN** the script exits 0 and the container receives `ci_passage --rejeu lock-hooks a-b`
 
 ### Requirement: The inner script refuses outside the container
 The system SHALL make `ci/passage.sh` exit 2 with `ci_passage : réservé au conteneur de la CI locale, rien n'est lancé` when the system is macOS (design D2). It SHALL NOT be lifted by any environment variable.
@@ -291,7 +327,6 @@ The system SHALL compute N in one function from the CPU count and memory reporte
 
 ### Requirement: Places are typed and pinned to disjoint processors
 The function of N SHALL allocate the places from a budget, a proof place or a targeted place without base, each with the processors and memory of design D5 of change tooling-proof-in-container and a `--cpuset-cpus` set disjoint from the other held places, read from the Docker engine; `places --json` SHALL give each place's type, processors and memory. It SHALL NOT give the train's token a held place. Typed places replace the uniform places of ci-local-runner D3.
-Source: tests/ci_local/test_ci_local.sh (block "6.6 : places typées")
 
 #### Scenario: Two proofs on eight processors
 - **WHEN** `places --json` runs with a fake engine of 8 processors and two proof places are held
@@ -300,6 +335,8 @@ Source: tests/ci_local/test_ci_local.sh (block "6.6 : places typées")
 #### Scenario: One proof and two targeted runs
 - **WHEN** one proof place is held on a fake engine of 8 processors and two targeted runs start
 - **THEN** both get a targeted place, with processor sets disjoint from the proof's and from each other
+
+Source: tests/ci_local/test_ci_local.sh (block "6.6 : places typées")
 
 ### Requirement: The report records phases, memory and wait
 The system SHALL add to each run's report the verdict and duration of each phase, the peak memory of the suites container or `non lue`, the places line and the wait in queue (design D5). It SHALL NOT write a path, a branch name or a person.
@@ -415,7 +452,7 @@ The system SHALL measure the free space with `colima ssh` and `df`, and SHALL pr
 - **THEN** `ci_local : place libre de la machine Colima non mesurée ; passage sans ce contrôle` is printed and the run starts
 
 ### Requirement: The CI script tests the index or the working tree of a session run
-The system SHALL give `run` the modes `--index` (tree of `git write-tree`) and `--travail` (working tree through a temporary index, untracked non-ignored files included), followed by suite names matching `[A-Za-z0-9_]+`, and SHALL exit 2 when a branch is also named or a name does not match (design D4, D8). The tool computes the tree itself. It SHALL NOT write a reference or the real index, nor accept a tree from its caller.
+The system SHALL give `run` the modes `--index` (the index) and `--travail` (the working tree, see scenarios), followed by suite names matching `[A-Za-z0-9_-]+` with no leading hyphen (R-20261116-14), and SHALL exit 2 when a branch is also named or a name does not match (design D4, D8). The tool computes the tree itself. It SHALL NOT write a reference or the real index, nor accept a tree from its caller.
 Source: untested until implemented (T2, suite ci_local)
 
 #### Scenario: Index mode
@@ -449,3 +486,37 @@ Source: untested until implemented (T2, suite ci_local)
 #### Scenario: Working-tree run
 - **WHEN** `run --travail a` is green
 - **THEN** the index-proof file, the verdicts file, the proof file and the reports are unchanged
+
+### Requirement: The CI script admits up in a session only from its frozen copy
+The system SHALL keep the session refusal of `tools/ci_local.sh` (code 61) for `build` in every case, and for `up` unless the script runs from its frozen copy, recognised by its own resolved physical path under the frozen tools folder of the account's home directory (design D1, R-20261118-07 G1). It SHALL NOT recognise the frozen copy by a variable, an argument or the `HOME` of the caller.
+
+#### Scenario: Direct up in a session
+- **WHEN** a session runs the repository's `tools/ci_local.sh up` with the session marker set
+- **THEN** the script exits 61 with `lancement refusé : session Claude Code ; up se lance dans le Terminal de l'auteur`
+
+#### Scenario: Up from the frozen copy
+- **WHEN** the frozen copy of the script runs `up`, its resolved path being under the frozen tools folder
+- **THEN** it does not exit 61 and goes on with its own checks, the finish lock included
+
+#### Scenario: Build from the frozen copy
+- **WHEN** the frozen copy of the script is asked `build` in a session
+- **THEN** it exits 61 and builds nothing
+
+#### Scenario: Forged location by the caller
+- **WHEN** a copy of the script outside the frozen tools folder runs `up` with a variable, an argument or a `HOME` that names the frozen folder
+- **THEN** it exits 61
+
+#### Scenario: Link into the frozen folder
+- **WHEN** the script is reached through a symbolic link placed in the frozen tools folder while its file lies elsewhere
+- **THEN** its resolved path is outside the folder and it exits 61
+
+### Requirement: A session cannot write into the frozen tools folder
+The system SHALL prove by a test that a session cannot write into the frozen tools folder: the managed sandbox file's source refuses writes there and grants no write path that contains it (R-20261118-07 G1). The system SHALL NOT admit `up` from the frozen copy while this test is absent or red.
+
+#### Scenario: Write refused by the managed file
+- **WHEN** the static test reads the managed file's source
+- **THEN** the frozen tools folder is among the refused writes and no allowed write path contains it
+
+#### Scenario: Allowed path widened
+- **WHEN** a branch adds an allowed write path that contains the frozen tools folder
+- **THEN** the static test fails and names that path

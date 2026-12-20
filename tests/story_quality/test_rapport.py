@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_rapport import ALPHA, BETA, VUE_COUVERTURE, VUE_EQUIPE, EspaceRapport, sr  # noqa: E402
+from aide_rapport import ALPHA, BETA, VUE_COUVERTURE, VUE_EQUIPE, EspaceRapport, bascule_refus, sr, vider_refus  # noqa: E402
 from test_donnees_rapport import ligne_equipe  # noqa: E402
 
 
@@ -43,6 +43,9 @@ class DossierDesRapports(unittest.TestCase):
                          Path("/x/rapports"))
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport (quality_by_team, quality_by_product) ; corps d'origine intacts, à rétablir à la levée du refus :
+# retirer @bascule_refus (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md).
+@bascule_refus
 class Ecriture(EspaceRapport):
     def test_le_rapport_est_ecrit_sous_le_nom_de_la_serie_et_du_jour(self):
         code, sortie, erreur = self.lancer("report", "--name", "pilote", "--language", "en")
@@ -144,6 +147,8 @@ class Ecriture(EspaceRapport):
             self.assertNotIn(distinctif, texte)
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class GardeAntiComparaison(EspaceRapport):
     def test_une_section_ne_porte_que_les_chiffres_de_son_equipe(self):
         self.lancer("report", "--name", "serie", "--language", "en")
@@ -188,6 +193,8 @@ class GardeAntiComparaison(EspaceRapport):
         self.assertIn("No results in the story quality views", self.rapport())
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class EquipesVisibles(EspaceRapport):
     """R-124 (idée #460) : une section par équipe seulement si un compte audité y est visible ; les autres tiennent en une ligne, sans nom
     ni nombre (la spec interdit de compter les équipes) ; le JSON garde toutes les équipes."""
@@ -261,6 +268,8 @@ class EquipesVisibles(EspaceRapport):
         self.assertEqual([e["team"] for e in json.loads(sortie)["teams"]], [ALPHA, BETA, self.delta, self.gamma])
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class UneSeuleEquipeRelue(EspaceRapport):
     """R-128 (D3, D6) : la chaîne du produit dit qu'elle ne repose que sur une équipe relue, sans la nommer."""
     EN = "This chain rests on one reviewed team only: its lines are that team's results, not the whole product's"
@@ -302,6 +311,8 @@ class UneSeuleEquipeRelue(EspaceRapport):
         self.assertEqual([l for l in self.chaine().splitlines() if l.startswith("- ")], deux)
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class LaMiseEnFormeNeCalculeRien(EspaceRapport):
     def resultat_fabrique(self):
         rien = {"state": "masked", "threshold": 5}
@@ -366,6 +377,9 @@ class LaMiseEnFormeNeCalculeRien(EspaceRapport):
         self.assertGreater(texte.index("SECTION FINALE"), texte.index(f"SOUS-SECTION {BETA}"))
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport (les appels qui sortent au code 2, usage, gardent leurs assertions) ; corps d'origine intacts,
+# à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class Refus(EspaceRapport):
     def test_nom_de_serie_invalide_en_code_2_sans_fichier(self):
         for nom in ("../evasion", "a/b", "avec espace", "", ".cache", "x" * 80):
@@ -402,6 +416,13 @@ class Refus(EspaceRapport):
             code, _, erreur = self.lancer("report", "--name", "serie", "--language", "en")
         self.assertEqual(code, 1)
         self.assertIn("unreadable settings", erreur)
+
+
+
+class SocleEnCode3(EspaceRapport):
+    def setUp(self):
+        super().setUp()
+        vider_refus(self)
 
     def test_socle_absent_en_code_3(self):
         self.socle.unlink()

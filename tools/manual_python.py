@@ -13,7 +13,7 @@ from pathlib import Path
 
 VALEUR_CALCULEE = "valeur calculée"
 
-PREFIXES_USAGE = ("uv run tools/", "python3 tools/", "python tools/", "bash tools/", "zsh tools/")
+PREFIXES_USAGE = ("uv run tools/", "python3 tools/", "python tools/", "bash tools/", "zsh tools/", "python3 -I ")
 MOTIF_CODES_LIGNE = re.compile(r"^Codes?(?: de sortie)?\s*:\s*(.*)$")
 MOTIF_CODES_SECTION = re.compile(r"^Codes de sortie\s*$")
 APPELS_SANS_PARSEUR = {

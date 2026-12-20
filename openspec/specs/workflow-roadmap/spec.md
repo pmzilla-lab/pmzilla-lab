@@ -229,7 +229,11 @@ The system SHALL hold no evolutions document in the repository: an unnumbered id
 - **THEN** it updates no evolutions entry and creates none
 
 ### Requirement: The reader proposes a batch on a milestone
-The system SHALL provide a reader batch command that takes a milestone and walks its open features by rank. It SHALL retain each feature whose Status is `Ready`, whose blockers are all closed and whose not-before date is reached, unless its known files overlap those of a better-ranked retained feature or of a feature `In progress` (design D3). It SHALL NOT retain a feature of another milestone.
+The system SHALL provide a reader batch command that takes a milestone and walks its open features by rank. It SHALL retain each feature that is `Ready`, `Todo` `direct-prompt`, or `Todo` `openspec` without a change, whose blockers are all closed and whose not-before date is reached, unless its known files overlap (scenario "File overlap"). It SHALL NOT retain a feature of another milestone, nor a `Todo` feature whose change is named, whatever its method.
+
+#### Scenario: File overlap
+- **WHEN** a feature's known files overlap those of a better-ranked retained feature or of a feature `In progress` (design D3)
+- **THEN** the feature is not retained
 
 #### Scenario: Two independent features
 - **WHEN** a milestone holds two `Ready` features without open blockers whose changes cite no common path
@@ -244,10 +248,18 @@ The system SHALL provide a reader batch command that takes a milestone and walks
 - **THEN** it is set aside with `fichiers communs avec`, the identifier of the job in progress and `(en cours)`
 
 #### Scenario: Feature not proposable
-- **WHEN** a feature of the milestone is `Todo`, has an open blocker or a not-before date after today
+- **WHEN** a feature of the milestone is `Todo` with the method `openspec` and a change named, has an open blocker or a not-before date after today
 - **THEN** it is neither retained nor listed as set aside
 
-Source: tests/roadmap/test_roadmap_github.py (TestBatch)
+#### Scenario: Todo job without a planned spec
+- **WHEN** a `Todo` feature of the milestone has the method `direct-prompt`, no open blocker and no future not-before date
+- **THEN** it is retained with its execution launch, and no Status is written
+
+#### Scenario: Todo OpenSpec feature to frame
+- **WHEN** a `Todo` feature of the milestone has the method `openspec`, no change, no open blocker and no future not-before date
+- **THEN** it is retained with the framing branch, model and `cadrage` of design D5
+
+Source: tests/roadmap/test_roadmap_github.py (TestBatch); the `Todo` retentions are untested until implemented
 
 ### Requirement: Known files come from the feature's change
 The system SHALL take the known files of a feature from the tasks and design of the unarchived change its block names: each code span that is, whole, a repository path existing as a file or folder, outside the OpenSpec folder (design D3). A folder SHALL overlap every path under it. The reader SHALL NOT decide from any other file, nor guess files from a title or a description.
@@ -409,7 +421,7 @@ The system SHALL make the check report: a duplicate identifier; a rank held by t
 Source: tests/roadmap/test_roadmap_github.py (TestCheck)
 
 ### Requirement: The next command proposes ready jobs within a budget
-The system SHALL provide a next command that takes a duration budget and walks the open features by rank, optionally in one milestone. It SHALL propose each `Ready` feature whose blockers are closed and whose not-before date is reached when its estimate fits the remaining budget, list one that does not fit as too long and go on, and list `tbd` ones apart, uncounted. It SHALL NOT write to GitHub, change a rank, or propose any other feature.
+The system SHALL provide a next command that takes a duration budget and walks the open features by rank, optionally in one milestone. It SHALL propose each `Ready` feature, and each `Todo` feature of method `direct-prompt`, whose blockers are closed and whose not-before date is reached when its estimate fits the remaining budget, list one that does not fit as too long and go on, and list `tbd` ones apart, uncounted. It SHALL NOT write to GitHub, change a rank, or propose any other feature.
 
 #### Scenario: Budget filled in rank order
 - **WHEN** the budget is two hours and the first three proposable features by rank are estimated one hour, ninety minutes and thirty minutes
@@ -428,10 +440,14 @@ The system SHALL provide a next command that takes a duration budget and walks t
 - **THEN** only features of that milestone are proposed
 
 #### Scenario: Not ready or blocked
-- **WHEN** the open features are `Todo`, `In progress`, or `Todo` with an open blocker
+- **WHEN** the open features are `Todo` with the method `openspec`, `In progress`, or `Todo` `direct-prompt` with an open blocker
 - **THEN** none is proposed and the total is zero
 
-Source: tests/roadmap/test_roadmap_github.py (TestNext); tests/roadmap/test_roadmap.py (TestSelection)
+#### Scenario: Todo job without a planned spec
+- **WHEN** an open `Todo` feature has the method `direct-prompt`, no open blocker and an estimate that fits the budget
+- **THEN** it is proposed
+
+Source: tests/roadmap/test_roadmap_github.py (TestNext); tests/roadmap/test_roadmap.py (TestSelection); the `Todo` proposal is untested until implemented
 
 ### Requirement: The next command prints each proposal and its total
 The system SHALL make the next command print, for each proposed feature, the identifier, the title, the estimate, the method, the model, the conditions to confirm and the due date when present, then the list of features too long, the unestimated ones and the total. It SHALL exit 1 on an invalid queue and 2 on a malformed budget, proposing nothing. Today's date SHALL be replaceable by an option or an environment variable, for tests.
@@ -627,6 +643,97 @@ The system SHALL give the queue reader no board command and no option that write
 - **THEN** the status command prints them, and no command prints done work per week
 
 Source: tests/roadmap/test_roadmap_github.py (TestBoardRetire); the scenario "Summary of the queue" is covered by the status tests (TestShowStatus: test_status), and the absence of a per-week count is untested
+
+### Requirement: Status lifecycle
+The system SHALL have the orchestrating session set a feature's Status through the write tool, without asking the author: `Todo` at creation or idea promotion; `Ready` when its change's spec branch is merged on `main`; `In progress` at the first implementation commit on its branch, from `Todo` without a planned spec; closed by `close-feature --after-merge` once its last train merged and no sub-issue is open. It SHALL NOT set `Ready` on validation alone, nor `In progress` before a commit.
+
+#### Scenario: Creation
+- **WHEN** the orchestrating session creates a feature whose spec does not exist yet
+- **THEN** its Status is `Todo`
+
+#### Scenario: Promotion of an idea
+- **WHEN** an idea that carries no Status, or another Status, is promoted into a feature
+- **THEN** the feature ends with Status `Todo`, and before the promotion the session had set only the idea's Horizon, never its Status
+
+#### Scenario: Spec validated but not merged
+- **WHEN** the author validates the spec of a `Todo` feature and its spec branch is not merged on `main`
+- **THEN** the Status stays `Todo` and no `status` write is sent
+
+#### Scenario: Spec branch merged
+- **WHEN** the train that carries the spec branch of the feature's change has merged on `main`
+- **THEN** the orchestrating session runs `status R-<n> Ready` without asking the author
+
+#### Scenario: Worktree created, nothing committed
+- **WHEN** a worktree is created for a `Ready` feature and no commit is made on its branch
+- **THEN** the Status stays `Ready`
+
+#### Scenario: First implementation commit
+- **WHEN** the first implementation commit is made on the branch of a `Ready` feature
+- **THEN** the session runs `status R-<n> "In progress"`, which moves the feature and its sub-issues into the current release
+
+#### Scenario: Job without a planned spec
+- **WHEN** the first commit is made on the branch of a `Todo` feature whose method is `direct-prompt`
+- **THEN** the Status goes from `Todo` to `In progress`, never through `Ready`
+
+#### Scenario: Last train merged
+- **WHEN** the train that carries the feature's last task has merged and every sub-issue is closed
+- **THEN** the orchestrating session runs `close-feature R-<n> --after-merge` with its comment file, and the feature is closed with Status `Done`
+
+#### Scenario: Sub-issue still open after the train
+- **WHEN** the last train has merged and a sub-issue of the feature is open
+- **THEN** the feature is not closed and stays `In progress`
+
+#### Scenario: Weeding check after the closing
+- **WHEN** the orchestrating session's `close-feature --after-merge` closes the last open feature of its milestone
+- **THEN** the session runs the reader's release-notes command on that milestone and, only when it exits 0 without `not listed: <n> open feature(s)` nor `GitHub unreachable`, reminds the weeding pass before the release
+
+#### Scenario: Check signals In progress without a branch
+- **WHEN** an open feature is `In progress` and no local branch is open for it
+- **THEN** the check prints `roadmap : signalement : R-<n> : Status : In progress sans branche ouverte`, changes no Status and keeps its exit code
+
+#### Scenario: Check signals Ready without its change on main
+- **WHEN** an open `Ready` feature names a change that is not on the local `main`
+- **THEN** the check prints `roadmap : signalement : R-<n> : Status : Ready alors que le change <change> n'est pas sur main`, changes no Status and keeps its exit code
+
+Source: decision of the author R-20261104-21; design D1 to D4 of `github-status-lifecycle`. Untested until implemented.
+
+### Requirement: The check signals lifecycle gaps without refusing
+The system SHALL make the reader's check compute its lifecycle signals (design D3, D4) in a service function from the features, the local branches and the changes on the local `main`, read through read-only Git commands without fetch. A signal SHALL NOT change the exit code or the validity of the queue, and the check SHALL NOT correct a Status, write to GitHub or Git, or print a branch name, a title or a body.
+
+#### Scenario: Valid queue with a signal
+- **WHEN** the queue has no problem and one feature is `In progress` without an open branch
+- **THEN** the check prints the signal line, then `roadmap : file valide`, and exits 0
+
+#### Scenario: Branch named after the change
+- **WHEN** an `In progress` feature names the change `c` and the local branch `feat/c` exists
+- **THEN** no signal is printed for it
+
+#### Scenario: Identifier token
+- **WHEN** an `In progress` feature `R-65` without a change has the local branch `chore/r650-x` only
+- **THEN** the check signals it, since `r650` is not the token `r65`
+
+#### Scenario: Change on a spec branch only
+- **WHEN** a `Ready` feature's change exists in the working tree of a spec branch but not in the tree of the local `main`
+- **THEN** the check signals it
+
+#### Scenario: Archived change on main
+- **WHEN** a `Ready` feature's change is in the archive of the local `main`
+- **THEN** no signal about its change is printed
+
+#### Scenario: Feature without a planned spec
+- **WHEN** a `Ready` feature has the method `direct-prompt` and no change
+- **THEN** no signal is printed for it
+
+#### Scenario: Git unreadable
+- **WHEN** the local branches or the `main` ref cannot be read, and at least one open feature is `In progress`, or `Ready` with a change named or the method `openspec`
+- **THEN** the check prints `roadmap : signalement : branches et main illisibles ; aucun signalement de cycle`, no other signal, and keeps the exit code of its problems
+- **AND** when no open feature is in that case, Git is not read and no such line is printed (R-20261105-31)
+
+#### Scenario: Read-only
+- **WHEN** the check runs against a fake `gh` and a fake Git that record their calls
+- **THEN** every `gh` call is a read, and every Git call of the signals is `for-each-ref` or `ls-tree` (the check also reads `git remote get-url`, a call that predates this change)
+
+Source: design D3 to D5 of `github-status-lifecycle`. Untested until implemented.
 
 ## Open questions
 

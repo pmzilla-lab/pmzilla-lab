@@ -3,7 +3,7 @@ description: Roundtable of authors, several authors from the library defend thei
 argument-hint: "<question> [| authors to invite, separated by commas]"
 ---
 
-This command is written in English, but the user is served in THEIR language: answer in French by default when the request is in French, in English when it is in English. The fixed formulas are written in the language of the answer, as in `tests/postures/vocabulaire.yaml`: posture tag (`[Posture : X]` in French, `[Posture: X]` in English), "hors bibliothèque" / "outside the library", "J'en déduis" / "I infer", "Hypothèse" / "Hypothesis", the Critic section title "Ce que Critic conteste" / "What Critic challenges", "Ma lecture de cette critique" / "My reading of this critique". A French request keeps producing a French answer with the French formulas. Literal quotations from the library stay in their original language.
+This command is written in English, but the user is served in THEIR language, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`. Literal quotations from the library stay in their original language.
 
 Organize a roundtable of the library's authors on: $ARGUMENTS
 
@@ -43,7 +43,7 @@ Then **the points of agreement** (often more instructive than the disagreements)
 
 ## 5. Critic
 
-Pass the roundtable to the `pmzilla-critic` subagent. It checks that each position and each quotation is carried by the passages read (section included, with no invented chapter), that no author says what their book does not say, that the disagreements are neither fabricated nor smoothed over, and that the table is not unbalanced (one position caricatured against another developed). Correct the factual or attribution errors it raises, then restitute as follows. Call it in the foreground, never in the background, giving it only the request and the deliverable, and do not end your turn before it has answered. The final message is single and follows the restitution rule of `CLAUDE.md`, in this order: (a) the posture's response, with its analysis and key points; (b) a short section `[Posture : Critic]` (French) / `[Posture: Critic]` (English) that summarizes the objections in a few lines; (c) "Ma lecture de cette critique" / "My reading of this critique": what you keep, what you set aside and why. Never a message that announces that Critic is examining the deliverable and that the result will follow. A saved roundtable keeps Critic's complete answer in its file, in a section "Ce que Critic conteste" / "What Critic challenges" (the title in the language of the answer).
+Pass the roundtable to the `pmzilla-critic` subagent. It checks that each position and each quotation is carried by the passages read (section included, with no invented chapter), that no author says what their book does not say, that the disagreements are neither fabricated nor smoothed over, and that the table is not unbalanced (one position caricatured against another developed). Correct the factual or attribution errors it raises, then restitute. The call and the final message follow the restitution rule of `CLAUDE.md` (Routing protocol, step 4). A saved roundtable keeps Critic's complete answer in its file, in a section "Ce que Critic conteste" / "What Critic challenges" (the title in the language of the answer).
 
 ## Format and saving
 

@@ -8,6 +8,7 @@ import type { CorpsDepuisVues } from "./corps-fiche.ts";
 import type { PointDeFiche } from "./fiche.ts";
 import type { CodeJeuDeDonnees } from "./listes-fiche.ts";
 import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "./lead-cycle.ts";
+import { estPointSansDonnees } from "./lead-cycle.ts";
 import type { PointTrimestre } from "./lead-cycle.ts";
 import { reduirePanneau } from "./panneaux.ts";
 import { identifiantEquipe, LIBELLE_PRODUIT, LIBELLE_SANS_EQUIPE } from "./equipe.ts";
@@ -16,6 +17,10 @@ import type { PanneauComplet, PanneauReduit } from "./panneaux.ts";
 import { coverageState } from "./verdict.ts";
 
 const sansEffectif = (p: PointDeFiche | PointTrimestre): PointTrimestre => ({ quarter: p.quarter, lead: p.lead, cycle: p.cycle });
+// A gap point has no count to drop: it goes through as it is (design D2).
+// It keeps the type of the quarter point, as the series of the answer do (`PointsDeSerie`).
+const sansEffectifOuTrou = (p: PointDeFiche | PointTrimestre): PointTrimestre =>
+  estPointSansDonnees(p) ? ({ quarter: p.quarter, state: "no_data" } as unknown as PointTrimestre) : sansEffectif(p);
 
 function reduireCorps(corps: CorpsDepuisVues): CorpsDepuisVues {
   const { method } = corps;
@@ -39,6 +44,26 @@ function reduireCorps(corps: CorpsDepuisVues): CorpsDepuisVues {
     ...(corps.verdictFindings === undefined ? {} : { verdictFindings: corps.verdictFindings }),
     // The state and the reason of each explanation; the measure it rests on (a count or a share of a count) is dropped.
     explanations: corps.explanations.map((e) => ({ name: e.name, state: e.state, ...(e.reason === undefined ? {} : { reason: e.reason }) })),
+    // Conviction 2 (design D9, D11): the statistics and their states stay; the three counts of the relation and the share of the truncated histories,
+    // a share of counts, are removed, and the limit `truncated_history_left_out` stays in `method.limits`.
+    ...(corps.governance === undefined
+      ? {}
+      : {
+          governance: {
+            ...(corps.governance.pooledYear === undefined
+              ? {}
+              : {
+                  pooledYear: {
+                    quarter: corps.governance.pooledYear.quarter,
+                    medianDays: corps.governance.pooledYear.medianDays,
+                    p85Days: corps.governance.pooledYear.p85Days,
+                    medianShare: corps.governance.pooledYear.medianShare,
+                    p85Share: corps.governance.pooledYear.p85Share,
+                  },
+                }),
+            reasons: corps.governance.reasons,
+          },
+        }),
     ...(corps.chart === undefined
       ? {}
       : {
@@ -79,7 +104,7 @@ function reduireTableau(reponse: ReponseLeadCycle): ReponseLeadCycleReduite {
     threshold: reponse.threshold,
     dataDate: reponse.dataDate,
     product: reponse.product.map(sansEffectif),
-    teams: reponse.teams.map((s) => ({ ...(s.team === undefined ? {} : { team: s.team }), teamId: s.teamId, points: s.points.map(sansEffectif) })),
+    teams: reponse.teams.map((s) => ({ ...(s.team === undefined ? {} : { team: s.team }), teamId: s.teamId, points: s.points.map(sansEffectifOuTrou) })),
     ...(reponse.dataset === undefined ? {} : { dataset: reponse.dataset }),
   };
 }

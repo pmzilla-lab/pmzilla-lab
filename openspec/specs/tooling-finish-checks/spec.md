@@ -6,11 +6,7 @@ Describes the read-only module of finish checks, runnable by a Claude Code sessi
 ## Requirements
 
 ### Requirement: New read-only module, unit finish script untouched
-The system SHALL provide a new read-only module of finish checks, runnable by a Claude Code session (design D9). The system SHALL NOT modify, source, wrap or launch the unit finish script. The module SHALL NOT fetch, merge, push, write a reference or write a file. Untested until implemented.
-
-#### Scenario: Unit finish script unchanged
-- **WHEN** the module and its tests are added
-- **THEN** the unit finish script and its test suite are unchanged and still green
+The system SHALL provide a new read-only module of finish checks, runnable by a Claude Code session (design D9). The module SHALL NOT fetch, merge, push, write a reference or write a file. Untested until implemented.
 
 #### Scenario: Read only
 - **WHEN** the module checks a branch
@@ -173,7 +169,7 @@ The system SHALL compute control 20 in the branch mode, after control 16: when t
 - **THEN** control 20 is reported as `contrôle 20 : sans objet (aucune suite npm déclarée)`
 
 ### Requirement: One Node version rule
-The system SHALL decide whether a Node version found matches a wanted version in one service function, used by control 20 and, through a sub-command of the module, by the train's Node check (design D16). The system SHALL NOT keep a second comparison of Node versions in a finish script. Untested until implemented.
+The system SHALL decide whether a Node version found matches a wanted version in one service function, used by control 20 and by a sub-command of the module (design D16). The system SHALL NOT keep a second comparison of Node versions in a finish script. Untested until implemented.
 
 #### Scenario: Same rule for both callers
 - **WHEN** the same found and wanted versions are given to control 20 and to the sub-command
@@ -197,47 +193,73 @@ The system SHALL compute control 6 for a given tree in the tree mode, after cont
 - **WHEN** a tree changes an evaluated file and no record matches it
 - **THEN** control 6 of the tree is refused and the exit code is 1
 
-### Requirement: Delegation of the unit finish to the module
-Delegation tests on throwaway repositories SHALL check that the unit finish script, in its check mode and normal run, exits with the code mapped from the first control the module refuses, in the order 19, 5, 6, 14, 16, 20, or 0 when none refuses (design D14, D17). A static test SHALL fail when the script compares a control list or names one. The system SHALL NOT keep an implementation of these controls in the unit finish script. Untested until implemented.
+### Requirement: A branch of the admissible set is not an author's train for those paths alone
+The system SHALL decide, in `train_de_l_auteur`, that a branch whose touched tooling paths are all in the admissible set of design D1, the witness route (`tests/run_all.sh`, `ci/passage.sh`, `tools/preuve_arbre.py`), is not an author's train for that reason alone (R-20261118-20, a protection lowered knowingly). The system SHALL NOT read a set from the judged branch, keep a copy of the sets outside the policy module, or decide so when the touched paths are unknown.
 
-#### Scenario: Same verdict
-- **WHEN** a throwaway branch fails control 5 only
-- **THEN** the unit finish check mode exits 5 and the module refuses control 5 only
+#### Scenario: Runner only
+- **WHEN** a branch changes `tests/run_all.sh` and no other protected file
+- **THEN** `train_de_l_auteur` does not return true for the runner path, and the attestation of design D6 and the review at the tip decide
 
-#### Scenario: Control 20 delegated
-- **WHEN** a throwaway branch fails control 20 only
-- **THEN** the unit finish check mode exits 20 with the module's `lancer :` line
+#### Scenario: Proof only
+- **WHEN** a branch changes `tools/preuve_arbre.py` and no other protected file
+- **THEN** `train_de_l_auteur` does not return true for that path
 
-#### Scenario: No implementation left in the script
-- **WHEN** the static test reads the unit finish script
-- **THEN** it finds no comparison of a control list and no name of the database paths, interface paths or evaluated-files lists
+#### Scenario: Touched paths unreadable
+- **WHEN** the record of the runner and proof paths a branch touches is missing
+- **THEN** `train_de_l_auteur` returns true
 
-### Requirement: The automatic policy is one service function
-The system SHALL compute the automatic policy in one function, `auto_policy`, behind `finish_checks.py policy --train-tip <sha> --branch <b> --tip <sha> … --json`, with the reasons, order and labels of design D7 of change autonomous-trains-merge. It SHALL read the ready list and the review rule through `train_ready`, the stop and activation files through `train_auto`, and the author's-train rule through the one function `train_de_l_auteur` (design D2). It SHALL exit 0 when allowed, 1 when refused, 2 on usage and 4 when it cannot compute, and SHALL return `allowed` false on any reason or doubt. It SHALL NOT write a file, read an environment variable as an exemption, or keep a second copy of the list reader, the review rule, the protected list or `train_de_l_auteur`.
+### Requirement: Drift guards of the mechanical and author's routes
+A static test SHALL fail, naming the entry, when an entry of the admissible or reserved set or the tool's suite folder is covered by no `juge` pattern of `tools/finish_protected.txt`, and when a second copy of the sets exists outside the policy module (design D1, D7). The system SHALL NOT let the test move an entry between the sets or to `sensible`.
 
-#### Scenario: Stop present
-- **WHEN** the stop file exists
-- **THEN** the output holds `"allowed": false` and the reason `arret`, and the exit code is 1
+#### Scenario: Reserved set drifts
+- **WHEN** a path is added to or removed from the reserved set without its test being changed
+- **THEN** the test fails and names the path
 
-#### Scenario: Postures in the train
-- **WHEN** a branch changes a path of `tests/postures/fichiers-evalues.txt`
-- **THEN** the output holds `train-de-l-auteur` for that branch and `"allowed": false`
+#### Scenario: Second copy of a set
+- **WHEN** a tool other than the policy module defines a set of the admissible or reserved paths
+- **THEN** the test fails and names the tool
 
-#### Scenario: Read only
-- **WHEN** the policy has run
-- **THEN** no file, reference or object of the repository or the data folder is created or changed
+#### Scenario: Tool not judge
+- **WHEN** the mechanical-proof tool is covered only by a `sensible` pattern or by none
+- **THEN** the test fails and names it
 
-### Requirement: The runner and proof paths are one list
-The system SHALL read the runner and proof paths from the one file `tools/finish_runner_paths.txt`, in union at `origin/main`, local `main` and the tip, through `runner_proof_paths()`, and SHALL give the paths a branch touches in the field `runner_proof_touched` of `branch --json` (design D3). The train SHALL read that field instead of its own list. A test SHALL fail when an entry of the file is not covered by a `juge` pattern of `tools/finish_protected.txt`, and another when `tools/finish_train.sh` holds one of these paths as a literal outside a comment. The system SHALL NOT keep a second copy of the list, nor admit a branch when the file is absent everywhere.
+### Requirement: Masking clearance read from the decisions register
+The system SHALL provide `finish_checks.py clearance --branch <b> --tip <sha> [--json]`, which reads the decisions register once and decides in one pure function, `masking_clearance`, with the rows, phrases, reasons and JSON of design D9 (change finish-train-bounded-wait; R-20261126-18), exiting 0 when cleared, 1 when not, 2 on usage and 4 when the register is absent or unreadable. It SHALL NOT accept a review row for another tip.
 
-#### Scenario: Runner touched
-- **WHEN** a branch changes `ci/passage.sh`
-- **THEN** `runner_proof_touched` holds `ci/passage.sh`
+#### Scenario: Review and measure for the tip
+- **WHEN** the register holds a row with `masquage : revue Opus complète`, `bon pour le train`, the branch name and the tip's first twelve characters, and another row with `masquage : mesure lue`, the branch name and the same twelve characters
+- **THEN** the command exits 0 and the JSON holds `"cleared": true` with both row identifiers
 
-#### Scenario: Entry outside the judge class
-- **WHEN** an entry of the file is covered only by a `sensible` pattern or by none
-- **THEN** the coverage test fails and names the entry
+#### Scenario: Written exception
+- **WHEN** the review row is present and the measure row is replaced by a row with `masquage : exception écrite`, the branch name and the identifier of another register row
+- **THEN** the command exits 0 and the JSON holds the measure kind `exception` and the cited identifier
 
-#### Scenario: List absent everywhere
-- **WHEN** the file is absent at `origin/main`, local `main` and the tip
-- **THEN** the train refuses the branch with `contrôles impossibles`
+#### Scenario: Review for an older tip
+- **WHEN** the only review row names the branch with the first twelve characters of an older tip
+- **THEN** the command exits 1 and the reasons hold `revue Opus complète absente du registre pour le sommet <sha12>`
+
+#### Scenario: Register absent
+- **WHEN** the register file does not exist or cannot be read
+- **THEN** the command exits 4 with `calcul impossible (registre des décisions absent ou illisible)`
+
+### Requirement: Rows counted by the clearance
+The clearance SHALL count only the register rows of design D9 that have exactly five cells and whose status does not start with `remplacée`, and SHALL match the branch name as a whole token (change finish-train-bounded-wait, design D9). It SHALL NOT count a replaced row or a row of another number of cells, nor match a branch name inside a longer name.
+
+#### Scenario: Row with a vertical bar in its rule
+- **WHEN** a review row holds a vertical bar in its rule cell, so that it has six cells
+- **THEN** that row is not counted
+
+#### Scenario: Replaced row
+- **WHEN** the measure row's status starts with `remplacée par`
+- **THEN** that row is not counted and the reasons hold `mesure lue ou exception écrite absente du registre`
+
+#### Scenario: Longer branch name
+- **WHEN** a review row names `<branche>-t2` and the command is asked for `<branche>`
+- **THEN** that row is not counted for `<branche>`
+
+### Requirement: The clearance is read only
+The clearance SHALL only read the register and print row identifiers, reasons and its JSON line (change finish-train-bounded-wait, design D9). It SHALL NOT write a file, nor print any register text other than row identifiers.
+
+#### Scenario: Nothing written, nothing copied
+- **WHEN** the command has run on a temporary register
+- **THEN** no file of the repository, of the data folder or of the steps folder is created or changed, and its output holds no register text other than row identifiers

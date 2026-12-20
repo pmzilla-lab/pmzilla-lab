@@ -1,7 +1,7 @@
 # tooling-security-audit Specification
 
 ## Purpose
-TBD - created by archiving change security-audit-kraken. Update Purpose after archive.
+Describes the security audit and bug hunt of the Kraken release: third-party material read only from pinned, fingerprinted and reviewed quarantine copies, read-only audit lots covering the repository and the public tree, an exploratory pass on the synthetic instance, and findings confirmed by repeated reproductions. It also covers the single classified results file, the rules for sorting and fixing findings between Kraken and Hydra, and the publication that waits for the audit.
 
 ## Requirements
 

@@ -147,6 +147,8 @@ export const COULEURS_NOMMEES: ReadonlySet<string> = new Set(
 );
 // The style prop is forbidden in scripts: styling goes through class names defined in the stylesheet.
 const PROP_STYLE = /(?<![\w-])style=\{|(?<![\w-])["']?style["']?\s*:/g;
+// R-20261203-31: a font weight and a line height are tokens, never a value written by hand.
+const POIDS_OU_INTERLIGNE = /(?<![\w-])(font-weight|line-height)\s*:\s*([^;{}]+)/g;
 const PROPRIETE_DE_COULEUR = /([a-z-]*(?:color|background|border|outline|fill|stroke|shadow)[a-z-]*)\s*:\s*([^;{}]+)/g;
 
 // The code of a source with its comments blanked, and how many regular-expression literals it holds (none for a stylesheet).
@@ -161,6 +163,9 @@ export function valeursEnDur(nom: string, contenu: string): string[] {
   const { texte, expressions } = sansCommentaires(nom, contenu);
   const trouvees = [...trouver(nom, texte, COULEUR), ...trouver(nom, texte, TAILLE)];
   if (nom.endsWith(".css")) {
+    for (const m of texte.matchAll(POIDS_OU_INTERLIGNE)) {
+      if (!m[2].trimStart().startsWith("var(")) trouvees.push(`${nom}:${ligneDe(texte, m.index ?? 0)}`);
+    }
     for (const m of texte.matchAll(PROPRIETE_DE_COULEUR)) {
       const valeur = m[2].replace(/var\([^)]*\)/g, " ");
       const mots = valeur.toLowerCase().match(/[a-z]+/g) ?? [];
@@ -266,7 +271,11 @@ function texteJsx(nom: string, code: string): string[] {
 
 export function textesVisibles(nom: string, source: string, classes: ReadonlySet<string> = new Set()): string[] {
   const { code, litteraux } = analyser(source);
-  const trouves = litteraux.filter((l) => ressembleATexte(l.texte, classes)).map((l) => `${nom}:${l.ligne}`);
+  // A key name compared with `.key` (`evenement.key === "Escape"`, tooltip of the side column, WCAG 1.4.13) is read by the code, never shown.
+  const touches = new Set([...code.matchAll(/\.key\s*[!=]==?\s*["']([^"'\n]*)["']/g)].map((m) => `${ligneDe(code, m.index ?? 0)}:${m[1]}`));
+  // SVG geometry (design N2: the pictogram paths are transcribed geometry, not text): only a literal that is the value of a geometry attribute (`d`, `viewBox`, `points`) is exempt, never a string by its look.
+  const geometrie = new Set([...code.matchAll(/(?<![\w-])(?:d|viewBox|points)\s*:\s*["']([^"'\n]*)["']/g)].map((m) => `${ligneDe(code, m.index ?? 0)}:${m[1]}`));
+  const trouves = litteraux.filter((l) => ressembleATexte(l.texte, classes) && !touches.has(`${l.ligne}:${l.texte}`) && !geometrie.has(`${l.ligne}:${l.texte}`)).map((l) => `${nom}:${l.ligne}`);
   const jsx = nom.endsWith(".tsx") ? [...texteJsx(nom, code), ...trouver(nom, code, ATTRIBUT_JSX)] : [];
   return [...new Set([...trouves, ...trouver(nom, code, ATTRIBUT_VISIBLE), ...jsx])];
 }

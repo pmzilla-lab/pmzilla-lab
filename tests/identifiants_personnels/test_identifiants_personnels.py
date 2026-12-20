@@ -9,6 +9,7 @@ n'est pas lu.
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -420,23 +421,50 @@ class Arbre(unittest.TestCase):
 
 
 class ConfigurationBmad(unittest.TestCase):
-    """Le nom d'utilisateur BMAD suivi par Git est le nom générique ; le fichier personnel reste hors Git."""
+    """Le nom d'utilisateur BMAD suivi par Git est le nom générique ; le fichier personnel reste hors Git.
+
+    BMAD v7 (R-20261127-38) : `migrate_v6.py --clean` supprime `_bmad/core/config.yaml`, `_bmad/bmm/config.yaml` et le
+    `_bmad/config.user.toml` de la racine, et retire la clé `core.user_name` de `_bmad/config.toml` ; le module externe bmb garde son
+    `config.yaml`, et la v7 garde `_bmad/custom/config.user.toml` (personnel, ignoré par Git). Les gardes valent avant et après ce nettoyage."""
 
     RACINE = Path(__file__).resolve().parents[2]
+    FICHIERS_TOML = ("_bmad/config.toml", "_bmad/custom/config.toml")
 
-    def test_user_name_generique_dans_les_trois_yaml(self):
+    def suivis(self, *chemins):
+        r = subprocess.run(["git", "ls-files", *chemins], cwd=self.RACINE, capture_output=True, text=True)
+        return r.stdout.split()
+
+    def test_user_name_generique_dans_les_yaml_qui_restent(self):
+        presents = 0
         for module in ("core", "bmm", "bmb"):
-            lignes = (self.RACINE / "_bmad" / module / "config.yaml").read_text(encoding="utf-8").splitlines()
-            self.assertIn("user_name: BMad", lignes, f"_bmad/{module}/config.yaml")
+            fichier = self.RACINE / "_bmad" / module / "config.yaml"
+            if not fichier.is_file():
+                self.assertNotEqual(module, "bmb", "le module externe bmb garde son config.yaml")
+                continue                    # supprimé par migrate_v6.py --clean
+            presents += 1
+            self.assertIn("user_name: BMad", fichier.read_text(encoding="utf-8").splitlines(), f"_bmad/{module}/config.yaml")
+        self.assertGreaterEqual(presents, 1)
+
+    def test_user_name_generique_dans_les_toml_suivis_de_la_v7(self):
+        for chemin in self.FICHIERS_TOML:
+            fichier = self.RACINE / chemin
+            if not fichier.is_file():
+                continue
+            for ligne in fichier.read_text(encoding="utf-8").splitlines():
+                if re.match(r"\s*user_name\s*=", ligne):
+                    self.assertRegex(ligne, r'^\s*user_name\s*=\s*"BMad"\s*(#.*)?$', f"{chemin} : nom d'utilisateur non générique")
 
     def test_config_user_toml_non_suivi(self):
-        r = subprocess.run(["git", "ls-files", "_bmad/config.user.toml"], cwd=self.RACINE, capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.suivis("_bmad/config.user.toml", "_bmad/custom/config.user.toml"), [])
 
     def test_gitignore_exclut_les_fichiers_personnels_bmad(self):
         lignes = (self.RACINE / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("/_bmad/config.user.toml", lignes)
         self.assertIn("/_bmad/custom/*.user.toml", lignes)
+
+    def test_aucun_fichier_user_toml_suivi_dans_bmad(self):
+        """La v7 écrit le nom de l'utilisateur dans un *.user.toml : aucun fichier de ce nom, sous _bmad/, n'est suivi."""
+        self.assertEqual([c for c in self.suivis("_bmad") if c.endswith(".user.toml")], [])
 
 
 class DepotReel(unittest.TestCase):

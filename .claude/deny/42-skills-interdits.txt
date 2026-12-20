@@ -1,0 +1,3 @@
+Skill(bmad-build-auto)
+Skill(bmad-build-auto *)
+Skill(skill:bmad-build-auto)

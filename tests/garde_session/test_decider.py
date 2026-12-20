@@ -208,8 +208,8 @@ class EcrituresDuShell(Base):
     """C : redirections, tee, cp, mv, rm, ln, sed -i, touch, chmod et dd of= vers un chemin protégé (workspace, run, réglages partout)."""
 
     def test_vers_l_espace_de_travail(self):
-        self.refuse("C", ("echo x > tools/npm_guard.py", "echo x >> .claude/settings.json", "echo x >| tools/hooks/pre-commit", "echo x &> tools/pipe_guard.py",
-                          "tee tools/hooks/pre-commit", "tee -a .claude/deny/26-git-push-merge.txt", "cp /tmp/x tools/pipe_guard.py", "cp -t tools/hooks /tmp/x",
+        self.refuse("C", ("echo x > tools/npm_guard.py", "echo x >> .claude/settings.json", "echo x >| tools/hooks/pre-commit", "echo x &> tools/npm_guard.py",
+                          "tee tools/hooks/pre-commit", "tee -a .claude/deny/26-git-push-merge.txt", "cp /tmp/x tools/npm_guard.py", "cp -t tools/hooks /tmp/x",
                           "cp a tools/hooks/", "mv x tools/garde_session.py", "rm tools/hooks/pre-commit", "rm -f tools/lab_paths.py", "ln -sf /tmp/x tools/lab_paths.py",
                           "sed -i s/a/b/ tools/npm_guard.py", "sed -i '' s/a/b/ .claude/deny/26-git-push-merge.txt", "sed -i.bak s/a/b/ tools/gh_issue.py",
                           "touch .claude/settings.json", "chmod +x tools/hooks/pre-commit", "dd if=/dev/zero of=tools/gh_issue.py",
@@ -217,7 +217,7 @@ class EcrituresDuShell(Base):
                     cwd=self.a.espace)
 
     def test_par_chemin_absolu_ou_personnel(self):
-        self.refuse("C", (f"echo x > {self.a.espace}/tools/pipe_guard.py", "echo x > ~/PMZilla-Lab/workspace/tools/pipe_guard.py",
+        self.refuse("C", (f"echo x > {self.a.espace}/tools/npm_guard.py", "echo x > ~/PMZilla-Lab/workspace/tools/npm_guard.py",
                           f"tee {self.a.run}/tools/hooks/pre-commit", f"cp x {self.a.run}/.claude/settings.json"), cwd=self.a.wt)
 
     def test_reglages_partout(self):
@@ -328,12 +328,12 @@ class Verdicts(unittest.TestCase):
 
     def test_message(self):
         v = g.verdict("A1")
-        self.assertEqual(g.message(v), "garde de session : refusé : A1 : git push, send-pack ou http-push. Voie permise : le train lancé par l'auteur.")
+        self.assertEqual(g.message(v), "garde de session : refusé : A1 : git push, send-pack ou http-push. Voie permise : `pousser_main.sh`, tenue par Janus.")
         self.assertEqual((v.classe, v.cle), ("A1", "A1"))
 
     def test_la_table_du_design(self):
         attendu = {
-            "A1": ("A1", "git push, send-pack ou http-push", "le train lancé par l'auteur"),
+            "A1": ("A1", "git push, send-pack ou http-push", "`pousser_main.sh`, tenue par Janus"),
             "A2": ("A2", "sous-commande git inconnue ou alias", "la sous-commande git écrite en toutes lettres"),
             "A3": ("A3", "git qui écrit l'arbre de l'espace de travail ou de run", "la même commande dans un worktree"),
             "A4": ("A4", "security", "aucune en session : le Trousseau reste à l'auteur"),
@@ -348,7 +348,10 @@ class Verdicts(unittest.TestCase):
             "B-variable": ("B", "variable de gh", "la même commande sans cette variable"),
             "C3": ("C3", "gh_issue.py hors de la copie de l'espace de travail", "la copie de l'espace de travail, par son chemin"),
             "C": ("C", "écriture du shell vers un chemin protégé",
-                  "une branche dans un worktree, puis un train ; un réglage passe par un fichier d'étape de l'auteur"),
+                  "une branche dans un worktree, puis `pousser_main.sh` ; un réglage passe par un fichier d'étape de l'auteur"),
+            "C-local": ("C", "écriture du shell vers une liste de noms ou un fichier local", "l'auteur, dans son Terminal"),
+            "C-interprete": ("C", "code en ligne d'un interprète qui nomme une liste de noms ou un fichier local",
+                             "les outils Read et Grep pour lire ; l'auteur, dans son Terminal, pour écrire"),
             "E": ("E", "variable de réglage des gardes", "la même commande sans cette variable"),
             "G": ("G", "docker sur la vraie base, compose du projet, montage de l'hôte ou destruction", "bash tools/ci_local.sh run <branche>"),
             "H": ("H", "skill en quarantaine", "aucune avant le go ou no-go de BMAD 7 et une revue Opus"),

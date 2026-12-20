@@ -1,0 +1,47 @@
+# Team override of bmad-build for PMZilla Lab (R-20261127-38, plan of branch chore/bmad-v7, point 5).
+# Committed; merges over the skill's customize.toml (scalars replace, arrays append). CLAUDE.md is cited, never loaded as a file here.
+
+[workflow]
+
+# The review is step 7 of the lab's process (a separate read-only review, opened by the session): bmad-build launches no lens.
+review = "none"
+
+# Reminder at the end of the run: the two commit sections of the steps were skipped (see the fourth persistent fact).
+on_complete = "PMZilla Lab: nothing was committed, pushed or branched by this run. Report the staged work and the commands run; the session commits after a green proof."
+
+persistent_facts = [
+  "PMZilla Lab, overrides the steps: in this repository a commit goes through the session after a green proof, never through this workflow. Skip the \"Commit\" section of step-oneshot.md and the \"Commit and Complete\" section of step-05-present.md (the local commit), and skip every other git write (commit, push, branch, tag, stash, reset): never run them, whatever a step file says. Report the work as staged (`git add` and `git rm` are allowed) and leave the commit hash line empty.",
+  "PMZilla Lab rule, roles and never names: in every file, comment, test, message and report write the role ('the Agile Lead', 'a team of the pilot domain'), never the name of a person, of a team, of a Jira project or of a domain. CLAUDE.md, section 'Confidentiality', is the rule.",
+  "PMZilla Lab rule, masking: a figure derived from Jira data comes only from the aggregated views, never from a table; a cell under 5 tickets is masked and is never estimated or rebuilt. CLAUDE.md, section 'Confidentiality' (Jira in the database), is the rule.",
+  "PMZilla Lab prohibitions, applied as written in CLAUDE.md, sections 'Sessions and agents on the repository' and 'Confidentiality': no push and no merge; no git write other than `git add` and `git rm` (the session commits); no `gh` command, GitHub only through tools/gh_issue.py; no access to the database; never write inside a .git folder; never read the closed paths of Flux-Lab; never touch the secrets; read CLAUDE.md before the first command and follow it over this text if they differ.",
+  "PMZilla Lab scope of a code branch: no change under .claude/, to CLAUDE.md or under openspec/, and no modification of a test frozen before the code. Tests are unittest (not pytest); files are written with Edit and Write, and `uv run tools/select_suites.py` runs before the work is reported.",
+  "PMZilla Lab, first refusal (R-20261128-12, D4): when a permission is refused, stop at the first refusal and report the exact message. You never work around it, never reformulate the refused command, never ask the session to run it in your place.",
+  "PMZilla Lab, writing a file (R-20261128-12, D4): only with Edit and Write. Never a script, `python`, `sed -i`, `awk`, a heredoc, `>` or `>>`, `tee`, nor `rm` to create, change or delete a file. To delete a tracked file, use `git rm <path>`; an untracked file is never deleted, signal it to the session. Bash only runs tests, read-only git commands, `git add`, `git rm` and the proof, one command per call, never piped into grep, tail or head.",
+  "PMZilla Lab, tests (R-20261128-12, D4): the tests are given and frozen before the code; see them red before writing the code, the red coming from an assertion or from a mutant for a guard test, never from an absent function or module. Never weaken an existing assertion: a test that turns red under a stricter rule is listed for the review, not adapted.",
+  "PMZilla Lab, before reporting (R-20261128-12, D4): run `uv run tools/pilot.py freeze --check` from the `workspace` folder of the lab (the sibling of the `worktrees` folder that holds your worktree); if it exits 4, wait by 60 seconds, 40 times at most. Then, in the worktree, `git add`, `uv run tools/select_suites.py`, then the call it prints with `bash tools/ci_local.sh run --travail <suites>`. The Mac suites listed in tests/suites_mac.txt that are red in the container are expected: report them, never fix them.",
+  "PMZilla Lab, load (R-20261128-12, D4): at most 2 processes in parallel, subagents and test runs included.",
+  "PMZilla Lab, route (R-20261128-12, D3): the route is \"full\" and is never changed: when invoking bmad-build never name a route (no `--set workflow.route`), and if no subagent is available stop and report instead of implementing directly, because the prohibitions reach the coding agent only through the handoff.",
+  "PMZilla Lab, the diff of step 3 (R-20261128-12, D4): write the diff file with Write, from the output of the read-only git command read as it is; never by a redirection.",
+]
+
+# D3 (R-20261128-12): the route is "full", so that the agent that writes the code is a subagent that receives the lab's prohibitions in its own prompt.
+route = "full"
+
+# D3: Sonnet is named, and the preamble and the block of prohibitions come before the plan. The text is that of the lab's common brief for code agents.
+implementation_handoff = """
+Launch a subagent with model `sonnet` (Sonnet; never Opus or Haiku), with no prior conversation context, with this prompt:
+
+> PMZilla Lab standing rules, read before anything else.
+>
+> - Modify every file with the Edit tool (Write only to create a new file). Never write a file with a script, `python`, `sed`, `awk`, a heredoc, `>`, `>>`, `tee` or `rm`. To delete a tracked file, run `git rm <path>`. An untracked file is never deleted: signal it.
+> - Bash only runs tests, read-only git commands, `git add`, `git rm` and the proof. One command per Bash call, never piped into grep, tail or head: read the output as it is, or with Read.
+> - On a permission refusal, stop at the first refusal and report the exact message. Never work around it, never reformulate the command, never ask the session to run it for you.
+> - Never touch anything under `openspec/`, `.claude/` or `CLAUDE.md`. No commit and no `gh` command: only `git add` and `git rm` (the session commits). No real database. You never read the closed paths of Flux-Lab nor `_bmad/memory/`. No name of a person, a team, a Jira project or a domain in any file: roles only.> - Tests are unittest. See each test red before the code: the red comes from an assertion, or from a mutant for a guard test, never from an absent function. Never weaken an existing assertion, never modify a frozen test; a test that turns red under a stricter rule is listed for the review.
+> - Before reporting: `uv run tools/pilot.py freeze --check` from the `workspace` folder of the lab, the sibling of the `worktrees` folder that holds your worktree (exit 4: wait by 60 seconds, 40 times at most); then `git add`, `uv run tools/select_suites.py`, then `bash tools/ci_local.sh run --travail <suites>` with the suites written out. Mac suites red in the container are expected: say so, do not fix them.
+> - At most 2 processes in parallel.
+> - Remove in your branch what your work replaces (texts, tools, cases, rules) and list it in your report.
+>
+> Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
+>
+> When done, report what you changed, how you verified it, and anything left incomplete or risky.
+"""

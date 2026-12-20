@@ -90,3 +90,7 @@ export function schemaReponseDeVue(vue: Vue, options: { sansNom?: boolean } = {}
     { additionalProperties: false },
   );
 }
+
+// Browser-safe entry of the gap point of the dashboard (mothra-curve-gaps, design D2): the front takes these two values from this subpath, never
+// from the package entry. Pure functions of the dashboard answer, no loader.
+export { completerFenetre, estPointSansDonnees } from "./lead-cycle.ts";

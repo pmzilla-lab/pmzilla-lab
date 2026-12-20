@@ -96,10 +96,11 @@ test("the c2pa.org host is admitted only as the value of an XML namespace attrib
 
 // Task 3.2 (design D10, authorised by R-20261031-74): the only font files admitted are those of IBM Plex Sans and IBM Plex Serif, by a
 // closed list of file names (family, weight, normal style, latin subset) under assets/, never by a general extension.
-test("the Plex font files of the closed list are admitted under assets/, in both formats", () => {
+test("the Plex and Outfit font files of the closed list are admitted under assets/, in both formats", () => {
   const admis = [
     ...[400, 500, 600, 700].map((p) => `ibm-plex-sans-latin-${p}-normal`),
     ...[500, 600].map((p) => `ibm-plex-serif-latin-${p}-normal`),
+    ...[700, 800].map((p) => `outfit-latin-${p}-normal`),
   ];
   assert.deepEqual([...POLICES_ADMISES].sort(), [...admis].sort());
   for (const base of admis) {
@@ -116,6 +117,10 @@ test("any other font file still fails with the existing message: another family,
     "assets/ibm-plex-sans-latin-300-normal-AbCd1234.woff2",
     "assets/ibm-plex-serif-latin-700-normal-AbCd1234.woff2",
     "assets/ibm-plex-sans-latin-400-italic-AbCd1234.woff2",
+    "assets/outfit-latin-400-normal-AbCd1234.woff2",
+    "assets/outfit-latin-800-italic-AbCd1234.woff2",
+    "assets/outfit-latin-ext-800-normal-AbCd1234.woff2",
+    "assets/outfit-latin-800-normal-AbCd1234.ttf",
     "assets/ibm-plex-sans-latin-ext-400-normal-AbCd1234.woff2",
     "assets/ibm-plex-sans-latin-400-normal-AbCd1234.ttf",
     "assets/ibm-plex-sans-latin-400-normal-AbCd1234.otf",
@@ -229,9 +234,10 @@ test("the production bundle holds no catalogue marker", () => {
   assert.ok(produits.length > 0);
 });
 
-test("the production style sheets name the two Plex families and hold no address of another host", () => {
+test("the production style sheets name the two Plex families and Outfit, and hold no address of another host", () => {
   const css = produits.filter((f) => f.nom.endsWith(".css")).map((f) => f.contenu).join("\n");
   assert.match(css, /font-family:\s*["']?IBM Plex Sans["']?/);
   assert.match(css, /font-family:\s*["']?IBM Plex Serif["']?/);
+  assert.match(css, /font-family:\s*["']?Outfit["']?/);
   assert.doesNotMatch(css, /https?:\/\//);
 });

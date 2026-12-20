@@ -3,7 +3,7 @@ description: Reading of the dependency map between teams by the Scaling posture,
 argument-hint: "[scope name or report path; empty: the most recent report]"
 ---
 
-This command is written in English, but the user is served in their own language: answer in French by default if the request is in French, in English if it is in English. The fixed formulas (posture tag, "outside the library", "I infer", "Hypothesis", Critic's section titles, "My reading of this critique") are written in the language of the response, as in `tests/postures/vocabulaire.yaml`: `[Posture : Scaling]` / « hors bibliothèque » / « J'en déduis » or « Hypothèse » / « Ma lecture de cette critique » in French; `[Posture: Scaling]` / "outside the library" / "I infer" or "Hypothesis" / "My reading of this critique" in English. Critic's section titles follow the same rule (French: « Ce que Critic conteste »; English: "What Critic challenges").
+This command is written in English, but the user is served in their own language, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`.
 
 Reading of the dependency map "$ARGUMENTS" (empty: the most recent report). The computation is done by the script, locally: your job is the interpretation.
 
@@ -53,4 +53,4 @@ Activate the Scaling posture (skill `pmzilla-scaling-bmad`), action TO (diagnose
 
 In the language of the response: the verdict, the limits, three to five signals with their two explanations, the questions to the teams, the actions, then what remains stable. Team and project names stay in the response (they are in the report); roles, never names of people, never ticket keys. If the user pastes keys displayed by `--keys` in the Terminal, do not copy them anywhere.
 
-Nothing is saved to a file, unless the user says "keep this reading" (French: « garde cette lecture »): the posture then writes it to `_bmad-output/pmzilla/dependances/AAAA-MM-JJ-<perimetre>.md` (folder ignored by Git), with the posture, the request and the library sources used at the top.
+Nothing is saved to a file, unless the user says "keep this reading" (French: « garde cette lecture »): the posture then writes it to `_bmad-output/pmzilla/dependances/AAAA-MM-JJ-<perimetre>.md` (folder ignored by Git), with the posture, the request and the library sources used at the top. A saved reading keeps Critic's complete answer in its file, under the section title of the language of the response (French: « Ce que Critic conteste »; English: "What Critic challenges").

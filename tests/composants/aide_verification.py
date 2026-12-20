@@ -38,8 +38,6 @@ def routes_a_jour() -> dict:
         "/pypi/numpy/json": pypi({"2.0.0": False, "2.1.0": False}),
         "/pypi/psycopg/json": pypi({"3.2.1": False}),
         "/pypi/pyyaml/json": pypi({"6.0.2": False, "6.0.3": False}),
-        "/npm/bmad-method": npm("6.1.0", ["6.0.0", "6.1.0"]),
-        "/npm/ext-paquet": npm("2.0.0", ["2.0.0"]),
         "/npm/@anthropic-ai%2Fclaude-code": npm("2.0.0", ["2.0.0"]),
         "/npm/@fission-ai%2Fopenspec": npm("1.0.0", ["1.0.0"]),
         "/github/repos/Homebrew/brew/releases": [{"tag_name": "4.6.0", "draft": False, "prerelease": False}],

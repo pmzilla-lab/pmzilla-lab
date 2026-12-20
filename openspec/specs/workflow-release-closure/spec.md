@@ -1,7 +1,7 @@
 # workflow-release-closure Specification
 
 ## Purpose
-TBD - created by archiving change release-closure. Update Purpose after archive.
+Describes the closure of a release: the session's end checks, the triage of the milestone, the labelling of the published features and the English public notes, the switch of the current release and the Opus review of the export, all gathered for the author in one decision file. It also covers the author's single step script, which runs its steps in a fixed order, publishes, closes the milestone and resumes without repeating a push or a release.
 
 ## Requirements
 
@@ -163,3 +163,33 @@ The system SHALL state, for the closure procedure, the staged-paths check, the n
 #### Scenario: Next release
 - **WHEN** the next release closes
 - **THEN** no `cloture-<release>.md` checklist is written: the decision file, the step file and the register line of design D9, D10 and D14 hold the closure
+
+### Requirement: A green portable pass of the Mac is an added end check of the trial and the closure
+In addition to the end checks of design D2, the session SHALL check that the Mac's portable pass has a `vert` line whose `sommet` is the commit read: the tip of `main` for the mid-release closure trial, the pinned commit for the closure; a `vert` line with 0 in `suites` SHALL NOT count. Without it the session SHALL NOT report the trial as passed, request the author's go-ahead, fill the go-ahead section of the decision file, nor run the pass itself. Untested until implemented.
+
+#### Scenario: Green pass on the pinned commit
+- **WHEN** the result file holds a `vert` line whose `sommet` is the pinned commit
+- **THEN** the check passes
+
+#### Scenario: No green pass on the pinned commit
+- **WHEN** the last line for the pinned commit is `rouge confirmé`, or no line has it
+- **THEN** the session reports the failed check and requests no go-ahead
+
+#### Scenario: Green line with no suite
+- **WHEN** the only `vert` line whose `sommet` is the commit read has 0 in `suites`
+- **THEN** the check fails and the session requests no go-ahead
+
+#### Scenario: Mid-release trial on a tip merged in the day
+- **WHEN** the tip of `main` read by the trial has no `vert` line
+- **THEN** the session does not report the trial as passed
+
+### Requirement: The pass on the commit read waits for the night by default
+For the mid-release closure trial and the closure, the session SHALL by default let the nightly job pass on the commit read. Only for a trial or a closure the same day, it SHALL add to the action queue the author's hand launch of the installed job, grouped with his other closure gestures. The session SHALL NOT launch the job, and SHALL NOT ask that gesture when the trial or the closure can wait one night. Untested until implemented.
+
+#### Scenario: Closure the day after the last merge
+- **WHEN** the next-release branch merged the evening before and the job ran at night
+- **THEN** the session reads the `vert` line and asks no gesture
+
+#### Scenario: Closure or trial the same day
+- **WHEN** the author wants to close, or to play the mid-release trial, the same day as the last merge
+- **THEN** the action queue holds the hand launch of the job, grouped with the other closure gestures

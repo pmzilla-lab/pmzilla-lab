@@ -31,6 +31,13 @@ class SignauxEtCopies(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="orphelines."))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # Configuration git héritée de l'environnement (compteur, clés/valeurs, forme paramètres) neutralisée.
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")) and k != "GIT_CONFIG_PARAMETERS"}
+        env.update({"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig"), "GIT_CONFIG_SYSTEM": "/dev/null"})
+        patch_env = mock.patch.dict(os.environ, env, clear=True)
+        patch_env.start()
+        self.addCleanup(patch_env.stop)
         self.depot = self.tmp / "depot"
         self.depot.mkdir()
         git(self.depot, "init", "-q", "-b", "main")

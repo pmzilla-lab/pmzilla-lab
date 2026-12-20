@@ -544,6 +544,37 @@ rm -rf "$D2/db/db-2026-10-11"    # la copie amputée la plus récente devient la
 OFFSITE_DATE=2026-12-31 lance2 restore-test --force
 verifie "test de restauration sur une copie sans dump flux : somme de contrôle OK, code 0" "$([ $code -eq 0 ] && grep -q 'test de restauration hors du Mac : OK' "$tmp/s" && grep -q "^restore --backup .*/db/db-2026-09-20\$" "$FAUX_LOG"; echo $?)"
 
+# --- Scénario « Dump mothra » (R-20261118-29, -30) : mêmes seuil et sélection que le dump flux, ce fichier-là seul en plus
+fabrique_copie_mothra() { # dossier-de-série nom fichier... : un manifeste et les dumps nommés (somme, taille, chemin)
+  local d="$1/$2" f; shift 2
+  mkdir -p "$d"
+  for f in "$@"; do echo "$SENT ancien $f" > "$d/$f"; done
+  ( cd "$d" && for f in "$@"; do
+      printf '%s\t%s\t%s\n' "$( { shasum -a 256 -- "$f" 2>/dev/null || sha256sum -- "$f"; } | cut -d' ' -f1)" "$(wc -c < "$f" | tr -d ' ')" "$f"
+    done > MANIFESTE.sha256 )
+  chmod -R go-rwx "$d"
+}
+fabrique_copie_mothra "$D2/db" db-2026-11-01 cases.dump flow.dump knowledge.dump mothra.dump zzz-autre.dump   # 60 jours : ancienne, avec mothra et un dump hors liste
+fabrique_copie_mothra "$D2/db" db-2026-10-20 cases.dump knowledge.dump mothra.dump                           # 72 jours : mothra seul, sans flux
+fabrique_copie_mothra "$D2/db" db-2026-11-26 cases.dump flow.dump knowledge.dump mothra.dump                 # 35 jours : pas plus vieille que l'âge
+fabrique_copie_mothra "$D2/db" db-2026-12-01 cases.dump flow.dump knowledge.dump mothra.dump                 # 30 jours : récente
+OFFSITE_DATE=2026-12-31 lance2 copy
+verifie "mothra : copie de 60 jours, dumps flux et mothra retirés, tous les autres conservés, manifeste exact" "$([ $code -eq 0 ] && [ ! -e "$D2/db/db-2026-11-01/mothra.dump" ] && [ ! -e "$D2/db/db-2026-11-01/flow.dump" ] && [ -f "$D2/db/db-2026-11-01/cases.dump" ] && [ -f "$D2/db/db-2026-11-01/knowledge.dump" ] && [ -f "$D2/db/db-2026-11-01/zzz-autre.dump" ] && manifeste_coherent "$D2/db/db-2026-11-01"; echo $?)"
+verifie "mothra : copie de 72 jours sans dump flux, mothra retiré, cases et knowledge conservés, manifeste exact" "$([ ! -e "$D2/db/db-2026-10-20/mothra.dump" ] && [ -f "$D2/db/db-2026-10-20/cases.dump" ] && [ -f "$D2/db/db-2026-10-20/knowledge.dump" ] && manifeste_coherent "$D2/db/db-2026-10-20"; echo $?)"
+verifie "mothra : copies de 35 et 30 jours inchangées (mothra et flux présents, manifeste exact)" "$([ -f "$D2/db/db-2026-11-26/mothra.dump" ] && [ -f "$D2/db/db-2026-11-26/flow.dump" ] && [ -f "$D2/db/db-2026-12-01/mothra.dump" ] && [ -f "$D2/db/db-2026-12-01/flow.dump" ] && manifeste_coherent "$D2/db/db-2026-11-26" && manifeste_coherent "$D2/db/db-2026-12-01"; echo $?)"
+verifie "mothra : une ligne « mothra retiré » par copie ancienne concernée, aucune pour les copies de 35 et 30 jours, sortie sans nom de fichier" "$(grep -q 'mothra retiré : db-2026-11-01' "$tmp/s" && grep -q 'mothra retiré : db-2026-10-20' "$tmp/s" && ! grep -q 'mothra retiré : db-2026-11-26' "$tmp/s" && ! grep -q 'mothra retiré : db-2026-12-01' "$tmp/s" && ! grep -q 'mothra.dump' "$tmp/s"; echo $?)"
+verifie "mothra : les copies plus anciennes sans mothra ne sont pas touchées (cases et knowledge de db-2026-08-01 conservés)" "$([ -f "$D2/db/db-2026-08-01/cases.dump" ] && [ -f "$D2/db/db-2026-08-01/knowledge.dump" ] && manifeste_coherent "$D2/db/db-2026-08-01"; echo $?)"
+
+# Copie complète la plus récente et copie non vérifiée, trop vieilles, avec mothra.dump seul (sans flow.dump) : mothra reste pour la protégée,
+# et le compte flux ne les compte pas (il ne porte que sur le dump flux)
+fabrique_copie_mothra "$D2/db" db-2027-01-01 cases.dump knowledge.dump mothra.dump   # complète, la plus récente après db-2027-01-02 non vérifiée
+fabrique_copie_mothra "$D2/db" db-2027-01-02 cases.dump knowledge.dump mothra.dump   # non vérifiée : mothra.dump altéré après le manifeste
+echo "$SENT altere" > "$D2/db/db-2027-01-02/mothra.dump"
+OFFSITE_DATE=2027-03-15 lance2 copy
+verifie "mothra : la copie complète la plus récente (73 jours) garde son mothra.dump, sans ligne « mothra retiré » ; la copie non vérifiée aussi" "$([ -f "$D2/db/db-2027-01-01/mothra.dump" ] && manifeste_coherent "$D2/db/db-2027-01-01" && [ -f "$D2/db/db-2027-01-02/mothra.dump" ] && ! grep -q 'mothra retiré : db-2027-01-01' "$tmp/s" && ! grep -q 'mothra retiré : db-2027-01-02' "$tmp/s"; echo $?)"
+verifie "mothra : une copie protégée ou non vérifiée qui n'a que mothra.dump ne compte pas dans copies_flux_anciennes (0)" "$(grep -q '^flux copies_flux_anciennes=0 age_jours=35 date=2027-03-15$' "$ETAT2/statut"; echo $?)"
+rm -rf "$D2/db/db-2027-01-01" "$D2/db/db-2027-01-02"   # les scénarios suivants repartent de l'état d'avant
+
 # ===========================================================================================================================
 # change run-worktree (D14) : repères de passage horsmac-copie.encours et horsmac-restauration.encours
 # ===========================================================================================================================

@@ -35,8 +35,8 @@ Codes : 0 rien trouvé ; 1 au moins une trouvaille ; 2 une liste est indisponibl
 
 Python 3.9 (faux 65 du train automatique du 7 novembre, décision R-20261110-12) : l'outil s'importe sous Python 3.9, le python3 du système que voit le job launchd. Ses annotations
 ne sont jamais évaluées à l'import (`from __future__ import annotations`, premier import) et il ne garde aucune forme de 3.10 évaluée à l'exécution (ni `X | Y` hors annotation, ni
-`match`) ; les tests de tests/range_scan/ le gardent. Remplace : rien. Retrait : avec la garde de version de tools/finish_train.sh, quand un interpréteur absolu est adopté pour les appels
-Python de la fin.
+`match`) ; les tests de tests/range_scan/ le gardent. Remplace : rien. Retrait : quand un interpréteur absolu est adopté pour les appels
+Python des crochets.
 
 Exemple (avant une fin de branche, depuis l'espace de travail ; l'outil se lance sous python3 -I) :
     python3 tools/range_scan.py feat/ma-branche

@@ -1,10 +1,12 @@
 # cases-lifecycle Specification
 
 ## Purpose
-Life of an experiment in the cases module: start from a draft, dated notes, postponements, drop, closing into a case, due reviews (journal follow-ups, session hook, dashboard), the local author, the sensitive-names guard, exit codes and messages of the journal's experiment commands, and the loading of invented fixtures.
+Life of an experiment in the cases module: start from a draft, dated notes, postponements, drop, closing into a case, due reviews (journal follow-ups, session hook), the local author, the sensitive-names guard, exit codes and messages of the journal's experiment commands, and the loading of invented fixtures.
 
-Source of truth: `tests/cases_store/test_cases_store.py`, `tests/journal_lab/test_experiment.py`, `tests/dashboard/test_dashboard.py` (Experimentations), `tools/cases_store.py`, `tools/journal_lab.py`.
+Source of truth: `tests/cases_store/test_cases_store.py`, `tests/journal_lab/test_experiment.py`, `tools/cases_store.py`, `tools/journal_lab.py`.
+
 ## Requirements
+
 ### Requirement: Experiments are started from a validated draft
 The system SHALL provide a journal command that starts an experiment from a draft file, validating it with the start-draft rules, computing its embedding with the library embedding function from the problem, the chosen path and what is tested, writing it under the cases read-write role, printing its number and review date, and deleting the draft.
 
@@ -165,9 +167,9 @@ Source: `tests/cases_store/test_cases_store.py` (Auteur)
 - **THEN** the author of the file is used
 
 ### Requirement: Without an author, writes refuse and readers omit the cases part
-Without an author, write commands and the due-review command SHALL refuse with a message naming the file, before any database connection, and the follow-ups, the session hook and the dashboard SHALL omit the cases part (the dashboard's experiments section then says there is no data yet and reads nothing).
+Without an author, write commands and the due-review command SHALL refuse with a message naming the file, before any database connection, and the follow-ups, the session hook and the morning summary SHALL omit the cases part.
 
-Source: `tests/journal_lab/test_experiment.py` (Ecritures, SessionHook, SuivisEtDeprecation: no-author tests); `tests/dashboard/test_dashboard.py` (Experimentations.test_sans_auteur)
+Source: `tests/journal_lab/test_experiment.py` (Ecritures, SessionHook, SuivisEtDeprecation: no-author tests); the morning-summary part: `tests/morning_summary/test_lignes.py` (Lignes.test_sans_auteur_ni_ligne_ni_connexion, Json.test_indisponible_et_sans_auteur_en_json)
 
 #### Scenario: No author
 - **WHEN** neither the setting nor the file gives an author and an experiment is started
@@ -207,28 +209,6 @@ Source: `tests/journal_lab/test_experiment.py` (SessionHook, SessionHookProcessu
 #### Scenario: Exit requested by a lower layer
 - **WHEN** the database layer or the author lookup asks to exit during the hook
 - **THEN** the hook exits with code 0 and prints no trace and no secret
-
-### Requirement: A review is due from its review date on
-A review SHALL be due when its review date is today or earlier (the same day included); this single rule SHALL be shared by the server's due-review tool, the journal and the dashboard. A due review that has reached the maximum of postponements SHALL be flagged "decision required".
-
-Source: `tests/cases_store/test_cases_store.py` (RegleDeLaRevueDue, Echeances)
-
-#### Scenario: Review due today
-- **WHEN** an experiment's review date is today
-- **THEN** it is listed as due by the journal, the server and the dashboard, and the dashboard does not call it late
-
-#### Scenario: Decision required
-- **WHEN** a due review has reached the maximum of postponements
-- **THEN** its line carries "décision requise" in French or "decision required" in English
-
-### Requirement: The dashboard lists the author's running experiments
-The dashboard SHALL list the author's running experiments by review date with their start date, review date and postponement count, flag the due ones, and show an unreadable source by the error type only.
-
-Source: `tests/dashboard/test_dashboard.py` (Experimentations)
-
-#### Scenario: Unreadable source
-- **WHEN** the cases source cannot be read while the dashboard is built
-- **THEN** the experiments section shows the error type only
 
 ### Requirement: Lifecycle commands have English names only
 The system SHALL name the experiment subcommands and the corresponding journal modes start, note, show, postpone, drop, close and due, SHALL offer no French alias, and SHALL leave the existing period review command unchanged.
@@ -337,7 +317,19 @@ Source: tests/journal_lab/test_session_hook.py (HookDeSession)
 - **WHEN** the declared hook events are listed
 - **THEN** only the session-start event is present
 
+### Requirement: A single rule makes a review due from its review date on
+A review SHALL be due when its review date is today or earlier (the same day included); this single rule SHALL be shared by the server's due-review tool, the journal and the morning summary. A due review that has reached the maximum of postponements SHALL be flagged "decision required". The system SHALL NOT keep a second due rule in another reader.
+
+Source: `tests/cases_store/test_cases_store.py` (RegleDeLaRevueDue, Echeances); `tests/morning_summary/test_lignes.py` (Lignes)
+
+#### Scenario: Review due today
+- **WHEN** an experiment's review date is today
+- **THEN** it is listed as due by the journal and the server, and counted as due by the morning summary
+
+#### Scenario: Decision required
+- **WHEN** a due review has reached the maximum of postponements
+- **THEN** its line carries "décision requise" in French or "decision required" in English
+
 ## Open questions
 
 None.
-

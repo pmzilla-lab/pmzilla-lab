@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { lireEnvironnement } from "../../src/config/index.ts";
 import { creerAccesPostgres } from "../../src/db/base.ts";
 import { construireServeur } from "../../src/routes/serveur.ts";
-import { AccesFictif, SENTINELLE, contrat, ligneStatut, sautBaseJetable } from "../aide.ts";
+import { AccesFictif, SENTINELLE, contrat, ligneStatut, refusSynthetique, sautBaseJetable } from "../aide.ts";
 import { controler } from "../controle.ts";
 import type { Constat } from "../controle.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
@@ -43,7 +43,7 @@ async function parcourirRoutes(
   afficherNoms = false,
 ): Promise<{ constats: Constat[]; visitees: string[] }> {
   // A fake bundle folder (a page of plain markup), never mothra/front/dist: the walk does not depend on the built front.
-  const { app, routes } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle: fauxDossierBundle(), afficherNoms });
+  const { app, routes } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle: fauxDossierBundle(), afficherNoms, refus: refusSynthetique() });
   const constats: Constat[] = [];
   const visitees: string[] = [];
   for (const route of routes) {
@@ -108,7 +108,7 @@ test("every registered route, walked on the witness data, holds no value under t
   const { constats, visitees } = await parcourirRoutes(acces, [SENTINELLE]);
   assert.deepEqual(constats, []);
   // The walk visits every view of the contract: the served one, then the five aggregated views of slice 1 (task 15.2), which answer UNKNOWN_VIEW
-  // as long as the server serves slice 0 only.
+  // as long as the server serves slice 0 only, then the governance wait view (conviction 2, task 3.1), listed in the contract and in the refused views.
   assert.deepEqual(visitees, [
     "GET /api/views/v_team_status",
     "GET /api/views/v_team_lead_time_throughput",
@@ -117,6 +117,7 @@ test("every registered route, walked on the witness data, holds no value under t
     "GET /api/views/v_team_blocked_share",
     "GET /api/views/v_unplanned_share",
     "GET /api/views/v_team_flow_inout",
+    "GET /api/views/v_epic_governance_wait",
     "GET /",
     "GET /*",
   ]);
@@ -124,7 +125,7 @@ test("every registered route, walked on the witness data, holds no value under t
 
 test("the witness with 3 resolved tickets is masked in its count column", async () => {
   const acces = new AccesFictif([ligneStatut("Team A", 3)]);
-  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false });
+  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, refus: refusSynthetique() });
   const reponse = await app.inject({ method: "GET", url: "/api/views/v_team_status" });
   await app.close();
   const rows = (reponse.json() as { rows: Array<Record<string, unknown>> }).rows;

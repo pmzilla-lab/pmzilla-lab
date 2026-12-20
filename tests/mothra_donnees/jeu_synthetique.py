@@ -9,19 +9,21 @@ Tranche 0 : de quoi peupler la vue « statut par équipe » (flow.v_team_status)
   - dates des tickets « Done » : relatives à une ancre de trimestre (`ancre`, lundi 00:00 UTC de la semaine qui contient le début du
     dernier trimestre terminé + 21 jours), avec l'espacement par rang d'avant (R-20261105-16 et -17) : leurs semaines et leurs trimestres
     ne dépendent plus de l'heure ni du jour du chargement, donc la règle T3 (b) de db/migrations/0030_flow_t3_withheld.sql ne retire
-    jamais le trimestre de l'équipe C, la première du tableau lead time de l'e2e, et les semaines témoins de 1 à 2 Story restent ;
+    jamais le trimestre de l'équipe C, que les specs e2e visent par son nom (elle n'est plus la première du tableau depuis les 21 équipes, R-20261215-84), et les semaines témoins de 1 à 2 Story restent ;
   - comptes témoins : des cellules de 1 à 4 tickets (la vue les masque), des cellules d'exactement 5 (la vue les rend), des cellules
-    plus grandes ;
+    plus grandes ; ce sont les cellules de la vue « statut par équipe » : ce jeu ne porte aucune transition, donc aucune cellule de
+    cycle time ni aucun verdict, et les cellules de la démo (verdict, masqué, échantillon insuffisant) viennent du supplément de la
+    tranche 1 (tranche1.py), que l'étape partagée e2e_charger charge avec lui (change mothra-public-demo-local, DM9) ;
   - chaînes sentinelles : dans des colonnes qu'aucune vue n'expose (projet, résolution, ticket parent) ; elles ne doivent jamais
     atteindre une réponse de l'API, un journal ni le bundle.
 
 Le chargeur refuse sans base jetable : sans DBTEST_PORT (posé par tools/dbtest.sh seul), ou si la garde des tests avec base ne
 reconnaît pas la base jetable, il sort avec le code 2 et « jeu synthétique : base jetable absente », sans ouvrir de connexion. Il
 écrit sous le rôle d'import (pmzilla_flow, SET LOCAL dans une seule transaction, rôle vérifié avant d'écrire ; une connexion en
-autocommit est refusée), puis valide. Deux transactions suivent, chacune sur la même connexion : le marqueur (sous pmzilla_owner) puis les deux
-utilisateurs synthétiques de mothra.users (sous pmzilla_mothra, le rôle d'import n'ayant aucun droit sur le schéma mothra). Avant d'écrire, il refuse (même sortie 2, même phrase) une base qui contient une clé hors SYN-% ou
-un nom d'équipe hors des désignations génériques du jeu : une copie de données réelles. Il ne lit aucun fichier : les données sont
-toutes écrites ici.
+autocommit est refusée), puis valide. Deux transactions suivent, chacune sur la même connexion : le marqueur (sous pmzilla_owner) puis les sept
+utilisateurs synthétiques de mothra.users et leurs rôles de mothra.user_roles (sous pmzilla_mothra, le rôle d'import n'ayant aucun droit sur le schéma mothra). Avant d'écrire, il refuse (même sortie 2, même phrase) une base qui contient une clé hors SYN-% ou
+un nom d'équipe hors des désignations génériques du jeu : une copie de données réelles. Il ne lit aucun fichier hors de l'arbre : les données sont
+toutes écrites ici, sauf le profil de démo (`--profil demo`, demo.py), qui lit demo_organisation.json par son chemin fixe dans l'arbre.
 """
 from __future__ import annotations
 
@@ -109,7 +111,7 @@ class RefusJeu(Exception):
     """Le chargement n'a pas lieu : le message est dit sur la sortie d'erreur, le code de sortie est 2, rien n'a été écrit."""
 
 
-def charger(conn, maintenant: datetime, supplement=None, types_liens=None) -> int:
+def charger(conn, maintenant: datetime, supplement=None, types_liens=None, sans_temoin: bool = False) -> int:
     """Écrit le jeu sous le rôle d'import, remplace un chargement précédent et valide. Rend le nombre de tickets.
 
     `supplement` : `(tickets, équipes)` d'un jeu qui s'ajoute à la tranche 0 (le jeu de la tranche 1, tâche 14.2) ; ses équipes entrent dans l'ensemble
@@ -127,7 +129,7 @@ def charger(conn, maintenant: datetime, supplement=None, types_liens=None) -> in
     info = getattr(conn, "info", None)
     if info is not None and int(info.transaction_status) != 0:   # 0 : au repos ; sinon la transaction du chargeur ne serait qu'un point de reprise
         raise RefusJeu("jeu synthétique : connexion déjà dans une transaction")
-    tickets = construire(maintenant)
+    tickets = [] if sans_temoin else construire(maintenant)     # `sans_temoin` : le profil de démo charge son jeu seul, aucune équipe témoin
     controlees = EQUIPES_GENERIQUES
     if supplement is not None:
         tickets = tickets + list(supplement[0])
@@ -195,17 +197,29 @@ def poser_marqueur(conn) -> None:
 
 
 ROLE_STOCKAGE = "pmzilla_mothra"
-# Les deux utilisateurs synthétiques de l'e2e (mothra-slices, tâche 20.1, R-20261102-65 (1)) : identifiants pseudonymes de rôle (motif de
-# mothra.users.id), jamais un nom de personne ; rôles permis par la contrainte de la table : author et reviewer.
-UTILISATEURS_SYNTHETIQUES = (("author-synth", "author"), ("reviewer-synth", "reviewer"))
+# Les sept utilisateurs synthétiques (mothra-slices, tâche 20.1, R-20261102-65 (1) ; rôles en table, tâche 3.2, R-20261116-23 et -33) :
+# identifiants pseudonymes de rôle (motif de mothra.users.id), jamais un nom de personne ; chacun avec ses rôles (table mothra.user_roles).
+# author-synth et reviewer-synth tiennent chacun auteur et relecteur (les tests de l'e2e les nomment, et chacun joue tour à tour l'un et l'autre
+# sous la garde des rôles, D-W2-3) ; lead-a, lead-b et lead-c sont des Agile Leads
+# (auteur, relecteur, auteur), guest-a n'a aucun rôle, admin-a est l'administrateur.
+UTILISATEURS_SYNTHETIQUES = (
+    ("author-synth", ("author", "reviewer")),
+    ("reviewer-synth", ("author", "reviewer")),
+    ("lead-a", ("agile_lead", "author")),
+    ("lead-b", ("agile_lead", "reviewer")),
+    ("lead-c", ("agile_lead", "author")),
+    ("guest-a", ()),
+    ("admin-a", ("admin",)),
+)
 
 
 def poser_utilisateurs(conn) -> None:
-    """Écrit les deux utilisateurs synthétiques dans mothra.users de la base jetable chargée (mothra-slices, tâche 20.1, R-20261102-65 (1)).
+    """Écrit les utilisateurs synthétiques et leurs rôles dans mothra.users et mothra.user_roles de la base jetable chargée.
 
     Le rôle d'import (pmzilla_flow) n'a aucun droit sur le schéma mothra : l'écriture se fait sous le rôle de stockage de Mothra (SET LOCAL ROLE,
-    une seule transaction), qui a INSERT sur mothra.users (migration 0024) et nul autre droit ici. Rejouable : un identifiant déjà présent est
-    laissé tel quel. Remplace : rien. Retrait : permanent tant que l'e2e écrit des fiches (le serveur refuse un identifiant inconnu, 403 UNKNOWN_USER).
+    une seule transaction), qui a INSERT sur mothra.users (migration 0024) et sur mothra.user_roles et nul autre droit ici. L'utilisateur est écrit
+    avant ses rôles (clé étrangère). Rejouable : un identifiant ou un rôle déjà présent est laissé tel quel. Remplace : rien. Retrait : permanent
+    tant que l'e2e écrit des fiches (le serveur refuse un identifiant inconnu, 403 UNKNOWN_USER).
     """
     if getattr(conn, "autocommit", False):
         raise RefusJeu("jeu synthétique : connexion en autocommit refusée")
@@ -214,13 +228,32 @@ def poser_utilisateurs(conn) -> None:
         raise RefusJeu("jeu synthétique : connexion déjà dans une transaction")
     with conn.transaction():
         conn.execute(f"SET LOCAL ROLE {ROLE_STOCKAGE}")
-        for identifiant, role in UTILISATEURS_SYNTHETIQUES:
-            conn.execute("INSERT INTO mothra.users (id, role) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", (identifiant, role))
+        for identifiant, roles in UTILISATEURS_SYNTHETIQUES:
+            conn.execute("INSERT INTO mothra.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (identifiant,))
+            for role in roles:
+                conn.execute("INSERT INTO mothra.user_roles (user_id, role) VALUES (%s, %s) ON CONFLICT (user_id, role) DO NOTHING", (identifiant, role))
+
+
+def profil_de(argv: list[str] | None) -> str | None:
+    """Le profil demandé par `--profil <nom>` (le seul connu : `demo`), ou None ; un profil inconnu est rendu tel quel, et refusé par `main`."""
+    argv = list(argv or [])
+    if "--profil" not in argv:
+        return None
+    rang = argv.index("--profil") + 1
+    return argv[rang] if rang < len(argv) else ""
 
 
 def main(argv: list[str] | None = None, env=None, connecter=None, fournir_supplement=None) -> int:
-    """`fournir_supplement(maintenant)` rend `(tickets, équipes)` d'un jeu qui s'ajoute à la tranche 0 (tranche1.main le fournit) ; sans lui, tranche 0 seule."""
+    """`fournir_supplement(maintenant)` rend `(tickets, équipes)` d'un jeu qui s'ajoute à la tranche 0 (tranche1.main le fournit) ; sans lui, tranche 0 seule.
+
+    `--profil demo` charge le jeu de démo (demo.py) seul, sans équipe témoin, avec le marqueur et les utilisateurs synthétiques ; un nom de l'organisation de démo
+    sans la marque de fiction sort avec le code 2 avant toute écriture (besoin 370, DD3).
+    """
     env = os.environ if env is None else env
+    profil = profil_de(argv)
+    if profil not in (None, "demo"):
+        print(f"jeu synthétique : profil inconnu : {profil}", file=sys.stderr)
+        return 2
     if not env.get("DBTEST_PORT"):
         print(MESSAGE_REFUS, file=sys.stderr)
         return 2
@@ -232,15 +265,26 @@ def main(argv: list[str] | None = None, env=None, connecter=None, fournir_supple
         print(MESSAGE_REFUS, file=sys.stderr)
         return 2
     port = env["DBTEST_PORT"]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    organisation = None
+    if profil == "demo":
+        import demo  # noqa: E402
+        organisation = demo.charger_organisation()
+        try:
+            demo.controler_marques(organisation)
+        except demo.RefusDemo as refus:
+            print(refus, file=sys.stderr)
+            return 2
+        equipes_demo = frozenset(demo.equipes_de(organisation))
+        fournir_supplement = lambda maintenant: (demo.construire(maintenant), equipes_demo)   # noqa: E731
     adresse = env.get(db.VARIABLE_URL) or f"postgresql://postgres@127.0.0.1:{port}/pmzilla"
     conn = connecter(adresse, password=env.get(db.VARIABLE_MOT_DE_PASSE))
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import referentiel_synthetique as referentiel  # noqa: E402  (change cycle-referential-schema, D6 ; décision R-20261028-107)
     try:
         maintenant = datetime.now(timezone.utc)
         supplement = fournir_supplement(maintenant) if fournir_supplement is not None else None
         # le statut prêt et le type de lien bloquant sont ceux que déclare le référentiel synthétique (R-20261029-21), jamais recopiés ici
-        nombre = charger(conn, maintenant, supplement, {"blocks": referentiel.TYPE_LIEN_BLOQUE})
+        nombre = charger(conn, maintenant, supplement, {"blocks": referentiel.TYPE_LIEN_BLOQUE}, sans_temoin=organisation is not None)
         noms_du_jeu = {"statuts": {statut: categorie for _, _, categorie, statut, _ in GROUPES}, "type_defaut": TYPE_DEFAUT,
                        "statut_pret": referentiel.STATUT_PRET, "type_lien_bloquant": referentiel.TYPE_LIEN_BLOQUE}
         referentiel.charger(conn, maintenant.date(), noms_du_jeu=noms_du_jeu)      # après le jeu et ses contrôles, sous le rôle d'import, par flow_referential.ecrire
@@ -251,6 +295,9 @@ def main(argv: list[str] | None = None, env=None, connecter=None, fournir_supple
         return 2
     finally:
         conn.close()
+    if organisation is not None:
+        print(f"jeu de démo : {nombre} tickets chargés, {len(equipes_demo)} équipes, {len(organisation['value_streams'])} value streams (base jetable, port {port})")
+        return 0
     print(f"jeu synthétique : {nombre} tickets chargés (base jetable, port {port})")
     return 0
 

@@ -48,7 +48,8 @@ test("no tint in the coloured text section; each tint in the backgrounds section
   };
   const texte = section("Texte coloré");
   const fonds = section("Fonds");
-  const teintes = Object.keys(SOURCE.light).filter((n) => n.endsWith("-tint") || n === "state-masked-bg");
+  // surface-tint (task 4.2) is a surface of the page, not a state or verdict tint: it is not on the colour filter page.
+  const teintes = Object.keys(SOURCE.light).filter((n) => (n.endsWith("-tint") && n !== "surface-tint") || n === "state-masked-bg");
   assert.ok(teintes.length >= 3);
   for (const nom of teintes) {
     const valeur = valeurJeton(SOURCE, nom);

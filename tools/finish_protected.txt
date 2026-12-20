@@ -12,7 +12,6 @@ tools/morning_state.sh  #[juge]
 tools/install_hooks.sh  #[juge]
 
 # Racine de la fermeture ajoutée par le change finish-train-v1 (design D20) : la fin en train de l'auteur, qui déplace main et pousse.
-tools/finish_train.sh  #[juge]
 
 # Graines déclarées : fichiers que la règle de fermeture ne voit pas. Les règles de session, les consignes (chaque CLAUDE.md, celui de Mothra
 # compris) et la CI locale.
@@ -27,19 +26,24 @@ tools/dbtest.sh  #[juge]
 tools/ci_local.sh  #[juge]
 # Étapes de la passe de bout en bout (change ci-local-runner, tranche 2) : fichier de fonctions sourcé par tools/ci_local.sh et tools/dbtest.sh, même classe que dbtest.sh.
 tools/e2e_steps.sh  #[juge]
+# Graine de la base jetable que tools/dbtest.sh exécute pendant la passe de bout en bout : lue par dbtest.sh, même classe que lui.
+mothra/outils/graine.ts  #[juge]
 tools/run_worktree.sh  #[juge]
 tools/worktree.sh  #[juge]
 tools/gh_issue.py  #[juge]
 # Registre des composants, lancé par la CI locale (graine déclarée) : décision validée de D10 (S7, outil lancé par l'auteur, jamais pendant une fin) .
 tools/composants.py  #[sensible]
 tools/settings_assemble.py  #[juge]
-tools/pipe_guard.py  #[juge]
 tools/npm_guard.py  #[juge]
 # Conditions de npm ci pour une session (npm-ci-session D13, R-20261031-53) : importé par la garde npm pour cette seule commande, même classe qu'elle. Tombe avec elle à la condition de retrait de D11.
 tools/npm_ci_conditions.py  #[juge]
-# Garde de session, niveau 1 de la correction de l'audit #629 (session-guard-n1) : troisième garde PreToolUse des appels Bash, même classe que la garde npm et la garde des tubes. Retrait : permanent.
+# Contrôle et audit d'un verrou npm modifié par la session (R-20261118-17 point 2, R-20261118-36) : il décide, comme le module des conditions, si une session peut s'appuyer sur un verrou modifié ; son test juge ses refus. Remplace en partie : R-20261031-53 (le verrou modifié reste à l'auteur). Retrait : avec R-20261118-17, et avec le module des conditions (R-20261030-39 point 2).
+tools/npm_verrou_session.py  #[juge]
+# Écrivain du journal des refus des gardes (delivery-refusal-logs, D4) : importé par les trois gardes dans leur bloc principal, donc dans la fermeture ; même classe qu'elles. Remplace : rien. Retrait : avec le journal des refus.
+tools/journal_refus.py  #[juge]
+tests/npm_guard/test_verrou_session.py  #[juge]
+# Garde de session, niveau 1 de la correction de l'audit #629 (session-guard-n1) : troisième garde PreToolUse des appels Bash, même classe que la garde npm (la garde des tubes est retirée, R-20261204-31). Retrait : permanent.
 tools/garde_session.py  #[juge]
-# Outils figés du bac à sable de Bash (niveau 2, design D4, D5, tâches 7.3 et 7.4) : les enveloppes tournent hors du bac à sable, et le script de copie est lancé par la fin d'un train (frozen_prepare et frozen_swap de tools/finish_train.sh), donc dans la fermeture. Remplace : rien. Retrait : avec le bac à sable.
 tools/outils_figes/  #[juge]
 # Tests des outils figés (même change) : ils jugent les enveloppes et le script de copie ci-dessus. Remplace : rien. Retrait : avec le bac à sable.
 tests/outils_figes/  #[juge]
@@ -69,7 +73,9 @@ tools/finish_e2e_paths.txt  #[juge]
 tools/finish_db_paths.txt  #[juge]
 # Liste unique des chemins du runner et de la preuve (autonomous-trains-merge D3, tâche 3.3) : une entrée retirée dessert la règle « une branche qui change le runner
 # ou la preuve reste seule » ; classe juge (elle juge une branche), comme les deux listes ci-dessus. Permanent tant que le train juge son arbre avec le runner et la preuve de ses branches.
-tools/finish_runner_paths.txt  #[juge]
+# Liste unique des chemins de masquage (la garde du passage automatique, design D2, tâche 3.1) : une entrée retirée desserre la règle « un chemin de masquage est un train
+# de l'auteur » ; classe juge (elle juge une branche), comme les trois listes ci-dessus. Permanent tant qu'un masquage existe dans la base ou dans Mothra.
+tools/finish_masking_paths.txt  #[juge]
 tools/finish_codes.yaml  #[juge]
 
 # Graines déclarées : les suites de test des gardes.
@@ -86,16 +92,12 @@ tests/finish_checks/  #[juge]
 # « source -> cible » du test (tests/finish_checks/test_closure.py) avec sa raison, validée par l'auteur.
 
 # Fermeture : modules que les scripts de fin et les crochets sourcent, lancent ou importent.
-tools/finish_env.sh  #[juge]
 tools/finish_lock.sh  #[juge]
 tools/finish_lock.py  #[juge]
-tools/finish_merge.sh  #[juge]
 # Sourcé par la fin unitaire et par le train (change finish-single-b3-b6, B3, D4) : la règle de stabilité du worktree après le runner et le listage des
 # processus qui y ont leur dossier courant ; un changement de sa règle change ce que les deux fins jugent « modifié ».
-tools/finish_stability.sh  #[juge]
 # Sourcé par la fin unitaire et par le train (change finish-single-b3-b6, B4, D8) : la propreté du worktree, la règle des fichiers ignorés qui seraient perdus et
 # la lecture de la trace de revue qui admet une branche `sensible` au train ; un changement de sa règle change ce que les deux fins admettent.
-tools/finish_admission.sh  #[juge]
 # Lancé par le lanceur de tests pendant la fin : il décide si la suite npm de Mothra tourne (node_modules contre le verrou) et, avec le Node
 # fixé, arrête tout de suite le lanceur complet (mothra-slices, groupe 3) ; un changement de sa règle change ce que la fin vérifie.
 tools/npm_lock_check.py  #[juge]
@@ -110,6 +112,9 @@ tests/suite_order/  #[juge]
 tests/run_e2e.sh  #[juge]
 tests/e2e/  #[juge]
 tests/mothra_donnees/jeu_synthetique.py  #[sensible] données synthétiques que la passe de bout en bout charge, pas la règle qui la juge (D10, S5)
+# Réglages fictifs (liste fictive du verrou du projet interdit) que ci/passage.sh, tools/ci_local.sh, tools/dbtest.sh et tools/e2e_steps.sh passent aux suites par PMZILLA_LAB_FLOW_CONFIG : donnée synthétique de la preuve, aucun verdict de fin ne la lit (D10, S5).
+tests/mothra_donnees/reglages_fictifs.yaml  #[sensible] réglages fictifs des passes de la CI locale (D10, S5)
+tests/mothra_donnees/tranche1.py  #[sensible] données synthétiques que la passe de bout en bout charge, pas la règle qui la juge (D10, S5)
 # Importé par jeu_synthetique.py par sys.path et exécuté avec lui pendant une fin (la garde qui refuse toute base autre que la jetable) : un
 # changement de cette garde change ce que la passe de bout en bout accepte de charger.
 tests/db/garde_base_jetable.py  #[juge]
@@ -143,7 +148,9 @@ tests/postures/contexte-neutre.md  #[juge]
 tests/postures/vocabulaire.yaml  #[juge]
 tests/fixtures_library/demo_expected.py  #[sensible] données de la démonstration de la bibliothèque (D10, S5)
 openspec/config.yaml  #[juge]
-_bmad/_config/manifest.yaml  #[sensible]
+.claude/skills/bmod-core-tools/bmod.toml  #[sensible] † manifeste BMAD v7 du module core-tools (R-20261127-45 : remplace _bmad/_config/manifest.yaml) ; lu par tools/composants.py ; .claude/ (juge) le couvre aussi, la classe effective est la plus stricte
+.claude/skills/bmod-method/bmod.toml  #[sensible] † manifeste BMAD v7 du module method (R-20261127-45) ; mêmes remarques
+.claude/skills/bmad-bmb-setup/assets/module.yaml  #[sensible] † identité du module externe bmb (code, module_version), qui n'a pas de bmod.toml (R-20261127-43, -45) ; lu par tools/composants.py
 mothra/.node-version  #[juge]
 mothra/package.json  #[juge]
 docs/pmzilla/watch-prompts-en-correspondance.md  #[sensible]
@@ -192,15 +199,18 @@ tools/knowledge_library.py  #[sensible]
 tools/mapping_lab.py  #[sensible]
 tools/morning_summary.py  #[sensible] †
 tools/morning_summary_messages.py  #[sensible]
+# Le relais de session (crochets de rappel et de reprise) ; la relance automatique est supprimée (décision de l'auteur du 13/12).
+tools/relais_session.py  #[sensible]
+tools/mesures_auteur.py  #[sensible]
+tools/mesures_auteur_messages.py  #[sensible]
+tools/delais_livraison.py  #[sensible]
 tools/mutation_masking.py  #[sensible]
 tools/pmzilla_lab_library.py  #[sensible]
 tools/yaml_strict.py  #[sensible] †
 
-# Fermeture : tableau de bord, miroir de Critic, doctor et leurs messages, importés ou lancés par les outils de la fermeture.
+# Fermeture : miroir de Critic, doctor et leurs messages, importés ou lancés par les outils de la fermeture.
 tools/critic_mirror.py  #[sensible]
 tools/critic_mirror_messages.py  #[sensible]
-tools/dashboard.py  #[sensible]
-tools/dashboard_messages.py  #[sensible]
 tools/doctor.py  #[sensible] †
 tools/doctor.sh  #[sensible] †
 tools/doctor_messages.py  #[sensible]
@@ -250,24 +260,40 @@ tools/watch_triage.py  #[sensible]
 # Train automatique, observation (change autonomous-trains-observe, design D13) : le passage et la liste prête décident quelles branches entrent
 # dans l'essai du train ; ce sont des juges de la fin. Une branche qui les change ne passe donc jamais par le passage : fin unitaire de l'auteur.
 # Permanent tant que les trains peuvent être lancés par la tâche de l'auteur ; à la décision B4 de R-20261028-81, leur classe est « juge de la fin ».
-tools/train_auto.py  #[juge]
-tools/train_auto_messages.py  #[juge]
-tools/train_ready.py  #[juge]
-tools/train_ready_messages.py  #[juge]
-# Atteints depuis B4 (change finish-single-b3-b6, D12) : tools/finish_admission.sh nomme tools/train_ready.py (fa_review_done), qui importe tools/train_auto.py
-# (check_line, exclusions), qui importe tools/pilot.py (état du gel, carte des processus) et son catalogue ; un outil nommé par un outil de la liste entre dans
-# la liste (précédent R-20261028-106), même classe que train_auto et train_ready.
 tools/pilot.py  #[juge]
 tools/pilot_messages.py  #[juge]
-tests/train_auto/  #[juge]
-tests/train_ready/  #[juge]
-# Preuve d'un arbre (change ci-local-runner, D8) : tools/preuve_arbre.py est appelé par le crochet pre-push (tools/hooks/, juge) et par tools/train_ready.py ; il décide
 # de ce qui part dans main. Remplace : rien. Retrait : tombe avec la preuve `conteneur` (D8).
 tools/preuve_arbre.py  #[juge]
 tests/preuve_arbre/  #[juge]
-# Journal des trains (change autonomous-trains-merge, design D4 et D21, tâche 3.7) : tools/train_record.py est écrit par le piège de sortie de tools/finish_train.sh
-# et lu par les contrôles de fin et par l'activation de la fusion automatique ; ce sont des juges de la fin (une branche qui les change est un train de l'auteur,
-# D2). Remplace : rien (nouvelle preuve). Retrait : permanent tant que l'activation lit le journal.
-tools/train_record.py  #[juge]
-tools/train_record_messages.py  #[juge]
-tests/train_record/  #[juge]
+tools/enregistrer_suites_protection.py  #[juge] verdict d'enregistrement de la voie protégée : la passe Mac y reste exigée (R-20261215-78, Q4 du 15/12)
+tools/sans_code.py  #[juge] fermeture de tools/selection_juge.py, classe juge (R-20261215-78)
+tools/sans_code_liste.txt  #[juge] liste lue par tools/sans_code.py, fermeture de tools/selection_juge.py (R-20261215-78)
+# La famille de l'outillage dans l'ensemble court (change train-proof-time-tooling-family, design D1 à D3, interface I1) : tools/famille_outillage.py, que tools/preuve_arbre.py importe, et tests/suites_outillage.txt, que cette
+# fonction lit, décident quelles suites de l'outillage la porte courte reporte à la nuit ; une branche qui les change ne peut donc pas reporter les suites qui les jugent (R-20261206-10 (3)). Remplace : rien. Retrait : avec la règle de contact.
+tools/famille_outillage.py  #[juge]
+tests/suites_outillage.txt  #[juge]
+tests/famille_outillage/  #[juge]
+.python-version  #[juge]
+tests/suites_protection.txt  #[juge]
+# une branche qui les change passe par la revue Opus de son sommet, et ils sont eux-mêmes transverses (juge). Remplace : rien (règle neuve). Retrait : avec la règle (design D9).
+# Preuve mécanique des trains du lanceur et de la preuve (change runner-mechanical-proof, tranche T1, tâche 2.5, R-20261118-06 (1)) : tools/preuve_mecanique.py décide si le rouge
+# témoin est vu et si le compte baisse, donc si un train de ces branches peut être pris sans l'accord de l'auteur ; il est lu dans le dossier d'exécution (main), jamais dans la branche jugée.
+# Une branche qui le change reste un train de l'auteur. Remplace : rien (nouvelle preuve). Retrait : permanent tant qu'un train peut être pris par le passage automatique pour ces branches.
+tools/preuve_mecanique.py  #[juge]
+tests/preuve_mecanique/  #[juge]
+# La porte du masquage (change trains-sans-auteur, tranche 2, design D8 à D11, tâche 8.1) : tools/porte_masquage.py décide si une branche de masquage peut être prise par le passage automatique
+# (prédiction, revue Opus au sommet, mesure recalculée) ; il est lu dans le dossier d'exécution (main), jamais dans la branche jugée, et de la voie mécanique (reduire-gestes-auteur, D1) : une branche qui le change est jugée par la preuve seule.
+# Remplace : l'exclusion `masquage` (change auto-pass-masking-guard). Retrait : permanent tant qu'une branche de masquage peut être prise par le passage automatique.
+tools/registre.py  #[juge]   # lu par finish_checks (clearance, revue au sommet) : le lecteur unique du registre des décisions en deux fichiers (reduire-gestes-auteur-registre, D1) ; fermeture de finish_checks ; voie mécanique, jugée par la preuve seule (reduire-gestes-auteur, D1)
+tools/route_r2.py  #[juge]   # enveloppe de causes_r2 lancée depuis la copie figée du tronc direct (change test-strategy-trunk-push, D9) : sa sortie décide du renvoi en route R2
+tools/causes_r2.py  #[juge]   # importé par finish_checks (change test-strategy-trunk-push, D9) : la règle de chemin de la route R2 et les causes de retour, module autonome lancé aussi depuis la copie figée du tronc direct ; fermeture de finish_checks
+tools/tri_gardes.py  #[juge]   # importé par finish_checks (le tri des gardes) et lancé seul depuis la copie figée de fusionner_protegee.sh : fermeture de finish_checks (test-strategy-protected-merge, D5)
+tools/clearance_masquage.py  #[juge]   # importé par finish_checks (liste de masquage, clearance) et lancé seul depuis la copie figée de fusionner_protegee.sh : fermeture de finish_checks (test-strategy-protected-merge, D5)
+tools/revues_entetes.py  #[juge]   # lu par la porte du masquage pour la revue Opus au sommet (D11) : la fermeture de finish_checks l'atteint par porte_masquage ; voie mécanique, jugée par la preuve seule (reduire-gestes-auteur, D1)
+tools/porte_masquage.py  #[juge]
+tools/porte_masquage_messages.py  #[juge]
+tests/porte_masquage/  #[juge]
+# La nuit du trunk (change test-strategy-night-pass, revue B du 12/12, T5 ; arbitrage d'Ulysse : entrée par ce fichier, dite ici) : ces deux outils décident quel commit l'enveloppe figée défait (bissection.json est la seule preuve que demande `pousser_main.sh revert`) et tournent sous launchd avec les droits de l'auteur ; une branche qui les change prend la voie protégée.
+# Remplace : rien. Retrait : permanent tant que la nuit appelle l'enveloppe de revert.
+tools/nuit_trunk.py  #[sensible]
+tools/portables_mac.sh  #[sensible]

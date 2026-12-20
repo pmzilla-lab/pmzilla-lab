@@ -60,7 +60,7 @@ open(os.path.join(ici, 'pa_env'), 'w').write('\\n'.join(f'{k}={v}' for k, v in o
 sys.exit(0)
 """
 PHRASE_9 = "run_all : conteneur indisponible (code {c}) : aucune suite portable lancée ; rien n'est écrit"
-PHRASE_VOIE = "la preuve passe par le conteneur (bash tools/ci_local.sh run <branche>, puis bash tests/run_all.sh --mac)"
+PHRASE_VOIE = "la preuve passe par le conteneur (bash tools/ci_local.sh run <branche> ; passe Mac (bash tests/run_all.sh --mac) seulement pour une branche qui touche un chemin sensible)"
 
 
 class SessionConteneur(unittest.TestCase):
@@ -82,6 +82,7 @@ class SessionConteneur(unittest.TestCase):
         (self.racine / "tools").mkdir()
         shutil.copy(PREUVE_ARBRE, self.racine / "tools" / "preuve_arbre.py")
         shutil.copy(RACINE_DEPOT / "tools" / "lab_paths.py", self.racine / "tools" / "lab_paths.py")   # R-20261105-7 : preuve_arbre.py lit le dossier de données du compte
+        shutil.copy(RACINE_DEPOT / "tools" / "famille_outillage.py", self.racine / "tools" / "famille_outillage.py")   # train-proof-time-tooling-family (I1) : preuve_arbre.py importe ce module
         self.ci = self.racine / "tools" / "ci_local.sh"
         self.ci.write_text(FAUX_CI)
         (self.racine / "tools" / "morning_state.sh").write_text(FAUX_MATIN)   # le --staged complet garde la garde du matin
@@ -102,7 +103,7 @@ class SessionConteneur(unittest.TestCase):
 
     def lancer(self, *arguments, session="1", **variables):
         retirees = ("PMZILLA_ENTREES_JUGE_CHANGEES", "PMZILLA_NO_EVALS", "RUN_ALL_ROOT", "FINISH_LOCK_TOKEN", "DBTEST_PORT", "CLAUDECODE",
-                    "PMZILLA_FINISH_LOCK_MAX_AGE", "PMZILLA_LAB_DATA", "CI_LOCAL_DOCKER", "CI_LOCAL_PREUVES_INDEX")
+                    "PMZILLA_FINISH_LOCK_MAX_AGE", "PMZILLA_LAB_DATA", "CI_LOCAL_DOCKER", "CI_LOCAL_PREUVES_INDEX", "RUN_ALL_SUITE_TIMEOUT")
         env = {k: v for k, v in os.environ.items() if k not in retirees}
         env.update({"RUN_ALL_DEPS": "", "PMZILLA_LAB_DATA": str(self.donnees), "RUN_ALL_DURATIONS": str(self.durees)})
         if session is not None:
@@ -186,7 +187,7 @@ class SessionConteneur(unittest.TestCase):
             self.assertRegex(resultat.stdout, r"beta\s+2 tests · OK")
             self.aucune_suite_portable_sur_le_mac(resultat)
             self.assertEqual(self.empreintes["pmzilla-run-all-ok"].read_text(), "a-conserver-pmzilla-run-all-ok", "l'empreinte complète n'est jamais écrite en session")
-            self.assertEqual(self.ciblee().read_text().strip(), self.arbre, "seule l'empreinte ciblée peut l'être")
+            self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_hors_session_le_ciblé_tourne_sur_le_mac_et_le_script_du_conteneur_n_est_pas_appele(self):
         self.selecteur(SELECTEUR_ALPHA)
@@ -239,8 +240,8 @@ class SessionConteneur(unittest.TestCase):
         self.faux_preuve_arbre()
         resultat = self.lancer("--staged")
         self.assertFalse((self.racine / "tools" / "pa_env").exists(), "preuve_arbre.py n'est pas appelé")
-        self.assertIn("run_all : empreinte ciblée non écrite (preuve du conteneur absente pour cet index)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_un_dossier_de_donnees_de_l_appelant_est_ignore_par_l_appel_de_preuve_arbre(self):
         self.selecteur(SELECTEUR_DEUX)
@@ -250,26 +251,169 @@ class SessionConteneur(unittest.TestCase):
         env = self.environnement_note("pa_env")
         self.assertEqual(env.get("PMZILLA_LAB_DATA"), str(self.donnees), "le dossier de données du compte, jamais celui de l'appelant")
 
+    # --- gates-rebase-and-index-proof (D7, R-20261127-08 (7)) : --staged reconnaît la preuve complète de l'arbre exact de l'index
+
+    def preuve_complete(self, mot="index"):
+        """Pose la preuve complète de l'arbre de l'index : « index » (ligne complet et passe Mac), « trois » (ci/preuves aux trois phases et passe Mac),
+        « complete » (empreinte du runner complet) ; « nommees » : une ligne de suites nommées et la passe Mac ; « ciblee » : l'empreinte de branche seule."""
+        (self.donnees / "ci").mkdir(parents=True, exist_ok=True)
+        mac = self.racine / ".git" / "pmzilla-run-mac-ok"
+        if mot == "index":
+            (self.donnees / "ci" / "preuves-index").write_text(f"{self.arbre}\tcle\tcomplet\n")
+            mac.write_text(self.arbre + "\n")
+        elif mot == "trois":
+            (self.donnees / "ci" / "preuves").write_text(f"{self.arbre}\tcle\tportable,base,e2e\n")
+            mac.write_text(self.arbre + "\n")
+        elif mot == "complete":
+            self.empreintes["pmzilla-run-all-ok"].write_text(self.arbre + "\n")
+        elif mot == "nommees":
+            (self.donnees / "ci" / "preuves-index").write_text(f"{self.arbre}\tcle\talpha,beta\n")
+            mac.write_text(self.arbre + "\n")
+        elif mot == "ciblee":
+            self.empreintes["pmzilla-run-branch-ok"].write_text(f"{self.arbre}\talpha\n")
+
+    def phrase_complete(self, mot):
+        return f"run_all : preuve complète de l'index (arbre {self.arbre[:12]}, {mot}) : aucune suite lancée ; rien n'est écrit\n"
+
+    def verifier_rien_lance(self, resultat):
+        self.assertEqual(self.appels_ci(), [], "aucun appel du conteneur")
+        self.assertFalse(self.durees.exists(), "aucune ligne de durées")
+        self.assertFalse(self.ciblee().exists() and self.ciblee().read_text().strip() == self.arbre, "l'empreinte ciblée n'est pas écrite")
+        self.assertNotRegex(resultat.stdout, r"beta\s+\d+ tests")
+
+    def test_preuve_complete_de_l_index_en_session_dit_la_phrase_code_0_et_n_ecrit_rien(self):
+        self.selecteur(SELECTEUR_DEUX)
+        for mot, attendu in (("index", "conteneur"), ("trois", "conteneur")):
+            with self.subTest(mot=mot):
+                for fichier in (self.donnees / "ci" / "preuves-index", self.donnees / "ci" / "preuves"):
+                    fichier.unlink(missing_ok=True)
+                self.preuve_complete(mot)
+                resultat = self.lancer("--staged")
+                self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+                self.assertIn(self.phrase_complete(attendu), resultat.stdout)
+                self.verifier_rien_lance(resultat)
+                self.intactes()
+
+    def test_preuve_de_l_empreinte_complete_dit_complete(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("complete")
+        resultat = self.lancer("--staged")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertIn(self.phrase_complete("complete"), resultat.stdout)
+        self.assertEqual(self.appels_ci(), [])
+
+    def test_hors_session_la_preuve_complete_est_reconnue_aussi(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        resultat = self.lancer("--staged", session=None)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertIn(self.phrase_complete("conteneur"), resultat.stdout)
+        self.assertEqual(self.appels_ci(), [])
+        self.assertNotRegex(resultat.stdout, r"alpha\s+\d+ tests")
+
+    def test_une_ligne_de_suites_nommees_ne_donne_pas_la_phrase(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("nommees")
+        resultat = self.lancer("--staged")
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+        self.assertEqual(self.appels_ci(), ["run --index alpha"], "le chemin d'avant")
+
+    def test_la_preuve_de_branche_ciblee_garde_le_chemin_d_avant(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("ciblee")
+        resultat = self.lancer("--staged")
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+        self.assertEqual(self.appels_ci(), ["run --index alpha"])
+
+    def test_un_appel_de_preuve_en_echec_garde_le_chemin_d_avant(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        (self.racine / "tools" / "preuve_arbre.py").write_text("import sys\nsys.exit(2)\n")
+        resultat = self.lancer("--staged")
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+        self.assertEqual(self.appels_ci(), ["run --index alpha"])
+
+    def test_un_appel_de_preuve_qui_rend_0_sans_mot_garde_le_chemin_d_avant(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.faux_preuve_arbre()
+        resultat = self.lancer("--staged")
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+        self.assertEqual(self.appels_ci(), ["run --index alpha"])
+
+    def test_sans_preuve_le_code_10_et_l_appel_de_l_enveloppe_ne_changent_pas(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.donnees.mkdir(parents=True, exist_ok=True)
+        (self.donnees / "outils-figes").mkdir()
+        (self.donnees / "outils-figes" / "ci_local.sh").write_text("#!/bin/bash\nexit 0\n")
+        texte = (self.racine / "tests" / "run_all.sh").read_text(encoding="utf-8")
+        gere = self.base / "gere.json"
+        gere.write_text("{}")
+        (self.racine / "tests" / "run_all.sh").write_text(
+            texte.replace('FICHIER_GERE="/Library/Application Support/ClaudeCode/managed-settings.d/50-pmzilla-bac-a-sable.json"', f'FICHIER_GERE="{gere}"'), encoding="utf-8")
+        resultat = self.lancer("--staged")
+        self.assertEqual(resultat.returncode, 10, resultat.stdout + resultat.stderr)
+        self.assertIn("run --index --worktree", resultat.stdout)
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+
+    def test_le_gel_d_un_train_refuse_en_code_4_avant_la_phrase(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        (self.racine / ".git" / "pmzilla-fin-en-cours").mkdir()
+        resultat = self.lancer("--staged")
+        self.assertEqual(resultat.returncode, 4, resultat.stdout + resultat.stderr)
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+
+    def test_la_variable_du_verrou_de_fin_refuse_en_code_6(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        resultat = self.lancer("--staged", FINISH_LOCK_TOKEN="jeton")
+        self.assertEqual(resultat.returncode, 6, resultat.stdout + resultat.stderr)
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+
+    def test_un_dossier_de_donnees_etranger_refuse_en_code_6_avant_la_phrase(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        resultat = self.lancer("--staged", PMZILLA_LAB_DATA=str(self.base / "ailleurs"))
+        self.assertEqual(resultat.returncode, 6, resultat.stdout + resultat.stderr)
+        self.assertIn("PMZILLA_LAB_DATA différente du dossier de données du compte", resultat.stdout)
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+
+    def test_une_racine_injectee_refuse_en_code_6_avant_la_phrase(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        resultat = self.lancer("--staged", RUN_ALL_ROOT=str(self.racine))
+        self.assertEqual(resultat.returncode, 6, resultat.stdout + resultat.stderr)
+        self.assertIn("RUN_ALL_ROOT posée", resultat.stdout)
+        self.assertNotIn("preuve complète de l'index", resultat.stdout)
+
+    def test_la_garde_du_matin_ne_s_applique_pas_a_la_phrase(self):
+        self.selecteur(SELECTEUR_DEUX)
+        self.preuve_complete("index")
+        (self.racine / "tools" / "m_code").write_text("1")
+        resultat = self.lancer("--staged")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertIn("preuve complète de l'index", resultat.stdout)
+
     # --- 6.4 : l'empreinte ciblée d'une session
 
-    def test_empreinte_ecrite_sur_une_ligne_verte_du_meme_arbre_une_partie_mac_verte_un_index_inchange(self):
+    def test_aucune_empreinte_ciblee_ecrite_sur_une_ligne_verte_du_meme_arbre_une_partie_mac_verte_un_index_inchange(self):
         self.selecteur(SELECTEUR_DEUX)
         self.preuve_ecrite("alpha")
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
-        self.assertIn(f"run_all : empreinte ciblée écrite (conteneur et Mac) pour l'index {self.arbre[:12]}\n", resultat.stdout)
-        self.assertEqual(self.ciblee().read_text().strip(), self.arbre)
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
         self.assertEqual(self.empreintes["pmzilla-run-all-ok"].read_text(), "a-conserver-pmzilla-run-all-ok")
 
-    def test_empreinte_ecrite_quand_toutes_les_suites_selectionnees_sont_propres_au_mac(self):
+    def test_aucune_empreinte_ciblee_ecrite_quand_toutes_les_suites_selectionnees_sont_propres_au_mac(self):
         # T2-5 (a), décision de l'auteur du 2026-11-04 : sans suite portable, pas de ligne de preuve d'index ; l'arbre inchangé et la partie Mac verte restent exigés
         self.selecteur(SELECTEUR_BETA)
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertEqual(self.appels_ci(), [], "aucune suite portable : le conteneur n'est pas appelé")
         self.assertFalse((self.donnees / "ci" / "preuves-index").exists(), "aucune ligne de preuve d'index n'existe pour cet arbre")
-        self.assertIn(f"run_all : empreinte ciblée écrite (conteneur et Mac) pour l'index {self.arbre[:12]}\n", resultat.stdout)
-        self.assertEqual(self.ciblee().read_text().strip(), self.arbre)
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_toutes_les_suites_selectionnees_propres_au_mac_mais_rouges_aucune_empreinte(self):
         # T2-5 (a) : la partie Mac verte reste exigée même sans suite portable
@@ -277,46 +421,8 @@ class SessionConteneur(unittest.TestCase):
         (self.racine / "tests" / "beta" / "test_beta.py").write_text(SUITE_KO)
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 1, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (suites propres au Mac rouges)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
-
-    def test_une_ligne_qui_ne_couvre_pas_les_suites_selectionnees_n_est_pas_une_preuve(self):
-        self.selecteur(SELECTEUR_DEUX)
-        self.preuve_ecrite("gamma")
-        resultat = self.lancer("--staged")
-        self.assertIn("run_all : empreinte ciblée non écrite (preuve du conteneur absente pour cet index)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
-
-    def test_sans_ligne_de_preuve_pour_l_index_non_ecrite(self):
-        self.selecteur(SELECTEUR_DEUX)
-        resultat = self.lancer("--staged")   # le faux conteneur est vert mais n'écrit aucune ligne
-        self.assertEqual(resultat.returncode, 0, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (preuve du conteneur absente pour cet index)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists(), "l'ancienne empreinte ciblée a été effacée au départ")
-
-    def test_une_ligne_d_un_autre_arbre_n_est_pas_une_preuve(self):
-        self.selecteur(SELECTEUR_DEUX)
-        (self.donnees / "ci").mkdir(parents=True)
-        (self.donnees / "ci" / "preuves-index").write_text("1" * 40 + "\tcle\tcomplet\n")
-        resultat = self.lancer("--staged")
-        self.assertIn("(preuve du conteneur absente pour cet index)", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
-
-    def test_la_variable_d_essai_de_l_appelant_ne_fait_pas_une_preuve(self):
-        self.selecteur(SELECTEUR_DEUX)
-        faux = self.base / "faux-index"
-        faux.write_text(f"{self.arbre}\tcle\tcomplet\n")
-        resultat = self.lancer("--staged", CI_LOCAL_PREUVES_INDEX=str(faux))
-        self.assertIn("(preuve du conteneur absente pour cet index)", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
-
-    def test_index_modifie_pendant_le_passage(self):
-        self.selecteur(SELECTEUR_DEUX)
-        self.preuve_ecrite("alpha")
-        (self.racine / "tools" / "ci_pendant").write_text('echo changé > "$(dirname "$0")/../tests/nouveau.txt"; git add tests/nouveau.txt\n')
-        resultat = self.lancer("--staged")
-        self.assertIn("run_all : empreinte ciblée non écrite (index modifié pendant le passage)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_suites_propres_au_mac_rouges(self):
         self.selecteur(SELECTEUR_DEUX)
@@ -324,8 +430,8 @@ class SessionConteneur(unittest.TestCase):
         (self.racine / "tests" / "beta" / "test_beta.py").write_text(SUITE_KO)
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 1, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (suites propres au Mac rouges)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
+        self.assertNotIn("empreinte ciblée", resultat.stdout)
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_conteneur_rouge_code_1_aucune_empreinte(self):
         self.selecteur(SELECTEUR_DEUX)
@@ -333,28 +439,8 @@ class SessionConteneur(unittest.TestCase):
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 1, resultat.stdout)
         self.assertNotEqual(resultat.returncode, 9)
-        self.assertFalse(self.ciblee().exists())
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
         self.assertRegex(resultat.stdout, r"beta\s+2 tests · OK", "la partie Mac tourne : le diagnostic est complet")
-
-    def test_un_conteneur_rouge_est_nomme_dans_la_raison(self):
-        # R-20261104-51 Q1 (a) : la raison distincte remplace « preuve du conteneur absente » dans ce seul cas
-        self.selecteur(SELECTEUR_DEUX)
-        self.poser_code_ci(1)
-        resultat = self.lancer("--staged")
-        self.assertEqual(resultat.returncode, 1, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (conteneur rouge (code 1) : sa sortie est plus haut, les lignes ci_passage et ci_local)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
-
-    def test_un_conteneur_rouge_n_ecrit_pas_d_empreinte_meme_avec_une_ligne_verte_du_meme_arbre(self):
-        # une ligne verte d'un passage précédent du même index ne rattrape jamais un conteneur rouge (R-20261104-51)
-        self.selecteur(SELECTEUR_DEUX)
-        (self.donnees / "ci").mkdir(parents=True)
-        (self.donnees / "ci" / "preuves-index").write_text(f"{self.arbre}\tcle\tcomplet\n")
-        self.poser_code_ci(1)
-        resultat = self.lancer("--staged")
-        self.assertEqual(resultat.returncode, 1, resultat.stdout)
-        self.assertIn("run_all : empreinte ciblée non écrite (conteneur rouge (code 1) : sa sortie est plus haut, les lignes ci_passage et ci_local)\n", resultat.stdout)
-        self.assertFalse(self.ciblee().exists())
 
     def test_autre_code_du_conteneur_est_un_echec_pas_un_code_9(self):
         # T2-3 (b), décision de l'auteur du 2026-11-04 : un code hors 0, 1, 3, 5, 6, 7 (127 reste un 9) ne lance rien ici, sort en 1 et dit le code
@@ -477,7 +563,7 @@ class SessionConteneur(unittest.TestCase):
         resultat = self.lancer("--staged", PMZILLA_LAB_DATA=str(self.base / "ailleurs"))
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertFalse((self.base / "ailleurs").exists(), "rien n'est écrit dans le dossier choisi par l'appelant")
-        self.assertEqual(self.ciblee().read_text().strip(), self.arbre, "la preuve est lue dans le dossier du compte")
+        self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
 
     def test_dossier_de_donnees_du_compte_et_formes_equivalentes_permis(self):
         self.selecteur(SELECTEUR_COMPLET)
@@ -512,11 +598,11 @@ class SessionConteneur(unittest.TestCase):
         self.assertEqual(self.appels_ci(), [])
         self.intactes()
 
-    def test_branch_combine_avec_une_autre_option_en_session_est_un_usage_code_2(self):
+    def test_branch_avec_une_autre_option_en_session_est_un_usage_code_2_option_retiree(self):
         for arguments in (("--branch", "alpha"), ("--branch", "--staged"), ("--branch", "--portable"), ("--branch", "--mac")):
             resultat = self.lancer(*arguments)
             self.assertEqual(resultat.returncode, 2, (arguments, resultat.stdout))
-            self.assertIn("run_all : --branch ne se combine pas avec", resultat.stdout)
+            self.assertIn("run_all : --branch est retirée", resultat.stdout)   # D7 : plus de combinaison, l'option est retirée
             self.assertNotIn("refusé en session", resultat.stdout)
         self.intactes()
 

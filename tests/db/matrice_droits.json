@@ -91,7 +91,6 @@
         "raw_run_sightings": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"]},
         "raw_issue_snapshots": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"]},
         "raw_version_snapshots": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"]},
-        "ref_cycles": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_labels": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_dw_columns": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_dw_statuses": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
@@ -99,6 +98,7 @@
         "ref_flow_statuses": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_unplanned_types": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_blocking_link_types": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
+        "ref_not_done_resolutions": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "issue_current_versions": {"pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"]},
         "issue_delivery_fields": {"pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"]},
         "sprints": {"pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"]},
@@ -142,6 +142,7 @@
         "v_team_blocked_share": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
         "v_unplanned_share": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
         "v_team_flow_inout": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
+        "v_epic_governance_wait": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
         "raw_runs_id_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
         "version_photo_versions_version_no_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
         "version_photo_runs_id_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
@@ -187,9 +188,22 @@
       "sequence_defaut": {},
       "objets": {
         "users": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE", "DELETE"]},
+        "user_roles": {"pmzilla_mothra": ["SELECT", "INSERT", "DELETE"]},
         "sheets": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
         "published_versions": {"pmzilla_mothra": ["SELECT", "INSERT"]},
-        "threshold_history": {"pmzilla_mothra": ["SELECT", "INSERT"]}
+        "threshold_history": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_releases": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_release_dates": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_iteration_dates": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "organisation_settings": {"pmzilla_mothra": ["SELECT"]},
+        "products": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
+        "value_streams": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
+        "team_attachments": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
+        "big_room_release_names": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_release_value_streams": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_release_teams": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_event_dates": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "big_room_release_models": {"pmzilla_mothra": ["SELECT", "INSERT"]}
       }
     },
     "public": {
@@ -210,13 +224,17 @@
     "flow.closed_quarter_starts": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
     "flow.photo_serie": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.retard_d2": {"pmzilla_flow_views": ["EXECUTE"]},
-    "flow.propager_bornes": {"pmzilla_flow_views": ["EXECUTE"]},
+    "flow.propager_bornes": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
     "flow.photo_masque": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.masking_version": {"pmzilla_flow": ["EXECUTE"]},
+    "flow.d2_a1n": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
+    "flow.status_stays": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
+    "quality.d2_a1n": {"pmzilla_quality": ["EXECUTE"], "pmzilla_quality_ro": ["EXECUTE"], "pmzilla_quality_views": ["EXECUTE"]},
     "quality.mask_count": {"pmzilla_quality": ["EXECUTE"], "pmzilla_quality_ro": ["EXECUTE"], "pmzilla_quality_views": ["EXECUTE"]},
     "quality.mask_verdicts": {"pmzilla_quality": ["EXECUTE"], "pmzilla_quality_ro": ["EXECUTE"], "pmzilla_quality_views": ["EXECUTE"]},
-    "knowledge.immutable_unaccent": {},
-    "cases.forbid_success_criterion_update": {}
+    "knowledge.immutable_unaccent": {"pmzilla_knowledge": ["EXECUTE"], "pmzilla_knowledge_ro": ["EXECUTE"]},
+    "cases.forbid_success_criterion_update": {},
+    "mothra.refuser_suppression_admin": {}
   },
   "fonctions_optionnelles": {
     "_note": "Créée par le chargeur du jeu synthétique (tests/mothra_donnees/jeu_synthetique.py), jamais par une migration : absente de la base jetable migrée seule, donc non exigée ; si elle existe, ses droits sont ceux-ci.",
@@ -243,13 +261,6 @@
       "droits": ["USAGE"],
       "raison": "même exigence que pdb pour les versions de pg_search qui exposent encore ce schéma",
       "retrait": "tombe avec #727"
-    },
-    {
-      "nom": "execute-des-fonctions-sans-revoke-du-projet",
-      "cible": {"genre": "fonction", "noms": ["knowledge.immutable_unaccent", "cases.forbid_success_criterion_update"]},
-      "droits": ["EXECUTE"],
-      "raison": "défaut de PostgreSQL : les migrations 0004 et 0006 ne retirent pas EXECUTE à PUBLIC sur ces deux fonctions ; sans USAGE sur leur schéma, PUBLIC ne peut pas les atteindre",
-      "retrait": "tombe quand une migration retire EXECUTE de PUBLIC sur ces deux fonctions (aucune décision à ce jour) : la ligne de « fonctions » est alors la source"
     }
   ]
 }

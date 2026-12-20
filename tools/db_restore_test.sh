@@ -5,6 +5,7 @@
 #     bash tools/db_restore_test.sh --backup <dossier>   restaure ce dossier de sauvegarde (un .dump par schéma)
 #     bash tools/db_restore_test.sh --detail             affiche aussi les erreurs de pg_restore (peuvent citer des valeurs)
 #     bash tools/db_restore_test.sh --port N             port de l'hôte du conteneur jetable (jamais 5432 ni celui de la vraie base)
+#     bash tools/db_restore_test.sh --migrations-attente "<noms>"   migrations en attente admises (noms séparés par des espaces ; réservé au geste migrations_groupees)
 #
 # Ce que fait le script :
 #   1. cherche la dernière sauvegarde dans le dossier des sauvegardes (« sauvegardes » sous PMZILLA_LAB_DATA, soit
@@ -18,7 +19,10 @@
 #      sans CASCADE de pg_restore --clean échouerait (« cannot drop schema … because other objects depend on it ») ;
 #   3 bis. restaure le dump partiel quality-sans-texte.dump (données seulement) dans les trois tables vides de quality (attributs d'équipe,
 #      relectures, versions de surcouche) ; absent ou en échec : code 1 (une sauvegarde antérieure au dump partiel est signalée) ;
-#   4. compare le nombre de lignes par table (knowledge, cases, flow, public.schema_migrations) avec la vraie base, lue en COMPTES
+#   3 ter. mothra se restaure comme les trois autres schémas (vidé puis pg_restore, après les migrations qui créent son rôle et ses droits) ; il
+#      n'a aucune clé étrangère hors de son schéma, l'ordre entre schémas est donc sans effet. Une sauvegarde faite avant son ajout n'a pas
+#      mothra.dump : l'échec le dit et renvoie à une sauvegarde neuve ;
+#   4. compare le nombre de lignes par table (knowledge, cases, flow, mothra, public.schema_migrations) avec la vraie base, lue en COMPTES
 #      seulement (docker compose exec, socket locale, aucune valeur lue) ;
 #   5. compare l'empreinte des migrations : fichiers de db/migrations/ (sha256, comme tools/db.py), base restaurée, vraie base ;
 #   5 bis. après une restauration réussie, chronomètre un REINDEX INDEX de chacun des trois index BM25 (knowledge.chunks_bm25,
@@ -33,9 +37,14 @@
 # Code de sortie : 0 tout est cohérent ; 1 restauration en échec, table manquante ou empreinte des migrations différente ;
 # 2 prérequis absent ou usage incorrect (rien n'a été restauré).
 #
+# Migrations en attente admises : l'argument --migrations-attente "<noms séparés par des espaces>" (la liste exacte de « db.py status »), que seul le geste
+# migrations_groupees passe ; aucune variable d'environnement n'est lue (une liste héritée du shell est ignorée). Un nom mal formé : code 2. À l'étape 5, le seul
+# écart admis est une migration listée présente dans les fichiers (F) et la base restaurée (R), avec la même empreinte, et absente de la vraie base (V) ;
+# toute autre différence, et toute migration listée qui ne remplit pas cette condition, reste un échec. Sans l'argument, rien ne change.
+#
 # Variables (pour les tests) : DB_BACKUP_SAUVEGARDES (dossier des sauvegardes, comme db_backup.sh ; défaut : « sauvegardes » sous
 # PMZILLA_LAB_DATA, par tools/lab_paths.sh), PMZILLA_LAB_DATA (dossier de données du labo, défaut ~/.pmzilla-lab), DB_RESTORE_SCHEMAS
-# (défaut : knowledge cases flow), DB_RESTORE_ATTENTE (secondes max d'attente du conteneur, défaut 120).
+# (défaut : knowledge cases flow mothra, la même liste que db_backup.sh), DB_RESTORE_ATTENTE (secondes max d'attente du conteneur, défaut 120).
 set -uo pipefail
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE" || exit 2
@@ -43,8 +52,9 @@ cd "$RACINE" || exit 2
 . "$RACINE/tools/lab_paths.sh"
 lab_paths_init || exit $?
 DEST="$LAB_BACKUPS_FOLDER"   # DB_BACKUP_SAUVEGARDES, sinon <dossier de données du labo>/sauvegardes (tools/lab_paths.sh)
-SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow}"
+SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow mothra}"
 ATTENTE="${DB_RESTORE_ATTENTE:-120}"
+MIGRATIONS_ATTENTE=""   # migrations en attente admises (noms séparés par des espaces) : seulement par l'argument --migrations-attente, jamais par l'environnement
 for schema in $SCHEMAS; do
   printf '%s' "$schema" | grep -Eq '^[a-z_][a-z0-9_]*$' || { echo "Nom de schéma invalide : « $schema » (minuscules, chiffres et tiret bas seulement)"; exit 2; }
 done
@@ -57,8 +67,12 @@ while [ $# -gt 0 ]; do
     --backup) [ $# -ge 2 ] || { echo "--backup demande un dossier"; exit 2; }; SAUVEGARDE="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || { echo "--port demande un numéro"; exit 2; }; PORT_DEMANDE="$2"; shift 2 ;;
     --detail) DETAIL=1; shift ;;
-    *) echo "Usage : bash tools/db_restore_test.sh [--backup <dossier>] [--port N] [--detail] [--help]"; exit 2 ;;
+    --migrations-attente) [ $# -ge 2 ] || { echo "--migrations-attente demande la liste des noms"; exit 2; }; MIGRATIONS_ATTENTE="$2"; shift 2 ;;
+    *) echo "Usage : bash tools/db_restore_test.sh [--backup <dossier>] [--port N] [--detail] [--migrations-attente \"<noms>\"] [--help]"; exit 2 ;;
   esac
+done
+for nom_att in $MIGRATIONS_ATTENTE; do
+  printf '%s' "$nom_att" | grep -Eq '^[A-Za-z0-9_.-]+\.sql$' || { echo "Nom de migration invalide dans l'argument --migrations-attente : « $nom_att »"; exit 2; }
 done
 
 # --- Refus de viser la vraie base -------------------------------------------------------------------------------------
@@ -138,11 +152,11 @@ echo "Image du conteneur jetable : $IMAGE (celle de docker-compose.yml)"
 mdp_jetable="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 if [ -z "$mdp_jetable" ]; then echo "Impossible de générer le mot de passe du conteneur jetable"; exit 2; fi
 if [ -n "$PORT_DEMANDE" ]; then PUBLICATION="127.0.0.1:$PORT_DEMANDE:5432"; else PUBLICATION="127.0.0.1::5432"; fi
+CONTENEUR="$NOM"   # posé avant docker run : un TERM pendant la commande doit encore supprimer le conteneur créé
 if POSTGRES_PASSWORD="$mdp_jetable" docker run -d --name "$NOM" --label pmzilla-lab-restore-test=1 \
      --shm-size "$SHM" -e POSTGRES_PASSWORD -e POSTGRES_DB=pmzilla -p "$PUBLICATION" "$IMAGE" >/dev/null 2>"$TMP/run.err"; then
-  CONTENEUR="$NOM"
+  :
 else
-  CONTENEUR="$NOM"   # le nettoyage tente quand même la suppression
   echo "Impossible de démarrer le conteneur jetable $NOM (image absente ? réseau ? port pris ?)"; exit 1
 fi
 PORT_JETABLE="$(docker port "$CONTENEUR" 5432/tcp 2>/dev/null | head -1 | sed -E 's/.*:([0-9]+)$/\1/')"
@@ -172,9 +186,13 @@ echec=0
 echo "Restauration :"
 for schema in $SCHEMAS; do
   fichier="$SAUVEGARDE/$schema.dump"
-  if [ ! -s "$fichier" ]; then echo "  ÉCHEC $schema : fichier $schema.dump absent ou vide"; echec=1; continue; fi
+  if [ ! -s "$fichier" ]; then
+    echo "  ÉCHEC $schema : fichier $schema.dump absent ou vide"
+    [ "$schema" = "mothra" ] && echo "  (la sauvegarde précède probablement l'ajout de mothra : en faire une nouvelle avec bash tools/db_backup.sh)"
+    echec=1; continue
+  fi
   # Vidage du schéma dans le conteneur jetable (jamais la vraie base : docker exec sur le nom du conteneur créé plus haut, jamais compose).
-  # Aucun objet d'un autre schéma ne dépend de knowledge, cases ou flow : le CASCADE n'emporte que le schéma visé (tests/db/test_restore_knowledge.py).
+  # Aucun objet d'un autre schéma ne dépend de knowledge, cases, flow ou mothra : le CASCADE n'emporte que le schéma visé (tests/db/test_restore_knowledge.py ; mothra : test statique des clés étrangères).
   case "$CONTENEUR" in "$PREFIXE"-*) ;; *) echo "Refus : le conteneur visé n'est pas un conteneur jetable"; exit 1 ;; esac
   if ! docker exec "$CONTENEUR" psql -U postgres -d pmzilla -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS $schema CASCADE" > /dev/null 2> "$TMP/vidage-$schema.err"; then
     echo "  ÉCHEC $schema : le vidage du schéma dans le conteneur jetable a échoué (détail masqué, relancer avec --detail)"
@@ -252,21 +270,37 @@ done > "$TMP/fichiers.txt"
 docker exec "$CONTENEUR" psql -U postgres -d pmzilla -At -c "$REQUETE_MIGRATIONS" 2>/dev/null | grep -E '^[0-9]+\|[^|]+\|[0-9a-f]{64}$' > "$TMP/migrations-restauree.txt"
 docker compose exec -T db psql -U postgres -d pmzilla -At -c "$REQUETE_MIGRATIONS" 2>/dev/null | grep -E '^[0-9]+\|[^|]+\|[0-9a-f]{64}$' > "$TMP/migrations-reelle.txt"
 empreinte() { if [ -s "$1" ]; then SHA "$1" | cut -c1-12; else echo "(vide)"; fi; }
+# Migrations en attente admises (--migrations-attente) : retirées des trois listes avant la comparaison, si et seulement si elles remplissent la condition
+: > "$TMP/admises.txt"; attente_refusee=""
+for nom_att in $MIGRATIONS_ATTENTE; do
+  ligne_f="$(awk -F'|' -v n="$nom_att" '$2==n' "$TMP/fichiers.txt")"
+  if [ -n "$ligne_f" ] && grep -Fxq -- "$ligne_f" "$TMP/migrations-restauree.txt" && ! awk -F'|' -v n="$nom_att" '$2==n{t=1} END{exit !t}' "$TMP/migrations-reelle.txt"; then
+    echo "$ligne_f" >> "$TMP/admises.txt"
+    echo "  Migration en attente admise : $nom_att (dans les fichiers et la base restaurée, absente de la vraie base)"
+  else
+    attente_refusee="$attente_refusee $nom_att"
+  fi
+done
+sans_admises() { if [ -s "$TMP/admises.txt" ]; then awk 'NR==FNR{a[$0]=1; next} !($0 in a)' "$TMP/admises.txt" "$1"; else cat "$1"; fi; }
+sans_admises "$TMP/fichiers.txt" > "$TMP/fichiers-c.txt"
+sans_admises "$TMP/migrations-restauree.txt" > "$TMP/restauree-c.txt"
+sans_admises "$TMP/migrations-reelle.txt" > "$TMP/reelle-c.txt"
 ef="$(empreinte "$TMP/fichiers.txt")"; er="$(empreinte "$TMP/migrations-restauree.txt")"; ev="$(empreinte "$TMP/migrations-reelle.txt")"
 echo "Empreinte des migrations (sha256 des numéros, noms et empreintes, 12 premiers caractères) :"
 echo "  fichiers db/migrations/ : $ef ($(wc -l < "$TMP/fichiers.txt" | tr -d ' ') migrations)"
 echo "  base restaurée          : $er ($(wc -l < "$TMP/migrations-restauree.txt" | tr -d ' ') migrations)"
 echo "  vraie base              : $ev ($(wc -l < "$TMP/migrations-reelle.txt" | tr -d ' ') migrations)"
 empreinte_ok=1
-if [ ! -s "$TMP/fichiers.txt" ] || ! cmp -s "$TMP/fichiers.txt" "$TMP/migrations-restauree.txt" || ! cmp -s "$TMP/fichiers.txt" "$TMP/migrations-reelle.txt"; then
+if [ -n "$attente_refusee" ] || [ ! -s "$TMP/fichiers.txt" ] || ! cmp -s "$TMP/fichiers-c.txt" "$TMP/restauree-c.txt" || ! cmp -s "$TMP/fichiers-c.txt" "$TMP/reelle-c.txt"; then
   empreinte_ok=0; echec=1
   echo "  ÉCHEC : l'empreinte des migrations diffère. Migrations en désaccord (numéro et nom seulement) :"
-  { cut -d'|' -f1,2 "$TMP/fichiers.txt" | sed 's/^/F|/'; cut -d'|' -f1,2 "$TMP/migrations-restauree.txt" | sed 's/^/R|/'; cut -d'|' -f1,2 "$TMP/migrations-reelle.txt" | sed 's/^/V|/'; } \
+  [ -z "$attente_refusee" ] || echo "    Migration listée dans --migrations-attente mais non admise (absente des fichiers ou de la base restaurée, empreinte différente, ou déjà dans la vraie base) :$attente_refusee"
+  { cut -d'|' -f1,2 "$TMP/fichiers-c.txt" | sed 's/^/F|/'; cut -d'|' -f1,2 "$TMP/restauree-c.txt" | sed 's/^/R|/'; cut -d'|' -f1,2 "$TMP/reelle-c.txt" | sed 's/^/V|/'; } \
     | awk -F'|' '{n[$2"|"$3]=n[$2"|"$3] $1} END{for(k in n) if (n[k] != "FRV") print k, "(présente dans : " n[k] ")"}' \
     | sort | sed 's/^/    /'
   echo "    F = fichiers, R = base restaurée, V = vraie base. Un nom présent partout avec une empreinte différente signale un fichier modifié après application."
 else
-  echo "  OK : même empreinte partout"
+  if [ -s "$TMP/admises.txt" ]; then echo "  OK : même empreinte hors migrations en attente admises"; else echo "  OK : même empreinte partout"; fi
 fi
 
 # --- Durée de reconstruction des index BM25 (R-88) ---------------------------------------------------------------------------

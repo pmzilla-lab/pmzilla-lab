@@ -3,7 +3,7 @@ description: Monthly flow follow-up for a series, what moved since the previous 
 argument-hint: "[series name, the same as compute --name; empty: default_series from flux.yaml]"
 ---
 
-Language: this command is written in English, but the user is served in THEIR language (French by default if their request is in French). The fixed formulas are written in the language of the reply, as in `tests/postures/vocabulaire.yaml`: posture tag `[Posture : Delivery]` (French) / `[Posture: Delivery]` (English); « hors bibliothèque » / "outside the library"; « J'en déduis » or « Hypothèse » / "I infer" or "Hypothesis"; « Ma lecture de cette critique » / "My reading of this critique". The report titles and lines quoted below are in the language of the report (French by default; English for reports produced with `--language en`): both versions are given.
+Language: this command is written in English, but the user is served in THEIR language, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`. The report titles and lines quoted below are in the language of the report (French by default; English for reports produced with `--language en`): both versions are given.
 
 Monthly flow follow-up for the series named "$ARGUMENTS". If this name is empty, read the default series in `Flux-Lab/flux.yaml` (key `default_series`, or `serie_par_defaut` in a file not yet migrated); if that key is missing, ask the user for the name and stop. In what follows, `<nom>` stands for this name. The computation and the comparison are done by the script, locally: your job is the interpretation.
 

@@ -7,14 +7,148 @@ import { BaseIndisponible } from "./acces.ts";
 import type { Configuration } from "../config/index.ts";
 import type { TexteLibre } from "@mothra/contract";
 import { FicheDejaPubliee, LIMITE_LISTE_FICHES } from "../fiches/depot.ts";
-import type { ContenuFige, DepotFiches, DepotSeuils, DepotUtilisateurs, FicheListee, FicheStockee, SeuilStocke } from "../fiches/depot.ts";
+import { reglagesDeRelease } from "@mothra/contract/big-room";
+import type { Iteration } from "@mothra/contract/big-room";
+import type { CalendrierAEnregistrer, DepotBigRoom, EvenementStocke, ReleaseStockee } from "../big-room/depot.ts";
+import { NomDejaUtilise } from "../organisation/depot.ts";
+import type { DepotOrganisation, OrganisationStockee, ProduitStocke } from "../organisation/depot.ts";
+import type { CompteStocke, ContenuFige, DepotComptes, DepotFiches, DepotSeuils, DepotUtilisateurs, FicheListee, FicheStockee, SeuilStocke } from "../fiches/depot.ts";
+
+// Thrown by the storage when an entry of the threshold history is given without the role of its author (R-20261116-52): a code, no detail.
+export class RoleRequis extends Error {
+  readonly code = "ROLE_REQUIRED";
+  constructor() {
+    super("role required");
+    this.name = "RoleRequis";
+  }
+}
 
 // Upper bound of one query (milliseconds), set on the session by the driver.
 export const DELAI_REQUETE_STOCKAGE_MS = 5000;
 
 // The access the start-up holds (the test doubles of the start-up give only these two methods); the thresholds and the sheets come with
 // `AccesStockageComplet`.
-export interface AccesStockageComplet extends AccesStockage, DepotSeuils, DepotFiches, DepotUtilisateurs {}
+export interface AccesStockageComplet extends AccesStockage, DepotSeuils, DepotFiches, DepotUtilisateurs, DepotComptes, DepotBigRoom, DepotOrganisation {}
+
+// The releases of the big room planning read at once, newest first (task 3.6): a safe bound, the list is the organiser's own.
+const LIMITE_RELEASES = 200;
+const MOTIF_RELEASE = /^[0-9]{1,18}$/;
+
+// A release with the dates in force (the latest recorded) and its iterations in order; `SQL_RELEASES` takes an optional identifier ($1, null for all) and the
+// bound of the list ($2). The filtered form (`SQL_RELEASES_FILTREES`, mothra-bigroom-slice-g-fixes D1) filters by what the read needs and applies no recency bound
+// when $2 is null: $3 keeps the releases that start after that date (the earliest first), $4 and $5 keep those whose dates overlap [$5, $4] (a year).
+function sqlReleases(filtre: boolean): string {
+  return (
+  "SELECT r.id::text AS id, to_char(d.starts_on, 'YYYY-MM-DD') AS debut, to_char(d.ends_on, 'YYYY-MM-DD') AS fin, " +
+  "COALESCE(json_agg(json_build_object('debut', to_char(i.starts_on, 'YYYY-MM-DD'), 'fin', to_char(i.ends_on, 'YYYY-MM-DD')) ORDER BY i.iteration_no) " +
+  "FILTER (WHERE i.id IS NOT NULL), '[]'::json) AS iterations, " +
+  // Need 1b: the display name in force (the latest recorded, null for a release of need 1a), the value streams and the teams kept at creation, and the product
+  // they belong to (null while the release holds none).
+  "(SELECT n.name FROM big_room_release_names n WHERE n.release_id = r.id ORDER BY n.id DESC LIMIT 1) AS name, " +
+  "(SELECT v.product_id::text FROM big_room_release_value_streams rv JOIN value_streams v ON v.id = rv.value_stream_id WHERE rv.release_id = r.id ORDER BY rv.id LIMIT 1) AS product_id, " +
+  "COALESCE((SELECT json_agg(rv.value_stream_id::text ORDER BY rv.value_stream_id) FROM big_room_release_value_streams rv WHERE rv.release_id = r.id), '[]'::json) AS value_stream_ids, " +
+  "COALESCE((SELECT json_agg(rt.team_id ORDER BY rt.team_id) FROM big_room_release_teams rt WHERE rt.release_id = r.id), '[]'::json) AS teams " +
+  "FROM big_room_releases r " +
+  "JOIN LATERAL (SELECT * FROM big_room_release_dates WHERE release_id = r.id ORDER BY id DESC LIMIT 1) d ON true " +
+  "LEFT JOIN big_room_iteration_dates i ON i.release_dates_id = d.id " +
+  "WHERE ($1::bigint IS NULL OR r.id = $1::bigint) " +
+  (filtre ? "AND ($3::date IS NULL OR d.starts_on > $3::date) AND ($4::date IS NULL OR d.starts_on <= $4::date) AND ($5::date IS NULL OR d.ends_on >= $5::date) " : "") +
+  "GROUP BY r.id, d.id, d.starts_on, d.ends_on ORDER BY " +
+  (filtre ? "CASE WHEN $3::date IS NOT NULL THEN d.starts_on END ASC, " : "") +
+  "r.id DESC LIMIT $2"
+  );
+}
+const SQL_RELEASES = sqlReleases(false);
+const SQL_RELEASES_FILTREES = sqlReleases(true);
+
+function releaseDeLigne(ligne: Record<string, unknown>): ReleaseStockee {
+  return {
+    id: String(ligne.id),
+    debut: String(ligne.debut),
+    fin: String(ligne.fin),
+    iterations: ligne.iterations as Iteration[],
+    name: typeof ligne.name === "string" ? ligne.name : null,
+    productId: typeof ligne.product_id === "string" ? ligne.product_id : null,
+    valueStreamIds: (ligne.value_stream_ids as string[] | null) ?? [],
+    teams: (ligne.teams as string[] | null) ?? [],
+  };
+}
+
+// The fault of the database as the log keeps it (BR50): the SQLSTATE only, never the message (it may hold a value).
+function indisponible(erreur: unknown): BaseIndisponible {
+  const code = typeof erreur === "object" && erreur !== null ? (erreur as { code?: unknown }).code : undefined;
+  return new BaseIndisponible(typeof code === "string" ? code : undefined);
+}
+
+// The display name, the value streams and the teams of a release (insert only, dated by the table), inside the caller's transaction.
+async function enregistrerChoix(client: pg.PoolClient, idRelease: string, entree: CalendrierAEnregistrer): Promise<void> {
+  await client.query("INSERT INTO big_room_release_names (release_id, name, recorded_by) VALUES ($1, $2, $3)", [idRelease, entree.name, entree.role]);
+  if (entree.choix === undefined) return;
+  await client.query("INSERT INTO big_room_release_value_streams (release_id, value_stream_id) SELECT $1::bigint, unnest($2::bigint[])", [idRelease, [...entree.choix.valueStreamIds]]);
+  if (entree.choix.equipes.length > 0) {
+    await client.query("INSERT INTO big_room_release_teams (release_id, team_id) SELECT $1::bigint, unnest($2::text[])", [idRelease, [...entree.choix.equipes]]);
+  }
+}
+
+// A name taken by a concurrent write (unique index of the active names): the name is in use; any other fault is the storage unavailable.
+function nomOuIndisponible(erreur: unknown): Error {
+  return typeof erreur === "object" && erreur !== null && (erreur as { code?: unknown }).code === "23505" ? new NomDejaUtilise() : new BaseIndisponible();
+}
+
+// The identifier of a product or value stream of the organisation tables (bigint): anything else is an unknown one, never a query.
+const MOTIF_NUMERO = /^[0-9]{1,18}$/;
+const PRODUIT_SQL = "SELECT p.id::text AS pid, p.name AS pname, p.retired AS pretired, v.id::text AS vid, v.name AS vname, v.retired AS vretired FROM products p LEFT JOIN value_streams v ON v.product_id = p.id ORDER BY p.id, v.id";
+
+// The same releases with their latest event date and the model copied into them (mothra-bigroom-event-plan, tasks 4.4 and 4.6); same parameters as SQL_RELEASES.
+function sqlEvenements(sqlLesReleases: string): string {
+  return (
+  "SELECT x.*, " +
+  "(SELECT to_char(e.event_on, 'YYYY-MM-DD') FROM big_room_event_dates e WHERE e.release_id = x.id::bigint ORDER BY e.id DESC LIMIT 1) AS date_evenement, " +
+  "(SELECT count(*)::int FROM big_room_event_dates e WHERE e.release_id = x.id::bigint) AS nb_dates, " +
+  "(SELECT m.model FROM big_room_release_models m WHERE m.release_id = x.id::bigint) AS modele " +
+  "FROM (" + sqlLesReleases + ") x ORDER BY x.id::bigint DESC"
+  );
+}
+const SQL_EVENEMENTS = sqlEvenements(SQL_RELEASES);
+const SQL_EVENEMENTS_FILTRES = sqlEvenements(SQL_RELEASES_FILTREES);
+
+function evenementDeLigne(ligne: Record<string, unknown>): EvenementStocke {
+  const modele = ligne.modele;
+  return {
+    release: releaseDeLigne(ligne),
+    dateEvenement: typeof ligne.date_evenement === "string" ? ligne.date_evenement : null,
+    modele: modele !== null && typeof modele === "object" ? (modele as Record<string, unknown>) : null,
+    ...(typeof ligne.nb_dates === "number" ? { sequence: Math.max(0, ligne.nb_dates - 1) } : {}),
+  };
+}
+
+// The copy of the model into a release, posed once (a second copy is never written), inside the caller's transaction.
+async function copierModele(client: pg.PoolClient, idRelease: string, modele: Record<string, unknown>, role: string): Promise<void> {
+  await client.query("INSERT INTO big_room_release_models (release_id, model, recorded_by) VALUES ($1, $2::jsonb, $3) ON CONFLICT (release_id) DO NOTHING", [idRelease, JSON.stringify(modele), role]);
+}
+
+// The dates of a release, recorded as a new row and its iterations (insert only), inside the caller's transaction.
+async function enregistrerDates(client: pg.PoolClient, idRelease: string, entree: CalendrierAEnregistrer): Promise<void> {
+  const ordre = [...entree.iterations].sort((a, b) => (a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : 0));
+  const dates = await client.query(
+    "INSERT INTO big_room_release_dates (release_id, starts_on, ends_on, recorded_by) VALUES ($1, $2, $3, $4) RETURNING id",
+    [idRelease, entree.debut, entree.fin, entree.role],
+  );
+  const idDates = String((dates.rows[0] as { id: string }).id);
+  await client.query(
+    "INSERT INTO big_room_iteration_dates (release_dates_id, iteration_no, starts_on, ends_on) SELECT $1::bigint, t.n, t.d, t.f FROM unnest($2::int[], $3::date[], $4::date[]) AS t(n, d, f)",
+    [idDates, ordre.map((_, k) => k + 1), ordre.map((i) => i.debut), ordre.map((i) => i.fin)],
+  );
+}
+
+// The pattern of an identifier of `mothra.users` (migration 0024): a malformed identifier never reaches a query.
+const MOTIF_IDENTIFIANT = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+// The account rows: `roles` comes back as an array of text (sorted by the query), `admin` is held in it.
+function compteDeLigne(id: string, roles: unknown): CompteStocke {
+  const liste = Array.isArray(roles) ? roles.map(String) : [];
+  return { id, roles: liste, admin: liste.includes("admin") };
+}
 
 export interface AccesStockage {
   // The role of the session, to check which connection is open. Any failure of the database gives BaseIndisponible, without detail.
@@ -38,7 +172,9 @@ export function parametresStockage(config: Configuration): pg.PoolConfig {
 }
 
 // The pool opens its connections lazily, on the first query: creating the access object is not a connection.
-export function creerAccesStockage(config: Configuration): AccesStockageComplet {
+// `equipesVues`: the teams seen in the import (opaque identifiers), given by the caller: the storage reads no view and names no flow object (invariant 1); without
+// it the list is empty. The server gives it the list read at the start from the views it already serves (`avecEquipes`, demarrage.ts).
+export function creerAccesStockage(config: Configuration, equipesVues: () => Promise<string[]> = async () => []): AccesStockageComplet {
   const pool = new pg.Pool(parametresStockage(config));
   // An idle client failing must never crash the process nor print the driver's message.
   pool.on("error", () => {});
@@ -63,12 +199,18 @@ export function creerAccesStockage(config: Configuration): AccesStockageComplet 
       }
     },
     async ajouterSeuil(seuil: SeuilStocke): Promise<void> {
+      // The role is mandatory (design L2, L7; decisions R-20261116-23 and R-20261116-52): an entry without it is refused with a code before any
+      // connection and nothing is written. The old rows at `not_recorded` stay readable; only the write without a role is refused.
+      if ((seuil as Partial<SeuilStocke>).setByRole !== "author") {
+        throw new RoleRequis();
+      }
       try {
-        await pool.query("INSERT INTO threshold_history (threshold_code, value, set_on, set_by) VALUES ($1, $2, $3, $4)", [
+        await pool.query("INSERT INTO threshold_history (threshold_code, value, set_on, set_by, set_by_role) VALUES ($1, $2, $3, $4, $5)", [
           seuil.code,
           seuil.value,
           seuil.setOn,
           seuil.setBy,
+          seuil.setByRole,
         ]);
       } catch {
         throw new BaseIndisponible();
@@ -178,6 +320,132 @@ export function creerAccesStockage(config: Configuration): AccesStockageComplet 
         throw new BaseIndisponible();
       }
     },
+    // The roles of a user (design L2, L4): one query, sorted. A malformed identifier never reaches the query.
+    async rolesDe(id: string): Promise<string[]> {
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return [];
+      try {
+        const resultat = await pool.query("SELECT role FROM user_roles WHERE user_id = $1 ORDER BY role", [id]);
+        return (resultat.rows as Array<{ role: string }>).map((ligne) => String(ligne.role));
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // Whether the user holds the stored role `admin` (design L5).
+    async estAdministrateur(id: string): Promise<boolean> {
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return false;
+      try {
+        const resultat = await pool.query("SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin'", [id]);
+        return resultat.rows.length > 0;
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // --- comptes : début ---
+    // The accounts (design L8, task 9.1): the only statements the account routes cause, on `users` and `user_roles` and no other table. Parameters
+    // only. Any failure of the database, a refused value included, gives BaseIndisponible without detail: the request forms are checked before.
+    // The neutral order of the identifier is the order of the code units (collation "C"), never the collation of the database.
+    async listerComptes(): Promise<CompteStocke[]> {
+      try {
+        const resultat = await pool.query(
+          "SELECT u.id, COALESCE(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles " +
+            'FROM users u LEFT JOIN user_roles r ON r.user_id = u.id GROUP BY u.id ORDER BY u.id COLLATE "C"',
+        );
+        return (resultat.rows as Array<{ id: string; roles: unknown }>).map((ligne) => compteDeLigne(String(ligne.id), ligne.roles));
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // The user and its roles in one transaction; an existing identifier ends the transaction with nothing written (null).
+    async creerCompte(id: string, roles: readonly string[]): Promise<CompteStocke | null> {
+      if (!MOTIF_IDENTIFIANT.test(id)) return null;
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        const cree = await client.query("INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING RETURNING id", [id]);
+        if (cree.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        const grantables = [...new Set(roles)].filter((role) => role !== "admin").sort();
+        await client.query("INSERT INTO user_roles (user_id, role) SELECT $1::text, unnest($2::text[])", [id, grantables]);
+        await client.query("COMMIT");
+        return compteDeLigne(id, grantables);
+      } catch {
+        await client.query("ROLLBACK").catch(() => {});
+        throw new BaseIndisponible();
+      } finally {
+        client.release();
+      }
+    },
+    // The grantable roles are replaced in one transaction under the row lock of the user; the `admin` row is never touched (a delete and an insert,
+    // the table has no update). No user, no write (null).
+    async definirRoles(id: string, roles: readonly string[]): Promise<CompteStocke | null> {
+      if (!MOTIF_IDENTIFIANT.test(id)) return null;
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        const present = await client.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [id]);
+        if (present.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        const grantables = [...new Set(roles)].filter((role) => role !== "admin").sort();
+        await client.query("DELETE FROM user_roles WHERE user_id = $1 AND role <> 'admin'", [id]);
+        await client.query("INSERT INTO user_roles (user_id, role) SELECT $1::text, unnest($2::text[])", [id, grantables]);
+        const apres = await client.query("SELECT role FROM user_roles WHERE user_id = $1 ORDER BY role", [id]);
+        await client.query("COMMIT");
+        return compteDeLigne(id, (apres.rows as Array<{ role: string }>).map((ligne) => ligne.role));
+      } catch {
+        await client.query("ROLLBACK").catch(() => {});
+        throw new BaseIndisponible();
+      } finally {
+        client.release();
+      }
+    },
+    // The user is deleted and its roles cascade; the administrator is refused here and, whatever the caller, by the trigger of the table
+    // (ADMIN_PROTECTED), so that a race cannot delete it. The sheets, the frozen versions and the history keep the copied identifier.
+    async supprimerCompte(id: string): Promise<"deleted" | "unknown" | "admin_protected"> {
+      if (!MOTIF_IDENTIFIANT.test(id)) return "unknown";
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        const present = await client.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [id]);
+        if (present.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return "unknown";
+        }
+        const admin = await client.query("SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin'", [id]);
+        if (admin.rows.length > 0) {
+          await client.query("ROLLBACK");
+          return "admin_protected";
+        }
+        await client.query("DELETE FROM users WHERE id = $1", [id]);
+        await client.query("COMMIT");
+        return "deleted";
+      } catch (erreur) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (erreur instanceof Error && /ADMIN_PROTECTED/.test(erreur.message)) return "admin_protected";
+        throw new BaseIndisponible();
+      } finally {
+        client.release();
+      }
+    },
+    // --- comptes : fin ---
     async relire(id: string, reviewer: string): Promise<void> {
       try {
         await pool.query("UPDATE sheets SET state = 'reviewed', reviewed_by = $2, updated_at = now() WHERE id = $1 AND state = 'draft'", [id, reviewer]);
@@ -219,6 +487,233 @@ export function creerAccesStockage(config: Configuration): AccesStockageComplet 
         client.release();
       }
     },
+    // --- big room : début ---
+    // The release calendar of the big room planning (mothra-bigroom-release-calendar, tasks 3.5 and 3.6): the tables `big_room_*` (insert only) and a
+    // read of `organisation_settings`, never written here (its writer is the later administration change, BR48). Parameters only. Any failure of the
+    // database gives BaseIndisponible without detail: the calendar is checked by the route before.
+    async lireReleases(apresLe?: string): Promise<ReleaseStockee[]> {
+      try {
+        // With a date: the release that starts the earliest after it, whatever its age (no recency bound, mothra-bigroom-slice-g-fixes D1).
+        const resultat = apresLe === undefined ? await pool.query(SQL_RELEASES, [null, LIMITE_RELEASES]) : await pool.query(SQL_RELEASES_FILTREES, [null, 1, apresLe, null, null]);
+        return (resultat.rows as Array<Record<string, unknown>>).map(releaseDeLigne);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // One release by its identifier: the list above is bounded to the newest, an older release is still read here. An identifier that is not a number is unknown.
+    async lireRelease(id: string): Promise<ReleaseStockee | null> {
+      if (!MOTIF_RELEASE.test(id)) return null;
+      try {
+        const resultat = await pool.query(SQL_RELEASES, [id, 1]);
+        const ligne = (resultat.rows as Array<Record<string, unknown>>)[0];
+        return ligne === undefined ? null : releaseDeLigne(ligne);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // The release, the copy of the settings in force (neutral defaults for a value not stored) and its first dates, in one transaction.
+    async creerRelease(entree: CalendrierAEnregistrer): Promise<ReleaseStockee> {
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        const reglages = (
+          await client.query(
+            "SELECT size_s_value::float8 AS s, size_m_value::float8 AS m, size_l_value::float8 AS l, default_load_threshold::float8 AS seuil FROM organisation_settings LIMIT 1",
+          )
+        ).rows[0] as { s: number | null; m: number | null; l: number | null; seuil: number | null } | undefined;
+        const choisis = reglagesDeRelease(reglages);
+        const cree = await client.query(
+          "INSERT INTO big_room_releases (size_s, size_m, size_l, load_threshold, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id::text AS id",
+          [
+            choisis.tailleS,
+            choisis.tailleM,
+            choisis.tailleL,
+            choisis.seuilDeCharge,
+            entree.role,
+          ],
+        );
+        const id = String((cree.rows[0] as { id: string }).id);
+        await enregistrerDates(client, id, entree);
+        await enregistrerChoix(client, id, entree);
+        if (entree.modele !== undefined) await copierModele(client, id, entree.modele, entree.role);
+        const relue = await client.query(SQL_RELEASES, [id, 1]);
+        await client.query("COMMIT");
+        return releaseDeLigne(relue.rows[0] as Record<string, unknown>);
+      } catch (erreur) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw indisponible(erreur);
+      } finally {
+        client.release();
+      }
+    },
+    async modifierRelease(id: string, entree: CalendrierAEnregistrer): Promise<ReleaseStockee | null> {
+      // An identifier that is not a number is an unknown release, never a query.
+      if (!MOTIF_RELEASE.test(id)) return null;
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        // No row lock: the storage role holds no UPDATE on the insert-only tables (FOR SHARE needs it), and nothing deletes a release.
+        const presente = await client.query("SELECT 1 FROM big_room_releases WHERE id = $1", [id]);
+        if (presente.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        await enregistrerDates(client, id, entree);
+        // The display name is a new dated row only when it changed (or when the release is completed): the earlier rows stay.
+        const actuel = await client.query("SELECT name FROM big_room_release_names WHERE release_id = $1 ORDER BY id DESC LIMIT 1", [id]);
+        if ((actuel.rows[0] as { name?: string } | undefined)?.name !== entree.name || entree.choix !== undefined) await enregistrerChoix(client, id, entree);
+        const relue = await client.query(SQL_RELEASES, [id, 1]);
+        await client.query("COMMIT");
+        return releaseDeLigne(relue.rows[0] as Record<string, unknown>);
+      } catch (erreur) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw indisponible(erreur);
+      } finally {
+        client.release();
+      }
+    },
+    // The event plan of the big room planning (mothra-bigroom-event-plan, tasks 4.4 and 4.6): the dated event dates and the copied models, insert only.
+    async lireEvenement(id: string): Promise<EvenementStocke | null> {
+      if (!MOTIF_RELEASE.test(id)) return null;
+      try {
+        const resultat = await pool.query(SQL_EVENEMENTS, [id, 1]);
+        const ligne = resultat.rows[0] as Record<string, unknown> | undefined;
+        return ligne === undefined ? null : evenementDeLigne(ligne);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async lireEvenements(annee?: string): Promise<EvenementStocke[]> {
+      try {
+        // With a year: every release whose dates overlap it, whatever its age (no recency bound, mothra-bigroom-slice-g-fixes D1).
+        const resultat =
+          annee === undefined ? await pool.query(SQL_EVENEMENTS, [null, LIMITE_RELEASES]) : await pool.query(SQL_EVENEMENTS_FILTRES, [null, null, null, `${annee}-12-31`, `${annee}-01-01`]);
+        return (resultat.rows as Array<Record<string, unknown>>).map(evenementDeLigne);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async ecrireDateEvenement(id: string, date: string, role: "agile_lead", modeleEnVigueur: Record<string, unknown>): Promise<EvenementStocke | null> {
+      if (!MOTIF_RELEASE.test(id)) return null;
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new BaseIndisponible();
+      }
+      try {
+        await client.query("BEGIN");
+        const presente = await client.query("SELECT 1 FROM big_room_releases WHERE id = $1", [id]);
+        if (presente.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        // A release created without a model receives the model in force once, here; a release that has its copy keeps it (the insert does nothing).
+        await copierModele(client, id, modeleEnVigueur, role);
+        await client.query("INSERT INTO big_room_event_dates (release_id, event_on, recorded_by) VALUES ($1, $2, $3)", [id, date, role]);
+        const relue = await client.query(SQL_EVENEMENTS, [id, 1]);
+        await client.query("COMMIT");
+        return evenementDeLigne(relue.rows[0] as Record<string, unknown>);
+      } catch {
+        await client.query("ROLLBACK").catch(() => {});
+        throw new BaseIndisponible();
+      } finally {
+        client.release();
+      }
+    },
+    // --- big room : fin ---
+    // --- organisation : début ---
+    // The organisation page of need 1b (task 3.17): the products, value streams and attachments of the teams, as current state (updated in place, nothing
+    // deleted). The teams seen in the import: see `creerAccesStockage`. Parameters only; any failure gives BaseIndisponible without detail.
+    async lireOrganisation(): Promise<OrganisationStockee> {
+      try {
+        const lignes = (await pool.query(PRODUIT_SQL)).rows as Array<Record<string, unknown>>;
+        const rattachements = (await pool.query("SELECT team_id, value_stream_id::text AS vid FROM team_attachments")).rows as Array<{ team_id: string; vid: string }>;
+        const produits = new Map<string, ProduitStocke>();
+        for (const l of lignes) {
+          const pid = String(l.pid);
+          const produit = produits.get(pid) ?? { id: pid, name: String(l.pname), retired: l.pretired === true, valueStreams: [] };
+          produits.set(pid, produit);
+          if (l.vid !== null && l.vid !== undefined) {
+            const vid = String(l.vid);
+            produit.valueStreams.push({ id: vid, name: String(l.vname), retired: l.vretired === true, teams: rattachements.filter((r) => r.vid === vid).map((r) => r.team_id).sort() });
+          }
+        }
+        return { produits: [...produits.values()], equipesVues: await equipesVues() };
+      } catch (erreur) {
+        throw erreur instanceof BaseIndisponible ? erreur : new BaseIndisponible();
+      }
+    },
+    async creerProduit(name: string): Promise<string> {
+      try {
+        return String(((await pool.query("INSERT INTO products (name) VALUES ($1) RETURNING id::text AS id", [name])).rows[0] as { id: string }).id);
+      } catch (erreur) {
+        throw nomOuIndisponible(erreur);
+      }
+    },
+    async renommerProduit(id: string, name: string): Promise<void> {
+      if (!MOTIF_NUMERO.test(id)) return;
+      try {
+        await pool.query("UPDATE products SET name = $2 WHERE id = $1::bigint", [id, name]);
+      } catch (erreur) {
+        throw nomOuIndisponible(erreur);
+      }
+    },
+    async retirerProduit(id: string): Promise<void> {
+      if (!MOTIF_NUMERO.test(id)) return;
+      try {
+        await pool.query("UPDATE products SET retired = true WHERE id = $1::bigint", [id]);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async creerValueStream(produitId: string, name: string): Promise<string> {
+      if (!MOTIF_NUMERO.test(produitId)) throw new BaseIndisponible();
+      try {
+        return String(((await pool.query("INSERT INTO value_streams (product_id, name) VALUES ($1::bigint, $2) RETURNING id::text AS id", [produitId, name])).rows[0] as { id: string }).id);
+      } catch (erreur) {
+        throw nomOuIndisponible(erreur);
+      }
+    },
+    async renommerValueStream(id: string, name: string): Promise<void> {
+      if (!MOTIF_NUMERO.test(id)) return;
+      try {
+        await pool.query("UPDATE value_streams SET name = $2 WHERE id = $1::bigint", [id, name]);
+      } catch (erreur) {
+        throw nomOuIndisponible(erreur);
+      }
+    },
+    async retirerValueStream(id: string): Promise<void> {
+      if (!MOTIF_NUMERO.test(id)) return;
+      try {
+        await pool.query("UPDATE value_streams SET retired = true WHERE id = $1::bigint", [id]);
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // One row per team: attaching it again moves it.
+    async rattacherEquipe(equipe: string, valueStreamId: string): Promise<void> {
+      if (!MOTIF_NUMERO.test(valueStreamId)) throw new BaseIndisponible();
+      try {
+        await pool.query(
+          "INSERT INTO team_attachments (team_id, value_stream_id) VALUES ($1, $2::bigint) ON CONFLICT (team_id) DO UPDATE SET value_stream_id = EXCLUDED.value_stream_id",
+          [equipe, valueStreamId],
+        );
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // --- organisation : fin ---
     async fermer(): Promise<void> {
       await pool.end();
     },

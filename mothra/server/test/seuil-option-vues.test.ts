@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { construireServeur } from "../src/routes/serveur.ts";
-import { AccesFictif, contrat, ligneStatut } from "./aide.ts";
+import { AccesFictif, contrat, ligneStatut, refusSynthetique } from "./aide.ts";
 
 const AUTRE = "v_team_ready_queue";
 const LIGNE_AUTRE = { team: "x", quarter_start: "2026-01-01", ready: 12 };
 
 async function lire(acces: AccesFictif, url: string) {
-  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, afficherNoms: true, journal: false, vuesServies: ["v_team_status", AUTRE] });
+  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, afficherNoms: true, journal: false, vuesServies: ["v_team_status", AUTRE], refus: refusSynthetique() });
   const reponse = await app.inject({ method: "GET", url });
   await app.close();
   return { statut: reponse.statusCode, corps: reponse.json() as Record<string, unknown> };

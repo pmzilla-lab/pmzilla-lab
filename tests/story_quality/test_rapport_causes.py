@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_rapport import ALPHA, BETA, VUE_COUVERTURE, VUE_EQUIPE, VUE_PRODUIT, EspaceRapport  # noqa: E402
+from aide_rapport import ALPHA, BETA, VUE_COUVERTURE, VUE_EQUIPE, VUE_PRODUIT, EspaceRapport, bascule_refus, vider_refus  # noqa: E402
 from aide_story_quality import DISTINCTIFS, NOM_FICTIF, SURCOUCHE  # noqa: E402
 from test_donnees_rapport import GAMMA, ligne_equipe, ligne_produit  # noqa: E402
 
@@ -35,6 +35,9 @@ def sous_section_causes(section, titre=CAUSES_EN):
     return section[section.index(titre):]
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus
+# (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md).
+@bascule_refus
 class LignesDeGrille(EspaceRapport):
     def test_sans_surcouche_la_forme_sans_surcouche_et_aucun_code_desactive(self):
         self.lancer("report", "--name", "serie", "--language", "en")
@@ -78,6 +81,12 @@ class LignesDeGrille(EspaceRapport):
         alpha = sections(self.rapport())[ALPHA]
         self.assertIn("- orga-role | Rôle nommé (règle de l'organisation) | part satisfaite : 5/20", alpha)
 
+
+class SurcoucheEnCode3(EspaceRapport):
+    def setUp(self):
+        super().setUp()
+        vider_refus(self)
+
     def test_une_surcouche_refusee_arrete_en_code_3_sans_fichier_ni_lecture_des_vues(self):
         self.ecrire(SURCOUCHE.replace("Rôle nommé\n", f"{NOM_FICTIF}\n", 1))
         code, sortie, erreur = self.lancer("report", "--name", "serie", "--language", "en")
@@ -94,6 +103,9 @@ class LignesDeGrille(EspaceRapport):
         self.assertEqual(self.vues_lues, [])
 
 
+
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class CausesProbablesParEquipe(EspaceRapport):
     def test_la_sous_section_ferme_la_section_de_chaque_equipe_avec_sa_notice(self):
         self.lancer("report", "--name", "serie", "--language", "en")
@@ -153,6 +165,8 @@ class CausesProbablesParEquipe(EspaceRapport):
         self.assertIn(AUCUN_FR, sous_section_causes(sections(self.rapport())[ALPHA], CAUSES_FR))
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class GardeAntiComparaisonDesCauses(EspaceRapport):
     def test_une_sous_section_ne_porte_que_les_chiffres_de_son_equipe(self):
         self.lancer("report", "--name", "serie", "--language", "en")
@@ -196,6 +210,8 @@ class GardeAntiComparaisonDesCauses(EspaceRapport):
         self.assertIn("share not met: 9/20", sous_section_causes(s[BETA]))
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class ChaineDuProduit(EspaceRapport):
     def test_la_section_suit_la_derniere_equipe_avec_sa_notice_et_ses_lignes(self):
         self.lancer("report", "--name", "serie", "--language", "en")

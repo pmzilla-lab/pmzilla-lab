@@ -199,3 +199,243 @@ The system SHALL write, in the module's docstring, the guard's comment and the g
 #### Scenario: Removal written
 - **WHEN** the review reads the module, the guard and the guide
 - **THEN** each states what the exception replaces and its removal condition
+
+### Requirement: The test runner knows an npm suite kind
+The system SHALL run the npm suites of a declared list (folder, name) in the existing relay (process group, time limit, closed input, own temporary folder, database variables removed unless `DBTEST_PORT`), from dependencies already installed from the lock, without network. The suite line SHALL give `N réussis, M échec(s)` and one `saut :` line per skipped test, and the durations file SHALL record the type `npm`.
+
+#### Scenario: Green npm suite
+- **WHEN** the npm suite passes with one skipped test
+- **THEN** the suite line gives its counts, one `saut :` line follows, and the durations file holds a line of type `npm`
+
+Source: untested until implemented (tests/run_all, tasks 3.1 and 3.2)
+
+### Requirement: Skipped npm tests are counted apart
+The system SHALL give the npm suite line the skipped count in the shell form of skips-visible (design D9), and SHALL add the part `suites npm <c>` to the runner's skipped line only when at least one npm suite ran. It SHALL NOT change the skipped line of a run without an npm suite, nor count npm skips in the shell part.
+
+#### Scenario: Skipped npm tests counted apart
+- **WHEN** an npm suite passes with two skipped tests
+- **THEN** its line holds `OK (sautés=2)` and the runner prints `Tests sautés : <n> (suites Python <a>, branches shell <b>, suites npm 2)`
+
+#### Scenario: No npm suite run
+- **WHEN** a run holds no npm suite
+- **THEN** the runner's skipped line is `Tests sautés : <n> (suites Python <a>, branches shell <b>)`, as today
+
+Source: untested until implemented (tests/run_all, tasks 3.1 and 3.2)
+
+### Requirement: The runner never installs npm packages
+The system SHALL report a declared npm suite whose folder is missing as a failure with `suite npm absente : <nom>`, and missing dependencies or dependencies that differ from the lock as a failure with `dépendances npm absentes ou différentes du verrou : <nom> (lancer npm ci dans mothra/)`. It SHALL NOT install, update or download a package.
+
+#### Scenario: Suite folder missing
+- **WHEN** the declared npm suite's folder does not exist
+- **THEN** the suite is reported failed with `suite npm absente` and the exit code is 1
+
+#### Scenario: Dependencies differ from the lock
+- **WHEN** the installed dependencies do not match the lock
+- **THEN** the suite fails with `dépendances npm absentes ou différentes du verrou`, and no install is attempted
+
+Source: untested until implemented (tests/run_all, tasks 3.1 and 3.2)
+
+### Requirement: A Node other than the pinned one is a named failure
+The system SHALL set in the workspace `engines` equal to the version file of mothra-node-lts (design D11) and `engine-strict`, and the test runner SHALL fail the npm suite, before running it, with `Node de Mothra différent de la version fixée` when the Node found differs. It SHALL NOT write the version anywhere but the version file, nor run the npm suite on another Node.
+
+#### Scenario: Other Node
+- **WHEN** the Node on the path differs from the version file
+- **THEN** the npm suite fails with `Node de Mothra différent de la version fixée` and is not run
+
+Source: untested until implemented (tests/run_all, tasks 2.2 and 3.1; the version file comes from mothra-node-lts)
+
+### Requirement: Mothra's npm packages are inventoried
+The system SHALL make the components suite fail, reading the npm lock, when a direct dependency of a Mothra package is not pinned exactly, when such a dependency has no inventory entry, or when `engines` differs from the version file. The inventory entry of Mothra's Node is specified in `tooling-components` by mothra-node-lts. It SHALL NOT accept a range for a direct dependency.
+
+#### Scenario: Engines disagree
+- **WHEN** `engines` and the version file give different versions
+- **THEN** the components suite fails
+
+#### Scenario: Range in a package
+- **WHEN** a direct dependency of a Mothra package is declared with a range
+- **THEN** the components suite fails and names the package
+
+Source: untested until implemented (tests/composants, task 2.4)
+
+### Requirement: The npm lock holds only public, freely licensed packages
+The system SHALL check in the npm suite, from the npm lock alone, that every package is resolved from the public npm registry, has an integrity hash and a licence of the accepted list (design D16), and fail naming the package with the phrases of design D16. It SHALL NOT accept a paid, commercial, `UNLICENSED` or unknown licence, and SHALL NOT run `npm audit` or reach the network (the author runs `npm audit`).
+
+Source: untested until implemented (npm suite `mothra`, task 2.6)
+
+#### Scenario: Paid licence
+- **WHEN** a transitive package of the lock declares a commercial licence
+- **THEN** the npm suite fails with `licence refusée :` naming the package and its licence
+
+#### Scenario: Private registry
+- **WHEN** a package of the lock is resolved from an address other than the public npm registry
+- **THEN** the npm suite fails with `registre non public :` naming the package
+
+#### Scenario: Missing licence
+- **WHEN** a package of the lock declares no licence
+- **THEN** the npm suite fails with `licence absente :` naming the package, and no network call is made
+
+#### Scenario: Dependencies of the static-file plugin checked
+- **WHEN** a fake lock holds `@fastify/static` (design D7) and a package it brings in that declares a refused licence
+- **THEN** the npm suite fails with `licence refusée :` naming that package and its licence
+
+### Requirement: A licence outside the general list needs a named exception, and only installed platforms are licence-checked
+The system SHALL accept a licence outside the general list only through a named exception of design D16 (one package, one licence, a reason), and SHALL skip only the licence check, only for the optional entries of a platform that is not installed, counting them. It SHALL NOT extend an exception to another package or licence, nor skip the registry, link or integrity checks.
+
+Source: untested until implemented (npm suite `mothra`, task 2.6 as amended on 2026-10-27, branch of group 7)
+
+#### Scenario: Named exception accepted
+- **WHEN** a package of a fake lock declares a licence outside the general list and the accepted list holds an exception naming exactly that package, that licence and a reason
+- **THEN** the package passes the licence check and the general list is unchanged
+
+#### Scenario: Same licence, other package refused
+- **WHEN** a fictitious package of a fake lock declares the licence of an existing exception but is not named by any exception
+- **THEN** the npm suite fails with `licence refusée :` naming that package and its licence
+
+#### Scenario: Exception without a reason refused
+- **WHEN** an exception names a package and its licence but its reason is absent or empty
+- **THEN** the npm suite fails with `exception sans raison :` followed by that package's name, the exception grants nothing, and the package also fails with `licence refusée :` naming it and its licence
+
+#### Scenario: Orphan exception reported
+- **WHEN** an exception names a package that is not in the lock
+- **THEN** the npm suite fails with `exception sans paquet dans le verrou :` followed by that package's name
+
+#### Scenario: Optional entry of another platform skipped and counted
+- **WHEN** an optional entry of a fake lock is marked for an operating system or a processor of no installed platform, or for a libc absent from the installed platform of the same operating system and processor, and declares a refused licence
+- **THEN** its licence is not checked, the information message `entrées optionnelles d'autres plateformes ignorées : <n> (<plateformes>)` gives the number of skipped entries and their platforms without any licence, package or path and does not fail the suite, and the entry still fails with `registre non public :` when it is resolved outside the public registry, and still fails when it has no integrity hash
+
+#### Scenario: Mandatory entry of another platform checked
+- **WHEN** a mandatory entry of a fake lock is marked for a platform that is not installed and declares a refused licence
+- **THEN** the npm suite fails with `licence refusée :` naming the package and its licence
+
+#### Scenario: Optional entry without platform marks checked
+- **WHEN** an optional entry declares neither an operating system nor a processor and declares a refused licence
+- **THEN** the npm suite fails with `licence refusée :` naming the package and its licence
+
+### Requirement: The suite selection maps Mothra and contract paths to their suites
+The system SHALL select the npm suite for a staged Mothra path, also the components suite for the npm lock and the Node version file, the npm suite and the views reader suite for the views contract, the parity cases and the generated schemas (slice 0), and the flow reports suite and the npm suite for the glossary export (later slice) (design D10). It SHALL NOT fall back to the complete run for a mapped TypeScript path.
+
+#### Scenario: TypeScript file staged
+- **WHEN** only a TypeScript file of the server package is staged
+- **THEN** the selection is the npm suite alone
+
+#### Scenario: Parity cases staged
+- **WHEN** the parity cases file is staged
+- **THEN** the selection holds the npm suite and the reader of aggregated views suite
+
+#### Scenario: Glossary export staged
+- **WHEN** only the glossary export of the contract folder is staged
+- **THEN** the selection holds the flow reports suite and the npm suite
+
+Source: untested until implemented (tests/select_suites, tasks 3.3, 3.4)
+
+### Requirement: The server's database code is in the finishing script's database list
+The system SHALL include the server's database access code and its database tests in the finishing script's database list, SHALL make the static database-coverage test recognise TypeScript test files that use the throwaway-database guard, and SHALL add the npm suite to the throwaway-database script's default list. It SHALL NOT exempt Mothra's database code from refusal 14.
+
+#### Scenario: TypeScript database test outside the list
+- **WHEN** a TypeScript test file uses the throwaway-database guard and is not covered by the database list
+- **THEN** the static test fails and names the file
+
+#### Scenario: Server database code changed
+- **WHEN** a branch changes the server's database access code without a green throwaway-database record
+- **THEN** the finish exits 14
+
+Source: untested until implemented (tests/db, tests/db_scripts, task 3.5)
+
+### Requirement: Mothra and the contract folder are classified for the public edition
+The system SHALL classify every tracked file of the Mothra folder and of the contract folder in the edition manifest, and the publication check SHALL walk them. The bundle and the installed dependencies SHALL NOT be tracked.
+
+#### Scenario: Unclassified Mothra file
+- **WHEN** a new tracked file under the Mothra folder has no manifest rule
+- **THEN** the edition build exits 6 and names the path
+
+Source: untested until implemented (tests/build_edition, task 2.5)
+
+### Requirement: The end-to-end pass runs on the throwaway database only
+The system SHALL provide the separate end-to-end pass of design D12 (Playwright for Node), outside the complete runner, that refuses without `DBTEST_PORT` with exit 2 and `run_e2e : base jetable absente (lancer bash tools/dbtest.sh --e2e)`, exits 1 when red and 0 when green, and opens the page at the Mothra server's address (design D7). It SHALL NOT connect to the real database, download a browser, or target the Vite development server.
+
+#### Scenario: Without throwaway database
+- **WHEN** the pass is launched without `DBTEST_PORT`
+- **THEN** it exits 2 with `run_e2e : base jetable absente` and starts no browser
+
+#### Scenario: Skeleton path
+- **WHEN** the pass runs in slice 0 on the synthetic dataset loaded in the throwaway database
+- **THEN** the skeleton page shows the status by team table with at least one cell rendered with the masked label of the catalogue, and the pass exits 0
+
+#### Scenario: Page served by the Mothra server
+- **WHEN** the end-to-end mode of the throwaway script runs the pass
+- **THEN** the pass loads the page (the built bundle) and its data (the API) from the one address of the Mothra server on 127.0.0.1, and no Vite development server is started
+
+Source: untested until implemented (tests/db_scripts, tests/e2e, tasks 8.2 and 8.3)
+
+### Requirement: The end-to-end mode of the throwaway script records a proof per tree
+The system SHALL give the throwaway-database script an end-to-end mode that prepares its container, migrations, synthetic dataset, bundle built from the tree and Mothra server (design D12) and runs the pass; after a green run on a clean, unchanged tree, it SHALL append the tree of `HEAD` to the end-to-end record of the common Git folder, owner-only, with `Empreinte e2e enregistrée`. Otherwise it SHALL write nothing and give the existing reasons. The record SHALL hold no path, date or password.
+
+#### Scenario: Green pass on a clean tree
+- **WHEN** the end-to-end mode passes on a clean checkout
+- **THEN** the end-to-end record holds the tree of `HEAD` and the output holds `Empreinte e2e enregistrée`
+
+#### Scenario: Dirty tree
+- **WHEN** the checkout holds an untracked non-ignored file
+- **THEN** no line is added and the reason `arbre non propre` is printed
+
+#### Scenario: Finish freeze
+- **WHEN** the end-to-end mode starts while another finish holds the lock and the caller's lock token does not match
+- **THEN** it exits 3 as the default mode does, starts no container and writes no record
+
+#### Scenario: Bundle built before the pass
+- **WHEN** the end-to-end mode runs with a fake build command and a fake pass
+- **THEN** the build command runs in the tree before the server starts and before the pass
+
+#### Scenario: Failed build
+- **WHEN** the fake build command of the bundle exits non-zero
+- **THEN** the mode prints `construction du bundle en échec (code <n>)` with the build command's code, exits 4 (design D12), starts neither the server nor the pass and writes no record
+
+#### Scenario: Code 4 documented
+- **WHEN** the help of the throwaway-database script is printed
+- **THEN** its exit codes list code 4 for a failed bundle build of the end-to-end mode
+
+Source: untested (tests/db_scripts, task 8.3)
+
+### Requirement: The interface paths are a declared, checked list
+The system SHALL declare the interface paths of design D12 in one list of the finishing script, and a static test SHALL fail, naming the entry, when a listed path matches nothing, and naming the folder, when a Mothra front, contract or route folder is outside the list.
+
+#### Scenario: Route folder outside the list
+- **WHEN** the server's route folder is not covered by the interface list
+- **THEN** the static test fails and names the folder
+
+Source: untested until implemented (tests/finish_branch, task 8.1)
+
+### Requirement: The synthetic flow dataset exists before the first screen
+The system SHALL provide, before any Mothra screen exists, a deterministic synthetic dataset for the flow schema (#240) with the generic designations, invented keys, relative dates and witness values of design D13. In slice 0 it SHALL populate the view served by the skeleton; from slice 1, the aggregated views per team and quarter, over the three closed quarters of the window (capability mothra-quarter-window), with witness teams and small samples. It SHALL NOT be derived from real data.
+
+#### Scenario: Skeleton view populated
+- **WHEN** the slice 0 dataset is loaded in the throwaway database and the status by team view is read under the view-limited role
+- **THEN** the view returns rows and at least one of its cells is NULL (masked by the database)
+
+#### Scenario: Views populated
+- **WHEN** the slice 1 dataset is loaded in the throwaway database and the aggregated views per team and quarter are read under the view-limited role
+- **THEN** each view returns rows and at least one cell of each view is NULL (masked by the database)
+
+#### Scenario: Deterministic
+- **WHEN** the dataset is loaded twice on the same day
+- **THEN** the views return the same rows
+
+Source: untested until implemented (tests/mothra_donnees, tasks 5.2 and 14.1)
+
+### Requirement: The synthetic dataset loads only into the throwaway database
+The system SHALL make the dataset loader refuse without `DBTEST_PORT`, exit 2 with `jeu synthétique : base jetable absente`, and write under the import role of the throwaway database only. The loader SHALL NOT read a file of the flow content folder or connect to the real database.
+
+#### Scenario: Without throwaway database
+- **WHEN** the loader is run without `DBTEST_PORT`
+- **THEN** it exits 2 with `jeu synthétique : base jetable absente` and opens no connection
+
+Source: untested until implemented (tests/mothra_donnees, task 5.1)
+
+### Requirement: The session rule forbids a Node one-liner that opens the database
+The system SHALL state in the session instructions, beside the rule on Python one-liners, that the session never writes a `node -e` command or a Node script that opens the database (design D14). The user adds this rule; the change SHALL NOT edit the session instructions itself.
+
+#### Scenario: Instructions read
+- **WHEN** the paragraph on Jira in the database of the session instructions is read
+- **THEN** it names `node -e` and Node scripts that open the database as forbidden
+
+Source: untested until implemented (user edit, task 9.1)

@@ -1,8 +1,8 @@
 // Lot 3d of mothra-demo-habillage (task 11.1, design D18, R-20261101-26, R-20261101-36): the real-data states of decision 16. On real data the
 // dashboard shows medians only, the form "make it a sheet" shows hypothesis 5 disabled with its reason (never hidden, never enabled, no
 // request, no raw error) and the disabled choice is a component of the catalogue in its states. The count panels (task 37.2 of
-// mothra-slices) and the page "preparation of a cycle" (task 41.1) draw the code `real_counts_not_shown` only when their answer carries it: on
-// main the reduced panel answer carries no such code and the page does not exist, so neither is tested here (see the final message of the lot).
+// mothra-slices) draw the code `real_counts_not_shown` only when their answer carries it: on main the reduced panel answer carries no such code,
+// so it is not tested here (see the final message of the lot).
 // Practice R-20261031-61: every answer of the dashboard comes from `tableauLeadCycle` of the contract on synthetic view rows, reduced by
 // `reduceToStatistics` for the real form; nothing is written by hand.
 import assert from "node:assert/strict";
@@ -89,16 +89,21 @@ test("the complete answer of the synthetic dataset keeps its count column", () =
 
 // ---- hypothesis 5 disabled on real data (D18 point 4) -----------------------------------------------------------------------------
 
-test("on real data hypothesis 1 is offered and hypothesis 5 is shown disabled with its reason, linked by aria-describedby, in both languages", () => {
+test("on real data hypothesis 1 is offered, hypothesis 5 and the product-level conviction are shown disabled with their reasons, linked by aria-describedby, in both languages (R-20261124-63 (1))", () => {
   for (const langue of LANGUES) {
     const c = catalogues[langue];
     const html = tableau("real", langue, { genre: "formulaire" });
     const choix = choixRadio(html);
-    assert.deepEqual(choix.map((x) => x.valeur).sort(), ["lead_cycle_h1", "lead_cycle_h5"], `${langue}: les deux choix sont dessinés`);
+    assert.deepEqual(choix.map((x) => x.valeur).sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"], `${langue}: les trois choix sont dessinés`);
     const h1 = choix.find((x) => x.valeur === "lead_cycle_h1");
     const h5 = choix.find((x) => x.valeur === "lead_cycle_h5");
+    const produit = choix.find((x) => x.valeur === "epic_governance_wait");
     assert.ok(h1 !== undefined && !h1.desactive, `${langue}: l'hypothèse 1 est offerte`);
     assert.ok(h5 !== undefined && h5.desactive, `${langue}: l'hypothèse 5 est désactivée`);
+    assert.equal(choix.filter((x) => !x.desactive).length, 1, `${langue}: un seul choix actif`);
+    assert.equal(choix.filter((x) => x.desactive).length, 2, `${langue}: deux choix désactivés`);
+    assert.ok(produit !== undefined && produit.desactive, `${langue}: la conviction 2 est désactivée`);
+    assert.ok(produit.decrit !== undefined && html.includes(`id="${produit.decrit}" class="choix-raison">${c["tableau.form.productLevelReason"]}<`), `${langue}: la raison de la conviction 2`);
     assert.ok((/<fieldset[\s\S]*?<\/fieldset>/.exec(html)?.[0] ?? "").includes(c["conviction.nav.lead_cycle_h5"]), `${langue}: le libellé de l'hypothèse 5 reste affiché`);
     // The reason is the catalogue sentence, and the disabled input points at the element that holds it.
     assert.ok(h5.decrit !== undefined && h5.decrit !== "", `${langue}: aria-describedby`);
@@ -118,14 +123,28 @@ test("an answer without a dataset code is treated as real data: hypothesis 5 dis
   assert.equal(choix.find((x) => x.valeur === "lead_cycle_h1")?.desactive, false);
 });
 
-test("on the synthetic dataset both hypotheses are offered and enabled, with no reason", () => {
+test("on the synthetic dataset the two team hypotheses are offered and enabled with no reason, and the product-level conviction is drawn as a disabled choice with its reason (R-20261124-63 (1))", () => {
   for (const langue of LANGUES) {
+    const c = catalogues[langue];
     const html = tableau("synthetic", langue, { genre: "formulaire" });
     const choix = choixRadio(html);
-    assert.deepEqual(choix.map((x) => x.valeur).sort(), ["lead_cycle_h1", "lead_cycle_h5"], langue);
-    assert.ok(choix.every((x) => !x.desactive && x.decrit === undefined), langue);
-    assert.ok(!html.includes(catalogues[langue]["tableau.form.h5RealUnavailable"]), langue);
-    assert.doesNotMatch(html, /choix-desactive/, langue);
+    assert.deepEqual(choix.map((x) => x.valeur).sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"], langue);
+    const actifs = choix.filter((x) => !x.desactive);
+    const desactives = choix.filter((x) => x.desactive);
+    assert.equal(actifs.length, 2, `${langue}: exactement deux choix actifs`);
+    assert.equal(desactives.length, 1, `${langue}: exactement un choix désactivé`);
+    assert.deepEqual(actifs.map((x) => x.valeur).sort(), ["lead_cycle_h1", "lead_cycle_h5"], langue);
+    assert.ok(actifs.every((x) => x.decrit === undefined), `${langue}: aucun choix actif n'a de raison`);
+    assert.equal(desactives[0].valeur, "epic_governance_wait", langue);
+    assert.ok(!html.includes(c["tableau.form.h5RealUnavailable"]), langue);
+    // The conviction 2 is a ChoixDesactive: its block, its disabled radio and the reason of the catalogue, in a sentence that says product level.
+    assert.equal(html.match(/class="choix-desactive"/g)?.length, 1, `${langue}: un seul bloc de choix désactivé`);
+    assert.ok(desactives[0].decrit !== undefined && html.includes(`id="${desactives[0].decrit}" class="choix-raison">${c["tableau.form.productLevelReason"]}<`), `${langue}: la raison est la phrase du catalogue`);
+    assert.match(c["tableau.form.productLevelReason"], langue === "en" ? /product-level conviction/i : /conviction du niveau produit/i, langue);
+    assert.ok(html.includes(c["conviction.nav.epic_governance_wait"]), `${langue}: le libellé de la conviction 2 reste affiché`);
+    // The former note is gone, with its key.
+    assert.ok(!("tableau.form.productLevel" in c), `${langue}: la note est retirée`);
+    assert.doesNotMatch(html, /data-niveau="product_level"/, langue);
   }
 });
 
@@ -214,10 +233,22 @@ test("the only new label of the lot is the reason under hypothesis 5, with the t
   assert.equal(catalogues.fr["tableau.form.h5RealUnavailable"], "Proposée sur le jeu synthétique seulement : sa lecture sur données réelles reste à valider.");
 });
 
+// The pattern of the keys that speak of real data or of counts. `(?<!ac)counts` leaves out the word "accounts" only (the keys of the local
+// accounts, mothra-local-accounts): a closed list that grows by a decision is aligned, not weakened (R-20261116-09). Any other "counts" and any
+// "real" stay caught.
+const MOTIF_REEL_OU_COMPTES = /real|(?<!ac)counts/i;
+
+test("the pattern of decision 16 still catches every key with real or counts, the word accounts excepted", () => {
+  for (const cle of ["tableau.counts", "tableau.headcounts", "accounts.realCounts", "accounts.real", "accounts.counts", "state.real_counts_not_shown", "tableau.Counts"]) {
+    assert.ok(MOTIF_REEL_OU_COMPTES.test(cle), cle);
+  }
+  for (const cle of ["accounts.title", "accounts.localNotice", "account.me.title", "Accounts.title"]) assert.ok(!MOTIF_REEL_OU_COMPTES.test(cle), cle);
+});
+
 test("no label of decision 16 is created: the keys that speak of real data or of counts are the closed list of the design, and one key at most carries the code real_counts_not_shown", () => {
-  const permises = new Set(["banner.realReduced", "tableau.form.h5RealUnavailable", "state.real_counts_not_shown"]);
+  const permises = new Set(["banner.realReduced", "tableau.form.h5RealUnavailable", "state.real_counts_not_shown", "fiche.limit.thresholds_set_after_reading_real_values"]);
   for (const [langue, catalogue] of Object.entries(catalogues)) {
-    const trouvees = Object.keys(catalogue).filter((cle) => /real|counts/i.test(cle));
+    const trouvees = Object.keys(catalogue).filter((cle) => MOTIF_REEL_OU_COMPTES.test(cle));
     assert.deepEqual(trouvees.filter((cle) => !permises.has(cle)), [], `libellé de la décision 16 (${langue})`);
     assert.ok(trouvees.filter((cle) => cle.endsWith("real_counts_not_shown")).length <= 1, `une clé par code (${langue})`);
     // When the key exists it carries the labels of D29, validated by R-20261031-58.

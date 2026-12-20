@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-PMZilla Lab : rejoue, après l'installeur BMAD, les remplacements de texte que le dépôt impose aux skills installés.
+PMZilla Lab : rejoue, après une copie de l'archive BMAD (voie B, commit figé), les remplacements de texte que le dépôt impose aux skills.
 
     python3 tools/bmad_remplacements.py [--check] [--racine DOSSIER] [--regles FICHIER]
 
-L'installeur BMAD ne préserve que ce qui est sous _bmad/ (fichiers absents de son manifeste, restaurés ; fichiers
-modifiés, remplacés avec une copie .bak). Il réécrit sans prévenir les fichiers de .claude/skills/ : un remplacement
-fait à la main dans un SKILL.md disparaît à la mise à jour. Ce script le rejoue.
+BMAD v7 n'a plus d'installeur npm (R-20261127-42) : les skills viennent d'une copie directe de l'archive du commit figé, qui remplace
+les fichiers de .claude/skills/ sans prévenir. Un remplacement fait à la main dans un SKILL.md disparaît à la prochaine copie. Ce script
+le rejoue. Une règle qui vise un fichier absent (skill retiré ou renommé par la v7) est signalée « périmée », sans rien casser.
 
 Les règles sont dans .pmzilla/remplacements-bmad.tsv (local, ignoré par Git : les textes à remplacer sont des noms que le
 hook des noms sensibles refuse dans les fichiers suivis). Une règle par ligne, trois colonnes séparées par une
@@ -78,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     faits, absents = appliquer(racine, regles, ecrire=not args.check)
     for chemin in absents:
         print(f"Fichier absent : {chemin}")
+    if absents:
+        # BMAD v7 retire ou renomme des skills de la v6 : une règle qui vise un de leurs fichiers est périmée. Elle est comptée, jamais
+        # appliquée ni fatale ; le fichier de règles (local) la perd à la main de l'auteur.
+        perimees = sum(1 for chemin, _, _ in regles if chemin in absents)
+        print(f"Règle(s) périmée(s) : {perimees} sur {len(absents)} fichier(s) absent(s) : à retirer du fichier de règles.")
     verbe = "à remplacer" if args.check else "remplacé"
     for chemin, n in sorted(faits.items()):
         print(f"{chemin} : {n} occurrence(s) {verbe}")

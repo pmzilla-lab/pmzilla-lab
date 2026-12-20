@@ -4,9 +4,14 @@
 #     bash tools/ci_local.sh run [<branche>]   les suites portables (bash tests/run_all.sh --portable) dans un conteneur jetable, hors
 #                                              réseau, sur l'arbre du sommet de <branche> (défaut : HEAD, qui doit être propre)
 #     bash tools/ci_local.sh build             construit l'image depuis ci/Dockerfile et l'arbre de HEAD (propre), avec réseau (auteur seul)
-#     bash tools/ci_local.sh up [<branche>]    la commande unique (défaut main) : Colima, Docker, image de la clé (construite au besoin),
-#                                              puis run (auteur seul) ; après une construction, retire les images pmzilla-ci dont la clé n'est celle
-#                                              d'aucune branche locale ni d'aucun worktree (change ci-local-image-prune ; s'abstient pendant une preuve ou la fin)
+#     bash tools/ci_local.sh up [<branche>]    la commande unique (défaut main) : Colima (démarré NU, `colima start` sans option, quand il est arrêté et
+#                                              que son profil existe : code 9 sinon), Docker, image de la clé (construite au besoin),
+#                                              puis run (auteur seul, ou la session par l'enveloppe figée, sur main et sans argument) ; après une construction, retire
+#                                              les images pmzilla-ci dont la clé n'est celle d'aucune branche locale ni d'aucun worktree (change ci-local-image-prune ;
+#                                              s'abstient pendant une preuve ou la fin)
+#     bash tools/ci_local.sh up --colima-seulement   le seul démarrage de Colima (profil existant, `colima start` nu) : ni Docker, ni image, ni passage ; appelé par
+#                                              l'enveloppe gestes.sh (une seule mise en œuvre, R-20261118-12) ; mêmes règles de session que up
+#     bash tools/ci_local.sh cle --commit <commit>  la clé d'image d'un commit (une ligne « clé <64 hex> » ; lecture seule, sans Docker ; 0, 4 arbre introuvable, 2 usage)
 #     bash tools/ci_local.sh cle               la clé d'image de HEAD et la présence de l'image (lecture seule ; 0 présente, 3 Docker, 5 absente)
 #     bash tools/ci_local.sh places [--json]   les places de passage (change ci-local-runner, D3) : lecture seule, ni conteneur ni fichier écrit
 #     bash tools/ci_local.sh run --rejeu portable <suite> [<suite> ...]   le rejeu (change ci-local-runner, tranche 2, Q220, R-20261101-113) :
@@ -21,13 +26,21 @@
 #     bash tools/ci_local.sh run --travail [<suite> ...]  de même sur l'arbre de TRAVAIL (fichiers suivis et fichiers non suivis non ignorés, par un
 #                                              index temporaire : seuls des objets Git sont écrits, ni référence ni index réel) ; n'écrit ni preuve, ni
 #                                              verdict, ni rapport
+#     bash tools/ci_local.sh run --delai-suite <secondes> [--index|--travail ...|<branche>]   le délai par suite du lanceur (RUN_ALL_SUITE_TIMEOUT) porté jusqu'au conteneur des
+#                                              suites : les deux mots viennent juste après `run` ; entier de 1 à 1800 (le double du défaut de 900 s du lanceur), sinon code 2 avant tout
+#                                              conteneur ; refusé avec --rejeu (le rejeu du train garde son réglage) ; sans l'option, rien ne change (reduire-gestes-auteur-session, D2 ;
+#                                              R-20261205-35 (4)). Remplace : rien. Retrait : permanent, tant que la session règle le délai.
 #     bash tools/ci_local.sh --help
 #
-# --index et --travail se refusent avec un nom de branche, entre eux, ou avec un nom de suite hors de [A-Za-z0-9_]+ : code 2. Place « ciblée »
+# --index et --travail se refusent avec un nom de branche, entre eux, ou avec un nom de suite hors de [A-Za-z0-9_-]+ ou qui commence par un tiret : code 2. Place « ciblée »
 # (2 processeurs, 3072 Mio, sans base) dans la file ; la place d'une preuve garde 3 + 1 processeurs (suites + base) et 4096 + 2048 Mio (D5).
 # Remplace : les lancements ciblés et filtrés du Mac en session. Retrait : permanent, tant que la CI est le runner.
 #
-# run et places sont permis à la session ; build et up sont à l'auteur, dans son Terminal (règles deny de D12).
+# run et places sont permis à la session ; build et up ne le sont que par l'enveloppe figée de la session (code 61 pour toute forme directe) : up [<branche>] et build (sur main,
+# dans l'espace de travail). change session-gestures-transfer, tâches 1.2 et 1.2a ; R-20261118-03 (1), R-20261118-05 (1) et (5), R-20261118-07 G1, R-20261118-12 ; levées du point 10
+# (R-20261130-31, D1) : build et up <branche> rejoignent l'enveloppe, les règles deny de build et de up directs sont retirées et le 61 de ce script reste la seule barrière des formes directes
+# (erreur visée : élaguer l'image de main en construisant dans un worktree d'une autre clé, R-20261116-62, dont la cause a disparu avec la conservation des images des branches locales).
+# Remplace : up à l'auteur seul, et build à l'auteur seul. Retrait : avec le bac à sable, ou quand un incident rend up ou build à l'auteur (design D8).
 #
 # Script intérieur (change ci-local-runner, D2) : ci/passage.sh, lu ici (jamais copié) et lancé par bash -c dans le conteneur ; il remplace
 # la chaîne qui était dans ce fichier (retrait : permanent). Phases lues dans sa sortie : lignes « ci_passage : phase <nom> : verte|rouge ».
@@ -56,14 +69,21 @@
 #      HEAD quand l'extraction est propre (un fichier non suivi non ignoré compte) ; une modification non commitée n'est jamais testée ;
 #   2. clé de l'image calculée depuis l'arbre testé : hash de ci/Dockerfile, des entrées « pinned_in: CI Dockerfile » de
 #      docs/pmzilla/composants.yaml, de .python-version, de la ligne DEPS de tests/run_all.sh, des blocs « # /// script » des scripts Python de tools, tests et
-#      .claude/skills (la sélection de l'étape du Dockerfile) et de chaque verrou npm déclaré (D10 :
+#      .claude/skills (la sélection de l'étape du Dockerfile), des verrous uv tools/*.py.lock (liste triée ; #718 : le Dockerfile en
+#      remplit le cache par uv sync --script ; remplace : la clé sans verrou, où un verrou changé ne refaisait pas l'image ; retrait :
+#      permanent, tant que le passage est hors ligne) et de chaque verrou npm déclaré (D10 :
 #      la liste SUITES_NPM=(<dossier>:<nom> …) du lanceur, verrou <dossier>/package-lock.json ; aujourd'hui mothra) ; aucune image de
 #      cette clé : code 5 ; tests/suites_mac.txt est lu au passage, hors de la clé ;
 #   3. git archive de l'arbre, envoyé sur l'entrée du conteneur (jamais de montage), recommité dans un dépôt jetable à auteur neutre ;
 #   4. docker run --rm, --network none, utilisateur non root, nom au hasard, limites de processeurs et de mémoire, aucun montage, volume,
 #      périphérique ni socket ; environnement construit ici (langue, fuseau, HOME et TMPDIR du conteneur, UV_OFFLINE=1, CI_PASSAGE_CPUS =
 #      les processeurs du passage, dont RUN_ALL_JOBS est égal, RUN_ALL_DURATIONS dans le conteneur) : aucune variable de l'appelant ne passe
-#      (PMZILLA_LAB_DB_*, DBTEST_PORT, jetons, FINISH_LOCK_TOKEN, variables des noms sensibles) ; les suites avec base sautent (D11) ;
+#      (PMZILLA_LAB_DB_*, DBTEST_PORT, jetons, FINISH_LOCK_TOKEN, variables des noms sensibles) ; les suites avec base sautent (D11) ; seule exception, posée ici :
+#      CI_MEDIANES, les médianes des durées du Mac (change slow-suites-split, S1, R-20261119-05 et -06 ; tools/suite_order.py lit mesures/run_all-durees.tsv du dossier de données,
+#      CI_LOCAL_DUREES pour les tests ; avec CI_LOCAL_DOCKER posée sans lui, rien n'est lu). Le texte intérieur les écrit au départ dans /tmp/run_all-durees.tsv du conteneur, donc
+#      le lanceur y part par durée décroissante, comme sur le Mac. Ni montage, ni fichier suivi, ni valeur inventée ; sans médiane lisible, l'ordre déclaré reste et une ligne
+#      « médianes du Mac non transmises (<raison>) » le dit. Remplace : le fichier des durées vide du conteneur (ordre déclaré toujours). Retrait : permanent, tant que le conteneur
+#      ne reçoit pas ses durées autrement ;
 #   5. le conteneur est retiré à la fin, en cas d'échec et sur interruption (INT, TERM) ;
 #   6. rapport : un fichier texte par passage dans le dossier ci du dossier de données du lab (tools/lab_paths.sh), propriétaire seul :
 #      arbre, clé, date et heure de début, lignes de suite du lanceur, ligne « Tests sautés », ligne des suites Mac, ligne TOTAL, liste Mac, code ; ni chemin,
@@ -94,6 +114,10 @@
 # différentes du verrou ; 6 construction en échec ; 7 une autre fin de branche tient le verrou ; 8 place libre insuffisante dans la machine Colima
 # (moins de 15 Gio dans /var/lib/docker, mesurés par colima ssh ; mesure impossible : une ligne, le passage continue ; change ci-local-image-prune).
 # Les codes 2 à 8 ne démarrent aucun conteneur ; 6 ne laisse aucune image étiquetée ; 8 vient après 3 et avant 5.
+# 9 aucun profil Colima : `up` ne démarre pas Colima (un `colima start` nu en créerait un par défaut) ; recréer le profil (8 processeurs, 16 Go, R-20261103-25) est un geste
+# de l'auteur, jamais de la session ; rien n'est lancé (R-20261118-12). Remplace : le démarrage de up avec options de ressources (8 processeurs, 16 Go), qui créait ou reconfigurait le profil
+# (R-20261103-25 (2) Q2). Retrait : quand une décision de l'auteur donne la création du profil à up. Les codes 61 (session), 95 à 97 sont ceux des règles de session et des enveloppes.
+# 61 : build et up en session, sauf depuis la copie figée (R-20261118-07 G1 ; R-20261130-31 pour build, voir plus bas).
 # Verrou de fin : `build` et `up` gardent le gel général (un verrou vivant d'un autre
 # jeton, ou sans FINISH_LOCK_TOKEN, refuse en 7). `run` suit le gel ciblé (autonomous-trains-merge, D18, règle unique de tools/finish_lock.py,
 # freezes()) : 7 seulement quand le worktree courant est dans la liste du verrou ou que le verrou n'a pas de liste lisible ; tout autre `run`
@@ -105,14 +129,18 @@
 # dans /opt/ci/npm/<dossier>/node_modules ; le passage copie ce dossier dans l'arbre extrait (jamais d'installation au passage, jamais le
 # registre). Une suite npm déclarée dont le verrou diffère de celui de l'image : code 5, comme une clé périmée.
 #
-# Variables (pour les tests) : CI_LOCAL_DOCKER (commande Docker, défaut docker), CI_LOCAL_COLIMA (commande Colima, défaut colima),
-# CI_LOCAL_VERDICTS (autre fichier des verdicts). Dossier de données : celui de tools/lab_paths.sh (PMZILLA_LAB_DATA).
+# Seule valeur de l'appelant qui entre dans le conteneur des suites : le délai de `run --delai-suite`, vérifié ici puis posé par --env RUN_ALL_SUITE_TIMEOUT=<n> (jamais une variable de
+# l'appelant) ; le conteneur de la base et celui de la mesure ne le reçoivent pas.
+#
+# Variables (pour les tests) : CI_LOCAL_DOCKER (commande Docker, défaut docker), CI_LOCAL_DUREES (autre fichier des durées du Mac, pour les médianes du conteneur), CI_LOCAL_COLIMA (commande Colima, défaut colima),
+# CI_LOCAL_VERDICTS (autre fichier des verdicts), CI_LOCAL_COLIMA_PROFIL (le fichier du profil Colima, au lieu des deux emplacements par défaut : colima.yaml du profil « default »
+# sous <maison>/.colima ou sous la configuration XDG). Dossier de données : celui de tools/lab_paths.sh (PMZILLA_LAB_DATA).
 set -uo pipefail
 ICI="$(cd "$(dirname "$0")" && pwd)"
 DOCKER="${CI_LOCAL_DOCKER:-docker}"
 COLIMA="${CI_LOCAL_COLIMA:-colima}"
 IMAGE_NOM="pmzilla-ci"
-# Processeurs par place (R-20261103-6, Q4). Le profil Colima du lab est maintenant de 8 processeurs et 16 Go (colima start --cpu 8 --memory 16).
+# Processeurs par place (R-20261103-6, Q4). Le profil Colima du lab est maintenant de 8 processeurs et 16 Go (créé par l'auteur ; up ne le crée ni ne le change : R-20261118-12).
 # CPUS_GRAINE (3) ne sert qu'à COMPTER les places : N = min(processeurs / (CPUS_GRAINE + CPUS_BASE), places que la mémoire permet). Le nombre de
 # processeurs d'un passage est ensuite CALCULÉ par places_calculees : processeurs / N - CPUS_BASE (au moins 1), le conteneur de la base comprise ;
 # 8 processeurs et 2 places donnent 3. Sans processeurs lisibles, la graine tient lieu de valeur. CPUS est posé par passage() et rejeu() depuis le
@@ -135,45 +163,128 @@ TAB=$(printf '\t')
 dire() { printf 'ci_local : %s\n' "$*"; }
 refus() { local code=$1; shift; printf 'ci_local : %s\n' "$*" >&2; exit "$code"; }
 usage() { refus 2 "usage : bash tools/ci_local.sh run [<branche>] | build | up"; }
-# Le nom d'une suite du rejeu : [A-Za-z0-9_]+ sous LC_ALL=C (Q230). Une fonction à part, et non un test de forme dans le bloc d'analyse des
-# arguments : tests/settings_deny lit ce bloc jusqu'à sa première fin de test de forme. Remplace : le test de forme en ligne. Retrait : permanent.
-nom_suite_valide() { ( LC_ALL=C; [[ -n $1 && $1 != *[!A-Za-z0-9_]* ]] ); }
+# Le nom d'une suite du rejeu : [A-Za-z0-9_-]+ sous LC_ALL=C (Q230 ; R-20261116-14 Q4 a), jamais un tiret en tête (il deviendrait une option du lanceur).
+# Une fonction à part, et non un test de forme dans le bloc d'analyse des arguments : tests/settings_deny lit ce bloc jusqu'à sa première fin de test de forme.
+# Remplace : le motif [A-Za-z0-9_]+ de R-20261101-120 (Q230, Q236), dont la prémisse était fausse pour sept suites shell du Mac ; avant lui, le test de forme
+# en ligne. Retrait : permanent.
+nom_suite_valide() { ( LC_ALL=C; [[ -n $1 && $1 != -* && $1 != *[!A-Za-z0-9_-]* ]] ); }
 usage_rejeu() { refus 2 "usage : run --rejeu portable <suite> [<suite>…]"; }   # D9 (revue de la tranche 2) ; remplace la phrase générale pour un rejeu mal formé
-usage_mode() { refus 2 "usage : run --index|--travail [<suite>…]"; }   # T2 (D8, R-20261104-7 P4) : jamais de nom de branche ; remplace rien, retrait : permanent
+usage_delai() { refus 2 "usage : --delai-suite <secondes entières, au plus le double du délai par défaut du lanceur>"; }   # D2 de reduire-gestes-auteur-session
+# Le délai par suite : de 1 à 1800 (le double de 900, défaut du lanceur tests/run_all.sh), sans zéro en tête ni signe ; au plus quatre chiffres, donc jamais de débordement.
+delai_suite_valide() { ( LC_ALL=C; [[ $1 =~ ^[1-9][0-9]{0,3}$ ]] && [ "$1" -le 1800 ] ); }
+usage_mode() { refus 2 "usage : run --index|--travail [<suite>…]"; }
+# Options de phases de `run --index` (train-proof-time-base-e2e-phases, D4, I6) : `[--base <s1,s2,…|toutes>] [--e2e]` avant les noms de suite. Posées ici : PHASES_INDEX (1 avec l'une des deux),
+# BASE_INDEX (la valeur de --base, vide sans elle), E2E_INDEX (1 avec --e2e), NB_OPTIONS_INDEX (mots lus). Un nom de --base hors de [A-Za-z0-9_-]+ (jamais un tiret en tête) : code 2. L'existence
+# des noms dans la liste par défaut de l'arbre est vérifiée plus loin (verifier_base_index), avant tout conteneur. Remplace : rien. Retrait : avec les options.
+PHASES_INDEX=0; BASE_INDEX=""; E2E_INDEX=0; NB_OPTIONS_INDEX=0
+lire_options_phases() {
+  local nom
+  NB_OPTIONS_INDEX=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base) [ $# -ge 2 ] || usage_mode
+              [ -z "$BASE_INDEX" ] || usage_mode
+              if [ "$2" != toutes ]; then
+                for nom in $(printf '%s' "$2" | tr ',' ' '); do nom_suite_valide "$nom" || usage_mode; done
+                case "$2" in ""|,*|*,|*,,*|*[[:space:]]*) usage_mode ;; esac
+              fi
+              BASE_INDEX=$2; PHASES_INDEX=1; NB_OPTIONS_INDEX=$((NB_OPTIONS_INDEX + 2)); shift 2 ;;
+      --e2e) E2E_INDEX=1; PHASES_INDEX=1; NB_OPTIONS_INDEX=$((NB_OPTIONS_INDEX + 1)); shift ;;
+      *) break ;;
+    esac
+  done
+}   # T2 (D8, R-20261104-7 P4) : jamais de nom de branche ; remplace rien, retrait : permanent
 
 # --- usage --------------------------------------------------------------------------------------------------------------------
 [ $# -ge 1 ] || usage
-SOUS=$1; BRANCHE=""; PLACES_JSON=0; REJEU=0; SUITES_REJEU=(); MODE_ARBRE=""
+SOUS=$1; BRANCHE=""; CLE_COMMIT=""; PLACES_JSON=0; REJEU=0; SUITES_REJEU=(); MODE_ARBRE=""; COLIMA_SEUL=0; DELAI_SUITE=""
+# `run --delai-suite <n> …` : les deux mots sont lus ici et retirés ; le reste est analysé comme avant.
+if [ "$SOUS" = run ] && [ "${2:-}" = "--delai-suite" ]; then
+  [ $# -ge 3 ] && delai_suite_valide "$3" || usage_delai
+  DELAI_SUITE=$3; set -- run "${@:4}"
+fi
 case "$SOUS" in
   --help|-h) [ $# -eq 1 ] || usage; sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
   places) [ $# -le 2 ] || usage; if [ $# -eq 2 ]; then [ "$2" = "--json" ] || usage; PLACES_JSON=1; fi ;;
-  # Rejeu (Q220) : « run --rejeu portable <suite> ... », au moins une suite, chaque nom en lettres, chiffres et soulignés (jamais une option du
+  # Rejeu (Q220) : « run --rejeu portable <suite> ... », au moins une suite, chaque nom en lettres, chiffres, soulignés et tirets, jamais en tête (jamais une option du
   # lanceur ni un texte interprétable). Remplace : rien. Retrait : permanent, tant que le train rejoue en conteneur.
   run) if [ "${2:-}" = "--rejeu" ]; then
+         [ -z "$DELAI_SUITE" ] || usage_delai   # le rejeu du train garde son réglage
          [ $# -ge 4 ] && [ "$3" = "portable" ] || usage_rejeu
          REJEU=1; shift 3
-         # LC_ALL=C : l'intervalle A-Za-z ne dépend pas de la langue (Q230 en attente : la garde [A-Za-z0-9_]+ des deux côtés)
+         # LC_ALL=C : l'intervalle A-Za-z ne dépend pas de la langue (R-20261116-14 : la garde [A-Za-z0-9_-]+ des deux côtés)
          for s in "$@"; do nom_suite_valide "$s" || usage_rejeu; done
          SUITES_REJEU=("$@")
        elif [ "${2:-}" = "--index" ] || [ "${2:-}" = "--travail" ]; then
-         # T2 (D4) : « run --index|--travail [<suite> ...] », jamais un nom de branche, chaque nom en lettres, chiffres et soulignés. Les noms
+         # T2 (D4) : « run --index|--travail [<suite> ...] », jamais un nom de branche, chaque nom en lettres, chiffres, soulignés et tirets, jamais en tête. Les noms
          # passent par SUITES_REJEU (même conteneur sans base que le rejeu).
          MODE_ARBRE=${2#--}; shift 2
+         lire_options_phases "$@"; shift "$NB_OPTIONS_INDEX"
+         [ "$PHASES_INDEX" -eq 0 ] || [ "$MODE_ARBRE" = index ] || usage_mode   # --base et --e2e seulement après --index
          # Décision R-20261104-58 Q1 (a). Remplace : l'acceptation d'un champ qui contient complet. Retrait : permanent tant que complet désigne le mode complet de la preuve d'index.
          for s in "$@"; do nom_suite_valide "$s" && [ "$s" != complet ] || usage_mode; done   # « complet » est le mot du mode complet, jamais un nom de suite
          SUITES_REJEU=("$@")
        else
          [ $# -le 2 ] || usage; BRANCHE="${2:-}"
        fi ;;
-  up) [ $# -le 2 ] || usage; BRANCHE="${2:-}" ;;
+  # `up --colima-seulement` (R-20261118-12) : seul, rien d'autre après ; COLIMA_SEUL=1 ; la mise en œuvre unique du démarrage de Colima, appelée par gestes.sh. Remplace : rien. Retrait : avec gestes.sh.
+  up) [ $# -le 2 ] || usage; BRANCHE="${2:-}"; if [ "$BRANCHE" = "--colima-seulement" ]; then COLIMA_SEUL=1; BRANCHE=""; fi ;;
   build) [ $# -eq 1 ] || usage ;;
-  cle) [ $# -eq 1 ] || usage ;;   # R-20261103-6 (Q9) : lecture seule, lue par le contrôle ci-container de tools/doctor.py
+  # Mode `mesure-masquage <branche>` (change trains-sans-auteur, tâche 8.3, design D9 ; R-20261128-36) : un passage pour l'arbre d'une branche (ou d'un commit de 40 chiffres hexadécimaux),
+  # qui n'imprime que les lignes de mesure du masquage ; jamais un verdict, une preuve ni un rapport. Remplace : rien. Retrait : avec la porte du masquage.
+  mesure-masquage) [ $# -eq 2 ] || usage; BRANCHE="$2" ;;
+  runner) [ $# -eq 1 ] || usage ;;   # workflow-pruning, U-D2 : lecture seule, l'empreinte du texte intérieur
+  # `cle --commit <commit>` (change train-proof-time-type-matrix, C6, design I8, tâche 4.4) : seule autre forme ; le commit ne commence jamais par un tiret. Remplace : rien. Retrait : avec le change.
+  cle) if [ $# -eq 1 ]; then :; elif [ $# -eq 3 ] && [ "$2" = "--commit" ] && [ -n "$3" ] && [[ $3 != -* ]]; then CLE_COMMIT=$3; else usage; fi ;;   # R-20261103-6 (Q9) : lecture seule, lue par le contrôle ci-container de tools/doctor.py
   *) usage ;;
 esac
 case "$BRANCHE" in -*) usage ;; esac
-# build et up sont des gestes de l'auteur : refusés dans une session, avant tout (R-20261101-89 ; même détection et même code que tools/finish_train.sh).
-# Remplace : rien (durcit les règles deny, qui restent). Retrait : permanent, tant que build et up sont des gestes de l'auteur.
-case "$SOUS" in build|up) [ -z "${CLAUDECODE:-}" ] || refus 61 "lancement refusé : session Claude Code ; $SOUS se lance dans le Terminal de l'auteur" ;; esac
+# build et up sont refusés dans une session, avant tout (R-20261101-89). Remplace : rien (les règles deny de ces formes directes
+# sont retirées par R-20261130-31 : ce refus est leur seule barrière). Retrait : permanent, tant que build et up passent par l'enveloppe.
+# Exception de up et de build (change session-gestures-transfer, tâche 1.2a ; R-20261118-03 (1), R-20261118-05 (1) et (5), R-20261118-07 G1 ; R-20261130-31, D1, pour build) : le 61 est levé quand
+# le chemin résolu de CE script (liens résolus, jusqu'au fichier lui-même) est sous le dossier des outils figés du dossier personnel du compte, lu dans la base des comptes (perl, chemin
+# absolu) : jamais HOME, une variable ni un argument ; une copie ailleurs, un lien posé dans le dossier ou un dossier-lien qui mène ailleurs gardent le 61. La preuve qu'une session
+# n'écrit pas dans ce dossier est un test statique du fichier géré (suite sandbox_config) ; sans lui, ni up ni build ne sont admis depuis la copie figée. Remplace : le 61 de up partout
+# (R-20261101-89) et le 61 de build partout. Retrait : avec le bac à sable, ou quand un incident rend up ou build à l'auteur (design D8).
+copie_figee() {
+  local maison figes chemin cible dir n=0
+  maison=$(/usr/bin/perl -e 'print((getpwuid($<))[7])' 2>/dev/null) || return 1
+  case "$maison" in /*) ;; *) return 1 ;; esac
+  figes=$(cd -P -- "$maison/.pmzilla-lab/outils-figes" 2>/dev/null && pwd -P) || return 1
+  chemin=${BASH_SOURCE[0]:-}   # le fichier qui s'exécute, même sourcé, jamais l'argument zéro que l'appelant fixe (revue de C1, B1) ; « :- » : sous set -u, vide (jamais « non définie ») quand aucun fichier ne définit la fonction
+  [ -n "$chemin" ] || return 1   # script que aucun fichier ne définit (bash -c, entrée standard) : jamais reconnu (seconde revue de C1, B1bis)
+  case "$chemin" in /*) ;; *) chemin=$(pwd -P)/$chemin ;; esac
+  while [ -L "$chemin" ] && [ "$n" -lt 16 ]; do
+    cible=$(/usr/bin/readlink "$chemin") || return 1
+    case "$cible" in /*) chemin=$cible ;; *) chemin=${chemin%/*}/$cible ;; esac
+    n=$((n + 1))
+  done
+  [ ! -L "$chemin" ] || return 1
+  dir=$(cd -P -- "${chemin%/*}" 2>/dev/null && pwd -P) || return 1
+  [ -f "$dir/${chemin##*/}" ] || return 1
+  case "$dir/${chemin##*/}" in "$figes"/*) return 0 ;; *) return 1 ;; esac
+}
+case "$SOUS" in
+  build|up) [ -z "${CLAUDECODE:-}" ] || copie_figee || refus 61 "lancement refusé : session Claude Code ; $SOUS se lance dans le Terminal de l'auteur" ;;
+esac
+
+# Colima (R-20261118-12) : `colima start` NU, sans aucune option, et seulement si le profil du lab existe (le fichier colima.yaml du profil « default » : écrit par colima au démarrage qui
+# le crée, retiré par colima delete ; le lire ne lance pas Colima). Sans profil : code 9 et sa phrase, rien n'est lancé (un start nu créerait un profil par défaut ; le recréer, avec 8 processeurs
+# et 16 Go (R-20261103-25), est un geste de l'auteur). La seule mise en œuvre : up et up --colima-seulement (donc gestes.sh colima-start) l'appellent. Remplace : le démarrage de up avec options de ressources.
+# Retrait : quand une décision de l'auteur donne la création du profil à up.
+profil_colima_existe() {
+  local f
+  if [ -n "${CI_LOCAL_COLIMA_PROFIL:-}" ]; then [ -f "$CI_LOCAL_COLIMA_PROFIL" ]; return; fi
+  for f in "${HOME:-/inexistant}/.colima/default/colima.yaml" "${XDG_CONFIG_HOME:-${HOME:-/inexistant}/.config}/colima/default/colima.yaml"; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+demarrer_colima() {
+  profil_colima_existe || refus 9 "aucun profil Colima ; recréer le profil (8 processeurs, 16 Go, R-20261103-25) est un geste de l'auteur, jamais de la session ; rien n'est lancé"
+  "$COLIMA" start
+}
+if [ "$COLIMA_SEUL" -eq 1 ]; then demarrer_colima; exit $?; fi   # le code de colima start est rendu tel quel
 
 # --- dépôt et verrou de fin ----------------------------------------------------------------------------------------------------
 RACINE_DEPOT=$(git rev-parse --show-toplevel 2>/dev/null) || refus 4 "hors du dépôt"
@@ -256,6 +367,12 @@ scripts_pep723() { # <commit> : chemin et bloc « # /// script » de chaque scri
     fichier_de "$c" "$f" | sed -n '/^# \/\/\/ script/,/^# \/\/\/[[:space:]]*$/p'
   done
 }
+verrous_uv() { # <commit> : chemin et contenu de chaque verrou tools/*.py.lock, en liste triée (#718 : le Dockerfile les lit par « uv sync --script » depuis son COPY)
+  local c=$1 f
+  git ls-tree --name-only "$c" -- tools/ 2>/dev/null | grep -E '^tools/[^/]+\.py\.lock$' | LC_ALL=C sort | while IFS= read -r f; do
+    echo "$f"; fichier_de "$c" "$f"
+  done
+}
 engines_npm() { # <commit> <package.json> : la valeur du champ engines.npm (vide s'il est absent), lue du commit
   fichier_de "$1" "$2" | sed -n '/"engines"[[:space:]]*:/,/}/p' | sed -n 's/.*"npm"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1
 }
@@ -266,7 +383,8 @@ cles() { # <commit> -> CLE_BASE (sans npm), NPM (verrous déclarés et leurs has
                 echo "inventaire"; fichier_de "$c" docs/pmzilla/composants.yaml | grep -E 'pinned_in:[[:space:]]*CI Dockerfile'
                 echo ".python-version"; fichier_de "$c" .python-version
                 echo "DEPS"; fichier_de "$c" tests/run_all.sh | grep -E '^DEPS='
-                echo "en-têtes PEP 723"; scripts_pep723 "$c"; } | hacher )
+                echo "en-têtes PEP 723"; scripts_pep723 "$c"
+                echo "verrous uv"; verrous_uv "$c"; } | hacher )
   NPM=""
   for v in $(verrous_npm "$c"); do
     NPM="$NPM$v $(fichier_de "$c" "$v" | hacher);"
@@ -359,6 +477,38 @@ construire() { # <commit> : image de la clé de ce commit, contexte = archive de
 
 # --- dossier de données (lab-paths) ------------------------------------------------------------------------------------------------
 dossier_donnees() { ( . "$ICI/lab_paths.sh"; lab_paths_init >/dev/null 2>&1 && [ -d "$LAB_DATA_FOLDER" ] && printf '%s' "$LAB_DATA_FOLDER" ); }
+
+# --- médianes du Mac pour le conteneur (change slow-suites-split, tranche S1 ; R-20261119-05, R-20261119-06) -------------------------------
+# Le conteneur lit ses durées dans RUN_ALL_DURATIONS=/tmp/run_all-durees.tsv, un fichier qui n'existe pas à son départ : le lanceur y part dans l'ordre déclaré. medianes_mac lit
+# le fichier des durées du Mac (mesures/run_all-durees.tsv du dossier de données, ou CI_LOCAL_DUREES pour les tests ; avec CI_LOCAL_DOCKER posée sans lui, rien n'est lu) par
+# tools/suite_order.py de CET outil (médiane des cinq dernières durées vertes d'un passage complet) et pose MEDIANES (« <suite>:<type><TAB><secondes> » par ligne). Le texte intérieur,
+# préfixé par PREFIXE_MEDIANES, les écrit au départ dans /tmp/run_all-durees.tsv du conteneur, dans le format que suite_order.py lit. Rien n'est monté ni écrit sur le Mac, aucune valeur
+# n'est inventée : sans médiane lisible (fichier absent, illisible ou sans ligne utile), MEDIANES reste vide, l'ordre déclaré reste et une ligne le dit. Remplace : le fichier des
+# durées vide du conteneur (l'ordre par durée ne servait qu'au Mac). Retrait : permanent, tant que le conteneur ne reçoit pas ses durées autrement.
+MEDIANES=""
+PREFIXE_MEDIANES='if [ -n "${CI_MEDIANES:-}" ] && [ -n "${RUN_ALL_DURATIONS:-}" ]; then printf "%s\n" "$CI_MEDIANES" | awk -F"\t" '"'"'NF == 2 { s = $1; t = $1; sub(/:[^:]*$/, "", s); sub(/^.*:/, "", t); printf "-\t-\tcomplet\t-\t%s\t%s\t%s\t0\tok\t-\n", s, t, $2 }'"'"' > "$RUN_ALL_DURATIONS"; fi'
+medianes_mac() {
+  local fichier donnees sortie n
+  MEDIANES=""
+  if [ -n "${CI_LOCAL_DUREES:-}" ]; then
+    fichier=$CI_LOCAL_DUREES
+  elif [ -n "${CI_LOCAL_DOCKER:-}" ]; then
+    dire "médianes du Mac non transmises (aucun fichier des durées désigné) ; ordre de départ déclaré dans le conteneur"; return 0
+  else
+    donnees=$(dossier_donnees) && [ -n "$donnees" ] || { dire "médianes du Mac non transmises (dossier de données introuvable) ; ordre de départ déclaré dans le conteneur"; return 0; }
+    fichier="$donnees/mesures/run_all-durees.tsv"
+  fi
+  if [ ! -f "$fichier" ] || [ ! -f "$ICI/suite_order.py" ]; then
+    dire "médianes du Mac non transmises (fichier des durées absent) ; ordre de départ déclaré dans le conteneur"; return 0
+  fi
+  sortie=$(python3 -I -B "$ICI/suite_order.py" --durations "$fichier" 2>/dev/null) || sortie=""
+  if [ -z "$sortie" ]; then
+    dire "médianes du Mac non transmises (durées illisibles ou sans mesure) ; ordre de départ déclaré dans le conteneur"; return 0
+  fi
+  MEDIANES=$sortie
+  n=$(printf '%s\n' "$sortie" | wc -l | tr -d ' ')
+  dire "médianes du Mac transmises au conteneur ($n suites)"
+}
 
 # --- places (change ci-local-runner, D3) ----------------------------------------------------------------------------------------------
 # Remplace : le plan des places de runner (R-20261101-57 et -58) et, pour les passages de la CI, la règle « un seul lanceur complet à la fois ».
@@ -752,7 +902,7 @@ enregistrer() { # <vert|rouge> : ligne de l'arbre testé, phrase juste avant le 
 }
 
 # --- rapport (D7) --------------------------------------------------------------------------------------------------------------------
-LIGNES_PHASES=""; LIGNE_MEMOIRE=""; LIGNE_PLACES=""; LIGNE_BASE_MAC=""; ATTENTE_S=0   # posées par passage ; l'attente est celle de attendre_place (0 sans file)
+LIGNES_PHASES=""; LIGNE_MEMOIRE=""; LIGNE_PLACES=""; LIGNE_BASE_MAC=""; LIGNE_ARRET=""; ATTENTE_S=0   # posées par passage ; l'attente est celle de attendre_place (0 sans file)
 ecrire_rapport() { # <sortie du lanceur> <code> <début> <ligne TOTAL> <ligne Mac> <ligne « Tests sautés »>
   local sortie=$1 code=$2 debut=$3 total=$4 saut=$5 sautes=${6:-} donnees fichier liste fichier_sortie ligne_sortie
   if [ -n "${CI_LOCAL_DOCKER:-}" ] && [ -z "${PMZILLA_LAB_DATA:-}" ]; then
@@ -791,6 +941,7 @@ ecrire_rapport() { # <sortie du lanceur> <code> <début> <ligne TOTAL> <ligne Ma
          [ -z "$LIGNE_BASE_MAC" ] || echo "$LIGNE_BASE_MAC"
          [ -z "$LIGNE_MEMOIRE" ] || echo "$LIGNE_MEMOIRE"
          [ -z "$LIGNE_PLACES" ] || echo "$LIGNE_PLACES"
+         [ -z "$LIGNE_ARRET" ] || echo "$LIGNE_ARRET"
          echo "attente en file : $ATTENTE_S s"
        } > "$fichier" ) 2>/dev/null; then
     dire "rapport écrit ($(basename "$fichier"))"
@@ -798,6 +949,27 @@ ecrire_rapport() { # <sortie du lanceur> <code> <début> <ligne TOTAL> <ligne Ma
     rm -f "$fichier" 2>/dev/null
     dire "rapport non écrit (écriture impossible)"
   fi
+}
+
+# Ligne de journal à l'arrêt d'une preuve (ticket 314, relevé des places du 15/12 : deux preuves tuées à la même milliseconde, code 137, cause non établie). Une seule
+# ligne, dite sur la sortie et gardée pour le rapport (LIGNE_ARRET) : code rendu par docker, signal quand le code dépasse 128, durée depuis DEBUT_S, horodatage de l'arrêt,
+# puis OOMKilled lu par « docker inspect » sur le conteneur des suites (retiré par --rm : le plus souvent « non lisible ») et sur la base jetable (encore là, retirée après).
+# Lecture seule : aucune action sur le moteur, aucun effet sur le verdict ni sur le code. Remplace : rien (le code 137 n'était lisible nulle part). Retrait : permanent.
+oom_de() { # <nom> : true, false ou « non lisible »
+  local v=""
+  [ -z "$1" ] || v=$("$DOCKER" inspect --format '{{.State.OOMKilled}}' "$1" 2>/dev/null)
+  case "$v" in true|false) printf '%s' "$v" ;; *) printf 'non lisible' ;; esac
+}
+journal_arret() { # <code>
+  local code=$1 fin duree signal="aucun" nom
+  fin=$(date +%s); duree=$((fin - ${DEBUT_S:-$fin}))
+  if entier "$code" && [ "$code" -gt 128 ]; then
+    nom=$(kill -l $((code - 128)) 2>/dev/null) || nom=""
+    signal="${nom:-$((code - 128))}"
+  fi
+  LIGNE_ARRET="arrêt : code $code · signal $signal · durée $duree s · à $(date '+%Y-%m-%d %H:%M:%S') · OOMKilled suites $(oom_de "$NOM_CONTENEUR"), base $(oom_de "$NOM_BASE")"
+  dire "$LIGNE_ARRET"
+  return 0
 }
 
 # --- passage (D1 run, D5 à D7b) --------------------------------------------------------------------------------------------------------
@@ -821,11 +993,13 @@ regler_cpuset() { # <avec base : 1|0>
 # Remplace : la variable locale « fenv » de demarrer_base, que l'interruption laissait en place (revue 4.1, écart 2 ; R-20261105-12).
 # Retrait : permanent, tant que la base du passage reçoit son mot de passe par un fichier d'environnement.
 FENV_BASE=""
+DOSSIER_MAIN=""   # dossier jetable de l'archive d'origin/main d'un passage de branche de masquage (tâche 8.3) ; retiré avec les conteneurs
 retirer_conteneur() { # les suites d'abord, puis la base (et son volume anonyme) ; idempotent
   [ -z "$NOM_CONTENEUR" ] || "$DOCKER" rm -f "$NOM_CONTENEUR" >/dev/null 2>&1
   [ -z "$NOM_BASE" ] || "$DOCKER" rm -f -v "$NOM_BASE" >/dev/null 2>&1
   [ -z "$FENV_BASE" ] || rm -f "$FENV_BASE" 2>/dev/null
-  NOM_CONTENEUR=""; NOM_BASE=""; FENV_BASE=""
+  [ -z "$DOSSIER_MAIN" ] || rm -rf "$DOSSIER_MAIN" 2>/dev/null
+  NOM_CONTENEUR=""; NOM_BASE=""; FENV_BASE=""; DOSSIER_MAIN=""
   return 0
 }
 # Image de la base : la ligne « image: » du docker-compose.yml de l'arbre prouvé (lu par git show sur $COMMIT, jamais dans le dépôt de ce script
@@ -873,8 +1047,22 @@ PASSAGE_SH="$ICI/../ci/passage.sh"
 # l'arbre testé (R-94 : un arbre ne fournit pas le code qui le juge). Remplace : rien. Retrait : permanent, tant que la phase e2e est dans le conteneur.
 E2E_STEPS_SH="$ICI/e2e_steps.sh"
 
+# --- empreinte du runner (workflow-pruning, design U-D2 ; R-20261204-05) ---------------------------------------------------------------------
+# Le SHA-256 (64 hexadécimaux minuscules) des octets de tools/ci_local.sh, tools/e2e_steps.sh puis ci/passage.sh du dépôt de CET outil (jamais de l'arbre testé), dans cet ordre : le quatrième champ de la
+# ligne de preuve, et ce que la sous-commande `runner` imprime (lecture seule : ni conteneur, ni verrou, aucun fichier écrit). Un fichier manquant : code 4 « script intérieur introuvable (<fichier>) ».
+# Fichiers lus hors de l'empreinte et qui ne décident ni phase ni verdict : voie_protegee.py, suite_order.py, finish_lock.sh, finish_lock.py, lab_paths.sh (revue complète, tâche 8.2).
+# Remplace : la ligne de preuve de trois champs. Retrait : avec la reprise de la preuve d'inscription par le train.
+empreinte_runner() { # imprime l'empreinte ; code 4 et la phrase du fichier manquant sinon
+  local f hache
+  for f in "$ICI/ci_local.sh" "$E2E_STEPS_SH" "$PASSAGE_SH"; do
+    [ -f "$f" ] || { case "$f" in "$E2E_STEPS_SH") refus 4 "script intérieur introuvable (tools/e2e_steps.sh) ; rien n'est lancé" ;; "$PASSAGE_SH") refus 4 "script intérieur introuvable (ci/passage.sh) ; rien n'est lancé" ;; *) refus 4 "script intérieur introuvable (tools/ci_local.sh) ; rien n'est lancé" ;; esac; }
+  done
+  if command -v shasum >/dev/null 2>&1; then hache=(shasum -a 256); else hache=(sha256sum); fi
+  cat "$ICI/ci_local.sh" "$E2E_STEPS_SH" "$PASSAGE_SH" | "${hache[@]}" | cut -c1-64
+}
+
 # --- preuve enregistrée (D6, tranche 2, tâche 9.4) -------------------------------------------------------------------------------------
-# Un passage dont toutes les phases sont vertes, e2e comprise, écrit <arbre><TAB><clé d'image><TAB><phases> dans ci/preuves du dossier de données.
+# Un passage dont toutes les phases sont vertes, e2e comprise, écrit <arbre><TAB><clé d'image><TAB><phases><TAB><empreinte du runner> dans ci/preuves du dossier de données (quatre champs depuis workflow-pruning, U-D2).
 # Écriture comme celle des verdicts (modèle : preparer_registre et enregistrer ci-dessus) : verrou mkdir, ligne retirée au départ, fichier temporaire
 # renommé, propriétaire seul. Remplace : rien (le fichier des verdicts garde son format de trois champs pour ses lecteurs). Retrait : permanent ;
 # les fonctions des verdicts tombent avec B9 (design D6), celles-ci restent. Un seul nom de fichier pour les tests : CI_LOCAL_PREUVES.
@@ -915,9 +1103,11 @@ preparer_preuves() { # après les refus 2 à 8, avant le conteneur : la ligne de
 enregistrer_preuve() { # <phases, séparées par des virgules> : seulement appelée pour un passage vert avec les trois phases
   [ "$PREUVES" -eq 1 ] || return 0
   if [ -n "$RAISON_PREUVE" ]; then dire "preuve non enregistrée ($RAISON_PREUVE)"; return 0; fi
+  local runner
+  runner=$(empreinte_runner) || { dire "preuve non enregistrée (empreinte du runner impossible)"; return 0; }
   if verrouiller_preuves \
      && ( umask 077
-       { [ -f "$FICHIER_PREUVES" ] && grep -v "^$ARBRE$TAB" "$FICHIER_PREUVES"; printf '%s\t%s\t%s\n' "$ARBRE" "$CLE" "$1"; } \
+       { [ -f "$FICHIER_PREUVES" ] && grep -v "^$ARBRE$TAB" "$FICHIER_PREUVES"; printf '%s\t%s\t%s\t%s\n' "$ARBRE" "$CLE" "$1" "$runner"; } \
          > "$FICHIER_PREUVES.tmp.$$" ) 2>/dev/null \
      && chmod 600 "$FICHIER_PREUVES.tmp.$$" 2>/dev/null && mv "$FICHIER_PREUVES.tmp.$$" "$FICHIER_PREUVES" 2>/dev/null; then
     deverrouiller_preuves
@@ -935,7 +1125,7 @@ enregistrer_preuve() { # <phases, séparées par des virgules> : seulement appel
 # chemin, ni date : un rouge ou une interruption n'écrivent RIEN (le fichier ne garde que des preuves ; la sortie du passage est le diagnostic d'un rouge,
 # R-20261104-7 P5 (iii)). Écriture comme celle des preuves : verrou mkdir, fichier temporaire renommé, propriétaire seul ; les 500 dernières lignes sont
 # gardées. Lecteur : tools/preuve_arbre.py (index_proven), une seule fonction. Remplace : rien. Retrait : permanent, tant que le pre-commit exige un passage vert.
-enregistrer_preuve_index() { # <suites séparées par des virgules, ou « complet »>
+enregistrer_preuve_index() { # <suites séparées par des virgules, ou « complet »> [<base:…> <e2e:…> : les deux champs en plus d'un passage avec phases, I7]
   local fichier donnees verrou i=0 ligne
   if [ -n "${CI_LOCAL_DOCKER:-}" ] && [ -z "${CI_LOCAL_PREUVES_INDEX:-}" ]; then return 0; fi
   if [ -n "${CI_LOCAL_PREUVES_INDEX:-}" ]; then
@@ -947,6 +1137,7 @@ enregistrer_preuve_index() { # <suites séparées par des virgules, ou « comple
   fi
   [ -d "$(dirname "$fichier")" ] || { dire "preuve d'index non enregistrée (écriture impossible)"; return 0; }
   ligne=$(printf '%s\t%s\t%s' "$ARBRE" "$CLE" "$1")
+  [ $# -lt 3 ] || ligne=$(printf '%s\t%s\t%s' "$ligne" "$2" "$3")
   verrou="$fichier.lock"
   [ -z "$(find "$verrou" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$verrou" 2>/dev/null
   while ! mkdir "$verrou" 2>/dev/null; do
@@ -966,8 +1157,148 @@ enregistrer_preuve_index() { # <suites séparées par des virgules, ou « comple
   return 0
 }
 
+# --- mesure du masquage (change trains-sans-auteur, tâche 8.3, design D9 ; R-20261128-36) ----------------------------------------------------
+# Texte intérieur de la mesure : des fonctions seulement, lues ICI (jamais dans l'arbre testé) et mises devant le texte lancé dans le conteneur : seul pour le mode
+# `mesure-masquage`, devant passage.sh pour une branche de masquage (alerte précoce de la phase base). Chaque arbre lance SON code : ses migrations, son chargeur du jeu
+# synthétique, son lecteur (`tools/flow_views.py masked-cells` et `masked-cell-keys`) ; la base jetable est remise à zéro avant chaque arbre ; seules les lignes
+#   ci_passage : mesure masquage : <vue> : <cellules> <masquees>
+#   ci_passage : cle masquage : <vue> : <colonne> : <empreinte> : masquee|publiee
+# sortent sur la sortie standard (le bruit des étapes va sur l'erreur standard), jamais un verdict, une preuve ou un rapport. Le compte croisé (cellules masquées sur main et publiées sur la
+# branche) se fait par clé dans la porte (change masking-cross-measure) : un arbre dont le nombre de clés d'une vue ne retombe pas sur ses comptes ne rend aucune ligne.
+# Remplace : le troisième nombre de la ligne de compte (le compte des cellules publiées, lu sur l'arbre seul). Retrait : avec la porte du masquage.
+read -r -d '' MESURE_SH <<'FIN_MESURE' || true
+MS_BASE_ENV=(DBTEST_PORT=55432 PMZILLA_LAB_DB_PORT=55432 PMZILLA_LAB_DB_SECURITY_BIN=/usr/bin/false)
+MS_RESET_PY='import os, psycopg
+q = chr(39)
+with psycopg.connect(host="127.0.0.1", port=55432, user="postgres", dbname="postgres", password=os.environ["PMZILLA_LAB_DB_PASSWORD"], autocommit=True) as c:
+    c.execute("DROP DATABASE IF EXISTS pmzilla WITH (FORCE)")
+    for (r,) in c.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE " + q + "pmzilla_%" + q).fetchall():
+        c.execute("DROP ROLE IF EXISTS " + chr(34) + r + chr(34))
+    c.execute("CREATE DATABASE pmzilla")
+    c.execute("ALTER DATABASE pmzilla SET pmzilla_lab.base_jetable = " + q + "oui" + q)'   # la marque de la base jetable (change test-strategy-test-database-mark, D4), dans la même connexion
+MS_ROLES_PY='import os, sys, psycopg
+q = chr(39)
+v, w = sys.stdin.read().split()
+with psycopg.connect(host="127.0.0.1", port=55432, user="postgres", dbname="pmzilla", password=os.environ["PMZILLA_LAB_DB_PASSWORD"], autocommit=True) as c:
+    for role, mdp in (("pmzilla_flow_views", v), ("pmzilla_quality_views", w)):
+        try:
+            c.execute("ALTER ROLE " + role + " LOGIN PASSWORD " + q + mdp + q)
+        except psycopg.errors.UndefinedObject:
+            pass'
+MS_CMP_PY='import os, sys
+sys.path.insert(0, os.path.join(os.getcwd(), "tools"))
+import porte_masquage as pm
+lire = lambda chemin: open(chemin, encoding="utf-8").read()
+prediction = None      # "-" : aucune prédiction à origin/main, l invariant par défaut
+if sys.argv[1] != "-":
+    prediction = pm.lire_prediction(lire(sys.argv[1]))
+    if prediction is None:
+        print("prédiction invalide à origin/main")
+        sys.exit(2)
+sur_main, sur_sommet = pm.analyser_lignes(lire(sys.argv[2])), pm.analyser_lignes(lire(sys.argv[3]))
+try:
+    pm.verifier_coherence(sur_main)
+    pm.verifier_coherence(sur_sommet)
+except RuntimeError as erreur:
+    print(erreur)
+    sys.exit(2)
+contrat = pm.noms_du_contrat(lire(pm.CONTRAT)) if os.path.isfile(pm.CONTRAT) else set()
+resultat = pm.comparer(prediction, {"vues": pm.assembler_mesure(sur_main, sur_sommet, contrat)})
+fautives = [v for v in resultat["vues"] if v["cause"] and v["cause"] not in (pm.CAUSE_INCONNUE, pm.CAUSE_NOUVELLE)]
+inconnues = [v for v in resultat["vues"] if v["cause"] == pm.CAUSE_INCONNUE]
+if fautives:
+    print(fautives[0]["vue"] + " : " + fautives[0]["cause"])
+    sys.exit(1)
+if inconnues:
+    print(inconnues[0]["vue"])
+    sys.exit(3)'
+ms_sql() { env "${MS_BASE_ENV[@]}" uv run --no-project --with "psycopg[binary]" python -I -c "$1" >&2; }
+ms_attendre_base() {
+  local i=0
+  while [ "$i" -lt 120 ]; do
+    python3 -I -c 'import socket; socket.create_connection(("127.0.0.1", 55432), 2).close()' >/dev/null 2>&1 && return 0
+    i=$((i + 1)); sleep 1
+  done
+  return 1
+}
+ms_arbre() { # <dossier de l'arbre> : une base remise à zéro, les migrations et le chargeur de l'arbre, puis ses lignes de mesure
+  local v w sortie lignes reglages=tests/mothra_donnees/reglages_fictifs.yaml
+  v=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); w=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  ( cd "$1" || exit 1
+    ms_sql "$MS_RESET_PY" || exit 1
+    env -u PMZILLA_NO_EVALS "${MS_BASE_ENV[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" uv run tools/db.py migrate >&2 || exit 1
+    env -u PMZILLA_NO_EVALS "${MS_BASE_ENV[@]}" uv run --with "psycopg[binary]" python tests/mothra_donnees/jeu_synthetique.py >&2 || exit 1
+    printf '%s %s' "$v" "$w" | ms_sql "$MS_ROLES_PY" || exit 1
+    sortie=$(env -u PMZILLA_NO_EVALS -u PMZILLA_LAB_DB_PASSWORD "${MS_BASE_ENV[@]}" PMZILLA_LAB_WORKSPACE="$PWD" PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS="$v" PMZILLA_LAB_DB_PASSWORD_PMZILLA_QUALITY_VIEWS="$w" \
+      uv run tools/flow_views.py --language en masked-cells)   # la cause d'un échec reste sur l'erreur standard ; le code de sortie n'est pas lu : une vue refusée n'a pas de ligne, la comparaison la refuse
+    cles=$(env -u PMZILLA_NO_EVALS -u PMZILLA_LAB_DB_PASSWORD "${MS_BASE_ENV[@]}" PMZILLA_LAB_WORKSPACE="$PWD" PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS="$v" PMZILLA_LAB_DB_PASSWORD_PMZILLA_QUALITY_VIEWS="$w" \
+      uv run tools/flow_views.py --language en masked-cell-keys)   # les clés de l'arbre lui-même (son lecteur) ; la commande refuse hors de la base de test (code 9) : sans clé, le contrôle ci-dessous échoue
+    # Une ligne de compte par vue, suivie de ses clés ; une vue dont le nombre de clés ne retombe pas sur ses cellules et ses cellules masquées rend l'arbre impossible (aucune ligne, code 1).
+    lignes=$(printf '%s\n%s\n' "$sortie" "$cles" | awk '
+      /^view [A-Za-z0-9_]*: [0-9]+ masked cells out of [0-9]+,/ { v = $2; sub(/:$/, "", v); c = $8; sub(/,$/, "", c); masquees[v] = $3; cellules[v] = c; ordre[++n] = v; next }
+      /^cle [A-Za-z0-9_]+ [A-Za-z0-9_]+ [0-9a-f]+ (masquee|publiee)$/ { total[$2]++; if ($5 == "masquee") cachees[$2]++; lignes[$2] = lignes[$2] "ci_passage : cle masquage : " $2 " : " $3 " : " $4 " : " $5 "\n"; next }
+      END {
+        for (v in total) if (!(v in masquees)) exit 1
+        for (i = 1; i <= n; i++) { v = ordre[i]; if (total[v] + 0 != cellules[v] + 0 || cachees[v] + 0 != masquees[v] + 0) exit 1 }
+        for (i = 1; i <= n; i++) { v = ordre[i]; print "ci_passage : mesure masquage : " v " : " cellules[v] " " masquees[v]; printf "%s", lignes[v] }
+      }') || exit 1
+    [ -n "$lignes" ] || exit 1
+    printf '%s\n' "$lignes" )
+}
+ms_main() { # le mode mesure-masquage : l'archive de l'arbre sur l'entrée standard
+  [ "$(uname -s)" != Darwin ] || { echo "ci_passage : réservé au conteneur de la CI locale, rien n'est lancé" >&2; return 2; }
+  mkdir -p "$HOME/depot" && cd "$HOME/depot" || return 1
+  tar -x -f - || return 1
+  ms_attendre_base || { echo "ci_passage : base du conteneur injoignable au bout de 120 s" >&2; return 1; }
+  ms_arbre "$HOME/depot"
+}
+ms_alerte() { # alerte précoce de la phase base (D9, masking-cross-measure D6) : rend 0 sans rien dire, ou 0 avec UNE ligne d'information (alerte non lancée, clé inconnue : la couleur de la phase ne change pas), ou 1 avec la cause (seul un écart hors de la prédiction, ou une mesure impossible, rend la phase rouge) ; le dossier de travail est l'arbre de la branche
+  local change=${CI_MASQUAGE_CHANGE:-} prediction fm fs cause rc
+  case "$change" in ""|*[!A-Za-z0-9._-]*) echo "alerte précoce du masquage non lancée : change de la branche illisible"; return 0 ;; esac
+  prediction="$HOME/main-tree/openspec/changes/$change/prediction-masquage.json"
+  [ -d "$HOME/main-tree" ] || { echo "alerte précoce du masquage non lancée : arbre d'origin/main absent"; return 0; }
+  [ -f "$prediction" ] || prediction=-   # sans prédiction à origin/main : l'invariant par défaut de la porte
+  fm=$(mktemp); fs=$(mktemp)
+  if ! ms_arbre "$HOME/main-tree" > "$fm" || ! ms_arbre "$PWD" > "$fs"; then rm -f "$fm" "$fs"; echo "mesure du masquage impossible"; return 1; fi
+  cause=$(python3 -I -c "$MS_CMP_PY" "$prediction" "$fm" "$fs"); rc=$?
+  rm -f "$fm" "$fs"
+  case "$rc" in
+    0) return 0 ;;
+    1) echo "mesure du masquage hors de la prédiction ($cause)"; return 1 ;;
+    3) echo "alerte précoce du masquage : clés masquées sur main inconnues au sommet pour $cause (la porte conclut au train)"; return 0 ;;
+    *) echo "alerte précoce du masquage non lancée : $cause"; return 0 ;;
+  esac
+}
+FIN_MESURE
+
+# Branche de masquage : la différence avec origin/main touche un chemin du masquage, selon le classeur unique de CET outil (tools/voie_protegee.py, champ « masquage » ; change test-strategy-switchover-follow-up, design D3 : aucune
+# liste n'est lue ici). Sans origin/main : faux (rien à comparer). Classeur absent (copie figée non rafraîchie) ou réponse illisible : faux, et dit (l'alerte précoce n'est pas la porte : la porte du masquage décide au train).
+# Remplace : rien. Retrait : avec la porte du masquage.
+branche_de_masquage() { # COMMIT
+  local sortie
+  git rev-parse --verify -q 'origin/main^{commit}' >/dev/null 2>&1 || return 1
+  [ -f "$ICI/voie_protegee.py" ] || { dire "classeur des chemins absent de l'outil : alerte précoce du masquage non lancée"; return 1; }
+  sortie=$(python3 -I "$ICI/voie_protegee.py" "origin/main...$COMMIT" --json 2>/dev/null)
+  case "$sortie" in
+    *'"masquage": []'*) return 1 ;;
+    *'"masquage": ['*) return 0 ;;
+  esac
+  dire "classement du masquage impossible (classeur en code 4 ou réponse illisible) : alerte précoce du masquage non lancée"   # revue d'Argus, P4
+  return 1
+}
+# Une branche ou un commit (40 chiffres hexadécimaux) : la porte lance le ci_local.sh de l'arbre exporté de main puis du sommet, sur les objets du dépôt, en leur donnant le commit.
+resoudre_mesure() { # <branche ou commit> -> COMMIT, ARBRE
+  git check-ref-format --branch "$1" >/dev/null 2>&1 || refus 4 "branche inconnue : $1"
+  COMMIT=$(git rev-parse --verify -q "refs/heads/$1^{commit}") || {
+    case "$1" in *[!0-9a-f]*) refus 4 "branche inconnue : $1" ;; esac
+    [ "${#1}" -eq 40 ] || refus 4 "branche inconnue : $1"
+    COMMIT=$(git rev-parse --verify -q "$1^{commit}") || refus 4 "branche inconnue : $1"
+  }
+  ARBRE=$(git rev-parse "$COMMIT^{tree}")
+}
+
 passage() { # <branche ou vide>
-  local code debut total saut sautes n m echecs verdict interieur phases json echecs_ph
+  local code debut total saut sautes n m echecs verdict interieur phases json echecs_ph masquage=0 change="" opt_masquage=()
   resoudre_source "$1"
   cles "$COMMIT"
   docker_repond
@@ -976,7 +1307,17 @@ passage() { # <branche ou vide>
   [ -f "$PASSAGE_SH" ] || refus 4 "script intérieur introuvable (ci/passage.sh) ; rien n'est lancé"
   [ -f "$E2E_STEPS_SH" ] || refus 4 "script intérieur introuvable (tools/e2e_steps.sh) ; rien n'est lancé"
   verifier_image_base
+  # Branche de masquage (tâche 8.3, D9, R-20261128-36) : l'archive d'origin/main part en plus, DANS la même entrée (un fichier de l'archive de la branche), et la phase base compare la
+  # mesure des deux arbres à la prédiction de son change. Seulement pour « run <branche> » (jamais --index ni --travail). Remplace : rien. Retrait : avec la porte du masquage.
+  if [ -z "$MODE_ARBRE" ] && [ -n "$1" ] && branche_de_masquage; then
+    DOSSIER_MAIN=$(mktemp -d "${TMPDIR:-/tmp}/ci_origin_main.XXXXXX") || refus 4 "dossier temporaire impossible ; rien n'est lancé"
+    git archive --format=tar -o "$DOSSIER_MAIN/ci-origin-main.tar" origin/main 2>/dev/null || { rm -rf "$DOSSIER_MAIN"; DOSSIER_MAIN=""; refus 4 "archive d'origin/main impossible ; rien n'est lancé"; }
+    masquage=1
+    change=$(printf '%s' "${1##*/}" | sed -E 's/-t[0-9]+$//')
+    opt_masquage=(--env "CI_MASQUAGE_CHANGE=$change")
+  fi
   interieur=$(cat "$E2E_STEPS_SH" "$PASSAGE_SH")
+  [ "$masquage" -eq 0 ] || interieur="$MESURE_SH"$'\n'"$interieur"
   json=$(places_calculees)
   cpus_de_json "$json"
   trap 'interrompu 130' INT
@@ -984,12 +1325,15 @@ passage() { # <branche ou vide>
   trap 'retirer_conteneur; liberer_place' EXIT   # aussi pour une mort autre que INT/TERM (HUP) : suites, base, puis place
   attendre_place "$json" preuve   # les codes 2 à 8 sont rendus avant ; ici la file, sans borne de temps
   regler_cpuset 1
-  if [ -z "$MODE_ARBRE" ]; then   # T2 : un passage --index ou --travail n'écrit ni verdict ni preuve de commit (la preuve d'index est écrite à la fin)
+  medianes_mac
+  [ -z "$MEDIANES" ] || interieur="$PREFIXE_MEDIANES"$'\n'"$interieur"
+  if [ -z "$MODE_ARBRE" ]; then   # T2: un passage --index ou --travail n'écrit ni verdict ni preuve de commit (la preuve d'index est écrite à la fin)
     preparer_registre
     preparer_preuves
   fi
   NOM_CONTENEUR="pmzilla-ci-$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
   [ "$NOM_CONTENEUR" != "pmzilla-ci-" ] || NOM_CONTENEUR="pmzilla-ci-$$$(date +%s)"
+  [ -z "$DELAI_SUITE" ] || dire "délai par suite $DELAI_SUITE s (réglé par l'appelant)"
   NOM_BASE="$NOM_CONTENEUR-base"
   SORTIE=$(mktemp "${TMPDIR:-/tmp}/ci_local.XXXXXX") || { echo "ci_local : fichier temporaire impossible" >&2; exit 1; }
   if ! demarrer_base; then
@@ -997,17 +1341,20 @@ passage() { # <branche ou vide>
     dire "base du conteneur non démarrée ; rien n'est lancé"
     exit 1
   fi
-  debut=$(date '+%Y-%m-%d %H:%M:%S')
+  debut=$(date '+%Y-%m-%d %H:%M:%S'); DEBUT_S=$(date +%s)
   # Le mot de passe de la base passe par l'environnement du seul processus docker (--env sans valeur), jamais en argument.
   # Le tube tourne en arrière-plan, puis « wait » : bash diffère un trap tant qu'une commande de premier plan tourne, alors qu'un « wait » interrompu par
   # INT/TERM laisse le trap (interrompu) s'exécuter tout de suite, qui retire le conteneur pendant qu'il tourne (revue 4.1, écart 1 ; R-20261105-12).
   # Le code est celui de docker (PIPESTATUS[1], comme avant), rendu par la sortie du groupe. Compatible bash 3.2 (ni wait -n ni wait -f).
   # Remplace : le tube lancé au premier plan, dont l'interruption n'était traitée qu'à la fin du passage. Retrait : permanent, tant que le tube
   # (git archive | docker run | tee) est lancé par ce script.
-  { git archive --format=tar "$COMMIT" | PMZILLA_LAB_DB_PASSWORD="$MDP_BASE" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
+  { if [ "$masquage" -eq 1 ]; then git archive --format=tar --add-file="$DOSSIER_MAIN/ci-origin-main.tar" "$COMMIT"; else git archive --format=tar "$COMMIT"; fi \
+      | PMZILLA_LAB_DB_PASSWORD="$MDP_BASE" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
       --network "container:$NOM_BASE" --user node \
       --cpus "$CPUS" ${OPT_CPUSET_SUITES[@]+"${OPT_CPUSET_SUITES[@]}"} --memory "$MEMOIRE" --shm-size 1g --env LANG=C.UTF-8 --env LC_ALL=C.UTF-8 --env TZ=Europe/Paris \
       --env HOME=/home/node --env TMPDIR=/tmp --env UV_OFFLINE=1 --env RUN_ALL_DURATIONS=/tmp/run_all-durees.tsv \
+      ${DELAI_SUITE:+--env "RUN_ALL_SUITE_TIMEOUT=$DELAI_SUITE"} \
+      ${MEDIANES:+--env "CI_MEDIANES=$MEDIANES"} ${opt_masquage[@]+"${opt_masquage[@]}"} \
       --env CI_PASSAGE_CPUS="$CPUS" --env PMZILLA_LAB_DB_PASSWORD \
       "$IMAGE_NOM:$CLE" bash -c "$interieur" | tee "$SORTIE"
     exit "${PIPESTATUS[1]}"; } &
@@ -1015,6 +1362,7 @@ passage() { # <branche ou vide>
   code=$?
   trap '' INT TERM
   MDP_BASE=""
+  journal_arret "$code"   # avant le retrait : la base est encore là pour « docker inspect »
   retirer_conteneur
   liberer_place   # la place est rendue dès que les conteneurs sont retirés : la file avance pendant que le rapport s'écrit
   LIGNES_PHASES=$(grep -a '^ci_passage : phase ' "$SORTIE" | sed 's/^ci_passage : //')
@@ -1067,44 +1415,107 @@ passage() { # <branche ou vide>
 # n'est pas appelée : la ligne de l'arbre n'est ni retirée ni écrite), ni preuve, ni rapport de mesure. Dernière ligne :
 #   ci_local : rejeu vert (arbre <court>, image <clé courte>) : <suites>      ou      ci_local : rejeu rouge (arbre <court>, image <clé courte>) : <suites en échec>
 # Remplace : rien (le train rejouait jusqu'ici sur le Mac). Retrait : permanent, tant que le train rejoue ses suites portables en conteneur.
+# Les noms de --base existent dans la liste par défaut de tools/dbtest.sh de l'arbre (une seule source, lue ici, jamais copiée) et ne sont pas dans tests/suites_mac.txt : code 2 avant tout conteneur (I6).
+verifier_base_index() {
+  local liste mac nom
+  [ -n "$BASE_INDEX" ] && [ "$BASE_INDEX" != toutes ] || return 0
+  liste=$(git show "$COMMIT:tools/dbtest.sh" 2>/dev/null | sed -n 's/^SUITES_PAR_DEFAUT=(\(.*\))[[:space:]]*$/\1/p' | head -1)
+  mac=$(git show "$COMMIT:tests/suites_mac.txt" 2>/dev/null | sed -n 's/^\([A-Za-z0-9_.-][A-Za-z0-9_.-]*\):[a-z][a-z]*.*$/\1/p' | tr '\n' ' ')
+  [ -n "$liste" ] || refus 2 "--base : liste par défaut de tools/dbtest.sh introuvable dans l'arbre ; rien n'est lancé"
+  for nom in $(printf '%s' "$BASE_INDEX" | tr ',' ' '); do
+    case " $liste " in *" $nom "*) ;; *) refus 2 "--base : suite absente de la liste par défaut de l'arbre : $nom" ;; esac
+    case " $mac " in *" $nom "*) refus 2 "--base : suite de tests/suites_mac.txt, jamais lancée en phase base : $nom" ;; esac
+  done
+}
+
 rejeu() {
-  local code interieur json ligne echecs
+  local code interieur json ligne echecs reseau=(--network none) args_phases=() ok rouges
   resoudre_source ""
+  [ "$PHASES_INDEX" -eq 0 ] || verifier_base_index
   cles "$COMMIT"
   docker_repond
   verifier_place_vm
   verifier_image
   [ -f "$PASSAGE_SH" ] || refus 4 "script intérieur introuvable (ci/passage.sh) ; rien n'est lancé"
   interieur=$(cat "$PASSAGE_SH")
+  if [ "$PHASES_INDEX" -eq 1 ]; then
+    [ -f "$E2E_STEPS_SH" ] || refus 4 "script intérieur introuvable (tools/e2e_steps.sh) ; rien n'est lancé"
+    verifier_image_base
+    interieur=$(cat "$E2E_STEPS_SH" "$PASSAGE_SH")
+    [ -z "$BASE_INDEX" ] || args_phases+=(--base "$BASE_INDEX")
+    [ "$E2E_INDEX" -eq 0 ] || args_phases+=(--e2e)
+  fi
   json=$(places_calculees)
   cpus_de_json "$json"
   trap 'interrompu 130' INT
   trap 'interrompu 143' TERM
   trap 'retirer_conteneur; liberer_place' EXIT
-  if [ -n "$MODE_ARBRE" ]; then   # T2 (D5) : une exécution ciblée tient une place ciblée (2 processeurs, 3072 Mio, sans base)
+  if [ "$PHASES_INDEX" -eq 1 ]; then   # D4 : une place de preuve (suites et base), jamais la place ciblée
+    attendre_place "$json" preuve
+    regler_cpuset 1
+  elif [ -n "$MODE_ARBRE" ]; then   # T2 (D5) : une exécution ciblée tient une place ciblée (2 processeurs, 3072 Mio, sans base)
     attendre_place "$json" ciblee
     CPUS=$CPUS_CIBLEE; MEMOIRE="${MEMOIRE_CIBLEE_MIO}m"
+    regler_cpuset 0
   else
     attendre_place "$json"
+    regler_cpuset 0
   fi
-  regler_cpuset 0
+  medianes_mac
+  [ -z "$MEDIANES" ] || interieur="$PREFIXE_MEDIANES"$'\n'"$interieur"
   NOM_CONTENEUR="pmzilla-ci-$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
   [ "$NOM_CONTENEUR" != "pmzilla-ci-" ] || NOM_CONTENEUR="pmzilla-ci-$$$(date +%s)"
+  [ -z "$DELAI_SUITE" ] || dire "délai par suite $DELAI_SUITE s (réglé par l'appelant)"
   SORTIE=$(mktemp "${TMPDIR:-/tmp}/ci_local.XXXXXX") || { echo "ci_local : fichier temporaire impossible" >&2; exit 1; }
+  if [ "$PHASES_INDEX" -eq 1 ]; then   # D4 : la base du conteneur voisin, comme le passage complet
+    NOM_BASE="$NOM_CONTENEUR-base"
+    reseau=(--network "container:$NOM_BASE")
+    if ! demarrer_base; then
+      MDP_BASE=""; retirer_conteneur; liberer_place; rm -f "$SORTIE"; SORTIE=""
+      dire "base du conteneur non démarrée ; rien n'est lancé"
+      exit 1
+    fi
+  fi
+  # Le mot de passe de la base n'est transmis que pour une preuve à phases (PHASES_INDEX vaut 0 ou 1 : jamais vide, d'où pas de « :+ »).
+  opt_mdp=(); if [ "$PHASES_INDEX" -eq 1 ]; then opt_mdp=(--env PMZILLA_LAB_DB_PASSWORD); fi
+  DEBUT_S=$(date +%s)
   # Même tube en arrière-plan puis « wait » que dans passage (voir le commentaire là-bas). Remplace : le tube de premier plan. Retrait : permanent,
   # tant que le tube est lancé par ce script.
-  { git archive --format=tar "$COMMIT" | "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
-      --network none --user node \
+  { git archive --format=tar "$COMMIT" | PMZILLA_LAB_DB_PASSWORD="${MDP_BASE:-}" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
+      "${reseau[@]}" --user node \
       --cpus "$CPUS" ${OPT_CPUSET_SUITES[@]+"${OPT_CPUSET_SUITES[@]}"} --memory "$MEMOIRE" --shm-size 1g --env LANG=C.UTF-8 --env LC_ALL=C.UTF-8 --env TZ=Europe/Paris \
       --env HOME=/home/node --env TMPDIR=/tmp --env UV_OFFLINE=1 --env RUN_ALL_DURATIONS=/tmp/run_all-durees.tsv \
-      --env CI_PASSAGE_CPUS="$CPUS" \
-      "$IMAGE_NOM:$CLE" bash -c "$interieur" ci_passage --rejeu "${SUITES_REJEU[@]}" | tee "$SORTIE"
+      ${DELAI_SUITE:+--env "RUN_ALL_SUITE_TIMEOUT=$DELAI_SUITE"} \
+      ${MEDIANES:+--env "CI_MEDIANES=$MEDIANES"} \
+      --env CI_PASSAGE_CPUS="$CPUS" ${opt_mdp[@]+"${opt_mdp[@]}"} \
+      "$IMAGE_NOM:$CLE" bash -c "$interieur" ci_passage --rejeu ${args_phases[@]+"${args_phases[@]}"} ${SUITES_REJEU[@]+"${SUITES_REJEU[@]}"} | tee "$SORTIE"
     exit "${PIPESTATUS[1]}"; } &
   wait "$!"
   code=$?
   trap '' INT TERM
+  MDP_BASE=""
+  journal_arret "$code"
   retirer_conteneur
   liberer_place
+  if [ "$PHASES_INDEX" -eq 1 ]; then   # D4, D5, D7 : vert seulement avec les lignes de ses propres phases ; la preuve à cinq champs seulement alors
+    ok=1
+    [ "$code" -eq 0 ] || ok=0
+    ! grep -aEq '^ci_passage : (phase [a-z0-9]+|rejeu) : rouge' "$SORTIE" || ok=0
+    [ ${#SUITES_REJEU[@]} -eq 0 ] || grep -aq '^ci_passage : rejeu : verte' "$SORTIE" || ok=0
+    if [ -n "$BASE_INDEX" ]; then grep -aq '^ci_passage : phase base : verte' "$SORTIE" || ok=0
+    else grep -aq '^ci_passage : phase base : aucune suite demandée' "$SORTIE" || ok=0; fi
+    [ "$E2E_INDEX" -eq 0 ] || grep -aq '^ci_passage : phase e2e : verte' "$SORTIE" || ok=0
+    rouges=$(grep -a ' : rouge · ' "$SORTIE" | sed -n 's/^ci_passage : \(phase [a-z0-9]*\|rejeu\) : rouge · [0-9]* s : \(.*\)$/\2/p' | paste -sd, -)
+    rm -f "$SORTIE"; SORTIE=""
+    if [ "$ok" -eq 1 ]; then
+      enregistrer_preuve_index "$(IFS=,; printf '%s' "${SUITES_REJEU[*]-}")" "base:${BASE_INDEX:-aucune}" "e2e:$([ "$E2E_INDEX" -eq 1 ] && echo oui || echo non)"
+      dire "verdict vert (arbre ${ARBRE:0:12}, image ${CLE:0:12}, base ${BASE_INDEX:-aucune}, e2e $([ "$E2E_INDEX" -eq 1 ] && echo oui || echo non), suites ${SUITES_REJEU[*]-})"
+      exit 0
+    fi
+    [ -n "$rouges" ] || rouges="phase non verte (code $code)"
+    dire "verdict rouge (arbre ${ARBRE:0:12}, image ${CLE:0:12}) : $rouges"
+    exit 1
+  fi
   ligne=$(grep -a '^ci_passage : rejeu : ' "$SORTIE" | tail -1)
   rm -f "$SORTIE"; SORTIE=""
   if [ "$code" -eq 0 ] && printf '%s' "$ligne" | grep -q '^ci_passage : rejeu : verte'; then
@@ -1123,6 +1534,53 @@ rejeu() {
   exit 1
 }
 
+# Mode mesure-masquage <branche> (tâche 8.3, D9) : un conteneur sans suite ni verdict, l'arbre de la branche sur l'entrée, la base jetable du passage ; les lignes de mesure du conteneur
+# sortent telles quelles. Codes comme run : 3 Docker, 4 branche inconnue ou image absente, 5 image, 7 fin de branche ; 1 quand le conteneur échoue ou n'imprime aucune ligne. Aucun
+# fichier de verdicts, de preuves ni de rapport, aucune écriture dans le dépôt. Remplace : rien. Retrait : avec la porte du masquage.
+mesure_masquage() {
+  local code interieur json lignes
+  resoudre_mesure "$BRANCHE"
+  cles "$COMMIT"
+  docker_repond
+  verifier_place_vm
+  verifier_image
+  verifier_image_base
+  interieur="$MESURE_SH"$'\n''ms_main; exit $?'
+  json=$(places_calculees)
+  cpus_de_json "$json"
+  trap 'interrompu 130' INT
+  trap 'interrompu 143' TERM
+  trap 'retirer_conteneur; liberer_place' EXIT
+  attendre_place "$json" preuve
+  regler_cpuset 1
+  NOM_CONTENEUR="pmzilla-ci-$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  [ "$NOM_CONTENEUR" != "pmzilla-ci-" ] || NOM_CONTENEUR="pmzilla-ci-$$$(date +%s)"
+  NOM_BASE="$NOM_CONTENEUR-base"
+  SORTIE=$(mktemp "${TMPDIR:-/tmp}/ci_local.XXXXXX") || { echo "ci_local : fichier temporaire impossible" >&2; exit 1; }
+  if ! demarrer_base; then
+    MDP_BASE=""; retirer_conteneur; liberer_place; rm -f "$SORTIE"; SORTIE=""
+    dire "base du conteneur non démarrée ; rien n'est lancé"
+    exit 1
+  fi
+  { git archive --format=tar "$COMMIT" | PMZILLA_LAB_DB_PASSWORD="$MDP_BASE" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
+      --network "container:$NOM_BASE" --user node \
+      --cpus "$CPUS" ${OPT_CPUSET_SUITES[@]+"${OPT_CPUSET_SUITES[@]}"} --memory "$MEMOIRE" --shm-size 1g --env LANG=C.UTF-8 --env LC_ALL=C.UTF-8 --env TZ=Europe/Paris \
+      --env HOME=/home/node --env TMPDIR=/tmp --env UV_OFFLINE=1 --env CI_PASSAGE_CPUS="$CPUS" --env PMZILLA_LAB_DB_PASSWORD \
+      "$IMAGE_NOM:$CLE" bash -c "$interieur" | tee "$SORTIE"
+    exit "${PIPESTATUS[1]}"; } &
+  wait "$!"
+  code=$?
+  trap '' INT TERM
+  MDP_BASE=""
+  retirer_conteneur
+  liberer_place
+  lignes=$(grep -a -c '^ci_passage : mesure masquage : ' "$SORTIE")
+  rm -f "$SORTIE"; SORTIE=""
+  [ "$code" -eq 0 ] || exit "$code"
+  [ "$lignes" -gt 0 ] || exit 1
+  exit 0
+}
+
 # --- sous-commandes ---------------------------------------------------------------------------------------------------------------------
 case "$SOUS" in
   places)   # lecture seule : aucun verrou à vérifier, aucun conteneur, aucun fichier écrit
@@ -1132,15 +1590,27 @@ case "$SOUS" in
   cle)   # lecture seule (comme places) : la clé d'image de HEAD et la présence de l'image ; aucun conteneur, aucune construction, aucun fichier écrit
     # Remplace : rien (le contrôle ci-container de tools/doctor.py n'a pas à recalculer la clé : une seule source, cles). Retrait : permanent, tant
     # que la preuve passe par le conteneur et que le doctor contrôle l'image. Codes : 0 image présente ; 3 Docker ne répond pas ; 5 image absente.
+    if [ -n "$CLE_COMMIT" ]; then   # I8 : la clé d'image d'un commit nommé, sans Docker ni image ; une seule ligne « clé <64 hex> » ; la source unique de la clé (dépendances de l'image)
+      COMMIT=$(git rev-parse --verify -q "$CLE_COMMIT^{commit}") || refus 4 "arbre introuvable"
+      cles "$COMMIT"
+      printf 'clé %s\n' "$CLE"
+      exit 0
+    fi
     docker_repond
     COMMIT=$(git rev-parse --verify -q 'HEAD^{commit}') || refus 4 "arbre introuvable"
     cles "$COMMIT"
     if image_existe "$CLE"; then dire "image de la clé ${CLE:0:12} présente"; exit 0; fi
     refus 5 "image de la clé ${CLE:0:12} absente (lancer : $(commande_up))" ;;
+  runner)   # lecture seule (comme cle) : l'empreinte du texte intérieur ; ni conteneur, ni verrou, aucun fichier écrit
+    empreinte_runner
+    exit 0 ;;
+  mesure-masquage)
+    verifier_gel_run
+    mesure_masquage ;;
   run)
     verifier_gel_run
     # T2 : --index ou --travail avec des suites : le conteneur sans base (rejeu) ; sans suite : le passage complet sur cet arbre
-    if [ "$REJEU" -eq 1 ] || { [ -n "$MODE_ARBRE" ] && [ ${#SUITES_REJEU[@]} -gt 0 ]; }; then rejeu; else passage "$BRANCHE"; fi ;;
+    if [ "$REJEU" -eq 1 ] || [ "$PHASES_INDEX" -eq 1 ] || { [ -n "$MODE_ARBRE" ] && [ ${#SUITES_REJEU[@]} -gt 0 ]; }; then rejeu; else passage "$BRANCHE"; fi ;;
   build)
     verifier_verrou
     resoudre ""
@@ -1152,9 +1622,9 @@ case "$SOUS" in
     BRANCHE=${BRANCHE:-main}
     resoudre "$BRANCHE"
     if ! "$COLIMA" status >/dev/null 2>&1; then
-      # Profil du lab (R-20261103-25 (2) Q2) : 8 processeurs et 16 Go, comme le calcul des places (R-20261103-6 Q4).
-      dire "Colima ne répond pas : démarrage (colima start --cpu 8 --memory 16)"
-      "$COLIMA" start --cpu 8 --memory 16 || true
+      # R-20261118-12 : le profil existant est repris tel quel (8 processeurs et 16 Go, R-20261103-25 (2) Q2, créés par l'auteur) ; aucun profil : code 9 (demarrer_colima).
+      dire "Colima ne répond pas : démarrage (colima start)"
+      demarrer_colima || true
     fi
     docker_repond
     cles "$COMMIT"

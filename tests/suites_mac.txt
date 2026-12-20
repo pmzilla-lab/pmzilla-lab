@@ -13,6 +13,7 @@ post-commit:shell # outils BSD et bash 3.2 du Mac
 commit-msg:shell # outils BSD et bash 3.2 du Mac
 pre-commit-green:shell # outils BSD et bash 3.2 du Mac
 pre-push:shell # outils BSD et bash 3.2 du Mac
+pre-push-suite:shell # même raison que pre-push : outils BSD et bash 3.2 du Mac ; la preuve de la porte suite du hook (change train-proof-time-base-e2e-phases)
 echec-ferme:shell # outils BSD et bash 3.2 du Mac ; lance les vrais crochets (A-41 à A-43 de #629)
 interpreteur-crochets:shell # stat -f BSD et relais /usr/bin/python3 qui suit DEVELOPER_DIR, propres au Mac
 lock-hooks:shell # outils BSD et bash 3.2 du Mac
@@ -20,11 +21,20 @@ evals_auto:shell # outils BSD et bash 3.2 du Mac
 installation:shell # outils BSD et bash 3.2 du Mac
 db_scripts:shell # outils BSD et bash 3.2 du Mac ; stat -f %Lp et shasum sans repli
 dbtest:shell # outils BSD et bash 3.2 du Mac
+dbtest_demo:shell # même raison que dbtest : le mode --demo, testé avec un faux Docker, bash 3.2 et outils BSD du Mac
+charger_tranche1:shell # même raison que dbtest_demo : bash 3.2 et outils BSD du Mac, faux uv en tête du PATH (change mothra-public-demo-local, tranche 1, tâche 6.1)
 offsite_backup:shell # outils BSD et bash 3.2 du Mac ; vrai plutil
 run_worktree:shell # outils BSD et bash 3.2 du Mac ; date -j -f et date -r sans repli
+migrations_groupees:python # zsh du Mac : le geste groupé des migrations et sa simulation (change test-strategy-pinned-copy, D4)
 morning_state:shell # outils BSD et bash 3.2 du Mac
 ci_local:shell # outils BSD et bash 3.2 du Mac ; teste le script qui lance le conteneur, jamais lancé dans le conteneur
-branch_sync:shell # outils BSD et bash 3.2 du Mac ; /bin/bash 3.2
+ci_local_base:shell # même raison que ci_local : teste le conteneur de la base, les phases portable et base et les places du script qui lance le conteneur, jamais lancé dans le conteneur (découpage de ci_local, R-20261204-16)
+ci_local_e2e:shell # même raison que ci_local : teste le texte intérieur, la phase e2e, le rejeu et la ligne de preuve du script qui lance le conteneur, jamais lancé dans le conteneur (découpage de ci_local, R-20261204-16)
+ci_local_phases:shell # même raison que ci_local : teste les options --base et --e2e de run --index, les phases du script intérieur et la ligne de preuve à cinq champs, jamais lancé dans le conteneur (change train-proof-time-base-e2e-phases)
+ci_local_arret:shell # même raison que ci_local : teste la ligne de journal à l'arrêt d'une preuve (code, signal, durée, OOMKilled) du script qui lance le conteneur, avec un faux Docker, jamais lancé dans le conteneur (fix/ci-local-arret-137)
+ci_local_index:shell # même raison que ci_local : teste les passages d'index et d'arbre de travail, les places typées, l'élagage des images et cle ; en dernier, car cle change ci/Dockerfile (découpage de ci_local, R-20261204-16)
+ci_local_mesure:shell # même raison que ci_local : teste le mode mesure-masquage du script qui lance le conteneur (tâche 8.3), jamais lancé dans le conteneur
+retrait_ancien:shell # même raison que hooks : lance le vrai hook pre-push (test_pre_push_noms_main.sh, déplacé de hooks par l'arbitrage F6), outils BSD et bash 3.2 du Mac ; suite du lot de retrait de l'ancien (D10)
 fin_piege:shell # outils BSD et bash 3.2 du Mac ; les fichiers d'étape ne tournent que sur le Mac, et perl rétablit les dispositions de signaux
 
 # Suites shell portables après deux rejeux (D6, R-20261106-2) : une ligne « # portable après deux rejeux : <suite>:shell # <rejeux> » par suite
@@ -39,4 +49,3 @@ forme_p_mac:python # le vrai /bin/bash 3.2 du Mac lance la chaîne exacte /bin/b
 
 # Suites Python rouges sous Linux au premier passage du conteneur (tâche 6.5, décision de l'auteur du 2026-10-20)
 posture_evals:python # compare à origin/main, absent du dépôt jetable du conteneur
-settings_deny:python # rouge sous Linux au premier passage (à porter, #403) ; DansLeFichierLocal lit .claude/settings.local.json de l'espace principal du Mac, ignoré par Git, absent du conteneur

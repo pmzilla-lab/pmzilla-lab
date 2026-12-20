@@ -137,16 +137,6 @@ CATALOGS = {
         "raison_crochet_reference_transaction_missing": "crochet reference-transaction non installé ; lance bash tools/install_hooks.sh dans l'espace de travail",
         "raison_crochet_reference_transaction_differs": "crochet reference-transaction différent du lien attendu ou non exécutable ; lance bash tools/install_hooks.sh dans l'espace de travail",
         "raison_module_missing": "module {module} absent",
-        # train-auto-plist (R-20261110-14) : la commande de régénération et le rappel sont dans chaque raison de problème, sans chemin
-        "raison_train_auto_plist_ok": "modèle launchd du train automatique conforme à celui de train_auto.py plist",
-        "raison_train_auto_plist_unreadable": ("modèle launchd du train automatique illisible ; régénère-le avec python3 -I <dossier d'exécution>/tools/train_auto.py plist "
-                                               "(python3 3.10 ou plus requis), puis recharge-le dans launchd"),
-        "raison_train_auto_plist_python_absent": ("pas de python3 dans le premier dossier du PATH du modèle du train automatique ; régénère-le avec python3 -I "
-                                                  "<dossier d'exécution>/tools/train_auto.py plist (python3 3.10 ou plus requis), puis recharge-le dans launchd"),
-        "raison_train_auto_plist_python_old": ("python3 du modèle du train automatique plus ancien que 3.10 ou version illisible ; régénère-le avec python3 -I "
-                                               "<dossier d'exécution>/tools/train_auto.py plist (python3 3.10 ou plus requis), puis recharge-le dans launchd"),
-        "raison_train_auto_plist_different": ("modèle du train automatique différent de celui de train_auto.py plist ({keys}) ; régénère-le avec python3 -I "
-                                              "<dossier d'exécution>/tools/train_auto.py plist (python3 3.10 ou plus requis), puis recharge-le dans launchd"),
     },
     "en": {
         "ligne": "{check}: {level}: {reason}",
@@ -266,15 +256,5 @@ CATALOGS = {
         "raison_crochet_reference_transaction_missing": "reference-transaction hook not installed; run bash tools/install_hooks.sh in the workspace",
         "raison_crochet_reference_transaction_differs": "reference-transaction hook differs from the expected link or is not executable; run bash tools/install_hooks.sh in the workspace",
         "raison_module_missing": "module {module} missing",
-        # train-auto-plist (R-20261110-14) : la commande de régénération et le rappel sont dans chaque raison de problème, sans chemin
-        "raison_train_auto_plist_ok": "automatic train launchd template matches the model of train_auto.py plist",
-        "raison_train_auto_plist_unreadable": ("automatic train launchd template unreadable; regenerate it with python3 -I <run folder>/tools/train_auto.py plist "
-                                               "(python3 3.10 or newer required), then reload it in launchd"),
-        "raison_train_auto_plist_python_absent": ("no python3 in the first PATH folder of the automatic train template; regenerate it with python3 -I "
-                                                  "<run folder>/tools/train_auto.py plist (python3 3.10 or newer required), then reload it in launchd"),
-        "raison_train_auto_plist_python_old": ("python3 of the automatic train template older than 3.10 or version unreadable; regenerate it with python3 -I "
-                                               "<run folder>/tools/train_auto.py plist (python3 3.10 or newer required), then reload it in launchd"),
-        "raison_train_auto_plist_different": ("automatic train template differs from the model of train_auto.py plist ({keys}); regenerate it with python3 -I "
-                                              "<run folder>/tools/train_auto.py plist (python3 3.10 or newer required), then reload it in launchd"),
     },
 }

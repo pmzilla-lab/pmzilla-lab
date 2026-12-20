@@ -24,7 +24,7 @@ export const FONCTIONS_DE_VERDICT = [
   "tableauLeadCycle",
   "mesureDeStatistique", // composes "insufficient sample"
   "lireSeuils", // composes "threshold modified after reading"
-  // Task 37.1: the panel functions compose a range total and the share of throughput in correction (source: contract/src/panneaux.ts).
+  // Task 37.1: the panel functions compose a range total and the share of throughput in correction (source: contract/src/panneaux.ts; `partDeDebitEnCorrection` is defined in contract/src/masquage-totaux-pur.ts).
   "panneauStoriesInout",
   "panneauDefectsInout",
   "panneauCorrectionShare",

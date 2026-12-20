@@ -12,7 +12,7 @@ import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirPanneau } from "../src/service.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, SENTINELLE, contrat } from "./aide.ts";
+import { AccesFictif, SENTINELLE, contrat, refusReel, refusSynthetique } from "./aide.ts";
 import { controler } from "./controle.ts";
 
 const VUE_FLUX: Vue = {
@@ -83,12 +83,15 @@ class AccesPanneaux implements AccesVues {
 }
 
 function monter(mode: ModeDonnees, acces: AccesVues = new AccesPanneaux(), desactivees?: () => boolean) {
-  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe });
+  // R-20261124-20 block 1: the real list of the closed views, with the dataset of the mode, the one parameter added.
+  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
+  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe, refus });
   const { app } = construireServeur({
     contrat: CONTRAT,
     acces,
     reglageSeuil: null,
     journal: false,
+    refus,
     panneaux: { ...calcul, mode, aujourdhui: () => AUJOURDHUI, ...(desactivees === undefined ? {} : { desactivees }) },
   });
   return app;
@@ -262,9 +265,27 @@ test("a database failure is answered 503 DATABASE_UNAVAILABLE, a fault 500 INTER
   }
 });
 
-test("real dataset, counts not allowed: the reduced form for the four panels, no point, no total, no count, no sentinel", async () => {
+// R-20261126-118 (leak T13): the view of the created and the finished is refused on the real dataset. The three panels that read it answer the
+// refusal (codes only, no view name, no count); the panel of the blocked share reads another, open view. To restore before the lifting of the view
+// (group 7): status 200 and `reduced_form` for the four codes. Also listed in docs/pmzilla/mothra-tests-bascules-refus.md.
+const LIT_LA_VUE_DE_FLUX: readonly string[] = ["stories-inout", "defects-inout", "correction-share"];
+
+test("real dataset: the three panels that read the refused view of the created and the finished answer the refusal, the view is never read, no count, no name", async () => {
+  const acces = new AccesPanneaux();
+  const app = monter(REEL, acces);
+  for (const code of LIT_LA_VUE_DE_FLUX) {
+    const { statut, corps, texte } = await lire(app, `/api/panels/${code}?${PLAGE}`);
+    assert.equal(statut, 500, code);
+    assert.deepEqual(corps, { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" }, code);
+    assert.ok(!texte.includes("v_team_flow_inout") && !texte.includes("created") && !texte.includes("done"), code);
+  }
+  assert.ok(!acces.appels.includes("v_team_flow_inout"), "the refused view is never read on the real dataset");
+  await app.close();
+});
+
+test("real dataset, counts not allowed: the reduced form for the panel that reads an open view, no point, no total, no count, no sentinel", async () => {
   const app = monter(REEL);
-  for (const code of CODES) {
+  for (const code of CODES.filter((c) => !LIT_LA_VUE_DE_FLUX.includes(c))) {
     const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
     const { statut, corps, texte } = await lire(app, `/api/panels/${code}?${equipe}${PLAGE}`);
     assert.equal(statut, 200, code);
@@ -305,7 +326,7 @@ test("the no real data walk of tasks 6.7 and 18.2 extended to the four routes: n
     for (const code of CODES) {
       const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
       const r = await app.inject({ method: "GET", url: `/api/panels/${code}?${equipe}${PLAGE}` });
-      assert.equal(r.statusCode, 200, code);
+      assert.equal(r.statusCode, mode.jeu === "real" && LIT_LA_VUE_DE_FLUX.includes(code) ? 500 : 200, code);
       assert.deepEqual(controler(`GET /api/panels/${code}`, r.json(), [], [SENTINELLE]), [], code);
     }
     await app.close();

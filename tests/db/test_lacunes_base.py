@@ -142,7 +142,8 @@ class RolePasswordBaseJetable(BaseJetable):
             env = {db.VARIABLE_URL: self.url, db.VARIABLE_SECURITY: str(double), db.VARIABLE_MOT_DE_PASSE: base.MOT_DE_PASSE,
                    "FAUX_COFFRE": str(dossier / "coffre")}
             with unittest.mock.patch.dict(os.environ, env), \
-                    unittest.mock.patch.object(db, "ROLES_AVEC_MOT_DE_PASSE", (role,)):
+                    unittest.mock.patch.object(db, "ROLES_AVEC_MOT_DE_PASSE", (role,)), \
+                    unittest.mock.patch.object(db, "SECURITY_FIXE", str(double)):    # l'écriture ne suit plus la variable
                 db.generer_poser_ranger(role, (role,))
                 rangé = (dossier / "coffre").read_text().strip()
                 self.assertGreater(len(rangé), 12)

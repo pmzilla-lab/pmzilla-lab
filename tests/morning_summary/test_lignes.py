@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide import Labo, JOUR, HIER, SENTINELLE, bilan, ms, roadmap  # noqa: E402
+from aide import Labo, JOUR, HIER, MESURES_EN, MESURES_FR, SENTINELLE, bilan, ms, roadmap  # noqa: E402
 
 
 class Lignes(Labo):
@@ -24,7 +24,7 @@ class Lignes(Labo):
             "Veille : faite, 7 article(s) retenu(s)",
             "Bilans dus : 2, dont 1 décision requise",
             "File : 4 prêt(s)",
-            f"Doctor du {HIER} : 2 problème(s)"])
+            f"Doctor du {HIER} : 2 problème(s)"] + MESURES_FR)
 
     def test_tout_connu_en_anglais(self):
         self.tout_connu()
@@ -33,17 +33,17 @@ class Lignes(Labo):
             "Watch: done, 7 article(s) kept",
             "Reviews due: 1",
             "Queue: 4 ready",
-            f"Doctor of {HIER}: 2 problem(s)"])
+            f"Doctor of {HIER}: 2 problem(s)"] + MESURES_EN)
 
     def test_rien_de_lisible(self):
         self.assertEqual(self.lignes(bilans=ms.Injoignable()), [
             "PMZilla : résumé du matin", "Veille : état inconnu", "Bilans : base injoignable", "File : pas de cache",
-            "Doctor : pas encore vérifié"])
+            "Doctor : pas encore vérifié"] + MESURES_FR)
 
     def test_rien_de_lisible_en_anglais(self):
         self.assertEqual(self.lignes("--language", "en", bilans=ms.Injoignable()), [
             "PMZilla: morning summary", "Watch: state unknown", "Reviews: database unreachable", "Queue: no cache",
-            "Doctor: not checked yet"])
+            "Doctor: not checked yet"] + MESURES_EN)
 
     # -- veille ---------------------------------------------------------------------------------------------------
     def test_rattrapage(self):
@@ -114,7 +114,7 @@ class Lignes(Labo):
         import os
         os.environ.pop("PMZILLA_LAB_CASES_AUTHOR")
         lignes = self.lignes(bilans=[bilan(1)])
-        self.assertEqual(len(lignes), 4)
+        self.assertEqual(len(lignes), 7)       # reduire-gestes-auteur-mesure : + les trois parties de mesure (« À coller » retirée avec le train)
         self.assertFalse(any(l.startswith("Bilans") for l in lignes))
         self.assertEqual(self.reviews_demandes, [])
 
@@ -203,7 +203,7 @@ class Json(Labo):
         code, sortie, _ = self.lancer("--json", bilans=[bilan(1), bilan(2, decision=True)])
         self.assertEqual(code, 0)
         donnees = json.loads(sortie)
-        self.assertEqual(list(donnees), ["watch", "reviews", "queue", "doctor"])
+        self.assertEqual(list(donnees), ["watch", "reviews", "queue", "doctor", "merges", "delay", "gestures"])       # reduire-gestes-auteur-mesure : + les clés de mesure ; la clé paste est retirée avec le train (test-strategy-old-removal)
         self.assertEqual(donnees["watch"]["state"], "done")
         self.assertEqual(donnees["watch"]["retained"], 7)
         self.assertEqual((donnees["reviews"]["state"], donnees["reviews"]["due"], donnees["reviews"]["decision_required"]), ("ok", 2, 1))

@@ -24,6 +24,8 @@ export const FORMES_SEUILS: Record<CodeSeuil, FormeSeuil> = {
   attachment_threshold_points: "number",
   sample_median_min_items: "number",
   sample_p85_min_items: "number",
+  c2_governance_days_max: "number",
+  c2_governance_share_max: "number",
 };
 
 export function valeurSeuil(intl: IntlShape, code: string, valeur: number): string {

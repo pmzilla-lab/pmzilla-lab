@@ -1,0 +1,13 @@
+# Suites dont les tests gardent une protection au sens de R-20261206-102 (garde, deny, masquage, chemin protégé ou évalué) : un chemin sous tests/<suite>/ d'une de ces suites donne le type `tests-protection`, niveau complet (change train-proof-time-type-matrix, design D2).
+# Une suite par ligne, « # » et une raison d'une ligne. Lue par tools/select_suites.py (change test-strategy-old-removal, tâche 4.4, design D1.10 et D4b, qui remplace l'ancien lecteur retiré). Un test (tests/select_suites/test_suites_protection.py) garde que chaque nom est une suite existante et que les gardes toujours sélectionnées de tools/select_suites.py y sont.
+secret_scan # garde toujours sélectionnée : parcourt tous les fichiers suivis
+identifiants_personnels # garde toujours sélectionnée : parcourt tous les fichiers suivis
+porte_masquage # garantie de masquage : porte du masquage du train
+mutation_masking # garantie de masquage : tests de mutation du masquage
+oracle_masquage # garantie de masquage : oracle de la liste de masquage
+voie_protegee # garantie de la voie protégée : classe masquage, garde Jira en lecture seule, projet interdit et base réelle (change test-strategy-trunk-push, D4)
+history_jira # garde : lecture seule de Jira (tests/history_jira/test_lecture_seule.py), jamais coupée
+export_jira_api # garde : lecture seule de Jira (tests/export_jira_api/test_lecture_seule.py), jamais coupée
+story_quality # garde : lecture seule de Jira (tests/story_quality/test_lecture_seule.py), jamais coupée
+migrations_groupees # garde : le geste groupé des migrations refuse en session et hors copie épinglée, et protège la vraie base
+select_suites # plancher de la sélection et contrôle des noms de cette liste (D1.10) : la règle de compte la protège

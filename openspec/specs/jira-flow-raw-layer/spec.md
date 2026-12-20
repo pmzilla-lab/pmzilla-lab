@@ -133,7 +133,7 @@ The system SHALL, with `--rebuild --seed`, write one seeded snapshot built from 
 - **THEN** every stored ticket has one snapshot and the rebuild reports no difference
 
 ### Requirement: Raw layer kept from readers and views
-The system SHALL NOT let the flow and dependency report readers, the cycles reader, the four aggregated views or the views role read the raw tables. Reports SHALL stay computed from the derived tables only. Untested until implemented.
+The system SHALL NOT let the flow and dependency report readers, the epic reader, the four aggregated views or the views role read the raw tables. Reports SHALL stay computed from the derived tables only. Untested until implemented.
 
 #### Scenario: Views role
 - **WHEN** the views role selects from a raw table

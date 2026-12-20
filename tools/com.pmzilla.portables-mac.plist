@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Modèle : __HOME__ est remplacé par le dossier personnel et __LAB__ par le dossier du lab (le parent du dépôt de développement) à l'installation (voir docs/pmzilla/installation.md, section « Portable suites on macOS »). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.pmzilla.portables-mac</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__LAB__/portables_mac.sh</string>
+  </array>
+  <!-- Chaque jour à 1 h 00, au plus tard (décision du 12/12). Si le Mac dort à cette heure, launchd lance la tâche au réveil : le script relit alors le train pendant sa passe. Ni lancement à la charge, ni relance, ni intervalle. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <!-- Seul PATH est posé : le dossier fnm par défaut du compte (le Node de mothra/.node-version et npm), puis les dossiers du système (uv, git). La même liste que le job de la passe automatique, sans le dossier de son interpréteur. Aucun secret, aucune variable de session, de verrou ou de test. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/pmzilla-portables-mac.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/pmzilla-portables-mac.log</string>
+</dict>
+</plist>

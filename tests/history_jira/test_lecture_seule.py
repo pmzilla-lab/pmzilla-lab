@@ -25,7 +25,7 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools"
 CHANGELOG = "/rest/api/3/issue/PRJA-1/changelog"
 RECHERCHE = "/rest/api/3/search/jql"
 GARDE_PRJ = ["scope_projects: [PRJA, PRJB]", "forbidden_projects: [SUPX]"]
-DECLAREES = "declared_labels:\n  cycle:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
+DECLAREES = "declared_labels:\n  epic_review:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
 CHEMINS_PIEGES = ["/rest/api/3/issue/PRJA-1/../changelog", "/rest/api/3/search/jql?jql=project%20=%20PRJA",
                   "/rest/api/3/issue/PRJA%2F1/changelog", "/rest/api/3/issue/prja-1/changelog", "//rest/api/3/field",
                   "/rest/api/3/field/", "", "/rest/api/3/issue/PRJA-1/changelog#x", "/rest/api/3/issue/PRJA-1\\changelog",

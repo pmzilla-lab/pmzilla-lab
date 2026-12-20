@@ -1,6 +1,6 @@
 """
 Tests des définitions de flux de tools/flow_referential.py (change flow-definitions-referential, tâche 2.1, conception D2 à D4), sans base :
-les six codes de D4 après les treize du référentiel des cycles, un référentiel sans définition valide et écrit avec trois tables vidées,
+les six codes de D4 après les neuf du référentiel des cycles, un référentiel sans définition valide et écrit avec trois tables vidées,
 `definir_statut` (les deux drapeaux des sept segments, deux points d'engagement, deux refus), des refus sans aucune valeur,
 et `ecrire` avec une fausse connexion (huit tables vidées, trois tables de définitions insérées avant la ligne d'état, aucun UPDATE).
 
@@ -20,7 +20,7 @@ sys.path.insert(0, str(DOSSIER.parents[1] / "tools"))
 import flow_referential as fr  # noqa: E402
 import test_flow_referential as base  # noqa: E402
 
-CODES_CYCLES = base.CODES[:13]
+CODES_REFERENTIEL = base.CODES[:9]
 CODES_DEFINITIONS = ("flow_status_duplicate", "flow_status_segment", "commitment_flag", "ready_flag", "unplanned_type",
                      "blocking_link_type")
 SEGMENTS_CALCULES = ("definition", "ready", "implementation", "review_verification", "acceptance")
@@ -46,8 +46,9 @@ def statut(ref: fr.Referentiel, segment: str) -> int:
 
 
 class Codes(unittest.TestCase):
-    def test_les_codes_de_definition_suivent_les_treize_codes_des_cycles(self):
-        self.assertEqual(tuple(fr.CODES), CODES_CYCLES + CODES_DEFINITIONS)
+    def test_les_codes_de_definition_suivent_les_neuf_codes_du_referentiel(self):
+        # R-20261205-02 : les quatre codes des cycles et le code column_role sont retirés, les autres gardent leur ordre
+        self.assertEqual(tuple(fr.CODES), CODES_REFERENTIEL + CODES_DEFINITIONS + ("epic_commitment_column",))
 
     def test_referentiel_sans_definition_valide(self):
         self.assertEqual(constats(base.valide()), [])
@@ -136,14 +137,14 @@ class Codes(unittest.TestCase):
                 self.assertEqual(constats(dataclasses.replace(ref, types_liens_bloquants=(*ref.types_liens_bloquants, lien))),
                                  ["blocking_link_type"])
 
-    def test_constats_de_definition_apres_ceux_des_cycles_dans_l_ordre(self):
-        ref = base.remplacer(avec_definitions(), "cycles", 0, fin=base.date(2098, 12, 31))
+    def test_constats_de_definition_apres_ceux_des_etiquettes_dans_l_ordre(self):
+        ref = base.remplacer(avec_definitions(), "etiquettes", 2, role="inconnu")
         statuts = list(ref.statuts_flux)
         j = statut(ref, "implementation")
         statuts[j] = dataclasses.replace(statuts[j], engage=True)       # engagement dans deux segments (ready et implementation)
         ref = dataclasses.replace(ref, statuts_flux=tuple(statuts),
                                   types_liens_bloquants=(*ref.types_liens_bloquants, fr.TypeLienBloquant("t-autre", "x")))
-        self.assertEqual(constats(ref), ["cycle_dates", "commitment_flag", "blocking_link_type"])
+        self.assertEqual(constats(ref), ["label_role", "commitment_flag", "blocking_link_type"])
 
     def test_deux_statuts_d_un_meme_segment_avec_les_memes_drapeaux_acceptes(self):
         ref = avec_definitions()
@@ -203,20 +204,21 @@ class Refus(unittest.TestCase):
         self.assertNotRegex(message.lower(), "sentinelle")
         self.assertEqual(conn.instructions, [])
 
-    def test_scenario_cycles_puis_definitions(self):
-        ref = base.remplacer(base.valide(), "cycles", 0, fin=base.date(2098, 12, 31))
+    def test_scenario_etiquettes_puis_definitions(self):
+        ref = base.remplacer(base.valide(), "etiquettes", 2, role="inconnu")
         i_a = fr.definir_statut("t-a", "ready", "ready")
         i_b = dataclasses.replace(fr.definir_statut("t-b", "ready", "ready"), engage=False)
         ref = dataclasses.replace(ref, statuts_flux=(i_a, i_b), types_liens_bloquants=(fr.TypeLienBloquant("t-l", "inconnu"),))
         conn = base.FausseConnexion()
         with self.assertRaises(fr.ReferentielInvalide) as refus:
             fr.ecrire(conn, ref, base.declarees(ref))
-        self.assertEqual(str(refus.exception), PREFIXE_MESSAGE + "cycle_dates, commitment_flag, blocking_link_type")
+        self.assertEqual(str(refus.exception), PREFIXE_MESSAGE + "label_role, commitment_flag, blocking_link_type")
         self.assertEqual(conn.instructions, [])
 
 
 TABLES_DEFINITIONS = ("ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types")
-HUIT_TABLES = {"ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state", *TABLES_DEFINITIONS}
+# ajout d'un élément nommé à une liste fermée : la table des résolutions « non faites » (tâche 3.1 des convictions, R-20261126-15 (2)) ; le nom garde « HUIT »
+HUIT_TABLES = {"ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state", *TABLES_DEFINITIONS, "ref_not_done_resolutions"}
 
 
 def table(sql: str) -> str:
@@ -247,7 +249,6 @@ class Ecrire(unittest.TestCase):
         self.assertEqual(ordre[-1], "ref_state")
         self.assertEqual(ordre.count("ref_state"), 1)
         for nom in TABLES_DEFINITIONS:
-            self.assertLess(ordre.index("ref_cycles"), ordre.index(nom))
             self.assertLess(ordre.index("ref_dw_statuses"), ordre.index(nom))
             self.assertLess(ordre.index(nom), ordre.index("ref_state"))
         self.assertEqual(ordre.count("ref_flow_statuses"), len(ref.statuts_flux))
@@ -279,6 +280,24 @@ class Ecrire(unittest.TestCase):
             fr.ecrire(conn, ref, base.declarees(ref))
         self.assertEqual(conn.evenements[-1], "ROLLBACK")
         self.assertFalse([s for s in conn.instructions if s.startswith("INSERT INTO flow.ref_state")])
+
+
+class LesResolutionsNonFaites(unittest.TestCase):
+    def test_ecrire_insere_chaque_resolution_avant_l_etat_et_les_valeurs_sont_celles_de_la_structure(self):
+        conn = base.FausseConnexion()
+        ref = dataclasses.replace(avec_definitions(), resolutions_non_faites=(fr.ResolutionNonFaite("t-rejet"), fr.ResolutionNonFaite("t-doublon")))
+        fr.ecrire(conn, ref, base.declarees(ref))
+        ordre = [table(s) for s in conn.ecritures() if s.startswith("INSERT")]
+        self.assertEqual(ordre.count("ref_not_done_resolutions"), 2)
+        self.assertEqual(ordre[-1], "ref_state")
+        valeurs = [tuple(p) for sql, p in zip(conn.instructions, conn.parametres) if sql.startswith("INSERT INTO flow.ref_not_done_resolutions")]
+        self.assertEqual(sorted(valeurs), [("t-doublon",), ("t-rejet",)])
+
+    def test_un_referentiel_sans_resolution_n_en_insere_aucune(self):
+        conn = base.FausseConnexion()
+        ref = avec_definitions()
+        fr.ecrire(conn, ref, base.declarees(ref))
+        self.assertEqual([s for s in conn.ecritures() if s.startswith("INSERT") and table(s) == "ref_not_done_resolutions"], [])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ body {
   color: var(--color-text);
   font-family: var(--font-family);
   font-size: var(--font-size-base);
+  line-height: var(--line-height-body);
 }
 
 .logo {
@@ -28,6 +29,11 @@ body {
   color: var(--color-state-error);
 }
 
+/* The start screen (loading, failed probe): the page margin, so that the focus ring of its button is not cut by the window (WCAG 2.4.11). */
+.demarrage {
+  padding: var(--space-4);
+}
+
 .tableau-seuil {
   font-size: var(--font-size-small);
   color: var(--color-text-muted);
@@ -49,6 +55,7 @@ body {
 
 .tableau th,
 .tableau td {
+  overflow-wrap: anywhere;
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   text-align: left;
@@ -139,11 +146,20 @@ body {
 
 .graphique {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   aspect-ratio: 2 / 1;
+  /* The drawing keeps the width it was made at until the chart is resized: it never widens the page (WCAG 1.4.10). */
+  overflow: hidden;
 }
 
 /* The filter bar and the panels of the second screen (D35): layout only, one look for every team (no colour per team). */
+.barre-filtres select {
+  max-width: 100%;
+}
+
 .barre-filtres fieldset {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
@@ -166,7 +182,7 @@ body {
 
 .tableau-total th,
 .tableau-total td {
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 .bouton {
@@ -175,7 +191,7 @@ body {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-accent-bg);
-  color: var(--color-text);
+  color: var(--color-on-accent);
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   cursor: pointer;
@@ -207,7 +223,7 @@ body {
 
 .page legend {
   padding: 0 var(--space-1);
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 .page input[type="radio"] {
@@ -242,7 +258,7 @@ body {
 }
 
 .fiche-etat {
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 .fiche-figee-note,
@@ -266,7 +282,7 @@ body {
   border: var(--border-width) solid var(--color-text-muted);
   background: var(--color-surface);
   color: var(--color-text);
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 /* One look per state (D32): the outline is the one of the token source (states); solid is the default of the rule above. */
@@ -372,7 +388,7 @@ body {
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-text);
   background: var(--color-accent-bg);
-  color: var(--color-text);
+  color: var(--color-on-accent);
   font-family: inherit;
   font-size: var(--font-size-base);
 }
@@ -390,7 +406,7 @@ body {
 }
 
 .fiche-ligne dt {
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 .fiche-ligne dd {
@@ -415,7 +431,7 @@ body {
 .fiche-refus {
   margin: var(--space-2) 0 0;
   color: var(--color-state-error);
-  font-weight: bold;
+  font-weight: var(--font-weight-bold);
 }
 
 .fiche-champs,
@@ -480,7 +496,7 @@ h1,
 }
 
 .coquille-colonne {
-  flex: 999 1 60%;
+  flex: 999 1 max(60%, calc(var(--space-4) * 11));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -490,6 +506,7 @@ h1,
   box-sizing: border-box;
   width: 100%;
   max-width: var(--content-max-width);
+  overflow-wrap: break-word;
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -507,6 +524,7 @@ h1,
   gap: var(--space-4);
   background: var(--color-nav-bg);
   color: var(--color-nav-text);
+  border-right: var(--border-width) solid var(--color-line-subtle);
 }
 
 .nav-marque {
@@ -516,8 +534,6 @@ h1,
 .nav-logo {
   display: inline-block;
   padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-surface);
 }
 
 .nav-logo .logo {
@@ -538,20 +554,26 @@ h1,
 }
 
 .nav-entree {
+  position: relative;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--target-min);
+  box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   color: var(--color-nav-text-muted);
   text-decoration: none;
+  transition: background-color var(--motion-duration);
 }
 
 .nav-entree-courante {
   background: var(--color-nav-current-bg);
   color: var(--color-nav-current-text);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
+  /* A cue that is not a colour, kept in the collapsed column where the weight and the label are gone (WCAG 1.4.1, 1.4.11): a bar on the start edge. */
+  box-shadow: inset var(--focus-ring-width) 0 0 var(--color-nav-current-mark);
 }
 
 .nav-bas {
@@ -610,22 +632,9 @@ h1,
 .surtitre {
   margin: 0;
   font-size: var(--font-size-small);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   text-transform: uppercase;
   color: var(--color-text-muted);
-}
-
-.enonce {
-  margin: 0;
-  font-family: var(--font-family-heading);
-  font-size: var(--font-size-statement);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.indicateurs-introduction {
-  margin: 0;
-  max-width: calc(var(--space-4) * 24);
 }
 
 .fiche-ligne-badge {
@@ -671,10 +680,22 @@ h1,
   border-color: var(--color-state-masked-border);
 }
 
+/* On the masked card the muted text colour (4.25:1 on the masked background) is under the 4.5:1 of WCAG 2.2 AA: the secondary lines of the card take the
+   masked text colour, a declared pair on that background (7.36:1). */
+.carte-preuve[data-etat="masked"] .fiche-note,
+.carte-preuve[data-etat="masked"] .preuve-periode,
+.carte-preuve[data-etat="masked"] .preuve-seuil,
+.carte-preuve[data-etat="masked"] .repere,
+.carte-preuve[data-etat="masked"] .barre-hors-echelle,
+.carte-preuve[data-etat="masked"] .tableau-seuil,
+.carte-preuve[data-etat="masked"] .chiffre-libelle {
+  color: var(--color-state-masked);
+}
+
 .encarts,
 .grille-cartes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-4) * 12), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-4) * 12)), 1fr));
   gap: var(--space-3);
 }
 
@@ -710,8 +731,8 @@ h1,
   margin: 0;
   font-family: var(--font-family-heading);
   font-size: var(--font-size-section);
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-tight);
 }
 
 .carte-phrase {
@@ -753,7 +774,7 @@ h1,
   border-width: var(--border-width);
   border-color: transparent;
   font-size: var(--font-size-base);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .badge-discret {
@@ -842,7 +863,7 @@ h1,
 }
 
 .statut-etat {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .statut-detail {
@@ -877,9 +898,10 @@ h1,
 
 .chiffre-valeur {
   margin: 0;
+  font-family: var(--font-family-display);
   font-size: var(--font-size-figure);
-  line-height: 1;
-  font-weight: 700;
+  line-height: var(--line-height-none);
+  font-weight: var(--font-weight-bold);
 }
 
 /* The key figures: the work in the strong work blue, the waiting in the strong waiting amber (pairs declared on the surface). The two
@@ -921,7 +943,7 @@ h1,
 
 .rapport dd {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .repere {
@@ -971,7 +993,7 @@ h1,
 
 .chiffre-debit {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .preuve-seuil {
@@ -983,13 +1005,13 @@ h1,
 .tableau-stabilite caption {
   caption-side: top;
   padding-bottom: var(--space-2);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   text-align: left;
 }
 
 .ligne-jugee th,
 .ligne-jugee td {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   border-width: calc(var(--border-width) * 2);
 }
 
@@ -1003,7 +1025,7 @@ h1,
 
 .barre-titre {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 /* R-20261103-5 (3): the short label of one bar ("median", "P85"), lighter than the title common to the two bars. */
@@ -1045,7 +1067,7 @@ h1,
 .bande-etiquette {
   font-family: var(--font-family);
   font-size: var(--font-size-small);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .part-etiquette-attente {
@@ -1173,7 +1195,7 @@ h1,
 }
 
 .composition-total {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   text-align: right;
 }
 
@@ -1200,7 +1222,7 @@ h1,
 .encart-titre {
   margin: 0;
   font-size: var(--font-size-small);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
   text-transform: uppercase;
   color: var(--color-text-muted);
 }
@@ -1245,7 +1267,7 @@ h1,
 }
 
 .explication-nom {
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .explication-motif {
@@ -1269,7 +1291,7 @@ h1,
   border-width: var(--border-width);
   border-color: transparent;
   font-size: var(--font-size-small);
-  font-weight: 600;
+  font-weight: var(--font-weight-strong);
 }
 
 .pastille-neutre {
@@ -1304,7 +1326,364 @@ h1,
   color: var(--color-text-muted);
 }
 
+/* The identity (mothra-pmzilla-identity I5, I6): the brand band, the silhouette and the section motif. Role tokens only. The bars read
+   mark-bars, the body and the eye the text role of the place (hero-text on the band, text in the side column), the dot the background. */
+.bandeau-marque {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  background: var(--color-hero-bg);
+  color: var(--color-hero-text);
+}
+
+.bandeau-accueil {
+  padding-block: var(--space-4);
+}
+
+.bandeau-texte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
+.bandeau-titre {
+  margin: 0;
+  overflow-wrap: normal;
+  hyphens: manual;
+  color: var(--color-hero-text);
+  line-height: var(--line-height-heading);
+}
+
+.bandeau-titre-heading {
+  font-family: var(--font-family-heading);
+  font-size: var(--font-size-statement);
+  font-weight: var(--font-weight-strong);
+}
+
+.bandeau-titre-display {
+  font-family: var(--font-family-display);
+  font-size: var(--font-size-display);
+  font-weight: var(--font-weight-display);
+}
+
+.bandeau-secondaire {
+  margin: 0;
+  color: var(--color-hero-muted);
+  line-height: var(--line-height-body);
+}
+
+.silhouette {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
+}
+
+.silhouette-grande {
+  width: var(--hero-figure-size);
+}
+
+.silhouette-petite {
+  width: var(--hero-figure-size-small);
+}
+
+.silhouette-barres {
+  fill: var(--color-mark-bars);
+}
+
+.silhouette-bandeau .silhouette-barres {
+  fill: var(--color-mark-bars-on-hero);
+}
+
+.silhouette-bandeau .silhouette-corps {
+  fill: var(--color-hero-text);
+}
+
+.silhouette-bandeau .silhouette-point {
+  fill: var(--color-hero-bg);
+}
+
+.silhouette-colonne .silhouette-corps {
+  fill: var(--color-text);
+}
+
+.silhouette-colonne .silhouette-point {
+  fill: var(--color-nav-bg);
+}
+
+/* The Mascot of the home band (I14): the body reads hero-text, the bars mark-bars-on-hero, the eye shape hero-text (as the body), the dot hero-bg. */
+.mascotte {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
+  max-width: 100%;
+}
+
+.mascotte-grande {
+  width: var(--hero-figure-size);
+}
+
+.mascotte-barres {
+  fill: var(--color-mark-bars-on-hero);
+}
+
+.mascotte-corps {
+  fill: var(--color-hero-text);
+}
+
+.mascotte-point {
+  fill: var(--color-hero-bg);
+}
+
+.motif-barres {
+  flex: none;
+  width: var(--icon-size);
+  height: auto;
+  fill: var(--color-accent-text);
+}
+
+/* The release page of the big room planning: the date fields in a row that wraps, so that nothing scrolls sideways at a narrow width. */
+.big-room-champs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.big-room-champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.big-room-champ input[type="date"] {
+  box-sizing: border-box;
+  min-height: var(--target-min);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-base);
+}
+
+/* A Chromium date input holds several tab stops (its parts and its picker button): a ring (shadow, so that the one outline of the stylesheet stays the global one) stays on the field while
+   any of them has the focus (WCAG 2.4.7), from the same tokens as the global ring. */
+.big-room-champ input[type="date"]:focus,
+.big-room-champ input[type="date"]:focus-within {
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--color-focus);
+}
+
+.big-room-formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.big-room-release {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-offset);
+}
+
+.bandeau-marque :focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-on-hero);
+}
+
+/* The pictograms, the collapsible side navigation, the skip link and the targets (mothra-identity-navigation N1 to N3). Role tokens only; the detail of a pictogram
+   reads the role token whose value is brand-lab. */
+.pictogramme {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke-width: var(--icon-stroke);
+}
+
+.pictogramme-detail {
+  stroke: var(--color-pictogram-detail);
+}
+
+/* Visually hidden, still in the accessible tree (never display: none). */
+.visuellement-cache {
+  position: absolute;
+  width: var(--border-width);
+  height: var(--border-width);
+  margin: calc(-1 * var(--border-width));
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.nav-repli {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-nav-line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-nav-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+  transition: background-color var(--motion-duration);
+}
+
+.nav-laterale {
+  transition: flex-basis var(--motion-duration);
+}
+
+.nav-laterale-repliee {
+  flex: 0 0 var(--nav-width-collapsed);
+  min-width: var(--nav-width-collapsed);
+  max-width: var(--nav-width-collapsed);
+  padding-inline: var(--space-2);
+}
+
+.nav-laterale-repliee .nav-titre,
+.nav-laterale-repliee .nav-bas {
+  display: none;
+}
+
+.nav-laterale-repliee .nav-entree,
+.nav-laterale-repliee .nav-repli {
+  justify-content: center;
+  padding-inline: var(--space-2);
+}
+
+.nav-laterale-repliee .nav-logo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+}
+
+.coquille-principal-large {
+  max-width: var(--content-max-width-wide);
+}
+
+/* A collapsed label is shown as a tooltip beside its entry on hover and on keyboard focus (text on surface, a declared pair); Escape closes it. */
+.nav-laterale-repliee:not(.nav-bulles-fermees) .nav-entree:hover .nav-etiquette,
+.nav-laterale-repliee:not(.nav-bulles-fermees) .nav-entree:focus-visible .nav-etiquette,
+.nav-laterale-repliee:not(.nav-bulles-fermees) .nav-repli:hover .nav-etiquette,
+.nav-laterale-repliee:not(.nav-bulles-fermees) .nav-repli:focus-visible .nav-etiquette {
+  position: absolute;
+  left: calc(100% + var(--space-1));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-regular);
+}
+
+.lien-evitement {
+  position: absolute;
+  /* Below the logo of the column (its top padding, its height and its own padding), so that the focused link never covers it. */
+  top: calc(var(--space-4) + var(--logo-height) + var(--space-4));
+  left: var(--space-2);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-nav-bg);
+  color: var(--color-nav-text);
+  transform: translateY(-300%);
+}
+
+.lien-evitement:focus,
+.lien-evitement-montre .lien-evitement {
+  transform: none;
+}
+
+.lien-evitement-montre .lien-evitement {
+  position: static;
+}
+
+/* Targets (WCAG 2.5.8): every control outside running text reads the minimum target; a link inside a sentence keeps the inline exception. */
+.bouton,
+.page select,
+.page input[type="text"],
+.nav-bas select,
+.nav-bas input[type="text"],
+.etat-vide .lien,
+.liste-fiches .lien {
+  min-height: var(--target-min);
+  box-sizing: border-box;
+}
+
+.fiche .fiche-bouton,
+.fiche .lien,
+.bloc-explications > .fiche-bouton,
+.bloc-explications > .lien {
+  min-height: var(--target-min);
+  box-sizing: border-box;
+}
+
+.fiche .fiche-bouton,
+.bloc-explications > .fiche-bouton {
+  min-width: var(--target-min);
+}
+
+.etat-vide .lien,
+.liste-fiches .lien {
+  display: inline-flex;
+  align-items: center;
+}
+
+.fiche .lien,
+.bloc-explications > .lien {
+  display: inline-flex;
+  align-items: center;
+}
+
+.bouton {
+  min-width: var(--target-min);
+}
+
+.page input[type="radio"],
+.page input[type="checkbox"] {
+  width: var(--target-min);
+  height: var(--target-min);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-entree,
+  .nav-repli,
+  .nav-laterale {
+    transition: none;
+  }
 }

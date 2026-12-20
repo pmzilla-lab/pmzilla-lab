@@ -59,6 +59,8 @@ components:
   # @playwright/test fournit aussi le Chromium de l'image de la CI locale (ci/Dockerfile, playwright install chromium) : sa révision
   # est fixée par la version de Playwright du verrou npm, déjà dans la clé de l'image ; une seule source, aucune entrée chromium (R-20261101-117).
   - {name: "@playwright/test", kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
+  # mothra-identity-navigation (N4, tâche 4.1) : @axe-core/playwright (licence MPL-2.0, comme axe-core qu'il tire) lance le contrôle automatique WCAG 2.2 AA dans la passe de bout en bout.
+  - {name: "@axe-core/playwright", kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
   # R-151 (vérification des types, 2026-10-27) : typescript 7.0.2 (licence Apache-2.0) en tête de npm test ; @types/node déclaré (arrivait
   # par @types/pg) ; @types/react-dom pour les imports de react-dom du front et des tests.
   - {name: typescript, kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
@@ -70,16 +72,43 @@ components:
   # bundle par deux paquets du projet Fontsource ; versions exactes lues dans le verrou, jamais chargées depuis un autre hôte.
   - {name: "@fontsource/ibm-plex-sans", kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
   - {name: "@fontsource/ibm-plex-serif", kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
+  # Identité PMZilla Lab (change mothra-pmzilla-identity, I3) : Outfit (licence OFL-1.1), famille d'affichage, servie depuis le bundle ; poids 700 et 800.
+  - {name: "@fontsource/outfit", kind: npm-package, pinned_in: mothra/package-lock.json, upstream: npm registry, procedure: Update a Mothra npm package}
   # --- base de données : l'image apporte PostgreSQL et ses extensions ; une ligne PostgreSQL plus haute demande une migration
   - {name: paradedb/paradedb, kind: docker-image, pinned_in: docker-compose.yml, upstream: Docker Hub tags, procedure: Update the database image, flags: [major-watch-only]}
   # --- modèles Ollama : embedding de la bibliothèque (tout réindexer s'il change) et modèle du pré-tri de la veille
   - {name: bge-m3, kind: ollama-model, pinned_in: library tool constant, upstream: Ollama registry, procedure: Update an Ollama model, flags: [requires-reindex]}
   - {name: gemma4, kind: ollama-model, pinned_in: sorting configuration, upstream: Ollama registry, procedure: Update an Ollama model}
-  # --- BMAD : l'installation et ses modules (manifeste _bmad/_config/manifest.yaml)
-  - {name: bmad-method, kind: bmad-module, pinned_in: BMAD manifest, upstream: npm registry, procedure: Update BMAD}
-  - {name: core, kind: bmad-module, pinned_in: BMAD manifest, upstream: npm registry, procedure: Update BMAD}
-  - {name: bmm, kind: bmad-module, pinned_in: BMAD manifest, upstream: npm registry, procedure: Update BMAD}
-  - {name: bmb, kind: bmad-module, pinned_in: BMAD manifest, upstream: npm registry, procedure: Update BMAD}
+  # --- BMAD v7 (R-20261127-38, -41, -42, -43, -44) : copie directe de l'archive d'un commit figé, sans installeur npm. Un module a
+  # pour version celle de son bmod.toml (.claude/skills/bmod-<module>/) ; le module externe bmb la dit dans son module.yaml
+  # (.claude/skills/bmad-bmb-setup/assets/). Aucune source amont : une montée est une décision de l'auteur, jamais une veille.
+  - {name: core-tools, kind: bmad-module, pinned_in: bmod.toml, upstream: local version only, procedure: Update BMAD}
+  - {name: method, kind: bmad-module, pinned_in: bmod.toml, upstream: local version only, procedure: Update BMAD}
+  - {name: bmb, kind: bmad-module, pinned_in: module.yaml, upstream: local version only, procedure: Update BMAD}
+  # jinja2 : dépendance de _bmad/scripts/render_skill.py, que chaque skill BMAD actif lance (uv run, sans --no-cache : paquet en cache, sans
+  # téléchargement à chaque activation, R-20261127-53 ; revue du code v7, point 8). pin : version EXACTE ==3.1.6 que uv a mise
+  # en cache, seul champ de version écrit dans cet inventaire ; l'en-tête du script dit « >=3.1 ». Seul un premier lancement hors cache
+  # télécharge le paquet ; verrou complet au premier passage avec réseau (R-20261127-53) : il remplacera ce champ. pyyaml, dépendance de tickets.py, memlog.py, knowledge.py, list_templates.py et des frontmatter.py
+  # (v7.1.0, R-20261130-03), garde son entrée et son verrou dans « lock files » (tools/).
+  - {name: jinja2, kind: python-package, pinned_in: BMAD script header, upstream: local version only, procedure: Update BMAD, pin: "==3.1.6"}
+  # Appels réseau et commandes du code de BMAD v7 DÉCLARÉS, qui ne sont pas des composants et ne servent jamais dans le lab (revue du code
+  # v7, point 8, R-20261127-44). Rien de cela n'est lancé par une session ; une montée de BMAD les relit.
+  #  - `list_templates.py` (_bmad/scripts) lance `gh api` et `urlopen` seulement quand une bibliothèque de gabarits est une adresse GitHub ou
+  #    un fichier .md distant ; les sources par défaut sont locales. Aucune adresse dans template_libraries ; les surcharges
+  #    _bmad/custom/bmad-facilitate.toml et bmad-ingest.toml l'écrivent, et CLAUDE.md interdit toute commande gh.
+  #  - Version v7.1.0 (R-20261130-03) : `render_view.py` n'existe plus (les pages HTML avec marked et mermaid du CDN ont disparu).
+  #  - Skill `bmad`, section « Startup check » (nouvelle en v7.1.0) : `startup_check.py` fait un appel réseau (`urlopen` vers
+  #    raw.githubusercontent.com, délai de 2,5 s) et écrit un cache de 24 h sous ~/Library/Caches/bmad/ (ou $XDG_CACHE_HOME/bmad). Le lab
+  #    ajoute `--no-network` aux trois appels du SKILL.md (règles de tools/bmad_remplacements.py, R-20261130-03) : plus d'appel ni de
+  #    cache de mises à jour. Reste écrit hors du projet : `user-state.toml` sous ~/Library/Caches/bmad/ (`--mark-star-prompted`,
+  #    demande d'étoile GitHub au premier lancement) ; l'état du projet va dans _bmad/custom/bmad-state.user.toml, ignoré par Git.
+  #  - `detect_env.py` (flux setup, jamais lancé par la voie B) prend un verrou `bmad-config-<hash>.lock` dans le dossier temporaire
+  #    système ; ses appels `uv run --no-cache` et ceux de `references/setup.md` (setup.py, migrate_v6.py, modules.py) restent dans les
+  #    flux setup que le lab ne lance pas ; `bmad-retrospective` garde `--no-cache` pour git_evidence.py (sous-processus git seulement).
+  #  - `core.standalone = true` (_bmad/custom/config.toml) : aucune couche de _bmad/ extérieure (parent, `git config bmad.workspace`).
+  #  - Texte du skill `bmad` (references/setup.md) : en mise à jour il fait lancer `npx skills update` (-p et -g) et `setup.py --status`
+  #    (réseau). La session ne suit jamais ces lignes : la mise à jour est la voie B de installation.md (section 4), sans npx.
+  #  - appelants de render_skill.py : jinja2 ==3.1.6 en cache, téléchargé seulement au premier lancement sans cache (entrée jinja2 ci-dessus).
   # --- outils des prérequis d'installation, non épinglés (fiche C5) : la vérification lit leur version locale
   # Le canal décrit le Mac de l'auteur, pas le script d'installation (qui propose Homebrew quand l'outil manque) : le test ne
   # reconstruit que les noms depuis les prérequis, jamais le canal. Ici git vient des outils en ligne de commande de Xcode (mis à

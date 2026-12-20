@@ -5,10 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 
-import { corpsDepuisVues, reduceToStatistics } from "@mothra/contract";
-// (reduceToStatistics is also used below on a dashboard answer.)
-import type { LigneReponse, ReponseLeadCycle, ReponseVue } from "@mothra/contract";
-import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
+import { reduceToStatistics } from "@mothra/contract";
 
 import type { ReponseFiche } from "../src/api/fiche.ts";
 import { Fiche } from "../src/composants/Fiche.ts";
@@ -16,70 +13,15 @@ import { ContenuTableau } from "../src/pages/PageTableau.ts";
 import { catalogues } from "../src/i18n/langue.ts";
 import type { Langue } from "../src/i18n/langue.ts";
 import { choixRadio, rendre, texte as texteDuMarquage } from "./rendu.ts";
+import { MODE_REEL_NOMS, MODE_SYNTHETIQUE_NOMS, corpsReel, reponseCompleteDesEquipes, reponseDesEquipes } from "./reponses-contrat.ts";
+import type { SpecEquipe } from "./reponses-contrat.ts";
 
 const S = 7919; // sentinel count
-const v = (x: number) => ({ state: "value" as const, value: x });
-const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"] as const;      // the three closed quarters (R-20261114-49)
-const SCOPE = scopeFiche({ kind: "team", team: identifiantEquipe("team-a") });
 
-function reponse(view: string, rows: LigneReponse[]): ReponseVue {
-  return { view, threshold: 5, columns: [], rows, sources: ["flow"] };
-}
-
-function ligne(debut: string | null, debit: number): LigneReponse {
-  return {
-    team: "team-a",
-    period: debut === null ? "pooled_year" : "quarter",
-    quarter_start: debut,
-    throughput: v(debit),
-    items_lt: v(S),
-    items_ct: v(S),
-    items_old: v(0), // R-20261106-66 : valait l'effectif (S), donc une taille de H1 nulle
-    items_without_commitment: v(S),
-    lead_median_days: v(40),
-    lead_p85_days: v(80),
-    cycle_median_days: v(10),
-    cycle_p85_days: v(20),
-    // R-20261106-61 : les quatre colonnes sans anciens reprennent à l'identique les statistiques avec anciens de la même ligne
-    lead_median_days_excl_old: v(40),
-    lead_p85_days_excl_old: v(80),
-    cycle_median_days_excl_old: v(10),
-    cycle_p85_days_excl_old: v(20),
-  };
-}
-
-const SEUILS: Array<[string, number]> = [
-  ["h5_band", 0.2],
-  ["h5_double_band", 0.4],
-  ["h5_run_rises", 2],
-  ["h5_run_min_cumulative_rise", 0.1],
-  ["h5_floor", 0.8],
-  ["h5_low_floor", 0.6],
-  ["h1_lower", 1.5],
-  ["h1_upper", 3],
-  ["attachment_threshold_points", 10],
-  ["sample_median_min_items", 10],
-  ["sample_p85_min_items", 20],
-];
-
+// The body is the contract's, from the synthetic rows of the contract module with the sentinel counts (19.9, R-20261105-29): the items of the
+// three quarters hold S, the throughput of the judged quarter is `debitJuge`, the ready queue and the blocked count hold 6007.
 function fiche(chart: "lead_cycle_h5" | "lead_cycle_h1", dataset: "synthetic" | "real", debitJuge = S): ReponseFiche {
-  const parts = (n: number) => reponse("x", DEBUTS.map((d) => ({ quarter_start: d, tasks_done: v(S), share_percent: v(n) })));
-  const corps = corpsDepuisVues({
-    chart,
-    scope: SCOPE,
-    dataDate: "2026-10-05",
-    premiereLecture: null,
-    historique: SEUILS.map(([code, value]) => ({ code, value, setOn: "2026-10-27" })),
-    vues: {
-      leadCycle: reponse("v_team_lead_time_throughput", [...DEBUTS.map((d, i) => ligne(d, i === 2 ? debitJuge : S)), ligne(null, S * 3)]),
-      sansEquipe: parts(10),
-      nonPlanifie: parts(12),
-      fileEnAttente: reponse("v_team_ready_queue", [{ team: "team-a", quarter_start: DEBUTS[2], ready: v(6007) }]),
-      bloque: reponse("v_team_blocked_share", [{ team: "team-a", quarter_start: DEBUTS[2], blocked_n: v(S), blocked: v(6007), share_percent: v(30) }]),
-    },
-    identifiantEquipe,
-    empreinte: "f".repeat(64),
-  });
+  const corps = corpsReel(chart, { effectifs: [S, S, S], debitJuge, filePrete: 6007, blocage: { effectif: S, bloques: 6007, partPourcent: 30 } });
   const avecJeu = { ...corps, dataset };
   return {
     ...(dataset === "real" ? reduceToStatistics(avecJeu) : avecJeu),
@@ -97,6 +39,10 @@ function lu(f: ReponseFiche, langue: Langue): string {
 
 const en = catalogues.en;
 const fr = catalogues.fr;
+
+// The sentinel counts of `fiche()` (7919 per quarter, 23757 for the pooled year, 6007 for the ready queue and the blocked count), with or without
+// a separator of thousands (comma, point, space, thin or no-break space): the display groups the digits, so the raw digits alone would never match.
+const COMPTES_SENTINELLES = /7[,.\s  ]?919|23[,.\s  ]?757|6[,.\s  ]?007/;
 
 test("the labels of D29 for the reduced form are in both catalogues, as the design writes them", () => {
   assert.equal(en["fiche.position.throughput_within_band"], "throughput within the band");
@@ -123,6 +69,7 @@ for (const langue of ["en", "fr"] as const) {
     assert.ok(t.includes(c["fiche.signal.notRaised"]));
     assert.ok(!t.includes(c["fiche.syntheticNotice"]), "no synthetic notice on real data");
     assert.doesNotMatch(t, /7919|6007/);
+    assert.doesNotMatch(t, COMPTES_SENTINELLES, "no sentinel count, whatever the grouping of the digits");
     assert.doesNotMatch(t, /not available|non disponible/);
   });
 
@@ -130,6 +77,7 @@ for (const langue of ["en", "fr"] as const) {
     const t = lu(fiche("lead_cycle_h5", "real", 1000), langue);
     assert.ok(t.includes(catalogues[langue]["fiche.position.throughput_under_low_floor"]));
     assert.doesNotMatch(t, /7919|6007/);
+    assert.doesNotMatch(t, COMPTES_SENTINELLES, "no sentinel count, whatever the grouping of the digits");
   });
 
   test(`a synthetic body is complete and carries the notice next to the verdict and on the method face in ${langue}`, () => {
@@ -138,22 +86,20 @@ for (const langue of ["en", "fr"] as const) {
     const notice = catalogues[langue]["fiche.syntheticNotice"];
     assert.equal(marquage.split(notice).length - 1, 2, "the notice appears twice: next to the verdict and on the method face");
     assert.ok(!lu(f, langue).includes(catalogues[langue]["fiche.limit.reduced_form"]));
+    // Witness of the absences above: the complete body shows a sentinel count, in the grouping of the language.
+    assert.match(lu(f, langue), COMPTES_SENTINELLES);
   });
 }
 
 // Q48 (a) of R-20261031-19: on real data the creation form does not offer the sheet of hypothesis 5, and offers the other; on the synthetic
 // dataset it offers both. No raw error: the form simply holds one choice less.
+// The answers of the dashboard are those of the contract (19.9, R-20261105-29): one team served on the synthetic dataset or on real data.
+const EQUIPE: SpecEquipe = { nom: "team-a", effectifs: [30, 30, 30], statistiques: { lm: 15, lp: 30, cm: 10, cp: 20 } };
+
 function formulaire(dataset: "synthetic" | "real", langue: Langue = "en"): string {
-  const point = { quarter: "2026-Q3", lead: { state: "value" as const, value: 15 }, cycle: { state: "value" as const, value: 10 }, items: { state: "value" as const, value: 30 } };
-  const donnees: ReponseLeadCycle = {
-    threshold: 5,
-    dataDate: "2026-10-05",
-    dataset,
-    product: [],
-    teams: [{ team: "Team A", teamId: identifiantEquipe("Team A"), points: [point] }],
-  };
+  const donnees = reponseDesEquipes([EQUIPE], dataset === "real" ? MODE_REEL_NOMS : MODE_SYNTHETIQUE_NOMS);
   return rendre(
-    h(ContenuTableau, { reponse: donnees, portee: "Team A", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
+    h(ContenuTableau, { reponse: donnees, portee: "team-a", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
     langue,
   ).replaceAll("&#x27;", "'");
 }
@@ -172,22 +118,18 @@ test("the creation form does not offer hypothesis 5 on real data, and offers bot
 // Review of 19.5/19.6, B1: the dashboard receives, on real data, what the server really sends: the answer reduced by the contract, whose points
 // carry no `items`. The screen renders it without exception, with no Items column, and offers hypothesis 1 only.
 test("a really reduced dashboard answer renders without exception: no Items column, hypothesis 1 only", () => {
-  const point = { quarter: "2026-Q3", lead: { state: "value" as const, value: 15 }, cycle: { state: "value" as const, value: 10 }, items: { state: "value" as const, value: S } };
-  const complet: ReponseLeadCycle = {
-    threshold: 5,
-    dataDate: "2026-10-05",
-    product: [],
-    teams: [{ team: "Team A", teamId: identifiantEquipe("Team A"), points: [point] }],
-  };
-  const reduite = reduceToStatistics({ ...complet, dataset: "real" });
+  const sentinelle: SpecEquipe = { ...EQUIPE, effectifs: [S, S, S] };
+  const complet = reponseCompleteDesEquipes([sentinelle], true);
+  const reduite = reponseDesEquipes([sentinelle], MODE_REEL_NOMS);
   for (const langue of ["en", "fr"] as const) {
     const c = catalogues[langue];
     const html = rendre(
-      h(ContenuTableau, { reponse: reduite, portee: "Team A", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
+      h(ContenuTableau, { reponse: reduite, portee: "team-a", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
       langue,
     ).replaceAll("&#x27;", "'");
     assert.ok(!html.includes(c["tableau.column.items"]), `${langue}: no Items header`);
     assert.doesNotMatch(html, /7919/);
+    assert.doesNotMatch(html, /7[,   .]?919|23[,   .]?757/, `${langue}: no count, whatever the grouping of the digits`);
     assert.ok(html.includes(c["tableau.column.lead"]), langue);
     assert.ok((/<fieldset[\s\S]*?<\/fieldset>/.exec(html)?.[0] ?? "").includes(c["conviction.nav.lead_cycle_h1"]), langue);
     // R-20261101-40 (lot 3d): hypothesis 5 is disabled with its reason on real data, never enabled.
@@ -196,10 +138,11 @@ test("a really reduced dashboard answer renders without exception: no Items colu
   }
   // The complete answer keeps its Items column.
   const pleine = rendre(
-    h(ContenuTableau, { reponse: { ...complet, dataset: "synthetic" }, portee: "Team A", surPortee: () => undefined, fiche: { genre: "aucune" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
+    h(ContenuTableau, { reponse: complet, portee: "team-a", surPortee: () => undefined, fiche: { genre: "aucune" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
     "en",
   );
   assert.ok(pleine.includes(en["tableau.column.items"]));
+  assert.match(pleine, /7,919/); // the count the reduced answer must not show is shown by the complete one
 });
 
 test("a reduced F-H1 body shows no position", () => {

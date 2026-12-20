@@ -1,6 +1,6 @@
 """PMZilla Lab : lecture du verrou de fin de branche (change multi-session-piloting, design D5, D6 et D7). Module importé (lancé seulement par `refuse` et `debloquer`, ci-dessous).
 
-Le verrou est un dossier `pmzilla-fin-en-cours` du dossier Git commun, créé et retiré par le script de fin (tools/finish_train.sh, qui
+Le verrou est un dossier `pmzilla-fin-en-cours` du dossier Git commun, créé et retiré par le script de fin (qui
 source tools/finish_lock.sh ; les fins unitaires qui le sourçaient sont retirées par B9). Il contient `pid`, `debut` (secondes), `branche` et `jeton`. Ce module le LIT
 seulement : l'outil de pilotage et le hook pre-commit l'importent ; il ne crée, ne retire ni ne modifie jamais le verrou. Seule exception,
 la sous-commande `debloquer` de l'auteur (fonction unlock, refusée en session) : `python3 tools/finish_lock.py debloquer` retire un verrou
@@ -204,7 +204,7 @@ def writes_protected(worktree):
 def freezes(common, worktree, token, protected=False, now=None, writes_ready_list=False, scope=None):
     """Le gel ciblé s'applique-t-il à l'appelant ? Rend le dictionnaire de freeze_scope() quand oui, None sinon (design D18 point 3).
     Refuse seulement quand le verrou est tenu, que l'appelant n'en porte pas le jeton et que : writes_ready_list (l'action écrit la liste
-    prête : train_ready add, drop et prune, gelée quel que soit le worktree), ou la liste n'est pas lisible, ou le worktree de l'appelant est
+    prête : gelée quel que soit le worktree), ou la liste n'est pas lisible, ou le worktree de l'appelant est
     dans la liste, ou (protected) l'action écrit main ou le dossier d'exécution. Ne crée, ne retire ni ne modifie jamais le verrou.
     Remplace : rien (paramètre ajouté, faux par défaut). Retrait : permanent, avec le gel ciblé."""
     # R-20261108-11 : la décision et le message viennent de la même lecture du verrou. Remplace : la seconde lecture du verrou dans

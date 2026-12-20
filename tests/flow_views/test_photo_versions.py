@@ -68,7 +68,7 @@ class ListeFermee(unittest.TestCase):
             self.assertEqual(constante, vue)
             self.assertIn(vue, fv.VUES)
             self.assertNotIn(vue, fv.VUES_FLOW + fv.VUES_EQUIPES + fv.VUES_QUALITE)
-        self.assertEqual(len(fv.VUES), 19)                       # dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec la vue de 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36)
+        self.assertEqual(len(fv.VUES), 20)                       # dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec la vue de 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36), vingt-deux avec la page « préparation d'un cycle » (R-20261116-09), vingt-trois avec l'attente de gouvernance des epics (tâche 3.1), vingt après le retrait des trois vues du cycle (R-20261205-02)
         candidats = sorted((RACINE / "db" / "migrations").glob("*_flow_version_photo_views.sql"))
         self.assertEqual(len(candidats), 1)
         texte = candidats[0].read_text(encoding="utf-8")
@@ -323,34 +323,39 @@ class CellulesDuRetard(unittest.TestCase):
         (a,) = cellules_retard([retard("Alpha", 40, None, 10, 10, 10, 10)], 5)
         self.assertEqual(a["before_or_at_resolution"], masquee())                # nul de la vue : masqué, jamais « zéro »
 
-    def test_seuil_releve_masque_la_plus_petite_cellule_visible_quand_les_masquees_font_moins_que_le_seuil(self):
+    # Attendus alignés sur D19, variante a1n (R-20261112-42 et R-20261122-32, revue 26.6) : le contrôle de A1 échoue (k < 2, S < seuil, S = Σlo ou S = Σhi) et tous les
+    # termes publiés de la ligne sont masqués, jamais « la plus petite cellule visible » ; D2 ne masque jamais le total.
+    def test_seuil_releve_un_controle_qui_echoue_masque_les_cinq_tranches_et_publie_items(self):
         (a,) = cellules_retard([retard("Alpha", 40, 14, 12, 8, 6, None)], 8)
         self.assertEqual(a["items"], {"value": 40})
-        self.assertEqual(a["later"], masquee(8))                                 # 6 sous 8
-        self.assertEqual(a["within_30_days"], masquee(8))                        # les cellules masquées font 6 sous 8 : la plus petite visible l'est aussi
-        self.assertEqual((a["before_or_at_resolution"], a["within_7_days"]), ({"value": 14}, {"value": 12}))
+        for col in NOMS_RETARD[3:]:
+            self.assertEqual(a[col], masquee(8), col)                            # k = 2, S = 40 - 34 = 6 sous 8 : tout est masqué
 
     def test_aucun_complement_quand_les_cellules_masquees_atteignent_le_seuil(self):
         (a,) = cellules_retard([retard("Alpha", 20, None, None, None, 10, None)], 5)
         self.assertEqual(a["later"], {"value": 10})                              # les cellules masquées font 10 : pas de complément
 
-    def test_un_zero_masque_compte_et_la_plus_petite_cellule_visible_l_est_aussi(self):
-        """Décision C : trois cellules masquées dont la somme est nulle (des zéros) se retrouveraient par différence avec les items."""
+    def test_un_zero_masque_compte_et_le_controle_echoue_les_cinq_tranches_sont_masquees(self):
+        """Décision C : trois cellules masquées dont la somme est nulle (des zéros) se retrouveraient par différence avec les items ; sous a1n S = 0 = Σlo échoue
+        et toutes les tranches sont masquées (la tranche publiée de 10 aussi), items reste publié."""
         (a,) = cellules_retard([retard("Alpha", 20, 10, None, None, 10, None)], 5)
         self.assertEqual(a["items"], {"value": 20})
-        self.assertEqual(a["before_or_at_resolution"], masquee())                # la plus petite visible (égalité : la première) est masquée aussi
-        self.assertEqual(a["later"], {"value": 10})
+        for col in NOMS_RETARD[3:]:
+            self.assertEqual(a[col], masquee(), col)
 
-    def test_une_seule_cellule_masquee_masque_aussi_la_plus_petite_visible(self):
-        """D2 : au moins deux cellules masquées ; une seule se retrouverait par différence avec les items."""
+    def test_une_seule_cellule_masquee_echoue_et_masque_toutes_les_tranches_publiees(self):
+        """D2 : au moins deux cellules masquées ; une seule se retrouverait par différence avec les items. Sous a1n tous les termes publiés sont masqués."""
         (a,) = cellules_retard([retard("Alpha", 40, 20, 10, 5, 5, None)], 5)
-        self.assertEqual(a["no_history"], masquee())
-        self.assertEqual((a["within_30_days"], a["later"]), (masquee(), {"value": 5}))      # la plus petite visible, la première à égalité
+        self.assertEqual(a["items"], {"value": 40})
+        for col in NOMS_RETARD[3:]:
+            self.assertEqual(a[col], masquee(), col)
 
-    def test_cellules_masquees_a_la_somme_des_bornes_hautes_le_total_est_masque(self):
-        """D2 : cinq cellules masquées, aucune visible, de somme 20 = 5 fois 4 : chacune vaut 4, les items sont masqués aussi."""
+    def test_cellules_masquees_a_la_somme_des_bornes_hautes_les_tranches_sont_masquees_et_le_total_publie(self):
+        """D2 : cinq cellules masquées, aucune visible, de somme 20 = 5 fois 4 : le contrôle échoue. D2 ne masque jamais le total (D19) : items reste publié (X43 au
+        voisinage) ; chaque tranche est dans [0, 20] sur les 4 356 mondes de l'image, sans fuite (oracle F1, revue 26.6)."""
         (a,) = cellules_retard([retard("Alpha", 20, 4, 4, 4, 4, 4)], 5)
-        for col in NOMS_RETARD[2:]:
+        self.assertEqual(a["items"], {"value": 20})
+        for col in NOMS_RETARD[3:]:
             self.assertEqual(a[col], masquee(), col)
 
     def test_items_sous_le_seuil_tout_masque(self):
@@ -370,14 +375,26 @@ class CellulesDuRetard(unittest.TestCase):
 
     def test_colonne_du_produit_masquee_des_qu_une_cellule_d_equipe_l_est_meme_a_somme_suffisante(self):
         """Décision 1(b) du 2026-10-23 (D3) : une cellule du produit n'est montrée que si TOUTES les cellules d'équipe de la colonne sont
-        visibles, au seuil de la vue comme au seuil relevé."""
+        visibles, au seuil de la vue comme au seuil relevé. Aligné sur D19 (R-20261122-32, revue 26.6) : Beta et Gamma (une tranche masquée, k = 1) échouent A1 et
+        masquent toutes leurs tranches ; D3 seul masque alors les cinq colonnes du produit (aucune colonne d'équipe n'est entièrement visible), items reste publié."""
         lignes = [retard("Alpha", 50, 10, 10, 10, 10, 10), retard("Beta", 40, 10, None, 10, 10, 10), retard("Gamma", 40, 10, None, 10, 10, 10),
                   retard(fv.PRODUIT, 130, 30, 17, 30, 30, 30)]
         for seuil in (5, 10):
             sortie = cellules_retard(lignes, seuil)
-            self.assertEqual(sortie[3]["within_7_days"], masquee(seuil), seuil)  # deux cellules d'équipe masquées, de somme 7 : plus de somme qui compte
-            self.assertEqual(sortie[3]["later"], {"value": 30}, seuil)           # colonne dont toutes les cellules d'équipe sont visibles
+            self.assertEqual(sortie[3]["within_7_days"], masquee(seuil), seuil)  # une colonne d'équipe masquée masque la colonne du produit (D3)
+            self.assertEqual(sortie[3]["later"], masquee(seuil), seuil)          # D3 seul : la colonne est masquée dans Beta et Gamma (échec de A1 par équipe)
             self.assertEqual(sortie[3]["items"], {"value": 130}, seuil)
+
+    def test_temoin_positif_de_d3_la_colonne_du_produit_est_montree_quand_toutes_les_cellules_d_equipe_le_sont(self):
+        """Témoin ajouté à l'alignement de la l. 371 (revue 26.6, R-20261122-32) : D3 masque la colonne du produit quand une cellule d'équipe l'est ; quand toutes
+        les cellules d'équipe de la colonne sont visibles, la cellule du produit est montrée, au seuil de la vue comme au seuil relevé (plus strict que l'alignement)."""
+        lignes = [retard("Alpha", 50, 10, 10, 10, 10, 10), retard("Beta", 40, 8, 8, 8, 8, 8), retard(fv.PRODUIT, 90, 18, 18, 18, 18, 18)]
+        for seuil in (5, 8):
+            sortie = cellules_retard(lignes, seuil)
+            for col in NOMS_RETARD[2:]:
+                self.assertEqual(sortie[2][col], {"value": 90 if col == "items" else 18}, (seuil, col))
+        avec_masquee = [retard("Alpha", 50, 10, 10, 10, 10, 10), retard("Beta", 40, 10, None, 10, 10, 10), retard(fv.PRODUIT, 90, 20, 10, 20, 20, 20)]
+        self.assertEqual(cellules_retard(avec_masquee, 5)[2]["later"], masquee(5))        # même colonne, une cellule d'équipe masquée : D3 la masque
 
     def test_produit_colonne_masquee_par_une_cellule_d_equipe_visible_a_la_vue_mais_sous_le_seuil_releve(self):
         lignes = [retard("Alpha", 50, 10, 10, 10, 10, 10), retard("Beta", 40, 8, 8, 8, 8, 8), retard(fv.PRODUIT, 90, 18, 18, 18, 18, 18)]

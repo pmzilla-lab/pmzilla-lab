@@ -222,6 +222,16 @@ def lancer(args, environ, t) -> int:
     if recurrence is None:            # pas de défaut (D16, D18) : le seuil est un réglage de l'utilisateur ; refus avant toute lecture
         print(t("settings_unreadable", detail="story_quality.recurrence_threshold"), file=sys.stderr)
         return 1
+    try:                                       # R-20261116-43 : le rapport livre des cellules des vues de qualité ; une vue refusée l'arrête juste avant toute lecture
+        for vue in VIEWS:                      # (après les réglages, avant le socle : sans grille, l'édition publique refuse au code 5 ; les gardes du socle et de la surcouche, code 3, restent vivantes)
+            flow_views.refuser_si_non_garanti(vue)
+    except flow_views.MasquageNonGaranti as refus:
+        from flow_views_messages import CATALOGS as CATALOGUES_VUES
+        from messages import Messages
+        if flow_views.LISTE_ILLISIBLE:                     # échec fermé (V1) : la liste est dite illisible une fois, puis la phrase de la vue
+            print(Messages(CATALOGUES_VUES, t.language)("refusal_list_unreadable"), file=sys.stderr)
+        print(Messages(CATALOGUES_VUES, t.language)("masking_not_guaranteed", view=refus.vue), file=sys.stderr)
+        return flow_views.CODE_MASQUAGE_NON_GARANTI
     try:
         core = data.load_core_grid(Path(environ.get(GRID_VARIABLE) or CORE_GRID_FILE))
     except data.GridError as erreur:
@@ -234,6 +244,11 @@ def lancer(args, environ, t) -> int:
         return 3
     try:
         lignes = {vue: lire_vue(vue) for vue in VIEWS}
+    except flow_views.MasquageNonGaranti as refus:           # garde des migrations appliquées (D19, condition 1 (b)) : même sortie que la vue listée, jamais le code 1
+        from flow_views_messages import CATALOGS as CATALOGUES_VUES
+        from messages import Messages
+        print(Messages(CATALOGUES_VUES, t.language)("masking_not_guaranteed", view=refus.vue), file=sys.stderr)
+        return flow_views.CODE_MASQUAGE_NON_GARANTI
     except Exception as erreur:
         if type(erreur).__name__ == "ErreurBase":
             print(t("db_unreachable"), file=sys.stderr)

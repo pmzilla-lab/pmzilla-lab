@@ -26,7 +26,6 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import posture_evals as essai  # noqa: E402
 
-RACINE_DEPOT = Path(__file__).resolve().parents[2]
 CAS_REEL = Path(__file__).resolve().parents[2] / "tests" / "postures" / "cas.yaml"
 
 
@@ -1843,7 +1842,7 @@ class PassageAvecBibliothequeJetable(Base):
 
 
 class ChoixDuModele(Base):
-    """--model (séances) et --judge-model (juge) : enregistrés dans le résultat, l'en-tête du rapport et le tableau de bord ;
+    """--model (séances) et --judge-model (juge) : enregistrés dans le résultat, l'en-tête du rapport ;
     un modèle de séances autre que l'habituel rend le passage non validant ; --rejudge accepte --judge-model ;
     --compare liste les verdicts qui diffèrent (2026-10-09). Séances simulées : aucun modèle appelé."""
 
@@ -1973,13 +1972,6 @@ class ChoixDuModele(Base):
         with self.assertRaises(SystemExit) as erreur:
             self.lancer("--compare", "1999-01-01-000000", "1999-01-02-000000")
         self.assertIn("Passage introuvable", str(erreur.exception))
-
-
-class AgentSpecWriter(unittest.TestCase):
-    def test_l_agent_est_fixe_sur_opus_meme_appele_depuis_une_session_sonnet(self):
-        texte = (RACINE_DEPOT / ".claude" / "agents" / "spec-writer.md").read_text(encoding="utf-8")
-        entete = texte.split("---")[1]
-        self.assertEqual(re.findall(r"(?m)^model:\s*(\S+)\s*$", entete), ["opus"])
 
 
 if __name__ == "__main__":

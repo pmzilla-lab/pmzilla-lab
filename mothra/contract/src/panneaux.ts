@@ -11,8 +11,9 @@ import type { Static } from "typebox";
 import { SchemaCellule, SchemaCelluleMesuree, cellule } from "./cellule.ts";
 import type { Cellule } from "./cellule.ts";
 import { MOTIF_IDENTIFIANT_EQUIPE, scopeFiche } from "./equipe.ts";
-import { totalDePlage } from "./filtres.ts";
 import type { ResultatFiltres } from "./filtres.ts";
+import { partDeDebitEnCorrection } from "./masquage-totaux-pur.ts";
+import { totalDePlage } from "./masquage-totaux.ts";
 import { PLANCHER } from "./plancher.ts";
 
 // The panel codes, their hypotheses and their mentions live in `codes-panneaux.ts` (browser-safe, no import); re-exported here under the same
@@ -146,16 +147,8 @@ export class PorteeProduitRefusee extends Error {
 type FiltresOk = Extract<ResultatFiltres, { ok: true }>;
 type JeuDeDonnees = "synthetic" | "real";
 
-// The share of throughput in correction, in percent: done defects over done defects plus done stories, from the product row. Given only
-// when neither term is masked, otherwise the masked cell of the highest threshold met; nothing of a masked term is estimated.
-export function partDeDebitEnCorrection(defautsFinis: Cellule, histoiresFinies: Cellule): Cellule | { state: "value"; value: number } {
-  if (defautsFinis.state === "masked" || histoiresFinies.state === "masked") {
-    const seuils = [defautsFinis, histoiresFinies].map((c) => (c.state === "masked" ? c.threshold : PLANCHER));
-    return { state: "masked", threshold: Math.max(...seuils) };
-  }
-  // Rounded to one decimal, like `share_percent` of the views (author's decision R-20261031-28, Q60).
-  return { state: "value", value: Math.round((1000 * defautsFinis.value) / (defautsFinis.value + histoiresFinies.value)) / 10 };
-}
+// The share of throughput in correction (`partDeDebitEnCorrection`) and the range total (`totalDePlage`) live in `masquage-totaux-pur.ts` and
+// `masquage-totaux.ts`, covered by the list of the masking paths (the guard of the automatic pass); this module imports them.
 
 // A quarter without a row is the masked cell of the threshold: nothing is estimated for an absent row.
 const absente = (seuil: number): Cellule => cellule(null, seuil);

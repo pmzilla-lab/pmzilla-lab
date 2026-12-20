@@ -149,12 +149,12 @@ class GardeDuMasquageDesCroisements(Espace):
             installed=vp.VERSION_MASQUAGE_ATTENDUE - 1, expected=vp.VERSION_MASQUAGE_ATTENDUE)])
         self.assertEqual(magasin.etat, avant)
 
-    def test_version_attendue_trois_la_version_deux_de_la_migration_0035_est_refusee_avec_le_message_explicite(self):
-        """R-20261104-45 (1) : adopt-n attend la version 3 du marqueur dès le groupe 6 ; la migration 0035 pose 2 : refus, code 3, même code qu'avant,
-        rien d'écrit, message en français et en anglais (N reste bloqué jusqu'aux groupes 7 et 8, échec fermé)."""
-        self.assertEqual(vp.VERSION_MASQUAGE_ATTENDUE, 3)
-        for langue, phrases in (("en", ("installed version 2", "expected version 3", "D15 bounds propagation not installed")),
-                                ("fr", ("version installée 2", "version attendue 3", "propagation des bornes D15 non installée"))):
+    def test_version_attendue_quatre_la_version_deux_de_la_migration_0035_est_refusee_avec_le_message_explicite(self):
+        """R-20261104-45 (1), aligné par la tâche 27.1 (D19, « Marker ») : adopt-n attend la version 4 du marqueur (3 avant la correction de D2) ; la migration 0035 pose 2 :
+        refus, code 3, même code qu'avant, rien d'écrit, message en français et en anglais (N reste bloqué jusqu'aux groupes 7 et 8, échec fermé)."""
+        self.assertEqual(vp.VERSION_MASQUAGE_ATTENDUE, 4)       # aligné par la tâche 27.1 (D19, « Marker », R-20261112-42 et R-20261122-32) : 3 devient 4
+        for langue, phrases in (("en", ("installed version 2", "expected version 4", "D15 bounds propagation not installed")),
+                                ("fr", ("version installée 2", "version attendue 4", "propagation des bornes D15 non installée"))):
             with self.subTest(langue=langue):
                 magasin = MagasinMemoire(marqueur=2)
                 avant = copy.deepcopy(magasin.etat)
@@ -170,15 +170,28 @@ class GardeDuMasquageDesCroisements(Espace):
         magasin = MagasinMemoire(marqueur=2)
         avant = copy.deepcopy(magasin.etat)
         code, sortie, _, _, _ = self.lancer(*PREMIERE, "--language", "en", magasin=magasin)
-        self.assertEqual((code, sortie.splitlines()), (3, [vp.CATALOGS["en"]["crossing_masking_version"].format(installed=2, expected=3)]))
+        self.assertEqual((code, sortie.splitlines()), (3, [vp.CATALOGS["en"]["crossing_masking_version"].format(installed=2, expected=4)]))     # aligné par la tâche 27.1 : la version attendue passe de 3 à 4
         self.assertEqual(magasin.etat, avant)
         self.assertEqual(magasin.etat["adoptions"], [])
 
-    def test_version_trois_simulee_acceptee(self):
-        magasin = MagasinMemoire(marqueur=3)
+    def test_version_quatre_simulee_acceptee(self):
+        magasin = MagasinMemoire(marqueur=4)      # aligné par la tâche 27.1 : l'adoption est acceptée à la version attendue, désormais 4 (7.0b posera 4)
         code, sortie, _, _, _ = self.lancer(*PREMIERE, "--language", "en", magasin=magasin)
         self.assertEqual((code, sortie.splitlines()), (0, ["N adopted: 6 weeks, on 2026-11-20"]))
         self.assertEqual(len(magasin.etat["adoptions"]), 1)
+
+    def test_le_marqueur_3_de_la_correction_de_d2_est_refuse_avec_la_version_attendue_4(self):
+        """Change masking-sums, D9 et D19 (« Marker », tâche 25.5) : la migration de la correction de D2 pose le marqueur 3 et l'outil attend 4 dans la même
+        branche, de sorte qu'adopt-n refuse (code 3, le message existant, rien d'écrit) tant que les groupes 7 et 8 ne sont pas fusionnés ; 7.0b rend 4,
+        la version attendue restant 4. Magasin remplacé. Rouge contre main, où la version attendue est 3. Remplace : le marqueur 3 prévu d'abord en 7.0b.
+        Retrait : aucun, les versions du marqueur sont croissantes."""
+        magasin = MagasinMemoire(marqueur=3)
+        avant = copy.deepcopy(magasin.etat)
+        code, sortie, erreur, _, _ = self.lancer(*PREMIERE, "--language", "en", magasin=magasin)
+        self.assertEqual((code, erreur), (3, ""))
+        self.assertEqual(sortie.splitlines(), [vp.CATALOGS["en"]["crossing_masking_version"].format(installed=3, expected=4)])
+        self.assertEqual(magasin.etat, avant)
+        self.assertEqual(magasin.etat["adoptions"], [])
 
     def test_acceptation_quand_le_marqueur_egale_la_version_attendue(self):
         magasin = MagasinMemoire(marqueur=vp.VERSION_MASQUAGE_ATTENDUE)

@@ -1,0 +1,7 @@
+# La famille de l'outillage : les suites bâties sur les aides de dépôt jetable ou sur le train, que la porte courte reporte à la nuit
+# quand la plage ne touche ni leur dossier, ni un fichier qu'elles lisent vraiment, ni un chemin de l'outillage protégé ou du runner.
+# Une ligne par suite, avec sa raison ; une suite hors de cette liste n'est jamais reportée (le côté sûr). Contrôlée par tests/select_suites/test_famille_outillage.py.
+preuve_mecanique # dépôts jetables de preuve mécanique (D1 : nommée par la famille)
+run_all # lanceur de tests, dépôts jetables (D1 : nommée par la famille)
+portables_mac # passe portable du Mac, dépôts jetables (D1 : nommée par la famille)
+ci_local # suites de la CI locale (D1 : nommée par la famille)

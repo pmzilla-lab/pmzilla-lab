@@ -17,7 +17,7 @@ from aide import Arbre, RACINE, g  # noqa: E402
 import npm_guard  # noqa: E402
 
 OUTIL = RACINE / "tools" / "garde_session.py"
-LIGNE_A1 = "garde de session : refusé : A1 : git push, send-pack ou http-push. Voie permise : le train lancé par l'auteur.\n"
+LIGNE_A1 = "garde de session : refusé : A1 : git push, send-pack ou http-push. Voie permise : `pousser_main.sh`, tenue par Janus.\n"
 LIGNE_ILLISIBLE = "garde de session : refusé : — : entrée illisible. Voie permise : relancer la commande ; si le refus revient, le signaler.\n"
 LIGNE_INTERNE = "garde de session : refusé : — : erreur interne de la garde. Voie permise : relancer la commande ; si le refus revient, le signaler.\n"
 

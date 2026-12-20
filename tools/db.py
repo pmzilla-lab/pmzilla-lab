@@ -25,7 +25,7 @@ Connexion : l'adresse vient de PMZILLA_LAB_DB_URL (défaut postgresql://postgres
 Elle ne contient jamais de mot de passe : une adresse qui en contient un est refusée, sans l'afficher. Le mot de passe est lu au
 moment de la connexion, d'abord dans le Trousseau macOS (service pmzilla-lab-db, commande `security`, sortie capturée), à défaut
 dans la variable PMZILLA_LAB_DB_PASSWORD. Il est passé à psycopg hors de l'adresse ; il n'est ni affiché, ni journalisé, ni écrit,
-et les erreurs de connexion sont réécrites sans lui. PMZILLA_LAB_DB_SECURITY_BIN remplace la commande `security` (tests).
+et les erreurs de connexion sont réécrites sans lui. PMZILLA_LAB_DB_SECURITY_BIN remplace la commande `security` pour la seule lecture (appelants jetables) ; défaut : /usr/bin/security. L'écriture et sa relecture de vérification passent toujours par /usr/bin/security (ou le paramètre des tests).
 
 Rôle limité (lot 6) : connect(role="pmzilla_flow_views") se connecte sous ce rôle, dont le mot de passe est lu dans le Trousseau
 (service pmzilla-lab-db-pmzilla_flow_views) ou dans PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS ; ce rôle ne lit que les vues
@@ -75,7 +75,8 @@ DOSSIER_MIGRATIONS = RACINE / "db" / "migrations"
 SERVICE_TROUSSEAU = "pmzilla-lab-db"
 VARIABLE_MOT_DE_PASSE = "PMZILLA_LAB_DB_PASSWORD"
 VARIABLE_URL = "PMZILLA_LAB_DB_URL"
-VARIABLE_SECURITY = "PMZILLA_LAB_DB_SECURITY_BIN"
+VARIABLE_SECURITY = "PMZILLA_LAB_DB_SECURITY_BIN"   # lue par la seule lecture du mot de passe (appelants jetables), jamais par l'écriture
+SECURITY_FIXE = "/usr/bin/security"                  # chemin fixe : défaut de la lecture, seul lanceur de l'écriture et de sa vérification
 CLE_VERROU = 7_262_024_001  # identifiant du verrou consultatif des migrations
 MODELE_NOM = re.compile(r"^(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$")
 DELAI_CONNEXION = 5
@@ -114,6 +115,8 @@ HOTES_LOCAUX = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 SCHEMAS_URL = ("postgresql://", "postgres://")
+PARAMETRES_URL_PERMIS = frozenset({"sslmode", "connect_timeout", "application_name",
+                                   "host", "hostaddr"})    # liste blanche (R-20261117-13) ; host et hostaddr : déjà jugés par _hote_distant (garde #629), gardés pour ne rien affaiblir
 VARIABLES_HOTE_REFUSEES = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")    # libpq les lit pour choisir l'hôte ou y renvoyer par un fichier de service
 
 
@@ -134,11 +137,23 @@ def _hote_distant(url: str) -> bool:
     return any(h and not h.startswith("/") and h.lower() not in HOTES_LOCAUX for h in hotes)
 
 
+def adresse_ambigue(url: str) -> bool:
+    """Vrai si l'adresse peut être lue autrement par libpq que par urlsplit (R-20261117-13, revue B1 et B2) : un `#` (libpq ne connaît pas
+    les fragments, `?port=` placé après lui lui reste visible) ou une `@` hors de l'autorité (libpq cherche l'arobase des identifiants
+    jusqu'au premier `/`, pas jusqu'au `?`) ou une `,` dans l'autorité (plusieurs hôtes : le port n'est donné qu'au dernier, libpq prend 5432
+    pour le premier, revue B4). Source unique : verifier_url et tests/db/garde_base_jetable.py l'appellent.
+    Remplace : rien. Retrait : permanent tant que la garde lit l'adresse avec urlsplit et que libpq l'analyse à sa façon."""
+    netloc = urlsplit(url).netloc
+    return "#" in url or url.count("@") != netloc.count("@") or "," in netloc
+
+
 def verifier_url(url: str) -> str:
     """Refuse, sans jamais afficher la valeur : une adresse qui n'est pas une URL postgresql:// ou postgres:// (la forme clé=valeur
     échappe au contrôle), qui porte un mot de passe (autorité, `password`, `passfile`), un paramètre `service`, un hôte autre que la
     boucle locale (autorité, `host`, `hostaddr`), ou quand PGHOSTADDR, PGSERVICE ou PGSERVICEFILE sont posées (la variable est nommée,
-    jamais sa valeur). Garde de l'audit #629 (A-54), complétée par la revue du commit f8cb0ee4. Remplace : rien. Retrait : permanent
+    jamais sa valeur), un paramètre de requête hors de la liste blanche PARAMETRES_URL_PERMIS (dont `port`, R-20261117-13), ou une adresse
+    ambiguë pour libpq (`#`, `@` hors de l'autorité : adresse_ambigue). Garde de
+    l'audit #629 (A-54), complétée par la revue du commit f8cb0ee4. Remplace : rien. Retrait : permanent
     tant que la base est celle du Mac et que psycopg lit l'hôte dans l'adresse ou l'environnement."""
     if not url.lower().startswith(SCHEMAS_URL):
         raise ErreurBase(f"{VARIABLE_URL} doit être une URL postgresql:// ou postgres:// (la forme clé=valeur est refusée ; valeur non affichée).")
@@ -151,9 +166,13 @@ def verifier_url(url: str) -> str:
         parametres = [cle.lower() for cle, _ in parse_qsl(morceaux.query, keep_blank_values=True)]
         a_mot_de_passe = morceaux.password is not None or "password" in parametres or "passfile" in parametres
         a_service = "service" in parametres
+        hors_liste = sorted({cle for cle in parametres if cle not in PARAMETRES_URL_PERMIS})
         distant = _hote_distant(url)
+        ambigue = adresse_ambigue(url)
     except ValueError:
         raise ErreurBase("Adresse de connexion illisible (valeur non affichée).") from None
+    if ambigue:
+        raise ErreurBase(f"{VARIABLE_URL} ne doit contenir ni `#`, ni `@` hors de l'autorité, ni `,` dans l'autorité (plusieurs hôtes) : libpq la lirait autrement que la garde (valeur non affichée).")
     if a_service:
         raise ErreurBase(f"{VARIABLE_URL} ne doit pas porter de paramètre service : il renvoie à un fichier de connexion hors de contrôle.")
     if distant:
@@ -161,7 +180,73 @@ def verifier_url(url: str) -> str:
     if a_mot_de_passe:
         raise ErreurBase(f"{VARIABLE_URL} ne doit pas contenir de mot de passe : il est lu dans le Trousseau "
                          f"(service {SERVICE_TROUSSEAU}) ou dans {VARIABLE_MOT_DE_PASSE}. Retirez-le de l'adresse.")
+    if hors_liste:
+        # libpq applique les paramètres de requête après l'autorité : `?port=` changerait la base visée sans que la garde des ports le voie
+        raise ErreurBase(f"{VARIABLE_URL} ne doit porter que les paramètres {', '.join(sorted(PARAMETRES_URL_PERMIS))} "
+                         f"(refusés ici : {len(hors_liste)} ; noms et valeurs non affichés).")
     return url
+
+
+PORT_STANDARD = 5432
+
+
+def port_decimal_simple(texte) -> int | None:
+    """Forme décimale simple seulement (chiffres ASCII, sans signe, sans espace, sans zéro en tête, de 1 à 65535), rendue comme nombre ;
+    toute autre forme rend None. Même règle que la garde du lancement (tests/run_all.sh)."""
+    if texte is None or re.fullmatch(r"[1-9][0-9]{0,4}", texte, re.ASCII) is None:
+        return None
+    nombre = int(texte)
+    return nombre if nombre <= 65535 else None
+
+
+# Marque de la base jetable (change test-strategy-test-database-mark, D1) : un réglage de la base, lu dans le catalogue, posé seulement par les scripts qui démarrent une base jetable.
+REGLAGE_MARQUE_JETABLE = "pmzilla_lab.base_jetable=oui"
+DELAI_LECTURE_MARQUE = 2
+REQUETE_MARQUE_JETABLE = ("SELECT 1 FROM pg_catalog.pg_db_role_setting s JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase "
+                          "WHERE d.datname = pg_catalog.current_database() AND s.setrole = 0 AND '" + REGLAGE_MARQUE_JETABLE + "' = ANY (s.setconfig)")
+
+
+def marque_jetable_lue(env, role: str | None = None, connecter=None) -> bool:
+    """Vrai seulement si la base visée porte la marque de la base jetable (D2) : une connexion, sous le rôle de l'appelant et avec le mot de passe de ce rôle pris dans
+    `env` seul (jamais le Trousseau ; sans mot de passe, aucune connexion), une transaction en lecture seule, une requête du catalogue, exactement une ligne attendue.
+    `connecter` : le connecteur qui ouvre la connexion de lecture (par défaut connect ; les tests injectent une doublure). Toute erreur rend faux. Remplace : rien. Retrait : permanent tant que la règle de la base jetable lit une marque."""
+    secret = env.get(variable_du_role(role))
+    if not secret:
+        return False
+    adresse = env.get(VARIABLE_URL) or f"postgresql://postgres@127.0.0.1:{env.get('PMZILLA_LAB_DB_PORT') or '5432'}/pmzilla"
+    try:
+        with (connecter or connect)(adresse, password=secret, role=role, autocommit=True, timeout=DELAI_LECTURE_MARQUE) as conn:
+            conn.execute("BEGIN READ ONLY")
+            return len(conn.execute(REQUETE_MARQUE_JETABLE).fetchall()) == 1
+    except Exception:    # noqa: BLE001 : toute panne ferme la garde, jamais une ouverture sur un doute
+        return False
+
+
+def base_jetable_refusee(env, role: str | None = None, connecter=None) -> bool:
+    """Vrai tant que la base visée n'est pas la jetable (source unique, audit Q1 et DN1) : `DBTEST_PORT` (le repère) de forme décimale simple et
+    différent de 5432, `PMZILLA_LAB_DB_PORT` égal à lui, `PMZILLA_LAB_DB_URL`, si elle est posée, acceptée par verifier_url (aucun `?port=`,
+    aucun hôte distant, aucune forme ambiguë) et sur ce même port, puis, en dernier, la marque lue dans la base (marque_jetable_lue, avec le rôle de l'appelant ;
+    S6). Toute erreur ferme : jamais une ouverture sur un doute.
+    Remplace : la règle de port seul de tools/mothra_accounts.py. Retrait : permanent tant qu'une garde juge la base visée."""
+    repere = port_decimal_simple(env.get("DBTEST_PORT"))
+    if repere is None or repere == PORT_STANDARD or port_decimal_simple(env.get("PMZILLA_LAB_DB_PORT")) != repere:
+        return True
+    adresse = env.get(VARIABLE_URL)
+    if adresse:
+        try:
+            verifier_url(adresse)
+            port_adresse = urlsplit(adresse).port
+        except (ErreurBase, ValueError):
+            return True
+        if port_adresse is None or port_adresse != repere:
+            return True
+        # S5 : host et hostaddr dans la requête font changer l'hôte visé malgré l'adresse ; le lanceur les refusait déjà, la règle unique aussi
+        try:
+            if {cle.lower() for cle, _ in parse_qsl(urlsplit(adresse).query, keep_blank_values=True)} & {"host", "hostaddr"}:
+                return True
+        except ValueError:
+            return True
+    return not marque_jetable_lue(env, role, connecter)
 
 
 def service_du_role(role: str | None) -> str:
@@ -174,7 +259,7 @@ def variable_du_role(role: str | None) -> str:
 
 def mot_de_passe_trousseau(security: str | None = None, role: str | None = None) -> str | None:
     """Mot de passe du Trousseau macOS (stdout capturé), ou None s'il est absent ou si `security` est indisponible."""
-    commande = security or os.environ.get(VARIABLE_SECURITY) or "security"
+    commande = security or os.environ.get(VARIABLE_SECURITY) or SECURITY_FIXE
     try:
         fait = subprocess.run([commande, "find-generic-password", "-s", service_du_role(role), "-w"],
                               capture_output=True, text=True, timeout=15)
@@ -255,7 +340,7 @@ def definir_mot_de_passe(conn, role: str, mot_de_passe: str, autorises: tuple[st
 def ranger_dans_trousseau(role: str, mot_de_passe: str, security: str | None = None) -> None:
     """Écrit le mot de passe dans l'entrée du rôle (remplace l'existante). `security` est lancé en mode interactif et la commande
     d'ajout passe par son entrée standard : le mot de passe n'est dans aucun argument de processus."""
-    commande = security or os.environ.get(VARIABLE_SECURITY) or "security"
+    commande = security or SECURITY_FIXE    # jamais la variable d'environnement : elle règle le lanceur d'un secret
     refus = ErreurBase(f"le Trousseau a refusé l'écriture (service {service_du_role(role)}) ; aucun mot de passe n'a été posé.")
     instruction = f"add-generic-password -U -s {service_du_role(role)} -a {getpass.getuser()} -w {mot_de_passe}\n"
     try:
@@ -273,7 +358,7 @@ def verifier_entree_du_trousseau(role: str, secret: str, security: str | None = 
     refus = ErreurBase(f"le Trousseau n'a pas rendu le mot de passe écrit (service {service_du_role(role)}) ; "
                        "aucun mot de passe n'a été posé.")
     try:
-        relu = mot_de_passe_trousseau(security, role)
+        relu = mot_de_passe_trousseau(security or SECURITY_FIXE, role)    # argument explicite : la variable n'est pas lue
     except Exception:
         raise refus from None
     if relu is None or not hmac.compare_digest(relu.encode(), secret.encode()):
@@ -382,7 +467,7 @@ def version_attendue_pg_search(fichier_compose: Path = FICHIER_COMPOSE) -> str:
         if re.match(r"^  \S", ligne):
             dans_db = ligne.strip() == "db:"
         elif dans_db and (trouve := re.match(r"^\s+image:\s*(\S+)\s*$", ligne)):
-            tag = re.match(r"^[^@:]+:(\d+(?:\.\d+)+)(?:-pg\d+)?$", trouve.group(1))
+            tag = re.match(r"^[^@:]+:(\d+(?:\.\d+)+)(?:-pg\d+)?(?:@sha256:[0-9a-f]{64})?$", trouve.group(1))
             if tag:
                 return tag.group(1)
             break

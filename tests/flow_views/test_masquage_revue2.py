@@ -21,19 +21,20 @@ NOMS_PHOTO = ["week_start", "n_adopted", "team", "version_no", "found", "defects
 
 
 class DepartageDesIdentifiants(unittest.TestCase):
-    """Le départage joue dans le complément : nom publié, un identifiant déjà masqué (idc), le plus petit visible est masqué à son tour."""
+    """Aligné sur D19 (R-20261112-42 et R-20261122-32, revue 26.6) : le départage n'existe plus. Nom publié, un identifiant déjà masqué (idc) : le contrôle de A1 échoue
+    (k = 1), tous les identifiants publiés sont masqués, jamais le plus petit visible seul ; le résultat ne dépend ni de la valeur ni de l'ordre des lignes."""
 
     def masques(self, ids, compte):
         liees = {"v_teams": (NOMS_EQUIPES, [("N", None, compte)])}
         cellules = fv.masquer_vue("v_team_jira_ids", NOMS_IDS, ids, 5, liees=liees)
         return [c["jira_team_id"]["value"] for c in cellules if "masked" in c["tickets"]]
 
-    def test_egalite_departagee_par_l_identifiant_et_non_par_la_position_de_ligne(self):
-        self.assertEqual(self.masques([("N", "idb", 6), ("N", "ida", 6), ("N", "idc", None)], 16), ["ida", "idc"])
-        self.assertEqual(self.masques([("N", "ida", 6), ("N", "idb", 6), ("N", "idc", None)], 16), ["ida", "idc"])
+    def test_tous_les_identifiants_sont_masques_quel_que_soit_l_ordre_des_lignes(self):
+        self.assertEqual(self.masques([("N", "idb", 6), ("N", "ida", 6), ("N", "idc", None)], 16), ["idb", "ida", "idc"])
+        self.assertEqual(self.masques([("N", "ida", 6), ("N", "idb", 6), ("N", "idc", None)], 16), ["ida", "idb", "idc"])
 
-    def test_la_valeur_prime_sur_l_identifiant(self):
-        self.assertEqual(self.masques([("N", "ida", 9), ("N", "idb", 6), ("N", "idc", None)], 17), ["idb", "idc"])
+    def test_la_valeur_ne_designe_aucun_identifiant_a_masquer_seul(self):
+        self.assertEqual(self.masques([("N", "ida", 9), ("N", "idb", 6), ("N", "idc", None)], 17), ["ida", "idb", "idc"])
 
     def test_nom_masque_tous_les_identifiants_visibles_sont_masques(self):
         self.assertEqual(self.masques([("N", "ida", 9), ("N", "idb", 6)], None), ["ida", "idb"])

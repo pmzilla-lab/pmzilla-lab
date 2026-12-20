@@ -5,3 +5,5 @@ export const DEPART_H5 = { band: 0.2, doubleBand: 0.4, runRises: 2, runMinCumula
 export const DEPART_RATTACHEMENT = { thresholdPoints: 10 } as const;
 export const DEPART_LIEN = { minTeams: 3 } as const;
 export const DEPART_ECHANTILLON = { medianMinItems: 10, p85MinItems: 20 } as const;
+// The two thresholds of conviction 2 (design D10 of the convictions Jira of Mothra, #695, tranche 0): invented starting values of the synthetic runs.
+export const DEPART_C2 = { daysMax: 30, shareMax: 40 } as const;

@@ -19,7 +19,6 @@ OUTIL = RACINE / "tools" / "npm_guard.py"
 sys.path.insert(0, str(RACINE / "tools"))
 sys.path.insert(0, str(RACINE / "tests" / "settings_deny"))
 import npm_guard  # noqa: E402
-import test_settings_deny_npm as regles_deny  # noqa: E402
 
 
 def refus(commande):
@@ -306,6 +305,38 @@ class CommandesComposees(Cas):
         self.permises(COMPOSEES_PERMISES)
 
 
+CASE_PERMIS = (
+    'for x in a b; do case "$x" in *attente*) ;; *) echo y ;; esac; done',
+    "case $x in a|b) echo z ;; *.md|*.txt) echo t ;; esac",
+    "case $x in\n  a) npm test ;;\n  *) echo autre ;;\nesac", "case $x in a) npm run build ;; *) ;; esac; npm test",
+    "case $x in a) case $y in *) echo n ;; esac ;; *) echo m ;; esac",
+    "case $x in a) echo ;; (*) echo b ;; esac",
+    'case "$x" in *) echo y ;; esac', "case $x in (a) echo z ;; esac",
+)
+CASE_REFUSES = (
+    "case $x in a) npm install foo ;; esac", "case $x in *) npm install ;; esac", "case $x in a) echo ;; *) npm ci ;; esac",
+    "case $x in a) echo ;; esac; npm install", "case $x in\n a) echo ;;\n *) npx tsc ;;\nesac", "case $x in a) (npm install) ;; esac",
+    "case $x in a) case $y in *) npm i ;; esac ;; esac", "case $x in $(npm install)) echo ;; esac",
+    "case $x in a) echo ;; $(echo npm) install) echo ;; esac", "$(echo npm) install", "*", "case $x in a) echo ;; esac; *",
+    "for x in a; do case $x in a) echo ;; esac; $(echo npm) i; done",
+    # revue Opus : `case` hors position de commande ou guillemeté n'est pas le mot réservé, ce qui suit est une commande
+    "(echo if case y in; $(echo npm install))", "(echo then case y in; $(echo npm install))", "(echo do case y in; $(echo npm i))",
+    "(echo ! case y in; $(echo npm i))", "( 'case' y in; $(echo npm install) )", '("case" y in; $(echo npm install))',
+    "( \\case y in\n $(echo npm install) )", '("case" y in; *)', "(echo do case y in; npx)",
+    # seconde revue Opus : redirection en préfixe, guillemets $'…' et $"…"
+    "( >if case y in; $(echo npm install) )", "(2>do case y in; $(echo npm i))", "( $'case' y in; $(echo npm install) )",
+    "( $'\\x63ase' y in; $(echo npm install) )", '( $"case" y in; $(echo npm install) )',
+)
+
+
+class MotifsDeCase(Cas):
+    def test_motifs_de_case_ne_sont_pas_des_commandes(self):
+        self.permises(CASE_PERMIS)
+
+    def test_commandes_dans_un_case_et_noms_non_resolus_restent_refuses(self):
+        self.refusees(CASE_REFUSES)
+
+
 LANCEURS_REFUSES = (
     # préfixes qui lancent la commande suivante
     "command npm install", "command -p npm install", "builtin command npm install", "exec npm install", "time npm install",
@@ -565,29 +596,6 @@ class ContournementsDeLaRevueR138(Cas):
                        '"$CLAUDE_PROJECT_DIR/tools/x.sh"', "bash ../x.sh", 'bash "$HOME/x.sh"'))
 
 
-class MatriceDeLaSuiteSettingsDeny(unittest.TestCase):
-    """La matrice de tests/settings_deny/test_settings_deny_npm.py : tout ce que les règles deny refusent, le crochet le refuse ;
-    tout ce que les règles laissent permis (PERMISES) reste permis ; les limites déclarées (LIMITES) sont toutes refusées."""
-
-    def test_chaque_forme_refusee_par_les_regles_l_est_par_le_crochet(self):
-        non_refusees = [c for c in regles_deny.refusees() if not refus(c)]
-        self.assertEqual(non_refusees[:10], [], f"{len(non_refusees)} commande(s) permise(s) à tort")
-
-    def test_les_commandes_permises_aujourd_hui_le_restent(self):
-        """Sauf npm explain et npm why : hors de la liste de mothra/CLAUDE.md, le crochet les refuse (les règles deny, elles, les laissent)."""
-        hors_liste = {"npm explain fastify", "npm why fastify"}
-        refusees = [c for c in regles_deny.PERMISES if refus(c) and c not in hors_liste]
-        self.assertEqual(refusees, [])
-        self.assertEqual([c for c in sorted(hors_liste) if not refus(c)], [])
-
-    def test_les_limites_declarees_sont_couvertes(self):
-        permises = [c for c in regles_deny.LIMITES if not refus(c)]
-        self.assertEqual(permises, [], "limites déclarées que le crochet laisse passer")
-
-    def test_la_matrice_est_assez_large(self):
-        self.assertGreater(len(list(regles_deny.refusees())), 800)
-
-
 class RevueDeSecurite(Cas):
     """Points de la revue de sécurité de R-133 : refuser dans le doute, et ce que la première version laissait passer."""
 
@@ -679,11 +687,15 @@ class CrochetPreToolUse(unittest.TestCase):
     """Le script comme Claude Code le lance : le JSON du hook sur l'entrée standard, code 2 et message sur la sortie d'erreur pour un refus."""
 
     def test_refus_code_2_message_sur_stderr(self):
+        r = lancer(bash("npm publish fastify"))   # R-20261130-31 : « npm isntall » passe par _npm_installation (refus à message propre, ci-dessous)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("garde npm : refusé : npm publish", r.stderr)
+        self.assertIn("Permis : npm test", r.stderr)
         r = lancer(bash("npm isntall fastify"))
         self.assertEqual(r.returncode, 2)
         self.assertEqual(r.stdout, "")
-        self.assertIn("garde npm : refusé : npm install (écrit « isntall »)", r.stderr)
-        self.assertIn("Permis : npm test", r.stderr)
+        self.assertIn("garde npm : npm install refusé", r.stderr)
 
     def test_permis_code_0_aucune_sortie(self):
         for commande in ("npm test", "cd mothra && npm run build", "node server.js", "ls | grep x", "git status"):

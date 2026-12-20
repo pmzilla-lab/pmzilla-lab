@@ -1,7 +1,7 @@
 #!/bin/zsh
 # PMZilla Lab : jeu d'essai des postures, puis, sur demande, mise à jour du README et de l'installation.
 # À la demande :
-#     tools/evals_auto.sh             rejoue les cas du jeu d'essai sur l'état commité, puis régénère le tableau de bord
+#     tools/evals_auto.sh             rejoue les cas du jeu d'essai sur l'état commité
 #     tools/evals_auto.sh --readme    en plus, lance /update-readme en mode non interactif (commit local, jamais poussé)
 # Le hook post-commit ne le lance plus de lui-même : il faut le demander au commit
 # (PMZILLA_AFTER_COMMIT=evals ou =all, voir tools/hooks/post-commit). Journal du hook :
@@ -94,9 +94,6 @@ while true; do
     echo "Essai sans bilan : voir le journal"
     notify "Jeu d'essai en erreur : voir ~/Library/Logs/pmzilla-essai.log"
   fi
-
-  # Tableau de bord (page HTML locale) : son échec ne fait jamais échouer l'essai
-  uv run "$WORKSPACE/tools/dashboard.py" >/dev/null 2>&1 || true
 
   [[ -f "$AGAIN" ]] || break
   echo "Nouveau commit concerné pendant le passage : relance"

@@ -115,10 +115,11 @@ cas_ancien TERM
 cas_ancien HUP
 
 # Tee tué à part pendant le corps : le premier echo qui suit reçoit SIGPIPE, le piège PIPE donne 141, le bandeau est quand même au journal.
-construire "t-pipe" 'echo "avant"; kill -KILL "$TEE_PID"; i=0; while kill -0 "$TEE_PID" 2>/dev/null && [ "$i" -lt 6000 ]; do i=$((i+1)); sleep 0.02; done; [ "$i" -lt 6000 ] || : > "$ETAPE_DIR/borne-tee"; echo "apres"; sleep 30 3>&- 4>&-; sortir 0'
+ko_tpipe=$ko
+construire "t-pipe" 'echo "avant"; ( sleep 120; : > "$ETAPE_DIR/borne-tee"; kill -KILL $$ ) >/dev/null 2>&1 3>&- 4>&- & garde=$!; kill -KILL "$TEE_PID"; wait "$TEE_PID" 2>/dev/null; ! ps -p "$TEE_PID" >/dev/null 2>&1 || : > "$ETAPE_DIR/borne-tee"; kill -STOP "$garde" 2>/dev/null; pkill -P "$garde" 2>/dev/null; kill -KILL "$garde" 2>/dev/null; echo "apres"; sleep 30 3>&- 4>&-; sortir 0'
 lancer_groupe "t-pipe"
 wait "$pid"; rc=$?
-[ ! -e "$tmp/etapes/borne-tee" ]; verifie "tee tué : le tee a disparu avant la borne de sécurité de 120 secondes" $?
+[ ! -e "$tmp/etapes/borne-tee" ]; verifie "tee tué : le tee n'est plus visible (ps -p) après wait \"\$TEE_PID\", et le filet de 120 s du corps n'a pas tiré" $?
 journal=$(cat "$tmp/etapes/t-pipe.log" 2>/dev/null)
 [ "$rc" -eq 141 ]; verifie "tee tué : code de sortie 141 (obtenu $rc)" $?
 [ "$(printf '%s\n' "$journal" | grep -cF "===== TERMINÉ : t-pipe ")" -eq 1 ]; verifie "tee tué : le bandeau TERMINÉ est une fois au journal" $?
@@ -126,6 +127,13 @@ case "$journal" in *"interrompu : rien n'est fusionné par ce fichier (code 141)
 verifie "tee tué : le journal porte « interrompu … (code 141) »" $r
 case "$journal" in *"code de sortie : 141"*) r=0 ;; *) r=1 ;; esac
 verifie "tee tué : le journal porte « code de sortie : 141 »" $r
+# Diagnostic du prochain rouge (instabilité du 19/12 non expliquée, hypothèse H non confirmée) : sur échec du cas, journal, écran et code brut.
+if [ "$ko" -gt "$ko_tpipe" ]; then
+  echo "--- diagnostic tee tué : rc=$rc (rc>128 : mort par signal $((rc-128)))"
+  echo "--- journal :"; cat "$tmp/etapes/t-pipe.log" 2>/dev/null
+  echo "--- écran :"; cat "$tmp/ecran-t-pipe" 2>/dev/null
+  echo "--- fin du diagnostic"
+fi
 
 # Sortie normale : bandeau une seule fois (pas de doublon par le tee et l'écriture directe), au journal comme à l'écran, sans attente du test.
 construire "t-normal" 'echo "travail factice"; sortir 0'

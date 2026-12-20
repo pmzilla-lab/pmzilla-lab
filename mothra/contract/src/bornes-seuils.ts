@@ -30,20 +30,37 @@ export const BORNES_SEUILS: Readonly<Record<string, Borne>> = {
   attachment_threshold_points: { min: 0, max: 100, entier: false },
   sample_median_min_items: TAILLE,
   sample_p85_min_items: TAILLE,
+  // Conviction 2 (design D10): a wait in days (a wait above ten years is not a threshold) and a share in percent.
+  c2_governance_days_max: { min: 0, max: 3650, entier: false },
+  c2_governance_share_max: { min: 0, max: 100, entier: false },
 };
+
+// Conviction C, WIP age (design D6): ratios, a rise in percent, a whole number of month ends, a rank coefficient and a coverage in percent. Held apart
+// from the table above until task 7.2 (design D11, exposure of the kind): the codes are not in `TOUS_LES_CODES_SEUILS` yet, so no exposed table lists
+// them, but the history still accepts and bounds them. Replaces: the entries of the table above. Removal: falls at task 7.2.
+const BORNES_SEUILS_WIP: Readonly<Record<string, Borne>> = {
+  wip_inflow_ratio_min: RATIO,
+  wip_inflow_ratio_balance_max: RATIO,
+  wip_age_rise_min: { min: 0, max: 1000, entier: false },
+  wip_age_month_ends_min: { min: 1, max: 120, entier: true },
+  wip_age_trend_rank_min: { min: 0, max: 1, entier: false },
+  wip_start_coverage_min: { min: 0, max: 100, entier: false },
+};
+
+const borneDe = (code: string): Borne | undefined => (Object.hasOwn(BORNES_SEUILS, code) ? BORNES_SEUILS[code] : Object.hasOwn(BORNES_SEUILS_WIP, code) ? BORNES_SEUILS_WIP[code] : undefined);
 
 // The keys above are the codes of the closed list CODES_SEUILS (listes-fiche.ts), which is the source; a gap between the two is detected by
 // contract/test/bornes-seuils.test.ts (same keys as TOUS_LES_CODES_SEUILS).
 export function codeDeSeuilConnu(code: string): boolean {
-  return Object.hasOwn(BORNES_SEUILS, code);
+  return borneDe(code) !== undefined;
 }
 
 // Whether a value is inside the bounds of its code (an unknown code has no bound: false).
 export function seuilDansLesBornes(code: string, value: number): boolean {
-  if (!codeDeSeuilConnu(code) || !Number.isFinite(value)) {
+  const borne = borneDe(code);
+  if (borne === undefined || !Number.isFinite(value)) {
     return false;
   }
-  const borne = BORNES_SEUILS[code];
   return value >= borne.min && value <= borne.max && (!borne.entier || Number.isInteger(value));
 }
 
@@ -53,6 +70,8 @@ export const COUPLES_SEUILS: ReadonlyArray<readonly [string, string, boolean]> =
   ["h1_lower", "h1_upper", true],
   ["h5_band", "h5_double_band", false],
   ["h5_low_floor", "h5_floor", false],
+  // Conviction C (design D6, ordered pair): the balance maximum strictly under the minimum, so the neutral zone is never empty.
+  ["wip_inflow_ratio_balance_max", "wip_inflow_ratio_min", true],
 ];
 
 // Same rounding as the verdict service, so that "equal" means the same thing there and here.

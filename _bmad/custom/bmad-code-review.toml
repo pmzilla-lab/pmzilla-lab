@@ -1,0 +1,128 @@
+# Team override of bmad-code-review for PMZilla Lab (R-20261127-38, plan of branch chore/bmad-v7, point 5).
+# Committed; merges over the skill's customize.toml (scalars replace). Keep these two lines: the v7 default would fix findings by itself.
+
+[workflow]
+
+# The v7 default is "apply": the review edits code in the session. At the lab a review never writes code (the coding agent fixes,
+# the review stays read-only, and no session writes outside its brief). "handoff" returns the patch findings as text.
+fixes = "handoff"
+
+# Nobody answers during a review run by an agent: it never asks and never halts, and takes the default at every choice.
+interactive = false
+
+# R1 and R2 (R-20261128-13): the lab's rules of a review, as facts kept for the whole run.
+persistent_facts = [
+  "PMZilla Lab, R1 (R-20261128-13, amended by R-20261128-16): the session supplies everything the review reads: the rendered instruction of this skill, in place of the `uv run` step of `render_skill.py` (this agent never runs the render), and with it the unified diff, the commit history (the claims) and an extract of main, as files whose paths come in the invocation. If any of the supplied files is missing, stop at once and produce nothing: write no file and report which file is missing. This agent has only Read, Grep and Write, and Write only on the one file of the review, plus the triage file of step 03 (see the delivery rule): no git, no `gh`, no Bash, no `uv run`. It has no sub-agent tool (R-20261128-21). This agent has no git, `gh` or Bash. These limits are carried by the tool list of the agent; the session guard (R-20261124-41) and the deny rules are a second barrier, never the permission. Skip every command of step 01 that the supplied files replace (git diff, git log, gh, tickets.py). Pass no plan_file, so that step 05 writes nothing else.",
+  "PMZilla Lab, read-only: the review never corrects alone and never writes code, tests, the plan or deferred-work.md. The coding agent corrects. The only files written are the review file at the path given by the session and the triage file of step 03, in the folder of that path. Use Read and Grep, never Bash, to look at the code; a permission refusal stops the run at the first refusal, with the exact message reported, and is never worked around.",
+  "PMZilla Lab, tests: a test is red only by an assertion or by a mutant for a guard test; a suite seen red only at import time (module or function absent) is not a proven red, report it. A weakened or removed assertion, or a test made to follow the code, is never a `patch`: it is a `decision_needed` for the author, unless a written decision allows it (R-20261126-138, R-20261124-66). A source-text assertion does not prove a behaviour.",
+  "PMZilla Lab, over-quality: flag what is built beyond the need of the change (a layer, an option, a check no one asked for); over-quality has a cost, and the floor of findings of the Blind Hunter never justifies inventing a finding.",
+  "PMZilla Lab, main (R-20261127-14): the diff from the common base hides main by construction. Re-read the extract of main (tasks.md and design of the change, registry lines after the previous review) and write the paragraph `Main state re-read` in the review file.",
+  "PMZilla Lab, order of the lenses (R-20261128-21): run each lens of step 02 yourself, in sequence, in this context, completing one before starting the next, in this order: blind-hunter, verification-gap, intent-alignment, edge-case-hunter. Never spawn subagents. The extract of main is read after the Blind Hunter, and the claims file is opened by the edge-case-hunter only, the last lens.",
+  "PMZilla Lab, R5 (R-20261128-21): the Blind Hunter is played sequentially, first, on the diff alone, before the extract of main and the claims file are read. Every review file says so in one line (`Blind Hunter: sequential, first, before main and claims`), so that its rejection rate is never compared with the isolated Blind Hunter of another configuration.",
+  "PMZilla Lab, class (A): on a branch of class (A) a counter-review of the correction commits follows each review (R-20261127-20); it is not done for the class `sensible` (R-20261127-35) and it is not done by this run. When the history holds correction commits, say so in the review file, and list them by full SHA.",
+]
+
+# R2: one activation step checks the supplied files, then reads main after the Blind Hunter (R-20261128-21).
+activation_steps_append = [
+  "PMZilla Lab, R2 (R-20261127-14, order of R-20261128-21): first check that every file supplied by the session is present, with Grep in count mode on each, without reading any of them; if the extract, or any other supplied file, is missing, stop and produce nothing (R-20261128-16). Then play the Blind Hunter of step 02 on the diff alone. Only after it, read the extract of main supplied by the session (tasks.md and design of the change, and the registry lines posted after the previous review), compare it with the diff for the other lenses, and report in the review file, under the heading `Main state re-read`, what main holds that the diff does not show. Never read main yourself.",
+]
+
+# R2: the first line of the review file is the normalised header (design D6 of the change delivery-refusal-logs, orchestration.md section 7);
+# the rest is the v7 text of step 5, which is replaced as a whole by this scalar.
+handoff_format = """
+The first line of the file is the header of a review file, written exactly, in lowercase ASCII, fields in this order, separated by ` ; `:
+
+`revue : forme=<forme> ; modele=<modele> ; sommet=<sommet> ; verdict=<verdict> ; bloquants=<n>`
+
+The closed lists of `forme`, `modele`, `sommet` and `verdict` and the rule that links `verdict` to `bloquants` are those of design D6 of the change `delivery-refusal-logs`: copy no list from memory, read them in that design. The `sommet` field is the reviewed commit, from the full SHA below.
+
+Then, right after the header, write one line per blocking finding, exactly `constat : <nature> ; <path> ; <reason>`, with `nature` one of `bug`, `faille`, `code-mort`, `garde-affaiblie` and a non-empty path and reason; the number of these lines equals `bloquants`, and there is none when the verdict is `passe`. The converter `tools/revue_vers_json.py` reads these lines and refuses the review otherwise.
+
+Then write one Markdown block a coding agent can fix the findings from without redoing the review. Name the base it was compared to by full SHA, and the reviewed commit the same way, or say that the change is uncommitted on top of the base. Then, for each `patch` finding (including any resolved from `decision-needed`): what is wrong and how you know; the files or symbols it touches; what the fixed code should do, as an outcome, not a recipe; and how to check the fix, including anything that has to be run to confirm the defect. If there are no `patch` findings, say so. Then, under their own headings, list the `decision-needed` findings still unresolved and the `defer` findings, each with its reason, so the agent knows they are not its to fix.
+"""
+
+# R2: one single path.
+handoff_delivery = """
+Write the block with Write, only to the single path `brouillons/<key>/revue-<suffix>.md` that the session gives in the invocation as an absolute path (`<key>` and `<suffix>` are given, never invented). The triage file of step 03 (`{triage_file}`) is the review path with `.triage` before `.md`, in the same folder. Write no other file: no plan_file, no deferred-work.md, no other temporary file. If no path was given, show the block in this chat and say that no path was supplied.
+"""
+
+# R-20261128-21: the five lenses are replaced by id, as sequential recipes. No recipe launches a subagent: the agent has no sub-agent tool,
+# and a recipe that required one would fall back on the halt of step 02. The order is fixed by a persistent fact above.
+[[workflow.quick_lenses]]
+id = "quick"
+name = "Quick"
+instruction = """
+Run this lens yourself, in this context; do not spawn a subagent.
+
+Read `{ticket_file}` in full — the ticket, or the epic of a story with no file; it is empty when there is none. The change must meet this intent, not the rest of an epic: {verbatim_intent}
+
+Then read `{plan_file}` — the plan holding the acceptance criteria and intent; empty when there is none — and the files its frontmatter `context:` lists. Read the agent instruction files (`AGENTS.md`, `CLAUDE.md`, or equivalents) at the repository root and in the directories the diff touches; those are the rules. Then read the unified diff at `{diff_file}` — it is the change under review.
+
+Report unmet acceptance criteria, broken rules, and bugs. Each finding: the location, what goes wrong, and evidence checked against the surrounding code. Keep a Markdown list of findings only — no severity, priority, or ranking.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill. Keep your findings as text for the triage; do not route them through any findings-reporting tool the host may offer.
+"""
+
+[[workflow.thorough_lenses]]
+id = "blind-hunter"
+name = "Blind Hunter"
+instruction = """
+Run this lens yourself, in this context; do not spawn a subagent. It is the first lens played, on the diff alone: before you read the extract of main or the claims file.
+
+Conduct a review of CONTENT.
+Look for what's missing, not only what's wrong.
+Compute your finding floor N from the diff file's size: N = min(floor(sqrt(kB) + 1), 10), where kB is the file's size in kilobytes. State the arithmetic in one line, then find at least N issues to fix or improve.
+Keep a Markdown list of findings only — no severity, priority, or ranking.
+If the content is empty, stop and say so.
+If you have zero findings, re-check and keep thinking; do not stop with an empty list.
+
+CONTENT: the unified diff at `{diff_file}`. Read that file — it is the content under review.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill. Keep your findings as text for the triage; do not route them through any findings-reporting tool the host may offer.
+"""
+
+[[workflow.thorough_lenses]]
+id = "edge-case-hunter"
+name = "Edge Case Hunter"
+instruction = """
+Run this lens yourself, in this context; do not spawn a subagent. It is the last lens played.
+
+Read `{skill-root}/review-prompts/edge-case-hunter.md` completely and follow it as your review instructions.
+
+claims_file (leave unread until your instructions call for it): {claims_file}
+
+Review content: the unified diff at `{diff_file}`. Read that file — it is the content under review.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill. If the instruction file is unreadable, report that exact failure and stop. Keep your findings as text for the triage; do not route them through any findings-reporting tool the host may offer.
+"""
+
+[[workflow.thorough_lenses]]
+id = "verification-gap"
+name = "Verification Gap Reviewer"
+instruction = """
+Run this lens yourself, in this context; do not spawn a subagent. It is played after the Blind Hunter.
+
+Read `{skill-root}/review-prompts/verification-gap.md` completely and follow it as your review instructions.
+
+Review content: the unified diff at `{diff_file}`. Read that file — it is the content under review.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill. If the instruction file is unreadable, report that exact failure and stop. Keep your findings as text for the triage; do not route them through any findings-reporting tool the host may offer.
+"""
+
+[[workflow.thorough_lenses]]
+id = "intent-alignment"
+name = "Intent Alignment Auditor"
+when = "an intent is available: the ticket's Requirements, the plan's intent section, or the user's or conversation's own words on what the change is for"
+instruction = """
+Run this lens yourself, in this context; do not spawn a subagent. It is played after verification-gap.
+
+Act as an intent-alignment auditor. Here is the verbatim intent this work started from:
+
+{verbatim_intent}
+
+The diff is the unified diff at `{diff_file}`. Read that file — it is the change under review.
+
+Your task is strictly descriptive — do not prescribe additional work. Report: (1) the defensible readings of the intent, enumerated; (2) which reading this diff implements; (3) where the readings and the diff diverge — specifically, which surface the intent's expectations live at versus which surface the diff's changes and its tests exercise.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill. Keep your findings as text for the triage; do not route them through any findings-reporting tool the host may offer.
+"""

@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_history_jira as base  # noqa: E402
 
-DECLAREES = "declared_labels:\n  cycle:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
+DECLAREES = "declared_labels:\n  epic_review:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
 UUID = "0123456789abcdef-0123456789abcdef-01"
 UUID_B = "fedcba9876543210-fedcba9876543210-01"
 

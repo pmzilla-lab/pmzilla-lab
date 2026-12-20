@@ -10,7 +10,7 @@
 # l'écran d'origine (descripteurs 3 et 4), attend (au plus 2 s) la fin du tee, puis écrit au journal directement (>> "$JOURNAL"), jamais à
 # travers le tee, et tente l'écran en plus, sans double écriture. Un tee tué à part donne SIGPIPE : piège PIPE, code 141.
 # Descripteurs : le corps garde les descripteurs 3 et 4 (sortie d'origine) ; les commandes qu'il lance, surtout les longues, reçoivent
-# « 3>&- 4>&- » (exemple : bash tools/finish_train.sh "$BRANCHE" 3>&- 4>&-), pour ne pas tenir l'écran d'origine après la fin.
+# « 3>&- 4>&- » (exemple : bash tools/une_commande_longue.sh "$BRANCHE" 3>&- 4>&-), pour ne pas tenir l'écran d'origine après la fin.
 set -u
 ETAPE_NOM="modele-piege-fin"; ETAPE_VERSION="v1"
 ETAPE_DIR="${ETAPE_DIR:?dossier etapes du lab, posé par le vrai fichier de fin}"   # hors du bloc : chaque fichier de fin garde sa propre ligne

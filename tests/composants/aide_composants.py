@@ -149,19 +149,15 @@ COMPOSE = textwrap.dedent("""\
         image: exemple/base:1.2.0-pg18
     """)
 
-BMAD = textwrap.dedent("""\
-    installation:
-      version: 6.1.0
-    modules:
-      - name: core
-        version: 6.1.0
-        source: built-in
-        npmPackage: null
-      - name: ext
-        version: v2.0.0
-        source: external
-        npmPackage: ext-paquet
-    """)
+# BMAD v7 : la version d'un module est celle de son bmod.toml ; le module externe (bmb) la dit dans son module.yaml.
+BMOD_CORE = '[bmod]\ncode = "core-tools"\nversion = "6.1.0-next"\nskills = ["bmad"]\n'
+BMOD_METHOD = '[bmod]\ncode = "method"\nversion = "6.1.0-next"\nskills = ["bmad-build"]\n'
+MODULE_BMB = 'code: bmb\nname: "Constructeur"\nmodule_version: 2.0.0\n'
+BMOD_CORE_CHEMIN = ".claude/skills/bmod-core-tools/bmod.toml"
+BMOD_METHOD_CHEMIN = ".claude/skills/bmod-method/bmod.toml"
+MODULE_BMB_CHEMIN = ".claude/skills/bmad-bmb-setup/assets/module.yaml"
+RENDER_BMAD = "_bmad/scripts/render_skill.py"
+TICKETS_BMAD = "_bmad/method/scripts/tickets.py"
 
 PREREQS = textwrap.dedent("""\
     OUTILS = ("git", "uv", "node")
@@ -181,13 +177,15 @@ BIBLIOTHEQUE = entete(["numpy"]) + 'import os\nEMBED_MODEL = os.environ.get("PMZ
 TRI = entete(["pyyaml"]) + 'DEFAULT_CONFIG = """\\\n# Pré-tri\nmode: observation\nmodel: modele-b:7b        # modèle\nto_read: 5\n"""\n'
 
 
-def entree(nom, kind, pinned_in, upstream, procedure, channel=None, flags=None) -> dict:
+def entree(nom, kind, pinned_in, upstream, procedure, channel=None, flags=None, pin=None) -> dict:
     e = {"name": nom, "kind": kind, "pinned_in": pinned_in}
     if channel:
         e["channel"] = channel
     e.update({"upstream": upstream, "procedure": procedure})
     if flags:
         e["flags"] = flags
+    if pin:
+        e["pin"] = pin
     return e
 
 
@@ -209,9 +207,10 @@ def inventaire_complet() -> list[dict]:
                entree("modele-a", "ollama-model", "library tool constant", "Ollama registry", "Update an Ollama model",
                       flags=["requires-reindex"]),
                entree("modele-b", "ollama-model", "sorting configuration", "Ollama registry", "Update an Ollama model"),
-               entree("bmad-method", "bmad-module", "BMAD manifest", "npm registry", "Update BMAD"),
-               entree("core", "bmad-module", "BMAD manifest", "npm registry", "Update BMAD"),
-               entree("ext", "bmad-module", "BMAD manifest", "npm registry", "Update BMAD")]
+               entree("core-tools", "bmad-module", "bmod.toml", "local version only", "Update BMAD"),
+               entree("method", "bmad-module", "bmod.toml", "local version only", "Update BMAD"),
+               entree("bmb", "bmad-module", "module.yaml", "local version only", "Update BMAD"),
+               entree("jinja2", "python-package", "BMAD script header", "local version only", "Update BMAD", pin="==3.1.6")]
             + outils)
 
 
@@ -243,7 +242,11 @@ class FauxDepot:
         self.ecrire("tools/install_lab_prereqs.py", PREREQS)
         self.ecrire(".python-version", "3.14\n")
         self.ecrire("docker-compose.yml", COMPOSE)
-        self.ecrire("_bmad/_config/manifest.yaml", BMAD)
+        self.ecrire(BMOD_CORE_CHEMIN, BMOD_CORE)
+        self.ecrire(BMOD_METHOD_CHEMIN, BMOD_METHOD)
+        self.ecrire(MODULE_BMB_CHEMIN, MODULE_BMB)
+        self.ecrire(RENDER_BMAD, entete(["jinja2>=3.1"]) + "print('rendu')\n")
+        self.ecrire(TICKETS_BMAD, entete(["pyyaml>=6.0.2,<7"]) + "print('tickets')\n")
         self.ecrire("openspec/config.yaml", "schema: spec-driven\n")
         self.ecrire("tests/run_all.sh", LANCEUR)
         self.ecrire("docs/pmzilla/installation.md", GUIDE)

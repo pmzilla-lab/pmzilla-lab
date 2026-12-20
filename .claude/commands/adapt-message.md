@@ -5,7 +5,7 @@ argument-hint: "<path to the deliverable or pasted text> [audiences, default: le
 
 Adapt this message to several audiences: $ARGUMENTS
 
-This command is written in English, but the user is served in THEIR language: reply in French by default if their request is in French, in English if it is in English. The fixed formulas (posture tag, "hors bibliothèque" / "outside the library", "J'en déduis" or "Hypothèse" / "I infer" or "Hypothesis", Critic's titles, "Ma lecture de cette critique" / "My reading of this critique") and the section titles below are written in the language of the reply, as listed in `tests/postures/vocabulaire.yaml`. Both versions are given where this file mentions one.
+This command is written in English, but the user is served in THEIR language, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`. The section titles below are written in the language of the reply. Both versions are given where this file mentions one.
 
 If it is a path, read the file (usually a deliverable from `_bmad-output/pmzilla/`). Otherwise, the pasted text is the source. If audiences are named after the source, write only those; otherwise: leadership, POs, team.
 
@@ -41,7 +41,7 @@ Pass the common ground and the versions to the `pmzilla-critic` subagent, with t
 - that no version designates a culprit or evaluates people;
 - that the tone does not contradict the substance (a reassuring version of an alarming finding, for example).
 
-Correct the versions on each gap it raises. Call it in the foreground, never in the background, giving it only the request and the deliverable, and do not end your turn before it has answered. The final message is single and follows the restitution rule of `CLAUDE.md`, in this order: (a) the posture's response, with its analysis and key points; (b) a short section `[Posture : Critic]` (French) / `[Posture: Critic]` (English) that summarizes the objections in a few lines; (c) "Ma lecture de cette critique" / "My reading of this critique": what you keep, what you set aside and why. Never a message that announces that Critic is examining the deliverable and that the result will follow. Here (a) is the common ground and the three versions.
+Correct the versions on each gap it raises. The call and the final message follow the restitution rule of `CLAUDE.md` (Routing protocol, step 4). Here (a) is the common ground and the three versions.
 
 **Second pass.** If you corrected anything, send `pmzilla-critic` the common ground and only the corrected passages (before and after), asking it two things: is the gap really resolved, and does the correction create a new one? Do not send it the whole message: this pass stays short. Apply what it raises, with no third pass; if a gap remains, flag it in "Points non corrigés" / "Points not corrected". No second pass if nothing was corrected.
 

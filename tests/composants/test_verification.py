@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_composants import DIGEST_BASE_CI, SCRIPT, composants  # noqa: E402
+from aide_composants import BMOD_METHOD_CHEMIN, DIGEST_BASE_CI, SCRIPT, composants  # noqa: E402
 from aide_verification import (DIGEST_IMAGE, MANIFESTE_MODELE_A, UV_PYTHON_LIST, AvecSources, npm, pypi, sha)  # noqa: E402
 
 c = composants
@@ -128,18 +128,33 @@ class Sources(AvecSources):
         code, sortie, _ = self.verifier("--only", "pyyaml")
         self.assertIn("pyyaml 6.0.3 → 6.0.4 (mise à jour)", sortie)
 
-    def test_module_bmad_avec_v_initial_a_jour_et_job_propose(self):
-        self.serveur.routes["/npm/ext-paquet"] = npm("2.1.0", ["2.0.0", "2.1.0"])
+    def test_outil_npm_a_jour_et_job_propose(self):
+        self.serveur.routes["/npm/@anthropic-ai%2Fclaude-code"] = npm("2.1.0", ["2.0.0", "2.1.0"])
         code, sortie, _ = self.verifier()
-        self.assertIn("ext v2.0.0 → 2.1.0 (mise à jour)", sortie)
-        self.assertIn("Job proposé : Mettre à jour ext v2.0.0 → 2.1.0 (procédure : Update BMAD)", sortie)
+        self.assertIn("claude 2.0.0 → 2.1.0 (mise à jour)", sortie)
+        self.assertIn("Job proposé : Mettre à jour claude 2.0.0 → 2.1.0 (procédure : Update Claude Code)", sortie)
 
-    def test_module_bmad_integre_suit_l_installation(self):
-        self.serveur.routes["/npm/bmad-method"] = npm("6.2.0", ["6.1.0", "6.2.0"])
+    def test_modules_bmad_commit_fige_aucune_requete_aucune_nouveaute(self):
+        """BMAD v7 (R-20261127-41, -42) : version figée sur un commit, aucune montée implicite ; la veille ne contacte aucune source
+        pour un module BMAD ni pour la borne d'en-tête de jinja2, et ne signale ni nouveauté ni suivi."""
         code, sortie, _ = self.verifier()
-        self.assertIn("bmad-method 6.1.0 → 6.2.0 (mise à jour)", sortie)
-        self.assertNotIn("core 6.1.0 →", sortie)
-        self.assertEqual(self.etat()["components"]["core"]["follows"], "bmad-method")
+        self.assertEqual(code, 0, sortie)
+        composants_etat = self.etat()["components"]
+        for nom in ("core-tools", "method", "bmb", "jinja2"):
+            self.assertEqual(composants_etat[nom].get("novelties", []), [], nom)
+            self.assertIsNone(composants_etat[nom].get("incomplete"), nom)
+            self.assertIsNone(composants_etat[nom].get("follows"), nom)
+        self.assertEqual(composants_etat["method"]["used"], "6.1.0-next")
+        self.assertEqual(composants_etat["jinja2"]["used"], "==3.1.6")
+        requetes = [chemin for chemin, _ in self.serveur.requetes]
+        for fragment in ("bmad", "jinja2", "ext-paquet"):
+            self.assertFalse([r for r in requetes if fragment in r], fragment)
+
+    def test_module_bmad_sans_version_lisible_est_signale_sans_requete(self):
+        (self.depot.racine / BMOD_METHOD_CHEMIN).write_text('[bmod]\ncode = "method"\n', encoding="utf-8")
+        code, sortie, _ = self.verifier()
+        self.assertEqual(self.etat()["components"]["method"]["used"], "introuvable")
+        self.assertFalse([r for r, _ in self.serveur.requetes if "method" in r])
 
     def test_homebrew_formule_et_cask(self):
         self.serveur.routes["/brew/formula/uv.json"] = {"versions": {"stable": "0.13.1"}, "revision": 1}
@@ -300,13 +315,13 @@ class Delai(AvecSources):
 
     def test_statut_inattendu_et_corps_illisible(self):
         self.serveur.statuts["/pypi/numpy/json"] = 429
-        self.serveur.routes["/npm/ext-paquet"] = b"<html>pas du json"
+        self.serveur.routes["/npm/@anthropic-ai%2Fclaude-code"] = b"<html>pas du json"
         code, sortie, _ = self.verifier()
         self.assertEqual(code, 0)
         self.assertIn("Veille des composants incomplète : 2 source(s) injoignable(s)", sortie)
         etat = self.etat()
         self.assertEqual(etat["components"]["numpy"]["incomplete"], "HTTPError")
-        self.assertEqual(etat["components"]["ext"]["incomplete"], "JSONDecodeError")
+        self.assertEqual(etat["components"]["claude"]["incomplete"], "JSONDecodeError")
         texte = json.dumps(etat)
         self.assertNotIn("127.0.0.1", texte)
         self.assertNotIn("http", texte)
@@ -473,16 +488,16 @@ class Etat(AvecSources):
         self.assertIn("Veille des composants impossible : inventaire invalide", sortie + erreurs)
 
     def test_job_propose_dans_l_etat_et_rien_d_ecrit_dans_le_depot(self):
-        self.serveur.routes["/npm/ext-paquet"] = npm("2.1.0", ["2.0.0", "2.1.0"])
+        self.serveur.routes["/npm/@anthropic-ai%2Fclaude-code"] = npm("2.1.0", ["2.0.0", "2.1.0"])
         self.verifier()
-        nouveaute = self.etat()["components"]["ext"]["novelties"][0]
-        self.assertEqual(nouveaute, {"nature": "update", "used": "v2.0.0", "available": "2.1.0",
-                                     "job": "Mettre à jour ext v2.0.0 → 2.1.0"})
-        self.assertEqual(self.etat()["components"]["ext"]["procedure"], "Update BMAD")
+        nouveaute = self.etat()["components"]["claude"]["novelties"][0]
+        self.assertEqual(nouveaute, {"nature": "update", "used": "2.0.0", "available": "2.1.0",
+                                     "job": "Mettre à jour claude 2.0.0 → 2.1.0"})
+        self.assertEqual(self.etat()["components"]["claude"]["procedure"], "Update Claude Code")
         self.assertEqual(self.depot.inchange(), [])
 
     def test_contenu_sans_adresse_ni_message(self):
-        self.serveur.statuts["/npm/ext-paquet"] = 500
+        self.serveur.statuts["/npm/@anthropic-ai%2Fclaude-code"] = 500
         self.verifier()
         texte = (self.donnees / "composants-etat.json").read_text()
         self.assertNotRegex(texte, r"https?://|127\.0\.0\.1|Internal Server Error")
@@ -552,7 +567,7 @@ class Notification(AvecSources):
         self.assertNotIn("numpy 2.1.0 → 2.1.1", sortie)
         self.assertNotIn("Job proposé", sortie)
         self.assertIn("Veille des composants : rien de nouveau (1 nouveauté(s) déjà notifiée(s))", sortie)
-        # la nouveauté reste dans l'état lu par le tableau de bord, et sa date de première notification est gardée
+        # la nouveauté reste dans l'état lu par la commande status, et sa date de première notification est gardée
         self.assertEqual(self.etat()["components"]["numpy"]["novelties"][0]["available"], "2.1.1")
         self.assertIn(["numpy", "2.1.1", "2026-10-12"], self.etat()["notified_dates"])
 

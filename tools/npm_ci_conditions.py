@@ -29,6 +29,10 @@ l'environnement de la session (la garde refuse déjà une affectation `npm_confi
 ancien que main local, un CDPATH posé dans le profil de l'utilisateur et absent de l'environnement du hook (le `cd` relatif n'est refusé que si le hook le voit), un filtre clean de Git (lfs…) configuré par l'auteur que `git status` pourrait lancer, ou un `.gitattributes` qui en nomme un (la comparaison tient contre les paquets que l'auteur a commités et audités à ce moment), un fichier modifié entre
 le contrôle du hook et le départ de npm dans le même appel, un `npm ci` lancé par un script ou un programme (aucun hook ne le voit).
 
+Installation (R-20261130-31, levées du point 10, D4 et D10) : le même module décide aussi `npm install`, `i`, `add` et `update` dans le dossier mothra d'un worktree de branche
+(forme_installation, echecs_installation : seulement le dossier et la fin en cours, pas l'égalité avec origin/main, puisque l'installation change les fichiers de paquet) et
+`npm install -g @fission-ai/openspec@<version exacte>` (D10). Remplace : les règles deny de ces formes et le geste de l'auteur. Retrait : permanent tant que la session installe.
+
 Ce que cette exception remplace : les deux règles `deny` de `npm ci` nu et de `cd … && npm ci` nu (design D8, retirées par le fichier
 d'étape de l'auteur) et les gestes de l'auteur pour `npm ci` sur les worktrees neufs de la session.
 Condition de retrait : tombe avec le changement qui donne à un worktree son `node_modules` sans `npm ci` de la session (cache indexé par
@@ -36,6 +40,7 @@ l'empreinte du verrou, R-20261030-39 point 2, ou runners isolés, R-20261030-15)
 tools/npm_guard.py et leurs tests, et remet les deux règles de D8, dans la même branche.
 """
 import os
+import re
 import subprocess
 import time
 import unicodedata
@@ -62,10 +67,13 @@ PHRASES = {
     "npmrc": ".npmrc absent de origin/main ou différent : <chemin>",
     "impossible": "vérification impossible",
 }
+# Condition propre à l'installation (D1 de reduire-gestes-auteur-session) : hors de PHRASES et de ORDRE, qui restent ceux de `npm ci`.
+PHRASE_ESPACE = "espace npm hors des paquets du dépôt (-w ou --workspace : un dossier de workspaces du package.json, ou le nom de son paquet)"
 PREFIXE = "garde npm : npm ci refusé : "
 FIN_DE_MESSAGE = (". Une session lance npm ci seulement sous la forme « npm ci » ou « cd <dossier> && npm ci », dans le dossier mothra "
                   "d'un worktree propre, sans fin en cours, avec les package.json, package-lock.json et .npmrc de mothra/ identiques à "
-                  "origin/main. Un verrou modifié, avec son npm install et son audit, reste à l'auteur.")
+                  "origin/main. Un verrou modifié passe par tools/npm_verrou_session.py (bornes, sources, audit) ; hors de ses bornes, "
+                  "il reste à l'auteur.")
 
 MARQUEURS_DU_LECTEUR = "\x01\x02\x03\x04\x05\x06\x07"
 INTERDITS_DANS_UN_MOT = set(MARQUEURS_DU_LECTEUR) | set("~*?[]{}$`\\!#<>|&;()'\"") | {"\n", "\r", "\t", "\x00"}
@@ -105,17 +113,22 @@ def forme_admise(commande, cwd):
         return os.path.realpath(cwd_utile) if cwd_utile else None
     if (len(jetons) == 5 and jetons[0] == ("w", "cd") and jetons[2] == ("op", "&&")
             and jetons[3:] == [("w", "npm"), ("w", "ci")] and jetons[1][0] == "w"):
-        dossier = jetons[1][1]
-        if not _mot_litteral(dossier) or dossier.startswith(("-", "+", "=")):
-            return None
-        if {".", ".."} & set(dossier.split("/")):   # « .. » est physique ici et logique pour le shell (lien symbolique) : refusé
-            return None
-        if os.path.isabs(dossier):
-            return os.path.realpath(dossier)
-        if os.environ.get("CDPATH") or not cwd_utile:   # sous bash, CDPATH peut envoyer « cd mothra » ailleurs : cd relatif refusé
-            return None
-        return os.path.realpath(os.path.join(cwd_utile, dossier))
+        return _dossier_du_cd(jetons[1][1], cwd_utile)
     return None
+
+
+def _dossier_du_cd(dossier, cwd_utile):
+    """Le dossier (chemin absolu résolu) que désigne le mot d'un `cd` littéral, ou None : mot non littéral, « . » ou « .. » dans le chemin, cd relatif sans dossier
+    courant du hook ou sous un CDPATH. Source unique de `npm ci` et de l'installation (R-20261130-31)."""
+    if not _mot_litteral(dossier) or dossier.startswith(("-", "+", "=")):
+        return None
+    if {".", ".."} & set(dossier.split("/")):   # « .. » est physique ici et logique pour le shell (lien symbolique) : refusé
+        return None
+    if os.path.isabs(dossier):
+        return os.path.realpath(dossier)
+    if os.environ.get("CDPATH") or not cwd_utile:   # sous bash, CDPATH peut envoyer « cd mothra » ailleurs : cd relatif refusé
+        return None
+    return os.path.realpath(os.path.join(cwd_utile, dossier))
 
 
 # --- Les lectures de Git ------------------------------------------------------------------------------------------------------------------
@@ -187,7 +200,7 @@ def _fichiers_de_origine(git: _Git) -> dict:
     return trouves
 
 
-def _verifier(dossier, worktrees):
+def _verifier(dossier, worktrees, complet=True):
     fin = time.monotonic() + DELAI_TOTAL
     cible = os.path.realpath(str(dossier))
     if not os.path.isdir(cible):
@@ -205,6 +218,8 @@ def _verifier(dossier, worktrees):
     echecs = []
     if os.path.lexists(os.path.join(commun, NOM_VERROU)):
         echecs.append(("fin", None))
+    if not complet:   # l'installation (R-20261130-31) change les fichiers de paquet : seuls le dossier et la fin en cours comptent, pas l'égalité avec origin/main
+        return echecs
     code, _, _ = git.lire("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}")
     origine_lisible = code == 0
     if not origine_lisible:
@@ -223,11 +238,12 @@ def _verifier(dossier, worktrees):
     return sorted(echecs, key=lambda e: ORDRE.index(e[0]))   # le tri est stable : les chemins gardent leur ordre alphabétique
 
 
-def verifier(dossier, worktrees=None) -> list:
+def verifier(dossier, worktrees=None, complet=True) -> list:
     """Les conditions en échec, dans l'ordre de la conception D7, sous forme de paires (code, chemin relatif ou None) ; [] si `npm ci`
-    est admis dans ce dossier. `worktrees` remplace le dossier des worktrees du lab (tests). Toute exception : `impossible`."""
+    est admis dans ce dossier. `worktrees` remplace le dossier des worktrees du lab (tests). `complet` faux : seulement le dossier mothra d'un worktree et la fin
+    en cours (installation, R-20261130-31). Toute exception : `impossible`."""
     try:
-        return _verifier(dossier, worktrees)
+        return _verifier(dossier, worktrees, complet)
     except Exception:   # Impossible, TimeoutExpired, OSError, MemoryError : dans le doute, refusé
         return [("impossible", None)]
 
@@ -243,6 +259,144 @@ def echecs(commande, cwd, worktrees=None) -> list:
         return [("impossible", None)]
 
 
+# --- L'installation (R-20261130-31, levées du point 10, D4 et D10) --------------------------------------------------------------------------
+
+# Écritures littérales admises de la sous-commande : jamais d'abréviation ni d'alias de npm (isntall, up, upgrade…), qui restent refusés par la garde.
+MOTS_INSTALLATION = ("install", "i", "add", "update")
+MOTS_AJOUT = ("install", "i", "add")
+# Options admises : versions exactes (invariant 14 de mothra), pas de script de cycle de vie, pas de configuration par option. Ni -g, ni --prefix, ni --registry.
+OPTIONS_INSTALLATION = frozenset({"--save-exact", "-E", "--save-dev", "-D", "--ignore-scripts", "--package-lock-only", "--no-audit", "--no-fund"})
+NOM_PAQUET = r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
+VERSION_EXACTE = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"   # ni plage, ni étiquette (latest), ni alias, ni dépôt, ni URL
+PAQUET_AVEC_VERSION = re.compile(rf"{NOM_PAQUET}@{VERSION_EXACTE}")
+PAQUET_SANS_VERSION = re.compile(NOM_PAQUET)
+PAQUET_GLOBAL = "@fission-ai/openspec"   # la seule installation globale admise (D10)
+
+
+def _mots_de_la_commande(commande):
+    """Les mots d'une commande réduite à `[cd <dossier> &&] npm …` sans autre opérateur, et le mot du `cd` ; None si la commande a une autre forme."""
+    import npm_guard
+    if not isinstance(commande, str) or "\n" in commande or "#" in commande:
+        return None
+    sous_commandes = []
+    try:
+        jetons = npm_guard.decouper(commande, sous_commandes)
+    except Exception:   # Syntaxe comprise : illisible, refusé
+        return None
+    if sous_commandes:
+        return None
+    cd = None
+    if len(jetons) >= 4 and jetons[0] == ("w", "cd") and jetons[2] == ("op", "&&") and jetons[1][0] == "w":
+        cd, jetons = jetons[1][1], jetons[3:]
+    if not jetons or any(j[0] != "w" or not _mot_litteral(j[1]) for j in jetons):
+        return None
+    return cd, [j[1] for j in jetons]
+
+
+def _lire_installation(commande, cwd):
+    """(genre, dossier, espace) d'une installation admise, sinon None ; `espace` : la valeur de l'unique option -w, --workspace ou --workspace=, ou None."""
+    lu = _mots_de_la_commande(commande)
+    if lu is None:
+        return None
+    cd, mots = lu
+    if len(mots) < 2 or mots[0] != "npm" or mots[1] not in MOTS_INSTALLATION:
+        return None
+    sous, args = mots[1], mots[2:]
+    if sous == "install" and cd is None and len(args) == 2 and args[0] == "-g":   # la seule forme : `npm install -g <paquet>@<version exacte>` (ni i, ni add, ni --global, ni ordre inverse)
+        if re.fullmatch(re.escape(PAQUET_GLOBAL) + "@" + VERSION_EXACTE, args[1]):
+            return ("global", None, None)
+        return None
+    espaces, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-w", "--workspace"):   # une valeur séparée, jamais une autre option
+            if i + 1 >= len(args) or args[i + 1].startswith("-"):
+                return None
+            espaces.append(args[i + 1])
+            i += 2
+            continue
+        if a.startswith("--workspace="):
+            if len(a) == len("--workspace="):
+                return None
+            espaces.append(a[len("--workspace="):])
+        elif a.startswith("-"):
+            if a not in OPTIONS_INSTALLATION:
+                return None
+        elif not (PAQUET_AVEC_VERSION.fullmatch(a) or (sous == "update" and PAQUET_SANS_VERSION.fullmatch(a))):
+            return None
+        i += 1
+    if len(espaces) > 1:
+        return None
+    cwd_utile = cwd if isinstance(cwd, str) and os.path.isabs(cwd) else None
+    dossier = _dossier_du_cd(cd, cwd_utile) if cd is not None else (os.path.realpath(cwd_utile) if cwd_utile else None)
+    return ("mothra", dossier, espaces[0] if espaces else None) if dossier else None
+
+
+def espace_demande(commande):
+    """La valeur de l'option d'espace de travail d'une installation admise, ou None (aucune option, ou forme non admise)."""
+    lu = _lire_installation(commande, "/")
+    return lu[2] if lu else None
+
+
+def paquets_du_depot(dossier):
+    """L'ensemble des valeurs admises pour -w dans ce dossier d'installation : chaque entrée du tableau `workspaces` de son package.json et le `name` du package.json de
+    cette entrée. Une entrée avec `*`, un « .. », un chemin absolu, un lien symbolique ou hors du dossier (chemin réel) n'est jamais admise. None : package.json
+    illisible ou invalide, ou `workspaces` qui n'est pas une liste de textes."""
+    import json
+    try:
+        racine = os.path.realpath(str(dossier))
+        with open(os.path.join(racine, "package.json"), "rb") as f:
+            donnees = json.loads(f.read().decode("utf-8"))
+        entrees = donnees.get("workspaces") if isinstance(donnees, dict) else None
+        if not isinstance(entrees, list) or not all(isinstance(e, str) for e in entrees):
+            return None
+    except Exception:
+        return None
+    admis = set()
+    for entree in entrees:
+        if not entree or "*" in entree or entree.startswith("/") or ".." in entree.split("/") or not _mot_litteral(entree):
+            continue
+        chemin = os.path.join(racine, entree)
+        if os.path.islink(chemin) or not os.path.isdir(chemin) or not _sous(os.path.realpath(chemin), racine):
+            continue
+        admis.add(entree)
+        try:
+            with open(os.path.join(chemin, "package.json"), "rb") as f:
+                nom = json.loads(f.read().decode("utf-8")).get("name")
+            if isinstance(nom, str) and nom:
+                admis.add(nom)
+        except Exception:
+            pass
+    return frozenset(admis)
+
+
+def forme_installation(commande, cwd):
+    """(genre, dossier) quand la commande est une installation admise, sinon None. Genre `mothra` : `npm install|i|add|update`, dans le dossier courant du hook ou après
+    un `cd <dossier> &&` littéral, avec des options de OPTIONS_INSTALLATION et des paquets `nom@version exacte` (`nom` seul pour update) ; dossier : chemin absolu résolu.
+    Genre `global` : la seule forme `npm install -g @fission-ai/openspec@<version exacte>` (ni `i`, ni `add`, ni `--global`, ni le paquet avant `-g`), sans `cd`, dossier None. Fonction pure sur le lecteur
+    de shell de la garde ; aucun alias, aucune abréviation, aucun lanceur, rien avant ni après."""
+    lu = _lire_installation(commande, cwd)
+    return lu[:2] if lu else None
+
+
+def echecs_installation(commande, cwd, worktrees=None) -> list:
+    """La décision pour une commande d'installation : la forme d'abord (elle arrête seule), puis, hors installation globale, le dossier mothra d'un worktree de branche
+    sans fin en cours. Même format que `echecs` ; [] : admise."""
+    try:
+        forme = _lire_installation(commande, cwd)
+        if forme is None:
+            return [("forme", None)]
+        if forme[0] == "global":
+            return []
+        echecs = verifier(forme[1], worktrees, complet=False)
+        if echecs or forme[2] is None:
+            return echecs
+        admis = paquets_du_depot(forme[1])   # l'espace n'est calculé qu'une fois la condition du dossier tenue
+        return [] if admis is not None and forme[2] in admis else [("espace", None)]
+    except Exception:
+        return [("impossible", None)]
+
+
 # --- Le message ---------------------------------------------------------------------------------------------------------------------------
 
 def _propre(chemin) -> str:
@@ -250,7 +404,20 @@ def _propre(chemin) -> str:
 
 
 def phrase(code: str, chemin=None) -> str:
+    if code == "espace":
+        return PHRASE_ESPACE
     return PHRASES[code].replace("<chemin>", _propre(chemin) if chemin else "")
+
+
+PREFIXE_INSTALLATION = "garde npm : npm install refusé : "
+PHRASE_FORME_INSTALLATION = "forme non admise (npm install, i, add ou update, sans alias ni lanceur ; options -E, -D, --save-exact, --save-dev, --ignore-scripts, --package-lock-only, --no-audit, --no-fund, -w ou --workspace <paquet du dépôt> ; paquets nom@version exacte)"
+FIN_INSTALLATION = (". Une session lance npm install, i, add ou update seulement dans le dossier mothra d'un worktree de branche sans fin en cours, sous la forme « npm <commande> [options] [-w <paquet du dépôt>] [paquet@version exacte] » "
+                    "ou « cd <dossier> && npm <commande> … », puis npm audit sans fix ; npm install -g seulement pour @fission-ai/openspec@<version exacte>. npm ci, audit fix, publish, exec, x et npx restent refusés.")
+
+
+def message_installation(liste) -> str:
+    """La ligne unique d'une installation refusée : le préfixe, les phrases des conditions en échec jointes par « ; », la phrase de fin. Ni la commande, ni le chemin absolu."""
+    return PREFIXE_INSTALLATION + "; ".join(PHRASE_FORME_INSTALLATION if code == "forme" else phrase(code, chemin) for code, chemin in liste) + FIN_INSTALLATION
 
 
 def message(liste) -> str:

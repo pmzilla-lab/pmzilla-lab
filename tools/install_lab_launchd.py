@@ -1,10 +1,13 @@
 """
-PMZilla Lab : Étape launchd : tâches de la veille, de la sauvegarde de la base et du doctor (design D4, D14).
+PMZilla Lab : Étape launchd : tâches de la veille, de la sauvegarde de la base, de la copie hors site (copie et test de
+restauration) et du doctor (design D4, D14).
 Module du script d'installation (orchestrateur du même nom sans suffixe) ; ne se lance pas seul.
 
 Chaque tâche : rendu du gabarit (le marqueur du dossier personnel est remplacé), fichier sous Library/LaunchAgents, `xattr -c`,
 `launchctl bootstrap`. Une tâche dont les prérequis manquent (Ollama et ses modèles pour la veille, la base pour la sauvegarde)
-n'est pas installée : elle est reportée. Ce module ne lance jamais `kickstart`.
+n'est pas installée : elle est reportée. Les deux tâches hors site sont optionnelles : sans disque hors site enregistré (présence du
+fichier de configuration, jamais ouvert), elles ne sont pas installées et ne sont pas reportées : une ligne d'information le dit.
+Ce module ne lance jamais `kickstart`.
 """
 from __future__ import annotations
 
@@ -26,12 +29,19 @@ class Tache:
     drapeau: str          # clé de ctx.etat qui dit si le prérequis est prêt ; vide : aucun prérequis
     report: str           # ligne de ctx.reportes quand le prérequis manque
     prerequis: str        # texte affiché quand la tâche est reportée
+    optionnelle: bool = False   # prérequis manquant : ni installée ni reportée, une ligne d'information (design D3)
 
+
+LIGNE_HORS_SITE_ABSENT = ('off-site jobs not installed: the off-site disk is not registered; '
+                          'run "bash tools/offsite_backup.sh setup /Volumes/<disk>", then the installer again')
 
 TACHES = (
     Tache("com.pmzilla.watch.plist", "ollama_ok", "watch job not installed", "Ollama and its models are not ready"),
     Tache("com.pmzilla.watch-catchup.plist", "ollama_ok", "watch catch-up job not installed", "Ollama and its models are not ready"),
     Tache("com.pmzilla.db-backup.plist", "base_ok", "backup job not installed", "the database is not ready"),
+    # la copie hors site puis son test de restauration, dans l'ordre de leurs horaires ; optionnelles : sans disque enregistré, rien
+    Tache("com.pmzilla.offsite-copy.plist", "offsite_ok", "", "", True),
+    Tache("com.pmzilla.offsite-restore-test.plist", "offsite_ok", "", "", True),
     # le doctor ne dépend ni d'Ollama ni du conteneur : il est installé même quand les deux autres sont reportés
     Tache("com.pmzilla.doctor.plist", "", "", ""),
 )
@@ -81,6 +91,9 @@ def _prerequis_pret(ctx: Contexte, tache: Tache) -> bool:
         return True
     if tache.drapeau in ctx.etat:
         return bool(ctx.etat[tache.drapeau])
+    if tache.drapeau == "offsite_ok":
+        # présence seule du fichier de configuration sous la maison du contexte : jamais ouvert, jamais la maison réelle (design D2)
+        return (ctx.maison / ".pmzilla-lab" / "offsite" / "configuration").exists()
     if tache.drapeau == "ollama_ok":
         import install_lab_prereqs
         return bool(install_lab_prereqs.ollama_pret(ctx))
@@ -126,14 +139,21 @@ def _installer(ctx: Contexte, tache: Tache) -> Resultat:
 
 
 def sonde(ctx: Contexte) -> bool:
-    return all(_tache_en_place(ctx, t) for t in TACHES)
+    return all(_tache_en_place(ctx, t) for t in TACHES if not t.optionnelle or _prerequis_pret(ctx, t))
 
 
 def executer(ctx: Contexte) -> Resultat:
     refus = None
     reporte = False
     blanc = False
+    ligne_dite = False
     for tache in TACHES:
+        if tache.optionnelle and not _prerequis_pret(ctx, tache):
+            # ni reportée, ni écrite, ni sondée par launchctl : une seule ligne d'information par passage (design D3)
+            if not ligne_dite:
+                ctx.dire_etape(NOM, LIGNE_HORS_SITE_ABSENT)
+                ligne_dite = True
+            continue
         if _tache_en_place(ctx, tache):
             ctx.dire_etape(NOM, f"job {tache.gabarit} already done, skipped")
             continue

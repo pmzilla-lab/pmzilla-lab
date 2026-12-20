@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 import { CODES_PANNEAUX, HYPOTHESES_PANNEAUX, MENTIONS_PANNEAUX } from "@mothra/contract/listes-fiche";
-import { servirTableau, tableauLeadCycle } from "@mothra/contract";
+import { servirTableau } from "@mothra/contract";
 import type { PanneauBlockedShare, PanneauCorrectionShare, PanneauDefectsInout, PanneauReduit, PanneauStoriesInout, ReponseLeadCycle } from "@mothra/contract";
 
 import { Application, ecranDuHash } from "../src/Application.ts";
@@ -27,6 +27,7 @@ import { ContenuTableau } from "../src/pages/PageTableau.ts";
 import { SOURCE_PANNEAUX_SIMULEE } from "../src/simule/panneaux.ts";
 import { lireLeadCycleSimule, SOURCE_SIMULEE } from "../src/simule/leadCycle.ts";
 import { analyser, derivations, sources, textesVisibles, classesDeCss } from "./statique.ts";
+import { MODE_REEL, panneauServi, reponseComplete } from "./reponses-contrat.ts";
 import { rendre, texte as texteDuMarquage } from "./rendu.ts";
 
 const FRONT = new URL("..", import.meta.url).pathname;
@@ -37,7 +38,8 @@ const texte = (html: string): string => texteDuMarquage(html).replaceAll("&#x27;
 const A = identifiantEquipe("team-a");
 const B = identifiantEquipe("team-b");
 const C = identifiantEquipe("team-c");
-const TRIMESTRES = ["2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3"];
+// The three closed quarters of the contract's answers (R-20261114-49; before: four, 2025-Q4 included).
+const TRIMESTRES = ["2026-Q1", "2026-Q2", "2026-Q3"];
 const val = (v: number) => ({ state: "value" as const, value: v });
 const masque = (seuil = 5) => ({ state: "masked" as const, threshold: seuil });
 
@@ -72,26 +74,26 @@ test("a range is the quarters of the answer between the two bounds, whole quarte
   assert.equal(dansPlage("2025-Q4", "2026-Q1", "2026-Q2"), false);
   assert.equal(dansPlage("2026-Q3", undefined, undefined), true);
   assert.deepEqual(trimestresDisponibles(SOURCE_REPONSE), TRIMESTRES);
-  const filtree = filtrerParPlage(SOURCE_REPONSE, "2026-Q1", "2026-Q2");
+  // R-20261115-63 E1 (a): the contract's product series is always empty (rule 1 of D30), so the filtered product series is empty too; the
+  // pooled-year point of each series is kept by the range. The range 2026-Q2 to 2026-Q2 leaves one quarter out on each side.
+  const filtree = filtrerParPlage(SOURCE_REPONSE, "2026-Q2", "2026-Q2");
+  assert.deepEqual(filtree.product.map((p) => p.quarter), []);
+  assert.deepEqual(filtree.teams[0].points.map((p) => p.quarter), ["2026-Q2", "pooled_year"]);
+});
+
+// Free input (rule 4: a pure function of the front, the contract never produces a product series): a non-empty product series over four
+// quarters, one quarter left out on each side of the range 2026-Q1 to 2026-Q2 (the product expectation of the test above, before 19.9).
+test("a range filters a non-empty product series quarter by quarter, one quarter left out on each side", () => {
+  const point = (quarter: string) => ({ quarter, lead: val(40), cycle: val(10), items: val(100) });
+  const entree: ReponseLeadCycle = { ...reponseComplete(), product: ["2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3"].map(point) };
+  const filtree = filtrerParPlage(entree, "2026-Q1", "2026-Q2");
   assert.deepEqual(filtree.product.map((p) => p.quarter), ["2026-Q1", "2026-Q2"]);
-  assert.deepEqual(filtree.teams[0].points.map((p) => p.quarter), ["2026-Q1", "2026-Q2"]);
+  assert.deepEqual(filtrerParPlage(entree, undefined, undefined).product.map((p) => p.quarter), ["2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3"]);
 });
 
 // A real answer of the contract's `tableauLeadCycle` (the view has no product row, so `product` is empty), with a pooled-year point.
 function reponseReelle() {
-  const ligne = (team: string, debut: string | null) => ({
-    team,
-    period: debut === null ? "pooled_year" : "quarter",
-    quarter_start: debut,
-    items_lt: val(30),
-    items_ct: val(30),
-    lead_median_days: val(40),
-    cycle_median_days: val(10),
-  });
-  const debuts = ["2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01"];
-  const rows = ["team-a", "team-b"].flatMap((team) => [...debuts.map((d) => ligne(team, d)), ligne(team, null)]);
-  const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows, sources: ["flow"] };
-  return tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
+  return reponseComplete();
 }
 
 test("the quarters offered come from the series of the teams when the product line is empty, without the pooled year (B1)", () => {
@@ -162,16 +164,8 @@ test("the bar offers the closed quarters of the answer for both bounds, labelled
 
 // ---- the first panel inside the framework ----------------------------------------------------------------------------------------
 
-const SOURCE_REPONSE: ReponseLeadCycle = {
-  threshold: 5,
-  dataDate: "2026-10-27",
-  dataset: "synthetic",
-  product: TRIMESTRES.map((quarter) => ({ quarter, lead: val(40), cycle: val(10), items: val(100) })),
-  teams: [
-    { team: "team-a", teamId: A, points: TRIMESTRES.map((quarter) => ({ quarter, lead: val(50), cycle: val(12), items: val(30) })) },
-    { team: "team-b", teamId: B, points: TRIMESTRES.map((quarter) => ({ quarter, lead: val(20), cycle: val(6), items: val(20) })) },
-  ],
-};
+// The real answer of the contract (R-20261115-63 E1 (a)): the product series is empty, the non-empty product rendering is the component's test.
+const SOURCE_REPONSE: ReponseLeadCycle = reponseComplete();
 
 function premierPanneau(avecBarre: boolean, langue: "en" | "fr" = "en"): string {
   const element = h(ContenuTableau, {
@@ -202,49 +196,15 @@ test("the first panel shows no time per segment", () => {
 
 // ---- the panels ----------------------------------------------------------------------------------------------------------------
 
-const ENTETE = { scope: "product", from: "2026-Q1", to: "2026-Q3", threshold: 5, dataDate: "2026-10-27", dataset: "synthetic" as const };
-const flux = (quarter: string, created: ReturnType<typeof val> | ReturnType<typeof masque>, done: ReturnType<typeof val> | ReturnType<typeof masque>) => ({
-  quarter,
-  created,
-  done,
-});
-
-const STORIES: PanneauStoriesInout = {
-  ...ENTETE,
-  panel: "stories-inout",
-  hypothesis: "h1_second_half",
-  mentions: ["indirect_indicator"],
-  points: [flux("2026-Q1", val(130), val(110)), flux("2026-Q2", masque(), val(90)), flux("2026-Q3", val(140), val(120))],
-  // R-20261114-49, by hand: the done total of the three quarters is 110 + 90 + 120 = 320 (before: four quarters, 100 + 110 + 90 + 120 = 420).
-  total: { created: masque(), done: val(320) },
-};
-const DEFECTS: PanneauDefectsInout = {
-  ...STORIES,
-  panel: "defects-inout",
-  hypothesis: "h3",
-  mentions: ["indirect_indicator", "product_level"],
-};
-const CORRECTION: PanneauCorrectionShare = {
-  ...ENTETE,
-  panel: "correction-share",
-  hypothesis: "h3",
-  mentions: ["indirect_indicator", "product_level"],
-  points: [
-    { quarter: "2026-Q1", defectsDone: val(20), storiesDone: val(100), share: { state: "value", value: 16.7 } },
-    { quarter: "2026-Q2", defectsDone: masque(), storiesDone: val(110), share: masque() },
-  ],
-};
-const BLOQUE: PanneauBlockedShare = {
-  ...ENTETE,
-  scope: `team.${A}`,
-  panel: "blocked-share",
-  hypothesis: "dependencies_explanation",
-  mentions: ["indirect_indicator", "blocked_share_current_links"],
-  points: [
-    { quarter: "2026-Q1", blocked: val(8), blockedN: val(40), share: { state: "value", value: 20 } },
-    { quarter: "2026-Q2", blocked: masque(), blockedN: val(35), share: masque() },
-  ],
-};
+// The panels served by the contract's functions from the synthetic rows of reponses-contrat.ts (R-20261115-63): the product panels over the three
+// closed quarters (stories 90 created and 84 done per quarter, defects 20 and 18; by rule D3 the created cell of the product row of 2026-Q1 is
+// masked in both groups, team-b of the stories and the row without a team of the defects holding 3), the blocked share of team-a (8 blocked of 40, 20 %, every quarter), and the stories of team-b, whose 2026-Q1 holds 3
+// created (a masked cell, so is the created total).
+const STORIES = (await panneauServi("stories-inout")) as PanneauStoriesInout;
+const STORIES_MASQUEES = (await panneauServi("stories-inout", undefined, { team: B, from: "2026-Q1", to: "2026-Q3" })) as PanneauStoriesInout;
+const DEFECTS = (await panneauServi("defects-inout")) as PanneauDefectsInout;
+const CORRECTION = (await panneauServi("correction-share")) as PanneauCorrectionShare;
+const BLOQUE = (await panneauServi("blocked-share", undefined, { team: A, from: "2026-Q1", to: "2026-Q3" })) as PanneauBlockedShare;
 const TOUS = [STORIES, CORRECTION, DEFECTS, BLOQUE] as const;
 
 function panneau(reponse: Parameters<typeof VuePanneau>[0]["reponse"], demandee = "product", langue: "en" | "fr" = "en"): string {
@@ -298,11 +258,13 @@ test("a blocked share without one of its two mentions is not shown", () => {
 });
 
 test("the count panels show the cells as received: a masked cell is not a zero, a masked total is a masked cell", () => {
-  const html = panneau(STORIES);
+  // R-20261115-63: the masked quarter and the masked total come from team-b (3 created in 2026-Q1); done total 28 + 28 + 28 = 84 (before, by hand: 320).
+  const html = panneau(STORIES_MASQUEES, STORIES_MASQUEES.scope);
   assert.equal((html.match(/data-state="masked"/g) ?? []).length, 2, "un trimestre masqué et le total masqué");
-  assert.match(html, />320</);
-  assert.match(texte(panneau(CORRECTION)), /16\.7%/);
-  assert.match(texte(panneau(CORRECTION, "product", "fr")), /16,7 %/);
+  assert.match(html, />84</);
+  // The share of correction: 18 done defects over 18 + 84 = 17.6 % (before, by hand: 16.7 %).
+  assert.match(texte(panneau(CORRECTION)), /17\.6%/);
+  assert.match(texte(panneau(CORRECTION, "product", "fr")), /17,6 %/);
 });
 
 test("no panel shows a truncated-quarter flag any more: the three closed quarters shown are whole (R-20261114-49)", () => {
@@ -357,19 +319,8 @@ test("there is no release panel", () => {
   assert.doesNotMatch(css, /release/i);
 });
 
-test("on real data a panel is shown in its reduced form: header and label, no table, no count", () => {
-  const reduit: PanneauReduit = {
-    panel: "stories-inout",
-    scope: "product",
-    from: "2026-Q1",
-    to: "2026-Q3",
-    threshold: 5,
-    dataDate: "2026-10-27",
-    hypothesis: "h1_second_half",
-    mentions: ["indirect_indicator"],
-    limits: ["reduced_form"],
-    dataset: "real",
-  };
+test("on real data a panel is shown in its reduced form: header and label, no table, no count", async () => {
+  const reduit = (await panneauServi("stories-inout", MODE_REEL)) as PanneauReduit;
   const html = panneau(reduit);
   assert.doesNotMatch(html, /<table/);
   assert.match(texte(html), new RegExp(en["fiche.limit.reduced_form"]));
@@ -435,7 +386,7 @@ test("the HTTP reader turns a refusal into a code of the catalogue and a malform
     assert.ok(en[`error.${code}`] && fr[`error.${code}`], `code d'erreur sans traduction : ${code}`);
   }
   await assert.rejects(lirePanneauHttp("stories-inout", { team: A, from: "2026-Q1", to: "2026-Q3" }, fauxFetch(json({ unrelated: true })).appeler), (e) => e instanceof RefusPanneau && e.code === "INTERNAL");
-  await assert.rejects(lirePanneauHttp("stories-inout", { team: A, from: "2026-Q1", to: "2026-Q3" }, fauxFetch(new Error("down")).appeler), (e) => e instanceof RefusPanneau && e.code === "INTERNAL");
+  await assert.rejects(lirePanneauHttp("stories-inout", { team: A, from: "2026-Q1", to: "2026-Q3" }, fauxFetch(new Error("down")).appeler), (e) => e instanceof RefusPanneau && e.code === "SERVER_UNREACHABLE");
   await assert.rejects(lirePanneauHttp("stories-inout", { team: A, from: "2026-Q1", to: "2026-Q3" }, fauxFetch(json({ error: "NOPE" }, 500)).appeler), (e) => e instanceof RefusPanneau && e.code === "INTERNAL");
 });
 

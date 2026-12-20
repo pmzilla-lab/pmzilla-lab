@@ -24,7 +24,7 @@ SOURCE = RACINE / "tools" / "outils_figes"
 sys.path.insert(0, str(RACINE / "tools"))
 import sandbox_config  # noqa: E402
 
-ENVELOPPES = ("ci_local.sh", "gh_issue.sh", "flow_views.sh", "worktree.sh", "npm_ci.sh")
+ENVELOPPES = ("ci_local.sh", "gh_issue.sh", "flow_views.sh", "worktree.sh", "npm_ci.sh", "gestes.sh", "pousser_main.sh")   # R-20261216 (R2 de la bascule) : fusionner_protegee.sh retirée de la liste ; avant : R-20261210-94, change test-strategy-protected-merge : fusionner_protegee.sh, construite et non installée ; avant : R-20261210-76 : pousser_main.sh rejoint la liste fermée (R-20261116-09 : compte aligné) ; avant : R-20261116-09 : gestes.sh (tâche 1.4 de session-gestures-transfer) rejoint la liste fermée
 # La source du fichier géré (config/gere/) est exclue de l'édition publique (manifeste, R-20261108-03) : les cas qui la lisent sautent quand elle est absente,
 # avec ce message ; dans le dépôt privé elle existe et ces cas tournent comme avant. Un test statique de tests/build_edition le garde (R-20261114-107).
 SOURCE_GEREE_ABSENTE = f"{sandbox_config.SOURCE_RELATIVE} absent (exclu de l'édition publique)"
@@ -320,7 +320,11 @@ class Empreintes(Dossier):
 
 class SousCommandes(Dossier):
     def test_ci_local_ne_permet_que_run_et_places(self):
-        for sous in ("build", "up", "cle", "--help", "", "x; rm"):
+        # Réécriture de ce cas (tâche 1.2 de session-gestures-transfer ; R-20261112-42 : application littérale d'une décision déjà prise, aucune assertion retirée ni affaiblie ;
+        # R-20261118-05 (1) et (5), R-20261118-12, R-20261118-03 (1)) : `up` est admise (seule, sur main : classe CiLocalUp) ; elle n'est plus refusée comme sous-commande. Les autres
+        # sous-commandes, `build` comprise, restent refusées telles quelles ; le nom de ce cas reste celui d'origine (précédent : test_worktree_ne_permet_que_add).
+        # Levées du point 10 (R-20261130-31, D1) : `build` est admise (classe CiLocalBuild) ; elle est retirée de cette liste (assertion modifiée, déclarée : elle y était refusée 96).
+        for sous in ("cle", "--help", "", "x; rm", "Build", "build;x"):
             with self.subTest(sous=sous):
                 attendu = L96_SOUS.format(sous if re.fullmatch(r"[A-Za-z0-9-]+", sous) else "?")
                 self.refuse(self.lance("ci_local.sh", *([sous] if sous else [])), 96, attendu)
@@ -356,10 +360,150 @@ class SousCommandes(Dossier):
         self.assertLessEqual({"view", "list"}, parseur)
 
     def test_worktree_ne_permet_que_add(self):
-        for sous in ("remove", "list", "prune", ""):
+        # R-20261118-05 (1) et (4), R-20261112-42 (application littérale d'une décision) : `remove <branche>` est admise (tâche 1.3 de session-gestures-transfer) ; elle n'est plus
+        # refusée comme sous-commande, elle l'est par ses arguments (96, « argument refusé : branche »). Les autres sous-commandes restent refusées telles quelles.
+        for sous in ("list", "prune", ""):
             with self.subTest(sous=sous):
                 attendu = L96_SOUS.format(sous if sous else "?")
                 self.refuse(self.lance("worktree.sh", *([sous] if sous else [])), 96, attendu)
+        self.refuse(self.lance("worktree.sh", "remove"), 96, L96_ARG.format("branche"))
+
+
+L95_UP = "outil figé : up refusé : l'espace de travail n'est pas sur main"
+
+
+class TeteSurMain(Dossier):
+    """Base de CiLocalUp et de CiLocalBuild : un espace de travail dont la tête (.git/HEAD) est lue sans lancer git ; elle commence sur main. Aucun test propre."""
+
+    def setUp(self):
+        super().setUp()
+        self.tete("ref: refs/heads/main\n")
+
+    def tete(self, texte):
+        self.ecrire(self.workspace / ".git" / "HEAD", texte)
+
+
+class CiLocalUp(TeteSurMain):
+    """Tâche 1.2 de session-gestures-transfer (design D1, « Exit codes and messages » ; R-20261118-03 (1), R-20261118-05 (1) et (5), R-20261118-12) : `ci_local.sh up` admise par l'enveloppe,
+    seule, depuis l'espace de travail, sur main : 96 avec tout argument (`--worktree` compris), 95 hors de main ; `build` reste refusée (96, classe SousCommandes). L'enveloppe ne passe
+    aucune variable ni aucun argument destiné à lever le refus du script (le 61 est levé par le chemin résolu du script, tâche 1.2a). La branche de l'espace de travail est lue dans
+    .git/HEAD sans lancer git : un .git qui ne porte qu'un fichier HEAD suffit. Remplace : rien. Retrait : avec le bac à sable."""
+
+    def test_up_seule_sur_main_lance_la_copie_figee_dans_le_espace_de_travail(self):
+        for cwd in (None, self.hors, self.worktree()):
+            with self.subTest(cwd=str(cwd)):
+                r = self.lance("ci_local.sh", "up", cwd=cwd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.args_ci(), [str(self.workspace.resolve()), "up"])      # le dossier courant de la session ne décide de rien ; aucun autre argument
+
+    def test_tout_argument_hors_un_nom_de_branche_est_refuse_code_96_et_rien_n_est_lance(self):
+        # Levées du point 10 (R-20261130-31, D1) : un nom de branche valide est admis (test suivant) ; (« feat-secret-xyz »,) et (« main »,) quittent cette liste (assertions modifiées, déclarées) ;
+        # les autres formes restent refusées, et s'y ajoutent les noms qui seraient une option ou un chemin.
+        wt = self.worktree()
+        for args in (("--worktree", str(wt)), (f"--worktree={wt}",), ("--colima-seulement",), ("--",), ("",), ("main", "autre"), ("-n",), ("--index",), ("-feat",), (".feat",), ("/feat",), ("feat/",),
+                     ("feat/../x",), ("feat//x",), ("feat x",), ("feat;x",), ("feat$x",), ("feat*",), ("feat\nx",), ("feat'x",), ("é",), ("feat", "--worktree", str(wt)), ("feat", ""), (str(wt),)):
+            with self.subTest(args=args):
+                self.refuse(self.lance("ci_local.sh", "up", *args), 96, L96_ARG.format("up"), secrets=[a for a in args if len(a) > 8])
+
+    def test_up_avec_un_nom_de_branche_lance_la_copie_figee_dans_le_espace_de_travail(self):
+        """Levées du point 10 (R-20261130-31, D1) : `up <branche>` construit au besoin l'image de la clé de cette branche ; l'enveloppe passe le nom tel quel, sans autre argument."""
+        for branche in ("feat/x", "chore/levees-point-10", "main", "fix/a.b_c-1", "x"):
+            for cwd in (None, self.hors, self.worktree()):
+                with self.subTest(branche=branche, cwd=str(cwd)):
+                    r = self.lance("ci_local.sh", "up", branche, cwd=cwd)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(self.args_ci(), [str(self.workspace.resolve()), "up", branche])     # le dossier courant de la session ne décide de rien
+
+    def test_up_avec_une_branche_hors_de_main_code_95(self):
+        self.tete("ref: refs/heads/autre\n")
+        self.refuse(self.lance("ci_local.sh", "up", "feat/x"), 95, L95_UP)
+
+    def test_hors_de_main_code_95_et_rien_n_est_lance(self):
+        for texte in ("ref: refs/heads/autre\n", "ref: refs/heads/main-bis\n", "ref: refs/heads/feat/main\n", "0123456789abcdef0123456789abcdef01234567\n", "", "ref: refs/heads/main \n",
+                      "ref: refs/heads/MAIN\n", "ref: refs/remotes/origin/main\n"):
+            with self.subTest(tete=texte):
+                self.tete(texte)
+                self.refuse(self.lance("ci_local.sh", "up"), 95, L95_UP)
+
+    def test_pas_de_dossier_git_lisible_code_95(self):
+        (self.workspace / ".git" / "HEAD").unlink()
+        self.refuse(self.lance("ci_local.sh", "up"), 95, L95_UP)
+        (self.workspace / ".git").rmdir()
+        self.refuse(self.lance("ci_local.sh", "up"), 95, L95_UP)
+        self.ecrire(self.workspace / ".git", "gitdir: ailleurs\n")              # un worktree lié (fichier .git) n'est pas l'espace de travail principal
+        self.refuse(self.lance("ci_local.sh", "up"), 95, L95_UP)
+
+    def test_une_tete_qui_est_un_lien_est_refusee_code_95(self):
+        (self.workspace / ".git" / "HEAD").unlink()
+        autre = self.base / "tete-ailleurs"
+        self.ecrire(autre, "ref: refs/heads/main\n")
+        (self.workspace / ".git" / "HEAD").symlink_to(autre)
+        self.refuse(self.lance("ci_local.sh", "up"), 95, L95_UP)
+
+    def test_les_arguments_sont_controles_avant_la_branche(self):
+        # Levées du point 10 : « up main » est un nom de branche valide (95 hors de main) ; l'ordre « arguments, puis branche » se montre avec deux arguments (assertion modifiée, déclarée)
+        self.tete("ref: refs/heads/autre\n")
+        self.refuse(self.lance("ci_local.sh", "up", "main", "autre"), 96, L96_ARG.format("up"))
+        self.refuse(self.lance("ci_local.sh", "up", "--colima-seulement"), 96, L96_ARG.format("up"))
+
+    def test_l_environnement_de_la_session_ne_passe_pas_et_aucun_argument_ne_leve_le_refus_du_script(self):
+        r = self.lance("ci_local.sh", "up", env={"CLAUDECODE": "1", "CI_LOCAL_COLIMA_PROFIL": "/x", "CI_LOCAL_DOCKER": "/x", "CI_LOCAL_COLIMA": "/x", "FINISH_LOCK_TOKEN": "t",
+                                                  "BASH_ENV": "/x", "FIGE_RELANCE": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cles = {l.split("=", 1)[0] for l in (self.aux / "trace-ci-env.txt").read_text(encoding="utf-8").splitlines() if "=" in l}
+        self.assertLessEqual(cles - AJOUTES_PAR_LES_INTERPRETEURS, ENV_FERME)
+        for interdite in ("CLAUDECODE", "CI_LOCAL_COLIMA_PROFIL", "CI_LOCAL_DOCKER", "CI_LOCAL_COLIMA", "FINISH_LOCK_TOKEN", "BASH_ENV", "FIGE_RELANCE"):
+            self.assertNotIn(interdite, cles)
+        self.assertEqual(self.args_ci()[1:], ["up"])
+
+    def test_une_copie_modifiee_code_97_rien_n_est_lance(self):
+        cible = self.figes / "copie" / "tools" / "ci_local.sh"
+        cible.write_text(cible.read_text(encoding="utf-8") + "# modifié\n", encoding="utf-8")
+        self.refuse(self.lance("ci_local.sh", "up"), 97, L97.format("copie/tools/ci_local.sh"))
+
+
+L95_BUILD = "outil figé : build refusé : l'espace de travail n'est pas sur main"
+
+
+class CiLocalBuild(TeteSurMain):
+    """Levées du point 10 (R-20261130-31, D1) : `ci_local.sh build` admise par l'enveloppe, seule, sans aucun argument, depuis l'espace de travail sur main ; 96 avec tout argument,
+    95 hors de main. Remplace : `build` refusée comme sous-commande (96), dont le test était `test_build_reste_refusee_comme_sous_commande` (retiré avec elle). Retrait : avec le bac à sable."""
+
+    def test_build_seule_sur_main_lance_la_copie_figee_dans_le_espace_de_travail(self):
+        for cwd in (None, self.hors, self.worktree()):
+            with self.subTest(cwd=str(cwd)):
+                r = self.lance("ci_local.sh", "build", cwd=cwd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.args_ci(), [str(self.workspace.resolve()), "build"])
+
+    def test_tout_argument_de_build_est_refuse_code_96(self):
+        wt = self.worktree()
+        for args in (("main",), ("feat/x",), ("up",), ("--worktree", str(wt)), (f"--worktree={wt}",), ("--",), ("",), ("-n",)):
+            with self.subTest(args=args):
+                self.refuse(self.lance("ci_local.sh", "build", *args), 96, L96_ARG.format("build"), secrets=[a for a in args if len(a) > 8])
+
+    def test_hors_de_main_code_95(self):
+        for texte in ("ref: refs/heads/autre\n", "0123456789abcdef0123456789abcdef01234567\n", "", "ref: refs/heads/main \n"):
+            with self.subTest(tete=texte):
+                self.tete(texte)
+                self.refuse(self.lance("ci_local.sh", "build"), 95, L95_BUILD)
+
+    def test_pas_de_dossier_git_lisible_code_95(self):
+        (self.workspace / ".git" / "HEAD").unlink()
+        self.refuse(self.lance("ci_local.sh", "build"), 95, L95_BUILD)
+
+    def test_l_environnement_de_la_session_ne_passe_pas(self):
+        r = self.lance("ci_local.sh", "build", env={"CLAUDECODE": "1", "CI_LOCAL_DOCKER": "/x", "FINISH_LOCK_TOKEN": "t", "BASH_ENV": "/x", "FIGE_RELANCE": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cles = {l.split("=", 1)[0] for l in (self.aux / "trace-ci-env.txt").read_text(encoding="utf-8").splitlines() if "=" in l}
+        for interdite in ("CLAUDECODE", "CI_LOCAL_DOCKER", "FINISH_LOCK_TOKEN", "BASH_ENV", "FIGE_RELANCE"):
+            self.assertNotIn(interdite, cles)
+        self.assertEqual(self.args_ci()[1:], ["build"])
+
+    def test_une_copie_modifiee_code_97_rien_n_est_lance(self):
+        cible = self.figes / "copie" / "tools" / "ci_local.sh"
+        cible.write_text(cible.read_text(encoding="utf-8") + "# modifié\n", encoding="utf-8")
+        self.refuse(self.lance("ci_local.sh", "build"), 97, L97.format("copie/tools/ci_local.sh"))
 
 
 class Worktree(Dossier):
@@ -376,6 +520,18 @@ class Worktree(Dossier):
                 self.assertNotIn("--worktree", trace)                   # l'option n'est pas transmise
                 self.assertFalse([a for a in trace if a.startswith("--worktree")])
                 self.assertIn(forme[1] if forme[1] != "--worktree" else "--travail", trace)
+
+    def test_delai_suite_passe_inchange_au_script_fige(self):
+        """reduire-gestes-auteur-session, D2 : `--delai-suite <n>` juste après `run` est transmis tel quel (l'enveloppe ne passe que des arguments) ; --worktree reste retiré."""
+        wt = self.worktree()
+        for forme in (("run", "--delai-suite", "1200", "--travail", "--worktree", str(wt), "doctor"), ("run", "--delai-suite", "900", "--index", f"--worktree={wt}")):
+            with self.subTest(forme=forme):
+                r = self.lance("ci_local.sh", *forme)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                trace = self.args_ci()
+                self.assertEqual(trace[0], str(wt.resolve()))
+                self.assertEqual(trace[1:4], ["run", "--delai-suite", forme[2]])
+                self.assertFalse([a for a in trace if a.startswith("--worktree")])
 
     def test_sans_worktree_le_script_fige_tourne_dans_le_workspace_jamais_dans_le_dossier_courant(self):
         """B2 : la forme inverse de l'ancien test : le dossier courant de la session ne décide de rien."""
@@ -909,6 +1065,388 @@ class CreationDeWorktree(Dossier):
                 self.assertIsNone(re.search(rf"(?<![\w-]){re.escape(mot)}(?![\w-])", ligne), f"{mot} : {ligne}")
 
 
+L95 = "outil figé : retrait refusé : {}"
+L97_PATCHS = "outil figé : dossiers.conf : la clé patchs est sous un dossier où la session écrit ; aucun patch n'est écrit"
+RETRAIT_PATCH = "outil figé : retrait fait (étiquette archive posée, patch vérifié)"
+RETRAIT_DEJA_DANS_MAIN = "outil figé : retrait fait (étiquette archive posée, branche déjà dans main)"
+
+
+class RetraitDeWorktree(Dossier):
+    """`worktree.sh remove <branche>` (change session-gestures-transfer, tâche 1.3, design D3 ; R-20261118-03 (3), R-20261118-05 (1) et (4)) : les contrôles de D3 dans leur
+    ordre, le patch écrit puis relu, l'étiquette locale archive/<branche> sur le sommet exact, le retrait du worktree propre sans --force, la branche supprimée après relecture
+    de l'étiquette, rien poussé. Le dépôt, ses worktrees et son remote sont jetables ; aucun nom de branche n'est imprimé."""
+
+    def setUp(self):
+        super().setUp()
+        git("init", "-q", cwd=self.workspace)
+        git("symbolic-ref", "HEAD", "refs/heads/main", cwd=self.workspace)
+        self.ecrire(self.workspace / "README.md", "base\n")
+        git("add", "-A", cwd=self.workspace)
+        git("commit", "-q", "-m", "initial", cwd=self.workspace)
+        self.patchs = self.base / "patchs"
+        self.patchs.mkdir()
+        self.ecrire_conf(patchs=self.patchs)
+        self.releve()
+        self.processus = []
+        self.addCleanup(self.tuer)
+
+    def tuer(self):
+        for p in self.processus:
+            p.kill()
+            p.wait()
+
+    def branche(self, nom, garder_le_worktree=True, commit=True, fichier="nouveau.txt"):
+        """La branche <nom> depuis main, son worktree sous le dossier des worktrees, un commit de plus (un fichier texte et un fichier binaire)."""
+        dossier = self.worktrees / ("wt-" + nom.replace("/", "-"))
+        git("worktree", "add", "-q", "-b", nom, str(dossier), "main", cwd=self.workspace)
+        if commit:
+            self.ecrire(dossier / fichier, "du texte\n")
+            (dossier / "binaire.bin").write_bytes(bytes(range(256)) * 4)
+            git("add", "-A", cwd=dossier)
+            git("commit", "-q", "-m", "travail", cwd=dossier)
+        if not garder_le_worktree:
+            git("worktree", "remove", str(dossier), cwd=self.workspace)
+        return dossier
+
+    def retire(self, *args, **kw):
+        return self.lance("worktree.sh", "remove", *args, **kw)
+
+    def etat(self, avec_patchs=True):
+        """Ce qu'un refus ne change pas : références (branches et étiquettes), worktrees et leurs dossiers, patchs."""
+        return (git("for-each-ref", "--format=%(refname) %(objectname)", cwd=self.workspace), git("worktree", "list", "--porcelain", cwd=self.workspace),
+                sorted(p.name for p in self.worktrees.iterdir()), sorted(p.name for p in self.patchs.iterdir()) if avec_patchs else None)
+
+    def refuse_retrait(self, r, code, ligne, avant, branche, avec_patchs=True):
+        self.assertEqual((r.returncode, r.stderr.strip()), (code, ligne), r.stdout)
+        self.assertNotIn(branche, r.stdout + r.stderr)
+        self.assertEqual(self.etat(avec_patchs), avant)
+
+    def verrou(self, pid):
+        dossier = self.workspace / ".git" / "pmzilla-fin-en-cours"
+        dossier.mkdir(exist_ok=True)
+        (dossier / "pid").unlink(missing_ok=True)
+        if pid is not None:
+            (dossier / "pid").write_text(f"{pid}\n", encoding="utf-8")
+        return dossier
+
+    # --- ce qui est fait ---------------------------------------------------------------------------------------------------------------
+    def test_retire_le_worktree_et_la_branche_apres_patch_et_etiquette(self):
+        dossier = self.branche("feat/exemple")
+        sommet = git("rev-parse", "feat/exemple", cwd=self.workspace)
+        principal = git("rev-parse", "main", cwd=self.workspace)
+        r = self.retire("feat/exemple")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stdout)
+        self.assertNotIn("feat/exemple", r.stdout + r.stderr)
+        self.assertFalse(dossier.exists())
+        self.assertEqual(git("branch", "--list", "feat/exemple", cwd=self.workspace), "")
+        self.assertEqual(git("rev-parse", "refs/tags/archive/feat/exemple", cwd=self.workspace), sommet)       # l'étiquette locale, sur le sommet exact
+        self.assertEqual(git("rev-parse", "main", cwd=self.workspace), principal)
+        self.assertEqual(git("symbolic-ref", "--short", "HEAD", cwd=self.workspace), "main")
+        self.assertEqual(git("worktree", "list", "--porcelain", cwd=self.workspace).count("worktree "), 1)
+
+    def test_le_patch_est_ecrit_relu_et_applicable_a_main(self):
+        self.branche("feat/exemple")
+        sommet = git("rev-parse", "feat/exemple", cwd=self.workspace)
+        self.assertEqual(self.retire("feat/exemple").returncode, 0)
+        fichiers = sorted(self.patchs.iterdir())
+        self.assertEqual(len(fichiers), 1, fichiers)
+        patch = fichiers[0]
+        self.assertTrue(patch.name.endswith(".patch") and sommet[:12] in patch.name, patch.name)
+        self.assertTrue(patch.name.startswith("feat-exemple-"), patch.name)          # le nom du fichier : la branche (chaque barre devient un tiret) et son sommet
+        self.assertGreater(patch.stat().st_size, 0)
+        git("apply", "--check", str(patch), cwd=self.workspace)                     # le patch s'applique à main : texte et binaire
+        attendu = subprocess.run(["git", "diff", "--binary", f"main...{sommet}"], cwd=str(self.workspace), capture_output=True, check=True,
+                                 env={"PATH": "/usr/bin:/bin", "HOME": str(self.base)}).stdout
+        self.assertEqual(patch.read_bytes(), attendu)
+
+    def test_une_branche_deja_dans_main_n_a_pas_besoin_de_patch(self):
+        self.branche("feat/deja", commit=False)
+        r = self.retire("feat/deja")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_DEJA_DANS_MAIN), r.stdout)
+        self.assertEqual(sorted(self.patchs.iterdir()), [])
+        self.assertEqual(git("rev-parse", "refs/tags/archive/feat/deja", cwd=self.workspace), git("rev-parse", "main", cwd=self.workspace))
+        self.assertEqual(git("branch", "--list", "feat/deja", cwd=self.workspace), "")
+
+    def test_une_branche_sans_worktree_est_retiree_de_meme(self):
+        self.branche("feat/seule", garder_le_worktree=False)
+        sommet = git("rev-parse", "feat/seule", cwd=self.workspace)
+        r = self.retire("feat/seule")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stdout)
+        self.assertEqual(git("rev-parse", "refs/tags/archive/feat/seule", cwd=self.workspace), sommet)
+        self.assertEqual(git("branch", "--list", "feat/seule", cwd=self.workspace), "")
+
+    def test_une_etiquette_deja_sur_le_sommet_est_gardee(self):
+        self.branche("feat/exemple")
+        git("tag", "archive/feat/exemple", "feat/exemple", cwd=self.workspace)
+        r = self.retire("feat/exemple")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stdout)
+        self.assertEqual(git("branch", "--list", "feat/exemple", cwd=self.workspace), "")
+
+    def test_un_verrou_perime_n_arrete_pas_le_retrait(self):
+        self.branche("feat/exemple")
+        mort = subprocess.Popen(["true"])
+        mort.wait()
+        self.verrou(mort.pid)
+        r = self.retire("feat/exemple")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stdout)
+
+    def test_rien_n_est_pousse(self):
+        """Un remote jetable : après le retrait, il ne porte ni l'étiquette, ni la branche, ni rien de plus que main."""
+        distant = self.base / "distant.git"
+        git("init", "-q", "--bare", str(distant), cwd=self.base)
+        git("remote", "add", "origin", str(distant), cwd=self.workspace)
+        git("push", "-q", "origin", "main", cwd=self.workspace)
+        avant = git("for-each-ref", "--format=%(refname) %(objectname)", cwd=distant)
+        self.branche("feat/exemple")
+        self.assertEqual(self.retire("feat/exemple").returncode, 0)
+        self.assertEqual(git("for-each-ref", "--format=%(refname) %(objectname)", cwd=distant), avant)
+        self.assertEqual(git("config", "--get", "remote.origin.url", cwd=self.workspace), str(distant))
+
+    def test_le_code_de_l_enveloppe_n_a_ni_force_ni_push(self):
+        code = [l for l in (SOURCE / "worktree.sh").read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        for ligne in code:
+            self.assertIsNone(re.search(r"--force|\bpush\b|\bworktree\s+remove\b.*\s-f\b|\bworktree\s+prune\b|\bgc\b", ligne), ligne)
+        self.assertTrue([l for l in code if re.search(r"worktree remove", l)], "le retrait du worktree n'est pas dans le code")
+
+    # --- ce qui est refusé, dans l'ordre de D3 -------------------------------------------------------------------------------------------
+    def test_le_nombre_d_arguments_est_exactement_un(self):
+        self.branche("feat/exemple")
+        avant = self.etat()
+        for args in ((), ("feat/exemple", "en-trop"), ("", "x")):
+            with self.subTest(args=args):
+                r = self.retire(*args)
+                self.refuse_retrait(r, 96, L96_ARG.format("branche"), avant, "feat/exemple")
+
+    def test_noms_refuses_ou_branche_non_locale_code_96(self):
+        self.branche("feat/exemple")
+        git("tag", "feat/etiquette", "main", cwd=self.workspace)
+        avant = self.etat()
+        for nom in ("", "main", "main-x", "mainline", "-x", "--force", "HEAD", "@{-1}", "feat@{1}", "a..b", "x y", "a~1", "x/", ".cache", "a.lock", "x:y",
+                    "absente", "feat/etiquette", "origin/main", "refs/heads/feat/exemple"):
+            with self.subTest(nom=nom):
+                r = self.retire(nom)
+                self.refuse_retrait(r, 96, L96_ARG.format("branche"), avant, "feat/exemple")
+
+    def test_fin_en_cours_code_95_rien_n_est_change(self):
+        self.branche("feat/exemple")
+        for pid in (os.getpid(), None):                          # un verrou dont le processus vit ; un verrou sans pid lisible (échec fermé)
+            with self.subTest(pid=pid):
+                dossier = self.verrou(pid)
+                avant = self.etat()
+                r = self.retire("feat/exemple")
+                self.refuse_retrait(r, 95, L95.format("fin en cours"), avant, "feat/exemple")
+                for f in dossier.iterdir():
+                    f.unlink()
+                dossier.rmdir()
+
+    def test_worktree_non_propre_code_95(self):
+        dossier = self.branche("feat/exemple")
+        for modif in ("suivi", "non suivi"):
+            with self.subTest(modif=modif):
+                if modif == "suivi":
+                    self.ecrire(dossier / "README.md", "modifié\n")
+                else:
+                    self.ecrire(dossier / "brouillon.txt", "en cours\n")
+                avant = self.etat()
+                r = self.retire("feat/exemple")
+                self.refuse_retrait(r, 95, L95.format("worktree non propre"), avant, "feat/exemple")
+                git("checkout", "--", "README.md", cwd=dossier) if modif == "suivi" else (dossier / "brouillon.txt").unlink()
+
+    def test_fichier_non_suivi_vu_meme_quand_la_configuration_du_depot_le_cache_code_95(self):
+        """Revue de C1, R3 : `status.showUntrackedFiles=no`, que la session peut écrire dans la configuration du dépôt, ne cache pas un fichier non suivi."""
+        dossier = self.branche("feat/exemple")
+        git("config", "status.showUntrackedFiles", "no", cwd=self.workspace)
+        self.ecrire(dossier / "brouillon.txt", "en cours\n")
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("worktree non propre"), avant, "feat/exemple")
+
+    def test_worktree_hors_du_dossier_des_worktrees_code_95(self):
+        ailleurs = self.hors / "wt-ailleurs"
+        git("worktree", "add", "-q", "-b", "feat/ailleurs", str(ailleurs), "main", cwd=self.workspace)
+        avant = self.etat()
+        r = self.retire("feat/ailleurs")
+        self.refuse_retrait(r, 95, L95.format("worktree non propre"), avant, "feat/ailleurs")
+        self.assertTrue(ailleurs.is_dir())
+
+    def test_branche_ouverte_dans_l_espace_de_travail_code_95(self):
+        git("checkout", "-q", "-b", "feat/ici", cwd=self.workspace)
+        avant = self.etat()
+        r = self.retire("feat/ici")
+        self.refuse_retrait(r, 95, L95.format("worktree non propre"), avant, "feat/ici")
+
+    def test_processus_dans_le_worktree_code_95(self):
+        dossier = self.branche("feat/exemple")
+        self.processus.append(subprocess.Popen(["sleep", "60"], cwd=str(dossier)))
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("processus actif dans le worktree"), avant, "feat/exemple")
+
+    def test_processus_dans_un_sous_dossier_du_worktree_code_95(self):
+        dossier = self.branche("feat/exemple")
+        (dossier / "sous").mkdir()
+        self.processus.append(subprocess.Popen(["sleep", "60"], cwd=str(dossier / "sous")))
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("processus actif dans le worktree"), avant, "feat/exemple")
+
+    def test_un_processus_d_un_autre_worktree_ne_bloque_pas(self):
+        self.branche("feat/exemple")
+        autre = self.branche("feat/autre")
+        self.processus.append(subprocess.Popen(["sleep", "60"], cwd=str(autre)))
+        r = self.retire("feat/exemple")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_patch_non_verifie_code_95_quand_le_diff_est_vide(self):
+        """Un sommet qui n'est pas dans main mais dont l'arbre est celui de main : le diff est vide, le patch ne se vérifie pas."""
+        dossier = self.branche("feat/vide", commit=False)
+        git("commit", "-q", "--allow-empty", "-m", "vide", cwd=dossier)
+        avant = self.etat()
+        r = self.retire("feat/vide")
+        self.refuse_retrait(r, 95, L95.format("patch non vérifié"), avant, "feat/vide")           # le fichier non vérifié n'est pas laissé
+        self.assertEqual(git("tag", "--list", "archive/*", cwd=self.workspace), "")                # aucune étiquette avant un patch vérifié
+
+    def test_cle_patchs_absente_ou_mauvaise_code_97_quand_un_patch_est_necessaire(self):
+        self.branche("feat/exemple")
+        self.branche("feat/deja", commit=False)
+        for conf in ({"patchs": None}, {"patchs": "relatif/patchs"}, {"patchs": self.base / "absent"}, {"patchs": self.base / "patchs-fichier"}):
+            with self.subTest(conf=conf):
+                self.ecrire(self.base / "patchs-fichier", "pas un dossier\n")
+                self.ecrire_conf(**conf)
+                self.releve()
+                avant = self.etat()
+                r = self.retire("feat/exemple")
+                self.refuse_retrait(r, 97, L97.format("dossiers.conf"), avant, "feat/exemple")
+        self.ecrire_conf(patchs=None)
+        self.releve()
+        r = self.retire("feat/deja")                                                     # déjà dans main : aucun patch, la clé n'est pas lue
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_DEJA_DANS_MAIN), r.stdout)
+
+    # --- revue Opus de C1, B2 : le patch ne s'écrit ni à travers un lien, ni sur un fichier déjà là ; la clé patchs reste hors des dossiers où la session écrit ------
+    def nom_du_patch(self, branche):
+        return f"{branche.replace('/', '-')}-{git('rev-parse', branche, cwd=self.workspace)[:12]}.patch"
+
+    def test_un_lien_pose_d_avance_au_nom_du_patch_n_est_jamais_suivi_code_95(self):
+        self.branche("feat/exemple")
+        cible = self.base / "cible-du-lien.txt"
+        self.ecrire(cible, "intact\n")
+        (self.patchs / self.nom_du_patch("feat/exemple")).symlink_to(cible)
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("patch non vérifié"), avant, "feat/exemple")
+        self.assertEqual(cible.read_text(encoding="utf-8"), "intact\n")                  # le diff n'a pas été écrit à travers le lien
+        self.assertTrue((self.patchs / self.nom_du_patch("feat/exemple")).is_symlink())
+        self.assertEqual(git("tag", "--list", "archive/*", cwd=self.workspace), "")
+
+    def test_un_lien_sans_cible_pose_d_avance_n_est_jamais_suivi_code_95(self):
+        self.branche("feat/exemple")
+        cible = self.base / "cible-absente.txt"
+        (self.patchs / self.nom_du_patch("feat/exemple")).symlink_to(cible)
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("patch non vérifié"), avant, "feat/exemple")
+        self.assertFalse(cible.exists())                                                 # rien n'a été créé à l'autre bout du lien
+
+    def test_un_fichier_deja_au_nom_du_patch_n_est_pas_ecrase_code_95(self):
+        self.branche("feat/exemple")
+        patch = self.patchs / self.nom_du_patch("feat/exemple")
+        self.ecrire(patch, "posé d'avance\n")
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("patch non vérifié"), avant, "feat/exemple")
+        self.assertEqual(patch.read_text(encoding="utf-8"), "posé d'avance\n")
+
+    def test_cle_patchs_sous_un_dossier_ou_la_session_ecrit_code_97(self):
+        self.branche("feat/exemple")
+        (self.base / "brouillons").mkdir()
+        for dossier in (self.etapes, self.worktrees, self.workspace, self.scratch.parent, self.base / "brouillons"):
+            for sous in ("", "patchs"):
+                with self.subTest(dossier=dossier.name, sous=sous):
+                    cible = dossier / sous if sous else dossier
+                    cible.mkdir(exist_ok=True)
+                    self.ecrire_conf(patchs=cible)
+                    self.releve()
+                    avant = self.etat(avec_patchs=False)
+                    r = self.retire("feat/exemple")
+                    self.refuse_retrait(r, 97, L97_PATCHS, avant, "feat/exemple", avec_patchs=False)
+                    self.assertEqual(sorted(p.name for p in cible.iterdir() if p.suffix == ".patch"), [])
+        lien = self.base / "lien-vers-etapes"                                              # un lien qui mène sous un de ces dossiers est refusé de même
+        lien.symlink_to(self.etapes)
+        self.ecrire_conf(patchs=lien)
+        self.releve()
+        r = self.retire("feat/exemple")
+        self.assertEqual((r.returncode, r.stderr.strip()), (97, L97_PATCHS), r.stdout)
+
+    def test_cle_patchs_sous_le_cache_uv_code_97(self):
+        # Seconde revue de C1, R9 : cache_uv, où le bac à sable laisse la session écrire, est refusé de même.
+        self.branche("feat/exemple")
+        self.cache_uv.mkdir(parents=True, exist_ok=True)
+        for dossier in (self.cache_uv,):
+            for sous in ("", "patchs"):
+                with self.subTest(dossier=dossier.name, sous=sous):
+                    cible = dossier / sous if sous else dossier
+                    cible.mkdir(exist_ok=True)
+                    self.ecrire_conf(patchs=cible)
+                    self.releve()
+                    avant = self.etat(avec_patchs=False)
+                    r = self.retire("feat/exemple")
+                    self.refuse_retrait(r, 97, L97_PATCHS, avant, "feat/exemple", avec_patchs=False)
+                    self.assertEqual(sorted(p.name for p in cible.iterdir() if p.suffix == ".patch"), [])
+
+    def test_cle_patchs_voisine_d_un_dossier_de_la_session_est_acceptee(self):
+        self.branche("feat/exemple")
+        voisin = self.base / "etapes-patchs"                                               # voisin de etapes, pas dessous
+        voisin.mkdir()
+        self.ecrire_conf(patchs=voisin)
+        self.releve()
+        r = self.retire("feat/exemple")
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stdout)
+        self.assertEqual(len(list(voisin.glob("*.patch"))), 1)
+
+    def test_etiquette_archive_sur_un_autre_sommet_code_95(self):
+        dossier = self.branche("feat/exemple")
+        git("tag", "archive/feat/exemple", "main", cwd=self.workspace)
+        avant = self.etat(avec_patchs=False)
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("étiquette archive sur un autre sommet"), avant, "feat/exemple", avec_patchs=False)
+        self.assertTrue(dossier.is_dir())
+
+    def test_etiquette_impossible_a_poser_code_95_et_la_branche_reste(self):
+        dossier = self.branche("feat/exemple")
+        git("tag", "archive/feat", "main", cwd=self.workspace)                           # archive/feat/exemple ne peut plus exister
+        avant = self.etat(avec_patchs=False)
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 95, L95.format("étiquette archive absente"), avant, "feat/exemple", avec_patchs=False)
+        self.assertTrue(dossier.is_dir())
+
+    def test_le_code_de_git_est_rendu_quand_le_retrait_du_worktree_echoue_et_la_branche_reste(self):
+        dossier = self.branche("feat/exemple")
+        git("worktree", "lock", str(dossier), cwd=self.workspace)                        # git refuse de retirer un worktree verrouillé sans --force
+        r = self.retire("feat/exemple")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn(r.returncode, (95, 96, 97), r.stderr)
+        self.assertNotIn("feat/exemple", r.stdout)
+        self.assertTrue(dossier.is_dir())
+        self.assertNotEqual(git("branch", "--list", "feat/exemple", cwd=self.workspace), "")      # la branche n'est supprimée qu'après le retrait du worktree
+        self.assertEqual(git("rev-parse", "refs/tags/archive/feat/exemple", cwd=self.workspace), git("rev-parse", "feat/exemple", cwd=self.workspace))
+
+    def test_empreinte_controlee_avant_tout(self):
+        self.branche("feat/exemple")
+        (self.figes / "dossiers.conf").write_text((self.figes / "dossiers.conf").read_text(encoding="utf-8") + "# modifié\n", encoding="utf-8")
+        avant = self.etat()
+        r = self.retire("feat/exemple")
+        self.refuse_retrait(r, 97, L97.format("dossiers.conf"), avant, "feat/exemple")
+
+    def test_les_variables_git_de_la_session_ne_passent_pas(self):
+        self.branche("feat/exemple")
+        autre = self.base / "autre-depot"
+        autre.mkdir()
+        git("init", "-q", cwd=autre)
+        r = self.retire("feat/exemple", env={"GIT_DIR": str(autre / ".git"), "GIT_WORK_TREE": str(autre), "GIT_INDEX_FILE": str(autre / "idx")})
+        self.assertEqual((r.returncode, r.stderr.strip()), (0, RETRAIT_PATCH), r.stderr)
+        self.assertEqual(git("branch", "--list", "feat/exemple", cwd=self.workspace), "")
+
+
 class Rafraichissement(unittest.TestCase):
     """Le script de copie (tâche 7.3) : liste fermée, copies à l'identique, relevé lu par les enveloppes et par le contrôle du doctor."""
 
@@ -970,7 +1508,7 @@ class Rafraichissement(unittest.TestCase):
 
     def test_les_enveloppes_reelles_acceptent_le_relevé_reel(self):
         self.assertEqual(self.copie().returncode, 0)
-        for enveloppe, args in (("ci_local.sh", ("build",)), ("gh_issue.sh", ("bogus",)), ("flow_views.sh", ("list",)), ("worktree.sh", ("remove",))):
+        for enveloppe, args in (("ci_local.sh", ("bogus",)), ("gh_issue.sh", ("bogus",)), ("flow_views.sh", ("list",)), ("worktree.sh", ("remove",))):
             with self.subTest(enveloppe=enveloppe):
                 r = subprocess.run(["/bin/bash", str(self.dest / enveloppe), *args], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
                 self.assertEqual(r.returncode, 96, r.stderr)          # le relevé est passé (sinon 97) ; la sous-commande est refusée

@@ -18,6 +18,13 @@ chacune la branche, le modèle de lancement et le genre de session (cadrage ou e
 fichiers partagés. Lecture seule, en direct seulement. Codes : 0 (liste éventuellement vide), 1 file invalide (une ligne par problème),
 2 usage (jalon absent, inconnu ou fermé), 5 GitHub injoignable (`GitHub unreachable; a batch needs a live read`, instantané ou non).
 
+`release-notes --milestone M [--public [--strict [--not-public N[,N...]]]]` (change release-notes-public-strict, design D1 à D4) écrit les notes des
+features fermées comme terminées du jalon. Avec `--public`, seules celles étiquetées `edition:public` y figurent et les autres sont nommées par
+numéro sur le flux d'erreur. Avec `--strict`, chaque feature fermée doit être étiquetée ou nommée par `--not-public` (numéros séparés par des
+virgules, une exclusion à jour seulement) ; la lecture est en direct, jamais l'instantané. Codes : 0 notes écrites ; 2 usage (options mal
+combinées, liste mal formée, exclusion périmée, jalon inconnu) ; 3 et 4 garde des noms sur les notes ; 5 GitHub injoignable
+(`GitHub unreachable; a strict check needs a live read`, en mode strict) ; 6 feature fermée sans décision (aucune note écrite).
+
 `next` propose les features `Ready` et les features `Todo` de méthode `direct-prompt` ; `batch` retient aussi ces dernières (lancement d'exécution) et
 les `Todo` de méthode `openspec` sans change (lancement de cadrage), jamais un `Todo` dont le bloc nomme un change (change github-status-lifecycle,
 D11) ; aucun n'écrit un Status.
@@ -1028,23 +1035,103 @@ def lignes_notes(feats: list[dict]) -> list[str]:
     return lignes
 
 
+class DecisionPublique(collections.namedtuple("DecisionPublique", "etiquetees exclues indecises perimees")):
+    """Résultat de `decision_publique` : issues étiquetées, exclues et indécises ; exclusions périmées [(numéro, cause)]."""
+
+
+def est_feature(i: dict) -> bool:
+    return rm.LABEL_FEATURE in i["labels"] and rm.LABEL_IDEA not in i["labels"] and rm.LABEL_TASK not in i["labels"]
+
+
+def decision_publique(faites, exclusions, *, issues=(), jalon="") -> DecisionPublique:
+    """Une décision par feature fermée comme terminée du jalon (change release-notes-public-strict, D2 et D3) : étiquetée `edition:public`,
+    exclue par `--not-public`, ou indécise. `exclusions` : numéros d'issue ; `issues` et `jalon` servent à nommer la cause d'une exclusion
+    périmée, dans l'ordre : unknown issue, not a feature, not in milestone, open, closed as not planned, already labelled, listed twice."""
+    par_numero = {i["number"]: i for i in issues}
+    perimees, vues = [], set()
+    for n in exclusions:
+        i = par_numero.get(n)
+        if i is None:
+            cause = "unknown issue"
+        elif not est_feature(i):
+            cause = "not a feature"
+        elif (i["milestone"] or {}).get("title") != jalon:
+            cause = f"not in milestone {jalon}"
+        elif i["state"] == "open":
+            cause = "open"
+        elif i.get("reason", "completed") not in ("completed", ""):
+            cause = "closed as not planned"
+        elif rm.LABEL_EDITION_PUBLIC in i["labels"]:
+            cause = f"already labelled {rm.LABEL_EDITION_PUBLIC}"
+        elif n in vues:
+            cause = "listed twice"
+        else:
+            cause = None
+        if cause is not None and (n, cause) not in perimees:
+            perimees.append((n, cause))
+        vues.add(n)
+    valides = set(exclusions) - {p[0] for p in perimees}
+    etiquetees = [i for i in faites if rm.LABEL_EDITION_PUBLIC in i["labels"]]
+    exclues = sorted((i for i in faites if rm.LABEL_EDITION_PUBLIC not in i["labels"] and i["number"] in valides), key=lambda i: i["number"])
+    indecises = sorted((i for i in faites if rm.LABEL_EDITION_PUBLIC not in i["labels"] and i["number"] not in valides),
+                       key=lambda i: i["number"])
+    return DecisionPublique(etiquetees, exclues, indecises, perimees)
+
+
+def exclusions_publiques(texte) -> list[int]:
+    """Numéros de `--not-public` : entiers séparés par des virgules, avec ou sans `#` ; Sortie 2 si la liste est mal formée."""
+    elements = str(texte).split(",")
+    if not all(re.fullmatch(r"#?\d+", e) for e in elements):
+        raise Sortie(2, "usage: --not-public takes issue numbers separated by commas")
+    return [int(e.lstrip("#")) for e in elements]
+
+
 def cmd_release_notes(args) -> int:
     """Notes de release d'un jalon (D5) : features fermées comme terminées, en Markdown sur la sortie standard, rien d'écrit."""
     def avertit(texte):
         print(PREFIXE + texte, file=sys.stderr)
 
-    issues, jalons = lecture_complete(args, banniere=avertit)
+    public = getattr(args, "public", False)
+    strict = getattr(args, "strict", False)
+    non_publiques = getattr(args, "not_public", None)
+    if strict and not public:
+        raise Sortie(2, "usage: --strict needs --public")
+    if non_publiques is not None and not strict:
+        raise Sortie(2, "usage: --not-public needs --strict")
+    exclusions = exclusions_publiques(non_publiques) if non_publiques is not None else []
+    if strict:      # D4 : lecture en direct seulement, jamais l'instantané (comme `batch`)
+        fichier = bool(getattr(args, "issues_json", None))
+        proprietaire, depot = ("", "") if fichier else depot_origine()
+        try:
+            issues, jalons = lecture_directe(args, proprietaire, depot)
+        except Injoignable:
+            raise Sortie(5, "GitHub unreachable; a strict check needs a live read") from None
+        if not fichier:
+            ecrit_cache(issues, jour_reel(), jalons)
+    else:
+        issues, jalons = lecture_complete(args, banniere=avertit)
     if args.milestone not in jalons:
         raise Sortie(2, f"usage: unknown milestone {args.milestone}")
     du_jalon = [i for i in issues if (i["milestone"] or {}).get("title") == args.milestone]
     types = (rm.LABEL_FEATURE, rm.LABEL_TASK, rm.LABEL_IDEA)
-    feats = [i for i in du_jalon if rm.LABEL_FEATURE in i["labels"] and rm.LABEL_IDEA not in i["labels"]
-             and rm.LABEL_TASK not in i["labels"]]
+    feats = [i for i in du_jalon if est_feature(i)]
     faites = [i for i in feats if i["state"] == "closed" and i.get("reason", "completed") in ("completed", "")]
     ouvertes = [i for i in feats if i["state"] == "open"]
-    privees = 0
-    if getattr(args, "public", False):
-        privees = sum(1 for i in faites if rm.LABEL_EDITION_PUBLIC not in i["labels"])
+    privees: list[int] = []
+    exclues: list[int] = []
+    if strict:
+        decision = decision_publique(faites, exclusions, issues=issues, jalon=args.milestone)
+        if decision.perimees:
+            raise Sortie(2, "\n".join(f"usage: --not-public #{n}: {cause}" for n, cause in decision.perimees))
+        if decision.indecises:
+            raise Sortie(6, "\n".join(
+                [f"undecided: #{i['number']} closed without {rm.LABEL_EDITION_PUBLIC}; label it or list it in --not-public"
+                 for i in decision.indecises]
+                + [f"refused: {len(decision.indecises)} closed feature(s) without a public-edition decision; no notes printed"]))
+        faites = decision.etiquetees
+        exclues = [i["number"] for i in decision.exclues]
+    elif public:
+        privees = sorted(i["number"] for i in faites if rm.LABEL_EDITION_PUBLIC not in i["labels"])
         faites = [i for i in faites if rm.LABEL_EDITION_PUBLIC in i["labels"]]
     sans_type = sorted(i["number"] for i in du_jalon if not any(l in types for l in i["labels"]))
     texte = "\n".join(lignes_notes(faites)) + "\n" if faites else ""
@@ -1058,8 +1145,10 @@ def cmd_release_notes(args) -> int:
         avertit(f"not listed: {len(ouvertes)} open feature(s)")
     if sans_type:
         avertit("not listed: issues without a type label: " + ", ".join(f"#{n}" for n in sans_type))
+    if exclues:
+        avertit("not listed: closed feature(s) excluded by --not-public: " + ", ".join(f"#{n}" for n in exclues))
     if privees:
-        avertit(f"not listed: {privees} closed feature(s) without {rm.LABEL_EDITION_PUBLIC}")
+        avertit(f"not listed: closed feature(s) without {rm.LABEL_EDITION_PUBLIC}: " + ", ".join(f"#{n}" for n in privees))
     if not faites:
         avertit(f"no closed feature in {args.milestone}")
     sys.stdout.write(texte)
@@ -1091,6 +1180,8 @@ def main(argv=None) -> int:
             s.add_argument("--milestone", required=True)
         if nom == "release-notes":
             s.add_argument("--public", action="store_true")
+            s.add_argument("--strict", action="store_true")
+            s.add_argument("--not-public", default=None, metavar="N[,N...]")
         if nom == "next":
             s.add_argument("--budget", required=True)
             s.add_argument("--milestone", default=None)

@@ -162,7 +162,7 @@ test("an exception whose package is no longer in the lock is reported", () => {
   assert.deepEqual(verifierVerrou(texte, ACCEPTEES, EXCEPTION_PRINCIPALE), []);
 });
 
-test("the real lock, when present, holds the three packages of the licence exceptions", (t) => {
+test("the real lock, when present, holds the five packages of the licence exceptions", (t) => {
   const chemin = new URL("../package-lock.json", import.meta.url);
   if (!existsSync(chemin)) {
     t.skip("verrou absent");
@@ -181,7 +181,8 @@ test("an exception without a reason is refused and grants nothing", () => {
 test("the exceptions are data: by package name, each with its licence and its reason, MPL-2.0 never in the general list", () => {
   assert.ok(!licencesAcceptees().includes("MPL-2.0"));
   const liste = exceptionsDeLicence();
-  assert.deepEqual(liste.map((e) => e.paquet).sort(), ["lightningcss", "lightningcss-darwin-arm64", "lightningcss-linux-arm64-gnu"]);
+  // Five packages since the author's answer Q20 (2026-12-14): axe-core and @axe-core/playwright, MPL-2.0, development only, every version (element added to a closed list, R-20261116-09).
+  assert.deepEqual(liste.map((e) => e.paquet).sort(), ["@axe-core/playwright", "axe-core", "lightningcss", "lightningcss-darwin-arm64", "lightningcss-linux-arm64-gnu"]);
   for (const e of liste) {
     assert.equal(e.licence, "MPL-2.0");
     assert.ok(e.raison.trim() !== "");

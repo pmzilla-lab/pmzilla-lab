@@ -1,6 +1,7 @@
 #!/bin/bash
-# PMZilla Lab : sauvegarde de la base PostgreSQL, un pg_dump par schéma (knowledge, cases, flow), plus le dump partiel quality-sans-texte
-# (trois tables de quality, sans texte de story ni clé de ticket : voir plus bas).
+# PMZilla Lab : sauvegarde de la base PostgreSQL, un pg_dump par schéma (knowledge, cases, flow, mothra), plus le dump partiel quality-sans-texte
+# (trois tables de quality, sans texte de story ni clé de ticket : voir plus bas). Mothra (fiches figées, historique des seuils, utilisateurs
+# pseudonymes) est sauvegardé en entier depuis R-20261118-28 (8) : il n'a aucune clé étrangère hors de son schéma (un test statique le garde).
 #
 #     bash tools/db_backup.sh
 #
@@ -24,7 +25,7 @@
 # ~/.pmzilla-lab/sauvegardes, par tools/lab_paths.sh), DB_BACKUP_DATE (défaut : date du jour, AAAA-MM-JJ ;
 # AAAA-MM-JJ-étiquette en minuscules et chiffres pour une deuxième sauvegarde le même jour, jamais
 # supprimée par la rotation), DB_BACKUP_GARDER (défaut : 14, entier au moins égal à 1), DB_BACKUP_SCHEMAS (défaut :
-# knowledge cases flow), DB_BACKUP_NOTIFIER (défaut : vide, pas de notification), PMZILLA_LAB_DATA (dossier de données du labo,
+# knowledge cases flow mothra), DB_BACKUP_NOTIFIER (défaut : vide, pas de notification), PMZILLA_LAB_DATA (dossier de données du labo,
 # défaut ~/.pmzilla-lab : repère sauvegarde.encours), PMZILLA_RUN_MARKER_MAX_AGE (âge maximal du repère, défaut 21600 secondes),
 # PMZILLA_LAB_WORKSPACE (dossier de contenu exporté, défaut le dépôt de développement).
 # Lancé par son lien <dossier du lab>/db_backup.sh : le script résout le lien pour trouver son dossier de code.
@@ -50,7 +51,7 @@ cd "$RACINE" || exit 2
 DEST="$LAB_BACKUPS_FOLDER"   # DB_BACKUP_SAUVEGARDES, sinon <dossier de données du labo>/sauvegardes (tools/lab_paths.sh)
 DATE="${DB_BACKUP_DATE:-$(date +%Y-%m-%d)}"
 GARDER="${DB_BACKUP_GARDER:-14}"
-SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow}"
+SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow mothra}"
 REPERE_DONNEES="${PMZILLA_LAB_DATA:-$HOME/.pmzilla-lab}"
 
 # --- Repère de passage (change run-worktree, D14) : dossier créé par mkdir dans le dossier de données du labo, avec le pid et le début.

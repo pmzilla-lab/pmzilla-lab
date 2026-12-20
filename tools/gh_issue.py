@@ -1771,7 +1771,7 @@ def cmd_close_feature(ctx, a):
     if after_merge:      # travail déjà fusionné (#430) : le commentaire fourni remplace la phrase « before the merge »
         comment = f"{CLOSE_MARKER}\n{texte}"
     elif branch:
-        comment = f"{CLOSE_MARKER}\nClosed on branch {branch}, before the merge; the user merges with bash tools/finish_train.sh."
+        comment = f"{CLOSE_MARKER}\nClosed on branch {branch}, before the merge."
     else:
         comment = f"{CLOSE_MARKER}\nClosed outside a branch (detached HEAD at {short or 'unknown'}), before the merge."
     fields = {"comment": comment}

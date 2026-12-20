@@ -10,11 +10,12 @@ Trois projets qui portent des liens : AAA (équipe Eq-Alpha, bloquant), BBB (jam
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import unittest
 
-from test_dependencies_jira import AUJOURDHUI, Base, t
+from test_dependencies_jira import Base, minuit_simule, t
 from test_par_groupe import REFERENTIEL
 
 TICKETS = [
@@ -51,9 +52,8 @@ class Fond(Base):
     def rapport(self, *extra: str, par: str = "team", suffixe: str = "", nom: str = "x", langue: str = "fr"):
         """(JSON, Markdown) du rapport après `compute`."""
         self.lancer("compute", self.export, "--name", nom, "--by", par, "--language", langue, *extra)
-        stem = self.ws / "Flux-Lab" / "rapports" / f"dependances-{nom}{suffixe}-{AUJOURDHUI.isoformat()}"
-        return (json.loads(stem.with_suffix(".json").read_text(encoding="utf-8")),
-                stem.with_suffix(".md").read_text(encoding="utf-8"))
+        return (json.loads(self.rapport_ecrit(f"{nom}{suffixe}", "json").read_text(encoding="utf-8")),
+                self.rapport_ecrit(f"{nom}{suffixe}", "md").read_text(encoding="utf-8"))
 
     def projets_exclus(self, rapport: dict) -> list[str]:
         return sorted({p for p, _, _ in rapport["exclus"]})
@@ -285,6 +285,38 @@ class ToutesLesVues(Fond):
         _, par_projet = self.rapport(par="project", suffixe="-projets")
         self.assertEqual(lignes_source(par_equipe, PHRASE_FR), lignes_source(par_projet, PHRASE_FR))
         self.assertEqual(len(lignes_source(par_projet, PHRASE_FR)), 1)
+
+
+class Minuit(Fond):
+    """#775 : l'outil date son rapport de sa propre lecture de l'horloge (sous-processus) ; le test lit la date juste avant et
+    juste après le lancement et garde les fichiers de l'un de ces deux jours."""
+
+    def test_rapport_retrouve_quand_minuit_passe_pendant_le_lancement(self):
+        with minuit_simule() as veille:
+            self.reglages("dependency_excluded_projects: [XXA]\n")
+            r, md = self.rapport()
+        self.assertEqual(self.projets_exclus(r), ["XXA"])
+        self.assertEqual(lignes_source(md, PHRASE_FR), [f"{PHRASE_FR}1 ({SOURCES_FR['carte']})"])
+        self.assertEqual(self._jours, {veille, dt.date.today()})
+
+    def test_deux_rapports_dont_les_dates_sont_dans_les_jours_encadres_sont_refuses(self):
+        self.rapport()
+        dossier = self.ws / "Flux-Lab" / "rapports"
+        ecrit = next(dossier.glob("dependances-x-*.json"))
+        demain = dt.date.today() + dt.timedelta(days=1)
+        (dossier / f"dependances-x-{demain.isoformat()}.json").write_text(ecrit.read_text(encoding="utf-8"), encoding="utf-8")
+        self._jours = {dt.date.today(), demain}                 # le lancement a vu minuit passer : les deux dates sont admises
+        with self.assertRaises(AssertionError):
+            self.rapport_ecrit("x", "json")
+
+    def test_la_date_du_nom_est_controlee(self):
+        self.rapport()
+        dossier = self.ws / "Flux-Lab" / "rapports"
+        ecrit = next(dossier.glob("dependances-x-*.json"))
+        (dossier / "dependances-x-2000-01-01.json").write_text(ecrit.read_text(encoding="utf-8"), encoding="utf-8")
+        ecrit.unlink()                                          # ne reste qu'un rapport, mais d'un jour que le lancement n'a pas vu
+        with self.assertRaises(AssertionError):
+            self.rapport_ecrit("x", "json")
 
 
 if __name__ == "__main__":

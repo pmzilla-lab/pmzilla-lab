@@ -28,6 +28,18 @@ export function adresseConviction(genre: GraphiqueDeFiche, id?: string): string 
 export const ADRESSE_FICHES = "#/fiches";
 export const PREFIXE_FICHE = "#/fiche/";
 
+// The accounts page of the administrator (mothra-local-accounts, task 11.1): one screen, no parameter.
+export const ADRESSE_COMPTES = "#/comptes";
+
+// The Settings page of the administrator (mothra-bigroom-release-calendar, task 3.25, BR48): it holds the accounts page and, from task 3.17, the organisation page.
+export const ADRESSE_REGLAGES = "#/reglages";
+
+// The organisation page of the administrator (products, value streams, teams; task 3.17, BR45), under the Settings entry.
+export const ADRESSE_ORGANISATION = "#/reglages/organisation";
+
+// The release page of the big room planning (mothra-bigroom-release-calendar, task 3.7): one screen, no parameter.
+export const ADRESSE_BIG_ROOM = "#/big-room";
+
 export function adresseFiche(id: string): string {
   return PREFIXE_FICHE + id;
 }

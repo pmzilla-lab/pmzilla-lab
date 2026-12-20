@@ -20,6 +20,7 @@ SECONDE = dt.datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 ANCIEN = dt.datetime(2026, 9, 1, 9, 0, tzinfo=UTC)             # bien avant la première collecte
 TRES_RECENT = dt.datetime(2026, 9, 20, 9, 0, tzinfo=UTC)       # après la première collecte
 LIGNE_FR = "Tickets terminés réinterrogés (mis à jour depuis la dernière collecte) : "
+NOUVEAU_FR = "Déjà collectés, non mis à jour (non réinterrogés)"
 LIGNE_EN = "Finished tickets queried again (updated since the last collection): "
 
 
@@ -54,7 +55,20 @@ class ReinterrogationMaj(base.Base):
         code, sortie = self.lancer("collect")
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.faux.appels, [])
-        self.assertIn("Déjà collectés et terminés (non réinterrogés) : 2 ; à interroger : 0", sortie)
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « Déjà collectés et terminés (non réinterrogés) » (libellé corrigé, point B)
+        self.assertIn("Déjà collectés, non mis à jour (non réinterrogés) : 2 ; à interroger : 0", sortie)
+        self.assertIn(LIGNE_FR + "0", sortie)
+
+    def test_termine_immobile_selectionne_par_le_seul_compteur_de_404_n_est_pas_compte(self):
+        """Écart à D3 : le compteur de 404 sélectionne le ticket, mais il n'est pas « mis à jour » : la ligne reste à 0."""
+        self.ecrire_export(self.lignes(2, ANCIEN))
+        self.lancer("collect")
+        self.magasin.compteurs["ABC-1"] = 1
+        self.faux.appels.clear()
+        code, sortie = self.lancer("collect")
+        self.assertEqual(code, 0, sortie)
+        self.assertNotEqual(self.faux.appels, [])                    # ABC-1 est bien réinterrogé (D1)
+        self.assertIn("à interroger : 1", sortie)
         self.assertIn(LIGNE_FR + "0", sortie)
 
     def test_ticket_termine_mis_a_jour_est_reinterroge_et_ses_nouvelles_transitions_ajoutees(self):
@@ -72,7 +86,8 @@ class ReinterrogationMaj(base.Base):
         self.assertEqual(len(self.cache()["ABC-1"]["transitions"]), 3)
         self.assertEqual(self.cache()["ABC-1"]["transitions"][-1][2], "Reopened")
         self.assertEqual(len(self.cache()["ABC-2"]["transitions"]), 2)
-        self.assertIn("Déjà collectés et terminés (non réinterrogés) : 1 ; à interroger : 1", sortie)
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « Déjà collectés et terminés (non réinterrogés) » (libellé corrigé, point B)
+        self.assertIn("Déjà collectés, non mis à jour (non réinterrogés) : 1 ; à interroger : 1", sortie)
         self.assertIn(LIGNE_FR + "1", sortie)
         self.assertIn("Tickets traités : 1", sortie)
         self.assertIn("historique écrit : 1 transitions ajoutées, 0 périodes écrites", sortie)
@@ -107,7 +122,7 @@ class ReinterrogationMaj(base.Base):
         code, sortie = self.lancer("collect")
         self.assertIn(LIGNE_FR + "1", sortie)                             # 12 heures avant : dans le jour de recouvrement ; 30 heures : non
 
-    def test_un_ticket_sans_historique_ou_ouvert_est_toujours_interroge(self):
+    def test_un_ticket_sans_historique_est_toujours_interroge(self):
         lignes = self.lignes(2, ANCIEN)
         self.ecrire_export(lignes)
         self.lancer("collect")
@@ -115,7 +130,8 @@ class ReinterrogationMaj(base.Base):
         self.faux.ajouter("ABC-4")
         self.ecrire_export(lignes + [("ABC-3", "Story", "Equipe Test", True, ANCIEN), ("ABC-4", "Story", "Equipe Test", False, ANCIEN)])
         code, sortie = self.lancer("collect")
-        self.assertIn("Déjà collectés et terminés (non réinterrogés) : 2 ; à interroger : 2", sortie)     # ABC-3 sans historique, ABC-4 ouvert
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « Déjà collectés et terminés (non réinterrogés) » (libellé corrigé, point B)
+        self.assertIn("Déjà collectés, non mis à jour (non réinterrogés) : 2 ; à interroger : 2", sortie)     # ABC-3 et ABC-4 sans historique
 
     def test_ticket_mis_a_jour_en_erreur_sera_retente(self):
         """Un ticket en erreur n'écrit pas de collecte réussie : la référence ne bouge pas et il est réinterrogé ensuite."""
@@ -139,7 +155,8 @@ class ReinterrogationMaj(base.Base):
     def test_premiere_collecte_sans_passage_anterieur(self):
         self.ecrire_export(self.lignes(2, TRES_RECENT))
         code, sortie = self.lancer("collect")
-        self.assertIn("Déjà collectés et terminés (non réinterrogés) : 0 ; à interroger : 2", sortie)       # sans historique : tous interrogés
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « Déjà collectés et terminés (non réinterrogés) » (libellé corrigé, point B)
+        self.assertIn("Déjà collectés, non mis à jour (non réinterrogés) : 0 ; à interroger : 2", sortie)       # sans historique : tous interrogés
         self.assertIn(LIGNE_FR + "0", sortie)
 
     def test_ligne_en_anglais(self):
@@ -156,6 +173,64 @@ class ReinterrogationMaj(base.Base):
         self.assertIn("Tickets traités : 2", sortie)
         self.assertNotIn("mis à jour", sortie)
 
+    def ouverts(self, n, maj):
+        """n tickets non terminés, tous mis à jour à `maj`."""
+        self.inventer(n)
+        return [(f"ABC-{i}", "Story", "Equipe Test", False, maj) for i in range(1, n + 1)]
+
+    def test_non_resolu_immobile_n_est_pas_interroge(self):
+        self.ecrire_export(self.ouverts(2, ANCIEN))
+        self.lancer("collect")
+        self.faux.appels.clear()
+        code, sortie = self.lancer("collect")
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.faux.appels, [])
+        self.assertIn(NOUVEAU_FR + " : 2 ; à interroger : 0", sortie)
+
+    def test_non_resolu_modifie_est_interroge(self):
+        lignes = self.ouverts(2, ANCIEN)
+        self.ecrire_export(lignes)
+        self.lancer("collect")
+        self.ajouter_transition("ABC-1")
+        self.faux.appels.clear()
+        self.faux.corps.clear()
+        self.mettre_a_jour(lignes, **{"ABC-1": TRES_RECENT})
+        code, sortie = self.lancer("collect")
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.recherches_de_cles(), 1)
+        self.assertEqual(len(self.cache()["ABC-1"]["transitions"]), 3)
+        self.assertEqual(len(self.cache()["ABC-2"]["transitions"]), 2)
+        self.assertIn(NOUVEAU_FR + " : 1 ; à interroger : 1", sortie)
+        self.assertIn(LIGNE_FR + "0", sortie)                             # le compteur ne porte que sur les terminés
+
+    def test_non_resolu_sans_historique_est_interroge(self):
+        self.ecrire_export(self.ouverts(2, ANCIEN))
+        self.lancer("collect")
+        self.faux.ajouter("ABC-3")
+        self.ecrire_export(self.ouverts(3, ANCIEN))
+        self.faux.appels.clear()
+        self.faux.corps.clear()
+        code, sortie = self.lancer("collect")
+        self.assertEqual(self.recherches_de_cles(), 1)
+        self.assertIn(NOUVEAU_FR + " : 2 ; à interroger : 1", sortie)
+
+    def test_refresh_interroge_aussi_les_non_resolus_immobiles(self):
+        self.ecrire_export(self.ouverts(2, ANCIEN))
+        self.lancer("collect")
+        code, sortie = self.lancer("collect", "--refresh")
+        self.assertIn("Tout est réinterrogé (--refresh)", sortie)
+        self.assertIn("Tickets traités : 2", sortie)
+
+    def test_recouvrement_d_un_jour_sur_un_ticket_ouvert(self):
+        lignes = self.ouverts(2, ANCIEN)
+        self.ecrire_export(lignes)
+        self.lancer("collect")
+        self.faux.appels.clear()
+        self.faux.corps.clear()
+        self.mettre_a_jour(lignes, **{"ABC-1": PREMIERE - dt.timedelta(hours=12), "ABC-2": PREMIERE - dt.timedelta(hours=30)})
+        code, sortie = self.lancer("collect")
+        self.assertIn(NOUVEAU_FR + " : 1 ; à interroger : 1", sortie)     # 12 heures avant : réinterrogé ; 30 heures : non
+
     def test_aucune_cle_ni_nom_dans_la_sortie_ni_les_fichiers(self):
         lignes = self.lignes(2, ANCIEN)
         self.ecrire_export(lignes)
@@ -167,6 +242,25 @@ class ReinterrogationMaj(base.Base):
             self.assertNotIn(interdit, sortie)
         for interdit in (base.AUTEUR, "Equipe Test", base.JETON, "Titre secret"):
             self.assertNotIn(interdit, self.tous_les_fichiers() + repr(self.magasin.transitions))
+
+
+class SelectionUnitaire(unittest.TestCase):
+    """a_reinterroger seule, sans faux serveur (R-20261202-12 Q1, D2)."""
+
+    def ticket(self, resolu, maj, a_historique=True):
+        return {"cle": "ABC-1", "a_historique": a_historique, "resolu": resolu, "maj": maj}
+
+    def test_sans_collecte_anterieure_un_ouvert_avec_historique_n_est_pas_selectionne(self):
+        self.assertFalse(base.hj.a_reinterroger(self.ticket(None, TRES_RECENT), None))
+
+    def test_ouvert_avec_historique_sans_mise_a_jour_n_est_pas_selectionne(self):
+        self.assertFalse(base.hj.a_reinterroger(self.ticket(None, None), PREMIERE))
+
+    def test_sans_historique_toujours_selectionne(self):
+        self.assertTrue(base.hj.a_reinterroger(self.ticket(None, None, a_historique=False), None))
+
+    def test_ouvert_mis_a_jour_apres_la_collecte_est_selectionne(self):
+        self.assertTrue(base.hj.a_reinterroger(self.ticket(None, TRES_RECENT), PREMIERE))
 
 
 if __name__ == "__main__":

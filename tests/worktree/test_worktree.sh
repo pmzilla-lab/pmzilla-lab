@@ -65,8 +65,10 @@ contient "feat/ma-branche"; verifie "branche neuve : le message donne la branche
 [ "$(git -C "$dossier" rev-parse --abbrev-ref HEAD)" = "feat/ma-branche" ]; verifie "branche neuve : le worktree est sur la nouvelle branche" $?
 [ "$(git -C "$dossier" rev-parse HEAD)" = "$(git -C "$ws" rev-parse main)" ]; verifie "branche neuve : créée depuis main" $?
 reglage="$dossier/.claude/settings.local.json"
-[ -f "$reglage" ] && grep -qF "\"PMZILLA_LAB_SENSITIVE_NAMES\": \"$liste\"" "$reglage" && grep -qF "\"PMZILLA_NOMS\": \"$liste\"" "$reglage"
-SORTIE="$(cat "$reglage" 2>&1)"; verifie "réglage local : les deux variables portent le chemin absolu de la liste" $?
+# Chemin attendu résolu (pwd -P), comme la ligne du dossier des worktrees : sur macOS, /var est un lien vers /private/var et l'outil écrit le chemin résolu (R-20261130-12).
+liste_resolue="$(cd -P "$(dirname "$liste")" && pwd -P)/$(basename "$liste")"
+[ -f "$reglage" ] && grep -qF "\"PMZILLA_LAB_SENSITIVE_NAMES\": \"$liste_resolue\"" "$reglage" && grep -qF "\"PMZILLA_NOMS\": \"$liste_resolue\"" "$reglage"; rc=$?
+SORTIE="$(cat "$reglage" 2>&1)"; verifie "réglage local : les deux variables portent le chemin absolu de la liste" $rc
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d["env"])=={"PMZILLA_LAB_SENSITIVE_NAMES","PMZILLA_NOMS"}' "$reglage"
 verifie "réglage local : JSON valide avec un bloc env" $?
 lance_sortie=$SORTIE

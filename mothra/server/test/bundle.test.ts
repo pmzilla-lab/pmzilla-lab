@@ -12,7 +12,7 @@ import Fastify from "fastify";
 import { preparer } from "../src/demarrage.ts";
 import { AVERTISSEMENT_BUNDLE_ABSENT, aUneExtension, codeIntrouvable, resoudreChemin } from "../src/routes/bundle.ts";
 import { EN_TETES_SECURITE, ROUTES_WITHOUT_RESPONSE_SCHEMA, construireServeur, exigerSchemaDeReponse } from "../src/routes/serveur.ts";
-import { AccesFictif, CHEMIN_CONTRAT, SENTINELLE, contrat, envMinimal, journalCapture, ligneStatut } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, SENTINELLE, contrat, envMinimal, journalCapture, ligneStatut, refusSynthetique } from "./aide.ts";
 
 const PAGE = "<!doctype html><title>faux bundle</title><div id=racine></div>";
 const SCRIPT = "console.log('faux');";
@@ -41,7 +41,7 @@ function absent(): string {
 }
 
 function serveur(dossierBundle: string, acces = new AccesFictif([ligneStatut("Team A", 12), ligneStatut("Team B", 2)])) {
-  return { ...construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle }), acces };
+  return { ...construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle, refus: refusSynthetique() }), acces };
 }
 
 async function demander(dossierBundle: string, url: string, entetes: Record<string, string> = {}, method: "GET" | "OPTIONS" = "GET") {

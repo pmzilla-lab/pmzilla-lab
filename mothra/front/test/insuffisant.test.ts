@@ -22,7 +22,8 @@ function declarations(classe: string): string[] {
 test("the border of the insufficient sample is the 24th declared pair, with its own semantic token, on the surface, 3:1 at least", () => {
   // exact total: 33 of R-20261030-57, 20 of the demo dressing (R-20261031-74) and 2 of lot 3b for the insufficient sample drawn without fill on
   // the page (review of lots 3a and 3b, D9)
-  assert.equal(REEL.pairs.length, 55);
+  // plus the 11 pairs of the PMZilla Lab identity (task 4.2, identite-jetons.test.ts)
+  assert.equal(REEL.pairs.length, 55 + 11);
   const paire = REEL.pairs.filter((p) => p.foreground === "state-insufficient-border");
   assert.deepEqual(paire.map((p) => [p.background, p.kind]), [["surface", "interface"], ["bg", "interface"]]);
   assert.equal(REEL.light["state-insufficient-border"], "ink-muted");

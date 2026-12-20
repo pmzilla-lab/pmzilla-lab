@@ -8,8 +8,8 @@ import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 
-import type { EtatExplication, EtatFiche, ExplicationFiche, ModificationFiche, Part, RaisonVerdict, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion, TexteLibre } from "../api/fiche.ts";
-import type { EXPLICATIONS_DE_FICHE, MotifDeFiche, POSITIONS_DEBIT, QuestionDeDirection } from "@mothra/contract/listes-fiche";
+import type { EtatExplication, EtatFiche, ExplicationFiche, ExplicationGouvernanceFiche, ModificationFiche, Part, RaisonVerdict, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion, TexteLibre } from "../api/fiche.ts";
+import type { CodeExplicationGouvernance, EXPLICATIONS_DE_FICHE, MotifDeFiche, POSITIONS_DEBIT, QuestionDeDirection } from "@mothra/contract/listes-fiche";
 import { cleErreur } from "../api/vue.ts";
 import { ChampsFiche, champsDeValeurs, CLES_QUESTION, valeursDeFiche } from "./ChampsFiche.ts";
 import type { ValeursChamps } from "./ChampsFiche.ts";
@@ -53,7 +53,25 @@ export const CLES_MOTIF: Record<MotifDeFiche, string> = {
   p85_insufficient_sample: "fiche.reason.p85_insufficient_sample",
   throughput_masked: "fiche.reason.throughput_masked",
   tasks_without_team_share_masked: "fiche.reason.tasks_without_team_share_masked",
+  // Conviction 2 (design D7, D7b, D11).
+  mapping_changed_in_window: "fiche.reason.mapping_changed_in_window",
+  mapping_not_validated: "fiche.reason.mapping_not_validated",
+  no_measure_available: "fiche.reason.no_measure_available",
 };
+
+// The three competing explanations of conviction 2 (design D7b, D11), a table of their own: the three of the lead time sheets stay as they are.
+export const CLES_EXPLICATION_GOUVERNANCE: Record<CodeExplicationGouvernance, string> = {
+  external_wait: "fiche.explanation.external_wait",
+  parking_status: "fiche.explanation.parking_status",
+  downstream_capacity: "fiche.explanation.downstream_capacity",
+};
+
+// The key of the label of any explanation the service names (the lead time ones, the attachment signal, the governance ones); an unknown name has the fallback key.
+export function cleExplication(nom: string): string {
+  if (Object.hasOwn(CLES_EXPLICATION, nom)) return CLES_EXPLICATION[nom];
+  if (Object.hasOwn(CLES_EXPLICATION_GOUVERNANCE, nom)) return CLES_EXPLICATION_GOUVERNANCE[nom as CodeExplicationGouvernance];
+  return "fiche.explanation.unknown";
+}
 
 // A message with elements among its values, as one node: one ICU message per line, never pieces glued together.
 function message(intl: IntlShape, id: string, valeurs: Record<string, ReactNode>): ReactElement {
@@ -61,7 +79,7 @@ function message(intl: IntlShape, id: string, valeurs: Record<string, ReactNode>
 }
 
 function libelleExplication(intl: IntlShape, nom: string): string {
-  return intl.formatMessage({ id: Object.hasOwn(CLES_EXPLICATION, nom) ? CLES_EXPLICATION[nom] : "fiche.explanation.unknown" });
+  return intl.formatMessage({ id: cleExplication(nom) });
 }
 
 function motif(intl: IntlShape, code: string): string {
@@ -99,7 +117,7 @@ function Partie({ part }: { part: Part }): ReactElement {
   return h("span", { className: "fiche-part-valeur", "data-state": "value" }, intl.formatMessage({ id: "fiche.share.value" }, { value: part.value }));
 }
 
-function LigneExplication({ explication, partProduit }: { explication: ExplicationFiche; partProduit?: Part }): ReactElement {
+function LigneExplication({ explication, partProduit }: { explication: ExplicationFiche | ExplicationGouvernanceFiche; partProduit?: Part }): ReactElement {
   const intl = useIntl();
   const presentation = PRESENTATION_ETAT_EXPLICATION[explication.state];
   return h(
@@ -353,7 +371,6 @@ export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refu
     h(
       "header",
       { className: "fiche-entete" },
-      h("h2", null, intl.formatMessage({ id: "fiche.title" })),
       h(
         "p",
         { className: "fiche-etat-ligne" },

@@ -4,10 +4,17 @@
 # Le sélecteur (tools/select_suites.py) et les tests de tests/run_all et de tests/correspondance_suites lisent la même liste.
 # Commentaires (« # ») et lignes vides permis. Interprète : sh, bash ou zsh. Le nom est celui que le lanceur et tests/suites_mac.txt emploient.
 
-tests/branch_sync/test_branch_sync.sh branch_sync bash
 tests/ci_local/test_ci_local.sh ci_local bash
+tests/ci_local/test_ci_local_arret.sh ci_local_arret bash
+tests/ci_local/test_ci_local_base.sh ci_local_base bash
+tests/ci_local/test_ci_local_e2e.sh ci_local_e2e bash
+tests/ci_local/test_ci_local_index.sh ci_local_index bash
+tests/ci_local/test_ci_local_phases.sh ci_local_phases bash
+tests/ci_local/test_mesure_masquage.sh ci_local_mesure bash
+tests/db_scripts/test_charger_tranche1.sh charger_tranche1 bash
 tests/db_scripts/test_db_scripts.sh db_scripts bash
 tests/db_scripts/test_dbtest.sh dbtest bash
+tests/db_scripts/test_dbtest_demo.sh dbtest_demo bash
 tests/evals_auto/test_evals_auto.sh evals_auto sh
 tests/fin_piege/test_fin_piege.sh fin_piege bash
 tests/hooks/test_commit_msg.sh commit-msg sh
@@ -18,9 +25,11 @@ tests/hooks/test_post_commit.sh post-commit sh
 tests/hooks/test_pre_commit.sh hooks sh
 tests/hooks/test_pre_commit_green.sh pre-commit-green sh
 tests/hooks/test_pre_push.sh pre-push sh
+tests/hooks/test_pre_push_suite.sh pre-push-suite sh
 tests/installation/test_install_hooks.sh install_hooks sh
 tests/installation/test_install_links.sh installation zsh
 tests/morning_state/test_morning_state.sh morning_state bash
 tests/offsite_backup/test_offsite_backup.sh offsite_backup bash
+tests/retrait_ancien/test_pre_push_noms_main.sh retrait_ancien sh   # noms sensibles à la poussée de main, sans le train (retrait de l'ancien, D4) ; suite sélectionnée seulement par la branche du lot (D10)
 tests/run_worktree/test_run_worktree.sh run_worktree bash
 tests/worktree/test_worktree.sh worktree bash

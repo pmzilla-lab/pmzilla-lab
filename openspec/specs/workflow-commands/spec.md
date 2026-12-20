@@ -84,11 +84,11 @@ The system SHALL make `/implement` and `/close` tick a task only when the suite 
 Source: .claude/commands/implement.md, .claude/commands/close.md; untested
 
 ### Requirement: /close closes a change and hands the merge to the user
-The system SHALL provide a `/close <change>` command that, in order, ticks tasks under the tick rule, updates the application document's status line, syncs the sub-issues of the feature naming this change through the write tool, archives the change, closes that feature, commits after a targeted green run and prints the finishing command. It SHALL NOT add a CHANGELOG entry, touch an evolutions document, run the finishing script, push or merge.
+The system SHALL provide a `/close <change>` command that, in order, ticks tasks under the tick rule, updates the status line, syncs the sub-issues of the feature naming the change through the write tool, archives the change, commits after a targeted green run and prints the finishing command, leaving the feature `In progress` until the closing after its train. It SHALL NOT close the feature, add a CHANGELOG entry, touch an evolutions document, run the finishing script, push or merge.
 
 #### Scenario: All tasks covered
 - **WHEN** every task's suite passes, no user-step sub-issue is open and the user confirms
-- **THEN** the change is archived, the feature is closed with Status `Done`, a commit holds the archive and the status line with `CHANGELOG.md` unchanged, and the output ends with the finishing command, not run; the former CHANGELOG line in that commit disappears
+- **THEN** the change is archived, the feature stays open with Status `In progress` and no `close-feature` runs, a commit holds the archive and the status line with `CHANGELOG.md` unchanged, and the output ends with the finishing command, not run
 
 #### Scenario: User steps remain
 - **WHEN** the change is archived and a user-step sub-issue of its feature is open
@@ -157,15 +157,23 @@ The test of the workflow command files SHALL also check that `/next` pre-approve
 - **THEN** the test fails and names the command
 
 ### Requirement: /start launches one job of the work queue
-The system SHALL provide a `/start <id>` command that runs the queue reader's check and show commands first, and SHALL refuse, saying why and writing nothing, a feature that is unknown, has an open blocker, is before its not-before date, or whose Status is not `Ready` outside the resume case. It SHALL ask the user to confirm non-empty conditions, and to switch model when the feature's differs, before any write.
+The system SHALL provide `/start <id>`, which runs the reader's check and show first and refuses, saying why and writing nothing, a feature unknown, closed, blocked, before its not-before date, `In progress` outside the resume case, or `Todo` with method `openspec` and a change named. It SHALL accept `Ready`, `Todo` `direct-prompt` and `Todo` `openspec` without change, confirm conditions and model before any write, and SHALL NOT propose a Status command to the user.
 
 #### Scenario: Job not startable
-- **WHEN** the user starts a feature that is `Todo`, closed, blocked by an open feature or before its not-before date
-- **THEN** the command says why and writes nothing, on GitHub or in the repository
+- **WHEN** the user starts a feature that is `Todo` with the method `openspec` and a change named, closed, blocked by an open feature or before its not-before date
+- **THEN** the command says why, writes nothing, on GitHub or in the repository, and prints no `status` command
 
 #### Scenario: Job started from main
 - **WHEN** the user starts a `Ready` direct-prompt feature while on `main`
-- **THEN** the job's branch is created before any write, the Status becomes `In progress`, and the feature is closed through the write tool before the finishing command is printed
+- **THEN** the job's worktree and branch are created before any write, no Status is set from the workspace, the Status becomes `In progress` after the first implementation commit in the worktree session, and the feature stays open when the finishing command is printed
+
+#### Scenario: Job without a planned spec
+- **WHEN** the user starts a `Todo` feature whose method is `direct-prompt`
+- **THEN** the command accepts it, and its Status goes from `Todo` to `In progress` after the first commit on its branch
+
+#### Scenario: Framing a Todo OpenSpec feature
+- **WHEN** the user starts a `Todo` feature whose method is `openspec` and whose block names no change
+- **THEN** the command accepts it for framing and sends no Status write
 
 #### Scenario: In progress outside its batch branch
 - **WHEN** the user starts an `In progress` feature while the session is on `main` or on a branch that is not the one a batch names for it
@@ -271,15 +279,19 @@ The system SHALL include a test that reads the command, agent and skill files an
 - **THEN** the test passes
 
 ### Requirement: /close archives and closes the feature only when complete
-The system SHALL make `/close` sync the sub-issues before the archive, archive only when every unticked task carries a reason and the user confirms, and close the feature only when none of its sub-issues is open, listing the features it unblocks; otherwise the feature stays `In progress` and its open user steps are named. It SHALL NOT invent a feature when none names the change, nor write to GitHub other than through the write tool.
+The system SHALL make `/close` sync the sub-issues before the archive and archive only when every unticked task carries a reason and the user confirms; it SHALL leave the feature `In progress`, name its open user steps, and name for information only the features its later closing will unblock. It SHALL NOT close the feature, set another feature's Status, ask anyone to set `Ready`, invent a feature when none names the change, nor write to GitHub other than through the write tool.
 
 #### Scenario: Sync before the archive
 - **WHEN** `/close` runs on a change named by a feature
 - **THEN** the sub-issues are synced through the write tool before the archive command runs
 
 #### Scenario: Unblocked features
-- **WHEN** closing the feature leaves another open feature with every blocker closed
-- **THEN** `/close` names that feature for the user to set `Ready` and does not change its Status
+- **WHEN** the feature of the change blocks another open feature
+- **THEN** `/close` names that feature for information only, sends no Status write for it and asks no one to set it `Ready`
+
+#### Scenario: No weeding check in /close
+- **WHEN** the feature of the change is the last open feature of its milestone
+- **THEN** `/close` runs no release-notes check and gives no weeding reminder, which the orchestrating session makes after its `close-feature --after-merge` (design D10 of `github-status-lifecycle`)
 
 ### Requirement: /add-books handles the gaps document
 The system SHALL make `/add-books` apply the configuration part of each item that the library gaps document lists for the next book addition, give the commands the item needs, remove the item only after the user confirms they ran, and update that document when a book fills one of its topics. It SHALL NOT remove an item without that confirmation.
@@ -308,47 +320,51 @@ The system SHALL make `/audit` write only the dated report and the reached-commi
 Source: .claude/commands/audit.md; header and read-only body: tests/workflow_commands/test_workflow_commands.py (Commandes, test_audit_*); the session behaviour is untested
 
 ### Requirement: /start creates the job's branch before writing
-The system SHALL make `/start` stop on a dirty working tree and never write on `main`: from `main` it creates the job's branch first, a `chore/<id>-<slug>` branch for a direct-prompt job or the branch of `/implement` for an OpenSpec job. It SHALL then set the Status `In progress` through the GitHub write tool. Untested until implemented.
+The system SHALL make `/start` stop on a dirty working tree and never write on `main`: from `main` it creates the job's branch first, a `chore/<id>-<slug>` branch for a direct-prompt job or the branch of `/implement` for an OpenSpec job. It SHALL set `In progress` through the write tool after the first implementation commit on that branch, unless already set, and SHALL NOT set it before. Untested until implemented.
 
 #### Scenario: Dirty working tree
 - **WHEN** the user starts a `Ready` feature while the working tree holds a modified file
 - **THEN** the command stops, lists the file, creates no branch and sends no GitHub write
 
+#### Scenario: Branch created, nothing committed yet
+- **WHEN** the job's branch exists and no commit was made on it
+- **THEN** no Status write has been sent and the feature keeps its Status
+
 ### Requirement: /start runs the job by its method
-The system SHALL make `/start` do a direct-prompt job from its description, follow the `/implement` instructions for an OpenSpec job with a change and sync the feature's sub-issues after each commit that completes a group, and have the change of an OpenSpec job without one written by the spec-writer agent, validated and reviewed by the user before any implementation. Untested until implemented.
+The system SHALL make `/start` do a direct-prompt job from its description, follow `/implement` for an OpenSpec job with a change and sync the sub-issues after each commit that completes a group, and have the change of a `Todo` OpenSpec job without one written by the spec-writer agent, validated and reviewed by the user before any implementation. Untested until implemented.
 
 #### Scenario: OpenSpec job without a change
-- **WHEN** the user starts a `Ready` OpenSpec feature whose block names no change
-- **THEN** the spec-writer agent writes the change, it is validated, and the command stops for the user's review before any implementation
+- **WHEN** the user starts a `Todo` OpenSpec feature whose block names no change
+- **THEN** the spec-writer agent writes the change, it is validated, the command stops for the user's review before any implementation, and the Status stays `Todo`
 
 ### Requirement: /start closes the feature and hands over
-The system SHALL make `/start`, when the work is committed and green, close the feature with the write tool, name the features this unblocks and print, as the user's command, the one-branch train command (change tooling-specs-apres-b9, design D2). It SHALL NOT push, merge, run a finishing script or print a removed one, change a rank, estimate, model or dependency, write to GitHub other than with the write tool, pre-approve the write tool or the train, or fix a model in its header.
+The system SHALL make `/start`, when the work is committed and green, leave the feature `In progress` for the orchestrating session to close after its train, name for information the features that closing will unblock, and print the finishing command. It SHALL NOT run `close-feature`, ask to set `Ready`, push, merge, run a finishing script, change a rank, estimate, model or dependency, write to GitHub but through the write tool, pre-approve it, or fix a model in its header.
 
 #### Scenario: Work committed and green
 - **WHEN** the job's work is committed and the targeted run is green
-- **THEN** the feature is closed through the write tool, the unblocked features are named, and the one-branch train command is printed, not run
-
-Source: tests/workflow_commands/test_workflow_commands.py (test_start_verifie_le_travail_avant_de_le_lancer, test_aucun_en_tete_ne_pre_approuve_le_script_de_fin_de_worktree, as rewritten by B9); the absence of the removed scripts from the body and the closing behaviour of the session are untested
+- **THEN** the feature stays open and `In progress`, no `close-feature` runs, the features its closing will unblock are named for information only, and the finishing command is printed, not run
 
 ### Requirement: /start resumes a feature started by a batch
-The system SHALL make `/start` accept an `In progress` feature when the session is on the branch a batch names for it (design D4, D5). It SHALL then check blockers, the not-before date, conditions and model as for a `Ready` feature, and SHALL NOT create a branch nor set the Status again. On resume it SHALL print the same finishing command as for any job, the one-branch train command of change tooling-specs-apres-b9, design D2, and SHALL NOT run it.
+The system SHALL make `/start` accept a `Ready`, a `Todo` (as in its first step) or an `In progress` feature when the session is on the branch a batch or `/start` names for it (design D4, D5), check blockers, not-before date, conditions and model, and create no branch. It SHALL set `In progress` after the first implementation commit unless already set, never again.
 
 #### Scenario: Session opened from a batch
-- **WHEN** the user runs `/start` on an `In progress` direct-prompt feature in the worktree a batch created, on the branch it named
-- **THEN** the command does the job on that branch, sends no Status write, closes the feature as usual, and prints the one-branch train command with that branch, to run from the run tree
+- **WHEN** the user runs `/start` on a `Ready` direct-prompt feature in the worktree a batch created, on the branch it named
+- **THEN** the command does the job on that branch, sends the `In progress` Status write once, after its first commit, and leaves the feature open
+
+#### Scenario: Feature already in progress
+- **WHEN** the user runs `/start` on an `In progress` feature on the branch a batch named for it
+- **THEN** the command does the job and sends no Status write
 
 #### Scenario: Command file
 - **WHEN** the `/start` command file is read
-- **THEN** it names the resume rule, the three batch branch forms of design D5, `tools/finish_train.sh`, and says not to set the Status again
-
-Source: tests/workflow_commands/test_workflow_commands.py (test_start_nomme_la_regle_de_reprise_d_une_feature_du_batch, as rewritten by B9)
+- **THEN** it names the resume rule, the three batch branch forms of design D5, and says to set the Status `In progress` after the first implementation commit and never before it nor again
 
 ### Requirement: /batch proposes a batch and waits for the user's yes
 The system SHALL provide a `/batch <milestone>` command that runs the queue reader's check and batch commands, then presents the retained features, those set aside with their reason, the unknown-file flags, the shared files and the conditions to confirm (design D6). It SHALL ask for one yes, in which the user may remove features, and SHALL NOT create a worktree or write to GitHub before it. Untested until implemented.
 
 #### Scenario: User removes a feature
 - **WHEN** the reader retains three features and the user answers yes without the second one
-- **THEN** only the first and the third get a worktree and a Status write
+- **THEN** only the first and the third get a worktree, and none of the three gets a Status write
 
 #### Scenario: Conditions not confirmed
 - **WHEN** a retained feature has non-empty conditions and the user's yes does not confirm them
@@ -370,11 +386,15 @@ The system SHALL make `/batch` ask for a milestone and run nothing when none is 
 - **THEN** `/batch` reports it and proposes nothing
 
 ### Requirement: /batch prepares one worktree per kept feature
-The system SHALL make `/batch`, after the yes, take the kept features in rank order and, for each, run the worktree script with the branch the reader named, then set its Status `In progress` through the write tool and report the tool's line about the current release (design D4, D7). It SHALL NOT create two worktrees for one feature.
+The system SHALL make `/batch`, after the yes, take the kept features in rank order and, for each, run the worktree script with the branch the reader named (design D4). It SHALL NOT set a Status: each kept feature keeps its Status until the first implementation commit of its session (design D7 of `github-status-lifecycle`). It SHALL NOT create two worktrees for one feature.
 
 #### Scenario: Feature of an older milestone
 - **WHEN** a kept feature sits in a milestone other than the current release
-- **THEN** after its worktree is created, the Status write moves it and its sub-issues into the current release and `/batch` reports the `moved` line
+- **THEN** `/batch` creates its worktree and moves nothing; the feature and its sub-issues move into the current release when its session sets `In progress` after its first commit
+
+#### Scenario: Worktree created
+- **WHEN** `/batch` has created the worktree of a kept `Ready` feature
+- **THEN** the feature's Status is still `Ready` and no GitHub write was sent for it
 
 ### Requirement: /batch hands over one launch per feature
 The system SHALL make `/batch` end with one block per started feature: its folder, branch, launch model, the launch command and prompt of design D5, and the one-branch train command of change tooling-specs-apres-b9, design D2, labelled as the user's command, to run from the run tree once that session has ended. It SHALL NOT launch a session, `claude` or a finishing script, open a Terminal, or print a removed finishing script.
@@ -383,34 +403,40 @@ The system SHALL make `/batch` end with one block per started feature: its folde
 - **WHEN** a batch starts an OpenSpec feature without change and an OpenSpec feature with a change
 - **THEN** the first block gives the framing model and prompt, the second the execution model and the `/start` prompt, each block gives the one-branch train command with its branch as the user's command, and no session nor script is started
 
-Source: tests/workflow_commands/test_workflow_commands.py (test_batch_bloc_de_lancement_donne_la_commande_de_fin, as rewritten by B9); the session behaviour is untested
+Source: tests/workflow_commands/test_workflow_commands.py (test_batch_bloc_de_lancement_remet_la_fin_a_janus); the session behaviour is untested
 
 ### Requirement: /batch handles a refused worktree or write
-The system SHALL make `/batch` set a feature aside with no GitHub write when the worktree script refuses because its folder exists or its branch is open elsewhere, and go on. Any other refusal of the worktree script, and any other non-zero exit of the write tool, SHALL stop the batch with the list of worktrees created and features started (design D7). Untested until implemented.
+The system SHALL make `/batch` set a feature aside with no GitHub write when the worktree script refuses because its folder exists or its branch is open elsewhere, and go on. Any other refusal of the worktree script SHALL stop the batch with the list of worktrees created (design D7). `/batch` SHALL NOT call the write tool. Untested until implemented.
 
 #### Scenario: Folder already there
 - **WHEN** the worktree script exits 4 for the second kept feature
 - **THEN** that feature gets no Status write and the third one is prepared
 
 #### Scenario: Closed current release
-- **WHEN** the write tool exits 7 because the current release is not an open milestone
-- **THEN** `/batch` stops, reports the tool's line, and names the worktree already created for that feature
+- **WHEN** the current-release setting names a closed milestone
+- **THEN** the reader's check exits 1 with its `current_release` line, `/batch` reports it and stops, and it creates no worktree and sends no GitHub write
+
+#### Scenario: Other refusal of the worktree script
+- **WHEN** the worktree script exits 3 for the second kept feature
+- **THEN** `/batch` stops, reports the refusal, names the worktree already created for the first feature, and sends no GitHub write
 
 ### Requirement: /batch stops on an unknown GitHub state
-The system SHALL make `/batch`, when the write tool exits with code 8, stop the whole batch, show the check command the tool printed, and send no further GitHub write until the user has checked. It SHALL NOT report that write as not sent, nor run it again before the check.
+The system SHALL make `/batch` send no GitHub write, and SHALL keep in its command file the rule that, should a write-tool command end with code 8, the whole batch stops, the check command the tool printed is shown, and no further GitHub write is sent until the user has checked. It SHALL NOT report such a write as not sent, nor run it again before the check.
 
 #### Scenario: Write without an answer
-- **WHEN** the Status write of the first kept feature exits 8
+- **WHEN** a write-tool command run during a batch ends with code 8
 - **THEN** `/batch` shows the check command, prepares no other feature and runs no other write-tool command
-
-### Requirement: /batch never merges, pushes or reshapes the queue
-The system SHALL NOT let `/batch` merge, push, run the finishing script (`tools/finish_train.sh`), remove a worktree or branch, write to GitHub other than through the write tool or with a `gh` command, set a Status other than `In progress`, change a rank, estimate, model, dependency, condition or milestone otherwise, or edit the current-release setting (design D9).
 
 #### Scenario: Command file
 - **WHEN** the `/batch` command file is read
-- **THEN** its body names each forbidden action of design D9, the finishing script `tools/finish_train.sh` among them, exit code 8 with the stop before any further write, and the launches reserved to the user
+- **THEN** it holds no `status` write of the write tool, and it names exit code 8 with the stop before any further write
 
-Source: tests/workflow_commands/test_workflow_commands.py (test_batch_nomme_chaque_action_de_d9, test_batch_corps_nomme_les_actions_interdites, as rewritten by B9)
+### Requirement: /batch never merges, pushes or reshapes the queue
+The system SHALL NOT let `/batch` merge, push, run the branch- or worktree-finishing script, remove a worktree or branch, write to GitHub other than through the write tool or with a `gh` command, set any Status, change a rank, estimate, model, dependency, condition or milestone, or edit the current-release setting (design D9; design D7 of `github-status-lifecycle`).
+
+#### Scenario: Command file
+- **WHEN** the `/batch` command file is read
+- **THEN** its body names each forbidden action of design D9, both finishing scripts among them, the ban on any Status write, exit code 8 with the stop before any further write, and the launches reserved to the user
 
 ### Requirement: /batch is a checked command file
 The system SHALL include `/batch` in the command files checked by the workflow command test, with the same header and body rules, and SHALL check that its header pre-approves only the reader's check and batch commands, the worktree script and Git's status and rev-parse (design D11), never the write tool nor a `gh` command.
@@ -424,22 +450,30 @@ The system SHALL include `/batch` in the command files checked by the workflow c
 - **THEN** the test passes
 
 ### Requirement: /close and /start check whether the branch changes the edition
-The system SHALL make `/close` and `/start`, before they close the feature, list the paths changed on the branch since its merge base with `main` and check them against the include and template rules of the edition manifest (design D19 of `edition-publish-tooling`). When no changed path enters the edition, they SHALL say so and pass no label option.
+The system SHALL make `/close` and `/start`, before their hand-over, list the paths changed on the branch since its merge base with `main` and check them against the include and template rules of the edition manifest (design D19 of `edition-publish-tooling`). When no changed path enters the edition, they SHALL say so, pass no label option and write `public edition: no path changed` in their hand-over.
 
 #### Scenario: Private change only
 - **WHEN** every changed path is excluded by the manifest
-- **THEN** `/close` says that no path of the edition changed and closes the feature without the option
+- **THEN** `/close` says that no path of the edition changed, passes no option and its hand-over holds `public edition: no path changed`
 
 #### Scenario: End of a /start job
 - **WHEN** a job started with `/start` ends and its branch changes a path that the manifest includes
-- **THEN** `/start` names the path and proposes the label before `close-feature`, as `/close` does
+- **THEN** `/start` names the path and proposes the label before its hand-over, as `/close` does
 
 ### Requirement: /close and /start propose the public-edition label
-When at least one changed path enters the edition, the system SHALL make `/close` and `/start` name those paths, propose the label `edition:public`, and pass the write tool's public-edition option only after the user's yes. They SHALL NOT add the label through any other command.
+When at least one changed path enters the edition, the system SHALL make `/close` and `/start` name those paths, propose the label `edition:public` and write `public edition: label accepted` or `public edition: label declined` in their hand-over; the orchestrating session SHALL pass the public-edition option with `close-feature --after-merge` only after `label accepted`. No one SHALL add the label through any other command or without the user's yes.
 
 #### Scenario: Edition changed
-- **WHEN** the branch changes a path that the manifest includes
-- **THEN** `/close` names the path, proposes the label and closes the feature with the option only after the user's yes
+- **WHEN** the branch changes a path that the manifest includes and the user says yes
+- **THEN** `/close` names the path, proposes the label, runs no `close-feature`, and its hand-over holds `public edition: label accepted`
+
+#### Scenario: Closing after the train with the label
+- **WHEN** the hand-over of the feature's last branch holds `public edition: label accepted` and its train has merged
+- **THEN** the orchestrating session runs `close-feature R-<n> --after-merge --comment-file F --edition-public`
+
+#### Scenario: Label declined
+- **WHEN** the user says no to the label
+- **THEN** the hand-over holds `public edition: label declined` and the closing after the train passes no public-edition option
 
 ### Requirement: /doctor runs the diagnostic and explains it
 The system SHALL provide a `/doctor` slash command that runs the doctor script without the record option, then explains each check not ok with the next step and the commands for the user to run, in the user's language. It SHALL NOT run a repair, start or load a service, delete a branch or worktree, or run the doctor's scheduled wrapper.
@@ -500,24 +534,15 @@ The system SHALL make `/next` add the reader's product option only when the user
 Source: .claude/commands/next.md; the header check: tests/workflow_commands/test_workflow_commands.py (test_next_ne_pre_approuve_que_la_sous_commande_next_du_lecteur); the argument handling is untested
 
 ### Requirement: /start creates the job's worktree and hands over to a session there
-The system SHALL make `/start`, started from the workspace on `main` once the checks of its first step pass, create the job's branch through the worktree script, set the feature `In progress` through the write tool, print the commands that open a session in the new folder and resume with `/start <id>`, labelled as the user's, and stop (finish-under-lock design D7). It SHALL NOT use `git checkout -b`, write or commit in the workspace, or work in the worktree from the workspace session.
+The system SHALL make `/start`, started from the workspace on `main` once the checks of its first step pass, create the job's branch through the worktree script, print the commands that open a session in the new folder and resume with `/start <id>`, labelled as the user's, and stop (finish-under-lock design D7). It SHALL NOT set a Status from the workspace, use `git checkout -b`, write or commit in the workspace, or work in the worktree from the workspace session.
 
 #### Scenario: Started from the workspace
 - **WHEN** the header and body of the command file are read
-- **THEN** the header pre-approves `bash tools/worktree.sh` and not `git checkout -b`, and the body says to stop after the worktree creation and to resume with `/start <id>` in a session opened in the new folder
+- **THEN** the header pre-approves `bash tools/worktree.sh` and not `git checkout -b`, and the body says to stop after the worktree creation without a Status write and to resume with `/start <id>` in a session opened in the new folder
 
 #### Scenario: Worktree script refuses
 - **WHEN** the body is read for the case of a refusal of the worktree script
 - **THEN** it says to report the refusal line and stop without changing the Status
-
-### Requirement: /start always hands over the one-branch train
-The system SHALL make every final hand-over of `/start` print, for every job, the one-branch train command for the branch (change tooling-specs-apres-b9, design D2), labelled as the user's command, to run from the run tree once the session has ended. It SHALL NOT run it or any finishing script, and SHALL NOT print a removed finishing script (`tools/finish_branch.sh`, `tools/finish_worktree.sh`).
-
-#### Scenario: Hand-over
-- **WHEN** the body's hand-over section is read
-- **THEN** it prints the one-branch train command `tools/finish_train.sh <branch>` from the run tree for every job, and says never to run it
-
-Source: tests/workflow_commands/test_workflow_commands.py (test_start_verifie_le_travail_avant_de_le_lancer, test_start_nomme_la_regle_de_reprise_d_une_feature_du_batch, as rewritten by B9); the absence of the removed scripts from the body is untested
 
 ### Requirement: /implement refuses to start in the workspace on main
 The system SHALL make `/implement`, started from the workspace on `main`, refuse with the same hand-over as `/start` (create the worktree with `bash tools/worktree.sh <branch>` and resume in a session opened there), write nothing and change no Status (finish-under-lock design D18).

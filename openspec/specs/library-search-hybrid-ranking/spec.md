@@ -262,7 +262,7 @@ Source: `tests/hybrid_search/test_hybrid_search.py` (DepartageEtNormalisation.te
 - **THEN** their ordering and limit clauses are identical and only the diagnostic one exposes intermediate columns
 
 ### Requirement: Use one generic name for the personal collection
-The system SHALL name the collection of the user's own articles with a single fixed generic name, identical for every user and free of any personal identifier, defined once and read by the search, the watch collection, the pre-sort, the dashboard and the tests.
+The system SHALL name the collection of the user's own articles with a single fixed generic name, identical for every user and free of any personal identifier, defined once and read by the search, the watch collection, the pre-sort and the tests (the dashboard, a former reader, is removed by change remove-dashboard).
 
 Source: `tests/hybrid_search/test_hybrid_search.py` (Constantes.test_nom_de_la_collection_personnelle)
 

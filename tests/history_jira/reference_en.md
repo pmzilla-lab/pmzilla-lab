@@ -43,7 +43,7 @@ Error: classic token refused: use a scoped token
 
 ```
 Tickets read: 1; discarded (portfolio types, excluded projects): 0.
-Already collected and finished (not queried again): 0; to query: 1.
+Already collected, not updated (not queried again): 0; to query: 1.
 Finished tickets queried again (updated since the last collection): 0.
 tickets past retention, skipped: 0
 Error: classic token refused: use a scoped token
@@ -135,7 +135,7 @@ Error: no ticket in the database: run the export and the import first
 
 ```
 Tickets read: 5; discarded (portfolio types, excluded projects): 0.
-Already collected and finished (not queried again): 0; to query: 5.
+Already collected, not updated (not queried again): 0; to query: 5.
 Finished tickets queried again (updated since the last collection): 0.
 tickets past retention, skipped: 0
 Mode: bulk. Tickets processed: 5; status transitions: 10; errors: 0.
@@ -148,12 +148,9 @@ history written: 10 transitions added, 0 periods written
 
 ```
 Tickets read: 5; discarded (portfolio types, excluded projects): 0.
-Already collected and finished (not queried again): 4; to query: 1.
+Already collected, not updated (not queried again): 5; to query: 0.
 Finished tickets queried again (updated since the last collection): 0.
 tickets past retention, skipped: 0
-Mode: bulk. Tickets processed: 1; status transitions: 2; errors: 0.
-delivery field events kept: 0
-unreadable changelog elements (target, resolution and epic versions): 0
 history written: 0 transitions added, 0 periods written
 ```
 
@@ -173,12 +170,9 @@ history written: 0 transitions added, 0 periods written
 
 ```
 Tickets read: 5; discarded (portfolio types, excluded projects): 0; outside the requested team: 2.
-Already collected and finished (not queried again): 2; to query: 1.
+Already collected, not updated (not queried again): 3; to query: 0.
 Finished tickets queried again (updated since the last collection): 0.
 tickets past retention, skipped: 0
-Mode: bulk. Tickets processed: 1; status transitions: 2; errors: 0.
-delivery field events kept: 0
-unreadable changelog elements (target, resolution and epic versions): 0
 history written: 0 transitions added, 0 periods written
 ```
 

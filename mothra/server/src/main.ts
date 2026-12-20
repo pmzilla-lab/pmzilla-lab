@@ -1,4 +1,4 @@
-// Entry of the server: `npm start` in mothra/server. Exit codes of design D7: 2 usage, 3 contract, 4 environment, 5 configuration.
+// Entry of the server: `npm start` in mothra/server. Exit codes of design D7: 2 usage, 3 contract, 4 environment, 5 configuration, 6 database unavailable.
 import { demarrer } from "./demarrage.ts";
 import { lireEnvironnement } from "./config/index.ts";
 import { RefusDemarrage, SORTIE_USAGE } from "./refus.ts";

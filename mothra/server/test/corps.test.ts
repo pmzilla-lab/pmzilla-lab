@@ -15,7 +15,7 @@ import { VUES_DE_LA_FICHE, creerCalculCorps } from "../src/fiches/corps.ts";
 import { empreinte } from "../src/fiches/depot.ts";
 import { lireVueMasquee } from "../src/service.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
-import { SENTINELLE, contrat } from "./aide.ts";
+import { SENTINELLE, contrat, refusSynthetique } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 const DATE = "2026-10-05";
@@ -85,17 +85,18 @@ const SEUILS: Array<[string, number]> = [
 
 async function depotAvecSeuils(): Promise<DepotMemoire> {
   const depot = new DepotMemoire();
-  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1" });
+  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   return depot;
 }
 
 async function monter(a: AccesParVue, depot: DepotMemoire) {
-  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false } });
+  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
   const { app } = construireServeur({
     contrat,
     acces: a,
     reglageSeuil: null,
     journal: false,
+    refus: refusSynthetique(),
     fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12" },
   });
   return { app, calcul };
@@ -109,7 +110,7 @@ test("the body is the pure function of the contract applied to the masked views,
   const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE });
   assert.deepEqual([...new Set(a.appels)].sort(), [...Object.values(VUES_DE_LA_FICHE), "v_team_weekly_resolved"].sort());
   const lues = Object.fromEntries(
-    await Promise.all(Object.entries(VUES_DE_LA_FICHE).map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, 5)])),
+    await Promise.all(Object.entries(VUES_DE_LA_FICHE).map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, 5, refusSynthetique())])),
   ) as Parameters<typeof corpsDepuisVues>[0]["vues"];
   const attendu = corpsDepuisVues({
     chart: "lead_cycle_h5",

@@ -3,8 +3,8 @@
     uv run tools/story_quality.py coach (--team <équipe> | --keys <clé>...) [--show | --dry-run] [--language fr|en]
 
 Le moteur tourne en mode coaching sur les éléments choisis par l'équipe ou par les clés que l'utilisateur tape (jamais par un champ de
-personne : il n'y en a aucun). Il écrit les verdicts et le retour borné dans `quality.coaching_feedback`, table que ni vue, ni rapport, ni
-tableau de bord, ni synthèse mensuelle ne lit, et affiche le retour par élément dans le Terminal seulement, sous l'en-tête de D14. Aucun
+personne : il n'y en a aucun). Il écrit les verdicts et le retour borné dans `quality.coaching_feedback`, table que ni vue, ni rapport,
+ni synthèse mensuelle ne lit, et affiche le retour par élément dans le Terminal seulement, sous l'en-tête de D14. Aucun
 fichier n'est écrit. `--show` réaffiche le retour enregistré sans appeler le moteur (ni clé, ni confirmation) ; `--dry-run` compte et
 estime sans rien envoyer ni écrire. Les garde-fous de Q4 (relecture d'équipe, plafond, estimation, confirmation) s'appliquent à tout lot
 envoyé. Une exécution de coaching ne change aucun effectif des vues : elle n'écrit pas dans `quality.assessments`.

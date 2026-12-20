@@ -13,23 +13,14 @@ from unittest import mock
 
 import test_db as base          # noqa: E402  (même dossier)
 from test_db import db          # noqa: E402
+from test_passe_1217_base_jetable import DoubleurBaseAvecCatalogue  # noqa: E402
 
 FAUX_MOT_DE_PASSE = "faux-mot-" + "de-passe"   # fabriqué à l'exécution : aucun littéral pour la garde des secrets
 BON = {"DBTEST_PORT": "55432", "PMZILLA_LAB_DB_PORT": "55432", "PMZILLA_LAB_DB_PASSWORD": FAUX_MOT_DE_PASSE}
 
 
-class Connexion:
-    """Double de db.connect : note les appels ; échoue ou lève à la demande."""
-
-    def __init__(self, leve=None):
-        self.appels = []
-        self.leve = leve
-
-    def __call__(self, *args, **kwargs):
-        self.appels.append((args, kwargs))
-        if self.leve:
-            raise self.leve
-        return mock.Mock()
+class Connexion(DoubleurBaseAvecCatalogue):
+    """Double de db.connect : une base qui porte la marque de la base jetable (Q10, R-20261217-77) ; note les appels ; échoue à la demande."""
 
 
 class GardeBase(unittest.TestCase):
@@ -40,7 +31,8 @@ class GardeBase(unittest.TestCase):
 
     def garde(self, env, connexion=None):
         self.connexion = connexion or Connexion()
-        return base.base_jetable_disponible(env, self.connexion)
+        with mock.patch.object(db, "connect", self.connexion):   # Q10 : la garde lit la marque par db.connect ; le paramètre connecter ne sert plus
+            return base.base_jetable_disponible(env, self.connexion)
 
     def refuse_sans_connexion(self, env, pourquoi):
         with self.subTest(pourquoi=pourquoi):
@@ -50,7 +42,7 @@ class GardeBase(unittest.TestCase):
     def test_vraie_avec_repere_port_et_mot_de_passe_et_connexion_reussie(self):
         self.assertTrue(self.garde(BON))
         self.assertEqual(len(self.connexion.appels), 1)
-        self.assertEqual(self.connexion.appels[0][1].get("timeout"), 2)
+        self.assertEqual(self.connexion.appels[0][1].get("timeout"), db.DELAI_LECTURE_MARQUE)
 
     def test_vraie_avec_une_adresse_qui_vise_le_port_du_repere(self):
         env = dict(BON, PMZILLA_LAB_DB_URL="postgresql://postgres@127.0.0.1:55432/pmzilla")
@@ -89,6 +81,32 @@ class GardeBase(unittest.TestCase):
                         "postgresql://postgres@127.0.0.1:0/pmzilla", "postgresql://postgres@127.0.0.1:65536/pmzilla"):
             self.refuse_sans_connexion(dict(BON, PMZILLA_LAB_DB_URL=adresse), adresse)
 
+    def test_fausse_si_un_parametre_de_requete_hors_liste_peut_changer_le_port(self):
+        # R-20261117-13 : libpq applique les paramètres de requête après l'autorité, donc `?port=5432` l'emporte sur le port lu dans l'autorité
+        base_url = "postgresql://postgres@127.0.0.1:55432/pmzilla"
+        for requete in ("port=5432", "PORT=5432", "port=55432", "port=", "sslmode=disable&port=5432", "dbname=autre", "options=-c%20x=1"):
+            self.refuse_sans_connexion(dict(BON, PMZILLA_LAB_DB_URL=f"{base_url}?{requete}"), requete)
+
+    def test_fausse_si_le_port_est_cache_dans_un_fragment(self):
+        # R-20261117-13, revue (B1) : urlsplit lit 55432, libpq lit 5432 ; la garde suit la règle de db.verifier_url.
+        # La forme à arobase après l'autorité (B2) est retirée ici (R-20261117-24, Q-D) : la garde appelle db.adresse_ambigue,
+        # prouvée dans test_chasse_l2_hote.py.
+        for adresse in ("postgresql://postgres@127.0.0.1:55432/pmzilla?application_name=x#&port=5432",
+                        "postgresql://postgres@127.0.0.1:55432/pmzilla#?port=5432"):
+            self.refuse_sans_connexion(dict(BON, PMZILLA_LAB_DB_URL=adresse), adresse)
+
+    def test_fausse_si_l_autorite_porte_plusieurs_hotes(self):
+        # R-20261117-13, revue (B4) : le port n'est donné qu'au dernier hôte, libpq lit 5432 pour le premier
+        for adresse in ("postgresql://127.0.0.1,127.0.0.1:55432/pmzilla", "postgresql://,127.0.0.1:55432/pmzilla",
+                        "postgresql://127.0.0.1:55432,203.0.113.5:5432/pmzilla"):
+            self.refuse_sans_connexion(dict(BON, PMZILLA_LAB_DB_URL=adresse), adresse)
+
+    def test_vraie_avec_les_parametres_de_requete_permis(self):
+        base_url = "postgresql://postgres@127.0.0.1:55432/pmzilla"
+        for requete in ("sslmode=disable", "connect_timeout=5", "application_name=essai", "sslmode=disable&connect_timeout=5"):
+            with self.subTest(requete=requete):
+                self.assertTrue(self.garde(dict(BON, PMZILLA_LAB_DB_URL=f"{base_url}?{requete}")))
+
     def test_vraie_pour_les_bornes_de_la_forme_simple(self):
         for port in ("1", "65535"):
             with self.subTest(port=port):
@@ -105,6 +123,10 @@ class GardeBase(unittest.TestCase):
 
     def test_fausse_si_la_connexion_echoue(self):
         self.assertFalse(self.garde(BON, Connexion(leve=db.ErreurBase("refusée"))))
+        self.assertEqual(len(self.connexion.appels), 1)
+
+    def test_fausse_si_la_base_ne_porte_pas_la_marque(self):
+        self.assertFalse(self.garde(BON, Connexion(reglage=())))
         self.assertEqual(len(self.connexion.appels), 1)
 
     def test_message_de_saut_de_la_decision_d29(self):

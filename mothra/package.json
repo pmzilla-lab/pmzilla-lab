@@ -10,7 +10,7 @@
     "front"
   ],
   "engines": {
-    "node": "26.13.0",
+    "node": "26.13.1",
     "npm": "11.20.0"
   },
   "scripts": {
@@ -19,6 +19,7 @@
     "test": "npm run typecheck && node --test \"test/*.test.ts\" && npm run test --workspaces"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.64.1",
     "@types/node": "26.6.6",
     "typescript": "7.0.2"

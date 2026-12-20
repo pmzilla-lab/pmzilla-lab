@@ -373,9 +373,22 @@ def supplement(maintenant: datetime):
     return construire_tranche1(maintenant), EQUIPES_TRANCHE1
 
 
+def supplement_avec_demo(maintenant: datetime):
+    """Le supplément de la tranche 1 et le jeu de démo (besoin 370, DD3) : le mode de bout en bout charge le jeu témoin et le jeu de démo ensemble."""
+    import demo  # noqa: E402  (importé à l'appel : demo importe ce module pour les bornes de trimestre)
+    organisation = demo.charger_organisation()
+    try:
+        demo.controler_marques(organisation)
+    except demo.RefusDemo as refus:
+        raise base.RefusJeu(str(refus)) from refus
+    tickets, equipes = supplement(maintenant)
+    return tickets + demo.construire(maintenant), tuple(equipes) + tuple(demo.equipes_de(organisation))
+
+
 def main(argv=None, env=None, connecter=None) -> int:
-    """Le chargeur de la tranche 0 (mêmes gardes, même rôle d'import) avec le jeu de la tranche 1 en plus."""
-    return base.main(argv, env, connecter, fournir_supplement=supplement)
+    """Le chargeur de la tranche 0 (mêmes gardes, même rôle d'import) avec le jeu de la tranche 1 en plus, et avec le jeu de démo si `--avec-demo` est donné."""
+    fournisseur = supplement_avec_demo if "--avec-demo" in (argv or []) else supplement
+    return base.main(argv, env, connecter, fournir_supplement=fournisseur)
 
 
 if __name__ == "__main__":

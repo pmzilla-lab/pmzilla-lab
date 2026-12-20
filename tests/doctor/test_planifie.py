@@ -193,7 +193,7 @@ class Veille(Labo):
 class Sauvegarde(Labo):
     def test_sauvegarde_complete(self):
         niveau, entree, _ = self.niveau("backup")
-        self.assertEqual((niveau, entree["reason"]["counts"]), ("ok", {"found": 4}))
+        self.assertEqual((niveau, entree["reason"]["counts"]), ("ok", {"found": 5}))   # 4 → 5 : R-20261116-09, R-20261118-28 (8) (mothra)
 
     def test_dossier_absent_apres_l_heure_due(self):
         import shutil
@@ -213,7 +213,7 @@ class Sauvegarde(Labo):
         shutil.rmtree(self.donnees / "sauvegardes")
         self.ecrire_sauvegarde("2026-10-14", SCHEMAS[:2])
         niveau, entree, _ = self.niveau("backup")
-        self.assertEqual((niveau, entree["reason"]["key"], entree["reason"]["counts"]), ("problem", "short", {"found": 2, "expected": 4}))
+        self.assertEqual((niveau, entree["reason"]["key"], entree["reason"]["counts"]), ("problem", "short", {"found": 2, "expected": 5}))   # 4 → 5 : R-20261116-09, R-20261118-28 (8)
         sortie = self.lancer().stdout + self.lancer("--language", "en").stdout
         for schema in SCHEMAS:
             self.assertNotIn(f"{schema}.dump", sortie)
@@ -223,7 +223,7 @@ class Sauvegarde(Labo):
         shutil.rmtree(self.donnees / "sauvegardes")
         self.ecrire_sauvegarde("2026-10-14", SCHEMAS[:3])
         niveau, entree, _ = self.niveau("backup")
-        self.assertEqual((niveau, entree["reason"]["key"], entree["reason"]["counts"]), ("problem", "short", {"found": 3, "expected": 4}))
+        self.assertEqual((niveau, entree["reason"]["key"], entree["reason"]["counts"]), ("problem", "short", {"found": 3, "expected": 5}))   # 4 → 5 : R-20261116-09, R-20261118-28 (8)
 
     def test_statique_les_attendus_sont_ce_qu_ecrit_db_backup(self):
         # schémas par défaut identiques, et un seul dump à nom fixe dans db_backup.sh (le dump partiel de quality) : le « + 1 » de doctor
@@ -248,7 +248,7 @@ class Sauvegarde(Labo):
         self.assertEqual(self.niveau("backup")[1]["reason"]["key"], "missing")
 
     def test_schemas_reglables(self):
-        self.assertEqual(self.niveau("backup", env={"DOCTOR_SCHEMAS": "knowledge cases flow extra"})[1]["reason"]["key"], "short")
+        self.assertEqual(self.niveau("backup", env={"DOCTOR_SCHEMAS": "knowledge cases flow mothra extra"})[1]["reason"]["key"], "short")
 
     def test_sentinelle_jamais_affichee(self):
         for args in ((), ("--json",), ("--language", "en"), ("--quiet",)):

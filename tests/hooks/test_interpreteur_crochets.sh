@@ -47,7 +47,10 @@ $interprete -c pass > /dev/null 2>&1; code=$?
 # exécution directe : c'est la première ligne qui choisit l'interpréteur
 ( cd "$tmp/depot" && "$dossier/pre-commit" > /dev/null 2> "$tmp/erreur-pre-commit" < /dev/null ); code=$?
 [ "$code" -ne 126 ] && [ "$code" -ne 127 ]; verifie "pre-commit : le crochet se lance (code $code, ni 126 ni 127)" $?
-grep -q "pre-commit : lance d'abord bash tests/run_all.sh" "$tmp/erreur-pre-commit"; verifie "pre-commit : sa sortie d'erreur porte sa phrase connue" $?
+# témoin positif (T4) : le corps du crochet tourne jusqu'au garde-fou des noms : avec une liste explicite absente, il refuse (1) avec sa phrase
+( cd "$tmp/depot" && PMZILLA_NOMS="$tmp/liste-absente.txt" "$dossier/pre-commit" > /dev/null 2> "$tmp/erreur-pre-commit-temoin" < /dev/null ); code=$?
+[ "$code" -eq 1 ] && grep -q "pre-commit : garde-fou des noms impossible : liste absente" "$tmp/erreur-pre-commit-temoin"; verifie "témoin : pre-commit a exécuté son corps (liste des noms absente : 1 et sa phrase, code $code)" $?
+! grep -q "lance d'abord bash tests/run_all.sh" "$tmp/erreur-pre-commit"; verifie "pre-commit : sa sortie d'erreur ne demande plus de lancement vert (test-strategy-old-removal : contrôles rapides seulement)" $?
 ( cd "$tmp/depot" && "$dossier/post-commit" > /dev/null 2>&1 ); code=$?
 [ "$code" -eq 0 ]; verifie "post-commit : le crochet se lance et rend 0 (code $code)" $?
 

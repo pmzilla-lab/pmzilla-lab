@@ -7,17 +7,17 @@ Describes the flow report tool: it reads one or more API-export CSV files (or th
 ## Requirements
 
 ### Requirement: Subcommands and former names
-The system SHALL offer the subcommands `statuses`, `compute`, `compare`, `config`, `cycles` (reading the database only, jira-flow-cycles capability) and `epics` (reading the database only, jira-flow-epic-flow capability). It SHALL refuse former French subcommand names with exit code 2 ("invalid choice").
+The system SHALL offer the subcommands `statuses`, `compute`, `compare`, `config` and `epics` (reading the database only, jira-flow-epic-flow capability). It SHALL refuse former French subcommand names, and the removed subcommand `cycles`, with exit code 2 ("invalid choice").
 
-Source: tests/flux_jira/test_noms_anglais.py (AncienEtNouveau); tests/flux_jira/test_cycles_commande.py (Aide); tests/flux_jira/test_epics_commande.py (`epics`).
+Source: tests/flux_jira/test_noms_anglais.py (AncienEtNouveau); tests/flux_jira/test_epics_commande.py (`epics`); tests/flux_jira/test_retrait_cycle_epics.py (LaSousCommandeCyclesNExistePlus).
 
 #### Scenario: Former subcommands
 - **WHEN** a former subcommand name is used
 - **THEN** the exit code is 2
 
 #### Scenario: Cycles listed
-- **WHEN** the help is printed
-- **THEN** `cycles` is listed with the other subcommands
+- **WHEN** the help is printed, then `cycles` is given
+- **THEN** `cycles` is not listed, and the second command ends with exit code 2 and "invalid choice"
 
 #### Scenario: Epics listed
 - **WHEN** the help is printed
@@ -482,13 +482,13 @@ Source: tests/flux_jira/test_regroupement.py
 - **THEN** the exit code is 1 and no report is written
 
 ### Requirement: Labels and versions absent from the flow report
-The system SHALL NOT write a label or a version name in a flow report, an evolution report or the console of the flow report tool; cycles appear only by their neutral keys.
+The system SHALL NOT write a label or a version name in a flow report, an evolution report or the console of the flow report tool.
 
-Source: tests/flux_jira/test_chaines_distinctives.py; tests/flux_jira/test_cycles_commande.py (SortiesSansValeurDistinctive)
+Source: tests/flux_jira/test_chaines_distinctives.py
 
 #### Scenario: Distinctive values
 - **WHEN** the data hold a distinctive string as declared label and as fix version
-- **THEN** none appears in any output of `statuses`, `compute`, `compare` or `cycles`
+- **THEN** none appears in any output of `statuses`, `compute` or `compare`
 
 ### Requirement: Map exclusion setting not read by the flow report
 The system SHALL NOT use the dependency map's own exclusion setting in the flow report: the report SHALL be identical with or without that setting, and the shared excluded-projects setting SHALL keep its effect on every count.

@@ -11,6 +11,7 @@ Lancement : uv run --with pyyaml --with requests python -m unittest discover -s 
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import os
 import re
 import subprocess
@@ -25,7 +26,7 @@ sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(HERE))
 import dependencies_jira_messages as dm      # noqa: E402
 import messages                              # noqa: E402
-from test_dependencies_jira import AUJOURDHUI, SCRIPT, Sens, date_manuel, ecrire_manuel, jour, t   # noqa: E402
+from test_dependencies_jira import SCRIPT, Sens, date_manuel, ecrire_manuel, encadrer, jour, minuit_simule, retrouver_rapport, t   # noqa: E402
 
 REGLAGES = "portfolio_types: [Epic]\nexcluded_projects: [BUG]\n"
 
@@ -90,8 +91,12 @@ def ecrire_sans_categorie(chemin: Path, lignes: list[list[str]]) -> None:
         w.writerows(lignes)
 
 
-def normaliser(texte: str, ws: Path) -> str:
-    return texte.replace(str(ws.resolve()), "<WS>").replace(str(ws), "<WS>").replace(AUJOURDHUI.isoformat(), "<DATE>")
+def normaliser(texte: str, ws: Path, jours: set) -> str:
+    """Les chemins et les dates du rapport (la veille ou le jour, selon l'instant où l'outil a lu l'horloge, #775) sont remplacés."""
+    texte = texte.replace(str(ws.resolve()), "<WS>").replace(str(ws), "<WS>")
+    for jour_ in jours:
+        texte = texte.replace(jour_.isoformat(), "<DATE>")
+    return texte
 
 
 class Scenarios:
@@ -104,14 +109,17 @@ class Scenarios:
 
     def lancer(self, etiquette: str, *args: str, attendu: int = 0, rapport: str | None = None) -> None:
         env = {**os.environ, "PMZILLA_LAB_WORKSPACE": str(self.ws)}
-        r = subprocess.run(["uv", "run", "--with", "pyyaml", str(SCRIPT), *args, *self.options],       # lanceur de test : fixtures CSV rendues comme la base les rend (D11)
-                           env=env, capture_output=True, text=True)
+        sortie = {}
+        jours = encadrer(lambda: sortie.update(r=subprocess.run(
+            ["uv", "run", "--with", "pyyaml", str(SCRIPT), *args, *self.options],       # lanceur de test : fixtures CSV rendues comme la base les rend (D11)
+            env=env, capture_output=True, text=True)))
+        r = sortie["r"]
         assert r.returncode == attendu, f"{etiquette} : code {r.returncode}\n{r.stdout}{r.stderr}"
         texte = f"[console]\n{r.stdout}{r.stderr}"
         if rapport:
-            fichier = self.ws / "Flux-Lab" / "rapports" / f"dependances-{rapport}-{AUJOURDHUI.isoformat()}.md"
+            fichier = retrouver_rapport(self.ws / "Flux-Lab" / "rapports", rapport, "md", jours)
             texte += f"\n[report {fichier.name}]\n{fichier.read_text(encoding='utf-8')}"
-        self.sorties[etiquette] = normaliser(texte, self.ws)
+        self.sorties[etiquette] = normaliser(texte, self.ws, jours)
 
     def tout(self) -> dict[str, str]:
         ws = self.ws
@@ -146,6 +154,24 @@ def instantane(sorties: dict[str, str]) -> str:
 def lancer_tout(options: list[str]) -> dict[str, str]:
     with tempfile.TemporaryDirectory() as tmp:
         return Scenarios(Path(tmp), options).tout()
+
+
+class Minuit(unittest.TestCase):
+    """Voie de la langue à cheval sur minuit (#775) : le nom du rapport et la normalisation suivent les deux dates lues."""
+
+    def test_normaliser_remplace_les_deux_dates(self):
+        jours = {dt.date(2030, 1, 1), dt.date(2030, 1, 2)}
+        self.assertEqual(normaliser("a 2030-01-01 b 2030-01-02", Path("/inexistant"), jours), "a <DATE> b <DATE>")
+
+    def test_rapport_retrouve_a_minuit(self):
+        with tempfile.TemporaryDirectory() as tmp, minuit_simule():
+            ws = Path(tmp)
+            scenarios = Scenarios(ws, [])
+            ecrire_manuel(ws / "vide.csv", [t("AAA-1", "Alpha"), t("BBB-1", "Beta")])
+            scenarios.lancer("empty compute", "compute", str(ws / "vide.csv"), "--name", "vide", rapport="vide")
+            sortie = scenarios.sorties["empty compute"]
+        self.assertIn("[report dependances-vide-<DATE>.md]", sortie)
+        self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}", sortie))
 
 
 class Langue(unittest.TestCase):

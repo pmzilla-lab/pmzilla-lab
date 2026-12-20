@@ -12,10 +12,7 @@ dossier (relatif au dossier du lab), branche, lien (R-<n> d'après le nom de la 
 l'instantané du lecteur de la file nomme pour ce change), état (propre ou nombre de fichiers modifiés), avance et retard sur main, âge
 du dernier commit, processus qui ont leur dossier courant dans le worktree (occupé, libre, inconnu), « fusionnée, à retirer » et la note
 de passage de relais ; puis le verrou de fin de branche et le dossier d'exécution. Aucun chemin absolu, aucun nom de fichier, aucun
-numéro de processus n'est affiché. Hors ligne : ni réseau, ni `gh`. Change autonomous-trains-observe (D9) : sur la ligne d'un worktree dont la
-branche est dans la liste prête, `prête (valide)` ou `prête (écartée : <raison>)` ; après la ligne du verrou de fin, une ligne « train
-automatique » (dernier passage, arrêt actif ou absent). Les deux viennent des fonctions de service de tools/train_ready.py et
-tools/train_auto.py ; sans fichier de train dans le dossier de données, la sortie est inchangée.
+numéro de processus n'est affiché. Hors ligne : ni réseau, ni `gh`.
 
 `freeze --check` rend 0 quand aucune fin de branche ne tient le verrou, quand l'appelant porte son jeton (FINISH_LOCK_TOKEN) ou quand la liste du
 verrou (gel ciblé, autonomous-trains-merge D18, finish_lock.freeze_scope() par finish_lock.freezes(), règle unique des quatre lecteurs) ne nomme pas
@@ -228,49 +225,6 @@ def note_file(common, branche):
     return common / NOTES_NAME / branche.replace("%", "%25").replace("/", "%2F")
 
 
-TRAIN_FOLDER = "train-auto"
-
-
-def ready_flags(contenu):
-    """branche -> ligne de la liste prête avec sa validité (change autonomous-trains-observe, D9), par la fonction de service de
-    tools/train_ready.py ; vide sans fichier de liste, ou quand elle est illisible (le status ne s'arrête jamais pour cela). Hors réseau."""
-    try:
-        if not (lab_paths.data_folder() / TRAIN_FOLDER / "pretes.tsv").exists():
-            return {}
-        import train_ready
-        return {e["branche"]: e for e in train_ready.list_validity(contenu, lab_paths.run_tree(contenu))}
-    except Exception:
-        return {}
-
-
-def train_line(t):
-    """La ligne « train automatique » (autonomous-trains-merge D20, qui remplace celle d'autonomous-trains-observe D9), ou None quand ni l'état, ni le fichier d'arrêt, ni le
-    fichier d'activation n'existent. Le mode vient de train_auto.activation_state() (observation, fusion automatique ou activation invalide) et la série de
-    train_auto.activation_status() : jamais du formatage. Formatage seulement."""
-    try:
-        dossier = lab_paths.data_folder() / TRAIN_FOLDER
-        if not ((dossier / "etat.json").exists() or (dossier / "arret").exists() or (dossier / "fusion-active").exists()):
-            return None
-        import train_auto
-        from train_auto_messages import decision_label, label
-        etat = train_auto.last_state()
-        arret = t("train_stop_active") if etat["arret"] else t("train_stop_absent")
-        mode = t({"valide": "train_mode_fusion", "invalide": "train_mode_invalid"}.get(train_auto.activation_state(), "train_mode_observation"))
-        try:
-            serie = min(train_auto.activation_status()["series"], train_auto.SERIES_REQUIRED)
-        except Exception:   # journal des trains illisible : la ligne reste, la série est 0
-            serie = 0
-        if etat["illisible"]:   # revue de contrôle 10.2, point A : dit, jamais pris pour « aucun passage »
-            return t("train_line_unreadable", mode=mode, stop=arret, k=serie)
-        r = etat["dernier"]
-        if not r:
-            return t("train_line_none", mode=mode, stop=arret, k=serie)
-        return t("train_line", mode=mode, date=r["paris"], decision=decision_label(r["decision"], t.language), reason=label(r["raison"], t.language),
-                 stop=arret, k=serie)
-    except Exception:
-        return None
-
-
 def cmd_status(args, t):
     common = find_common(t)
     principal = common.parent
@@ -278,7 +232,6 @@ def cmd_status(args, t):
     labo = lab_paths.lab_folder(contenu)
     dossier_exec = os.path.realpath(lab_paths.run_tree(contenu))
     entrees = list_worktrees(principal)
-    pretes = ready_flags(contenu)
     liens = load_changes()
     fusionnes = merged_tips(principal)
     liees = [e for e in entrees[1:] if e["path"] != dossier_exec]
@@ -298,13 +251,6 @@ def cmd_status(args, t):
         if age:
             champs.append(t("last_commit", d=age))
         champs.append(t("unknown") if occupes is None else (t("busy") if e["path"] in occupes else t("free")))
-        if branche and branche in pretes:
-            pret = pretes[branche]
-            if pret["valide"]:
-                champs.append(t("ready_valid"))
-            else:
-                from train_auto_messages import label as reason_label
-                champs.append(t("ready_excluded", label=reason_label(pret["raison"], t.language)))
         if branche and e["head"] in fusionnes:
             champs.append(t("merged"))
         if branche:
@@ -323,9 +269,6 @@ def cmd_status(args, t):
         lignes.append(t("lock_stale", branch=verrou["branch"]))
     else:
         lignes.append(t("lock_held", branch=verrou["branch"], time=clock_text(verrou["start"])))
-    ligne_train = train_line(t)
-    if ligne_train:
-        lignes.append(ligne_train)
     lignes.append(t("run_present") if any(e["path"] == dossier_exec for e in entrees) else t("run_absent"))
     try:
         lignes.append(t("gestes_count", n=len(read_gestes(t))))

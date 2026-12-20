@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_history_jira as base  # noqa: E402
 
 REGLAGES = ("portfolio_types: [Epic, Initiative]\nepic_types: [Epic]\nexcluded_projects: [BUG]\n"
-            "declared_labels:\n  cycle:\n    prefix: cyc-\n    labels: [cyc-a]\n")
+            "declared_labels:\n  epic_review:\n    prefix: cyc-\n    labels: [cyc-a]\n")
 ETIQUETTE_DISTINCTIVE = "cyc-a"
 
 

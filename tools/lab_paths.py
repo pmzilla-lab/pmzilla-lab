@@ -41,6 +41,7 @@ VAR_DATA = "PMZILLA_LAB_DATA"
 VAR_BACKUPS = "DB_BACKUP_SAUVEGARDES"
 VAR_CONTEXT = "PMZILLA_LAB_CONTEXT"
 VAR_WORKTREES = "PMZILLA_LAB_WORKTREES"
+VAR_PINNED = "PMZILLA_LAB_PINNED"
 
 MESSAGES = {
     "fr": {
@@ -143,6 +144,14 @@ def worktrees_folder(content: Path, env=None) -> Path:
     env = os.environ if env is None else env
     voulu = env.get(VAR_WORKTREES)
     return Path(voulu).expanduser() if voulu else lab_folder(content) / "worktrees"
+
+
+def pinned_tree(content: Path, env=None) -> Path:
+    """Copie épinglée (test-strategy-pinned-copy, D1) : la variable quand elle est posée et non vide, sinon `copie-epinglee` du dossier du lab.
+    Jamais créée, listée ni ouverte ici ; absente de la sortie imprimée (huit dossiers)."""
+    env = os.environ if env is None else env
+    voulu = env.get(VAR_PINNED)
+    return Path(voulu).expanduser() if voulu else lab_folder(content) / "copie-epinglee"
 
 
 def local_file(name: str, content: Path, env=None) -> Path:

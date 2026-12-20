@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, SECRET_SENTINELLE, SECRET_STOCKAGE_SENTINELLE } from "./aide.ts";
+import { LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, SECRET_SENTINELLE, SECRET_STOCKAGE_SENTINELLE, interpreteDesSuites } from "./aide.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const PORT_FACTICE = "54999";
@@ -26,6 +26,8 @@ function envBase(extra: Record<string, string> = {}): Record<string, string> {
     // The two lists of names (task 18.3): fake lists of invented names held as test data.
     MOTHRA_SENSITIVE_NAMES_FILE: LISTE_SENSIBLE_FICTIVE,
     MOTHRA_TEAM_NAMES_FILE: LISTE_EQUIPES_FICTIVE,
+    // The interpreter of the suites (task 16.2a, R-20261124-44): the process is launched with an explicit environment, so it is given here.
+    ...(interpreteDesSuites() as Record<string, string>),
     ...extra,
   };
 }

@@ -1,17 +1,19 @@
 #!/bin/bash
 # PMZilla Lab : fonctions communes des enveloppes figées (niveau 2 du bac à sable, design D4, D5, D12 ; tâches 7.2, 7.3, 7.5 ; R-20261109-09, -12).
 #
-# Il y a cinq enveloppes : ci_local.sh, gh_issue.sh, flow_views.sh et worktree.sh sont les commandes que le bac à sable de Bash laisse tourner hors de lui
+# Il y a six enveloppes : ci_local.sh, gh_issue.sh, flow_views.sh, worktree.sh et gestes.sh sont les commandes que le bac à sable de Bash laisse tourner hors de lui
 # (`excludedCommands` du fichier géré) ; npm_ci.sh n'est PAS exclue, elle tourne sous le bac à sable (R-20261110-29 Q1). Chacune est copiée
 # par l'auteur (fichier d'étape) et par la fin d'un train dans ~/.pmzilla-lab/outils-figes/, un dossier qu'aucune session ne peut écrire, et
-# sourcée par ses quatre sœurs depuis CE dossier (jamais depuis le dépôt) : `. "$ICI/enveloppe.sh"`. Rien ici ne s'exécute au chargement
+# sourcée par ses sœurs depuis CE dossier (jamais depuis le dépôt) : `. "$ICI/enveloppe.sh"`. Rien ici ne s'exécute au chargement
 # sauf la remise à zéro du PATH et des variables de l'interpréteur.
+# gestes.sh (change session-gestures-transfer, tâche 1.4 ; R-20261118-03, -05) est la sixième : `colima-start`, `cli <nom>` et, depuis la tranche C3, `dbtest`, des gestes que l'auteur donne à la session.
+# Remplace : le geste de l'auteur (démarrer Colima ; réinstaller une CLI globale ; lancer tools/dbtest.sh). Retrait : avec le bac à sable, ou quand un incident rend le geste à l'auteur (D8).
 #
 # Ce que fait chaque enveloppe, dans cet ordre (design D4) :
 #   0. la relance (R-20261111-13, -15) : en tête de chaque enveloppe, avant toute commande appelée par son nom, elle se relance par
 #      `exec /usr/bin/env -i FIGE_RELANCE=<pid> /bin/bash --noprofile --norc <son chemin> "$@"` : environnement vidé (aucune variable de la session,
 #      donc ni BASH_ENV, ni ENV, ni fonction exportée), ni profil ni rc. Le marqueur est le PID de l'enveloppe (exec le conserve). Limite réelle
-#      (R-20261111-19 à -22, -23, -38) : les quatre enveloppes exclues du bac à sable s'appellent dans la forme /bin/bash --noprofile --norc -p (l'ancien ordre
+#      (R-20261111-19 à -22, -23, -38) : les enveloppes exclues du bac à sable s'appellent dans la forme /bin/bash --noprofile --norc -p (l'ancien ordre
 #      `/bin/bash -p --noprofile --norc` est refusé par la garde). Sur le /bin/bash 3.2.57 du Mac, -p ferme BASH_ENV, ENV, les fonctions importées et SHELLOPTS (suite
 #      forme_p_mac, M1) ; CDPATH y reste suivi (constat M2) : il est tenu par cette relance sous `env -i`, qui n'est précédée d'aucune commande nommée ni d'aucun `cd`
 #      (test statique), et par la garde de session, à qui restent aussi PATH, IFS, LANG et LC_*. Le marqueur se forge par un exec qui garde le PID, et une fonction exportée
@@ -34,8 +36,12 @@
 #   scratchpad : le préfixe physique (liens résolus), propre au compte, des dossiers temporaires des sessions : sans « ~ », sans « : », sans « / »
 #   final, et jamais `/`, `/tmp`, `/private/tmp` (ni leurs voisins `/var/tmp`, `/private/var/tmp`) ; il doit exister. etapes : sans « : ».
 #   Une clé manquante ou une valeur non absolue ou refusée : code 97 sur dossiers.conf (fige_conf_controle, appelée par chaque enveloppe juste après le relevé).
-# Les codes 96 et 97 ne heurtent aucun code des outils figés (en-têtes lus : ci_local 0 à 8, 61 ; gh_issue 0 à 8 ; flow_views 0, 1, 2, 78).
+# Les codes 96 et 97 ne heurtent aucun code des outils figés (en-têtes lus : ci_local 0 à 9, 61 ; gh_issue 0 à 8 ; flow_views 0, 1, 2, 78).
 # worktree.sh rend en plus le code 3 (liste des noms sensibles absente, rien n'est créé) ; les autres codes de git ou de npm sont rendus tels quels.
+# Code 95 (change session-gestures-transfer, design D7) : « état refusé, rien n'a été fait de plus » (fige_etat_refuse), rendu par `worktree.sh remove`, `gestes.sh` et `ci_local.sh up` ; il ne
+# heurte ni 96 et 97, ni les codes des outils figés (0 à 8, 61, 78), ni ceux de git (1, 128). Remplace : rien (code neuf). Retrait : avec le bac à sable.
+# Clé `patchs` de dossiers.conf (tâche 1.3) : le dossier des patchs de `worktree.sh remove` ; elle n'est exigée que par `remove` (fige_conf_exige patchs), jamais par fige_conf_controle :
+# les autres enveloppes tournent avant que l'auteur l'ajoute (tâche 4.2). Absente, relative ou non dossier : code 97 sur dossiers.conf, comme toute clé manquante.
 #
 # Remplace : l'appel direct de ces outils depuis l'espace de travail par la session (lancements qui tournent désormais dans le bac à sable,
 # sans réseau ni socket Docker). Retrait : avec le bac à sable (retour arrière final de la décision R-20261107-28).
@@ -51,6 +57,17 @@ fige_dire() { printf 'outil figé : %s\n' "$*" >&2; }
 fige_refuse() { local code=$1; shift; fige_dire "$*"; exit "$code"; }
 fige_97() { fige_refuse 97 "empreinte différente de son relevé, rien n'est lancé : $1"; }
 fige_arg_refuse() { fige_refuse 96 "argument refusé : $1"; }
+fige_etat_refuse() { fige_refuse 95 "$*"; }
+
+# fige_verrou_vivant <dossier Git commun> : 0 quand un verrou de fin est tenu (le dossier existe et son pid est celui d'un processus vivant, ou n'est pas lisible : échec fermé),
+# 1 sinon (aucun verrou, ou verrou dont le processus est mort : périmé). Aucun module du verrou n'est sourcé ; rien n'est écrit.
+fige_verrou_vivant() {
+  local dossier="$1/pmzilla-fin-en-cours" pid=""
+  [ -d "$dossier" ] || return 1
+  { IFS= read -r pid < "$dossier/pid"; } 2>/dev/null || true
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  kill -0 "$pid" 2>/dev/null
+}
 
 # Le nom d'une sous-commande refusée : imprimé tel quel seulement s'il a la forme d'un mot (lettres, chiffres, tiret, 32 caractères au plus),
 # sinon « ? » : aucune ligne ne reprend un texte libre de la session.
@@ -191,4 +208,40 @@ fige_dans_liste() {
   shift
   for x in "$@"; do [ "$x" = "$mot" ] && return 0; done
   return 1
+}
+
+# fige_retire_worktree <branche> : après une poussée verte (décision de l'auteur du 12/12 13:29), retire le worktree qui porte la branche poussée par « git worktree remove » SANS --force, puis supprime la branche locale
+# fusionnée par « git branch -d » (jamais -D). Rien si aucun worktree ne porte la branche, jamais pour le worktree principal ni pour main. Un refus de git garde le worktree et ajoute une ligne (date, branche, chemin, cause)
+# à <donnees>/trunk/worktrees-gardes.tsv, lue au rapport du matin ; il ne change jamais le code de sortie. Aucune ligne n'imprime le nom de la branche. Remplace : rien. Retrait : avec l'enveloppe.
+fige_retire_worktree() {
+  local br=$1 liste ligne chemin="" courant="" trouve="" cause="" f
+  case "$br" in ""|main*|HEAD|-*) return 0 ;; esac
+  liste=$(fige_git -C "$workspace" worktree list --porcelain 2>/dev/null) || return 0
+  while IFS= read -r ligne || [ -n "$ligne" ]; do
+    case "$ligne" in
+      "worktree "*) courant=${ligne#worktree } ;;
+      "branch refs/heads/$br") if [ "$courant" != "$workspace" ] && [ -n "$courant" ]; then trouve=$courant; fi ;;
+    esac
+  done <<LISTE_WT
+$liste
+LISTE_WT
+  chemin=$trouve
+  [ -n "$chemin" ] || return 0
+  if cause=$(fige_git -C "$workspace" worktree remove -- "$chemin" 2>&1); then
+    if ! cause=$(fige_git -C "$workspace" branch -d -- "$br" 2>&1); then
+      fige_worktree_garde "$br" "$chemin" "branche non supprimée : $cause"
+    fi
+    return 0
+  fi
+  fige_worktree_garde "$br" "$chemin" "$cause"
+}
+fige_worktree_garde() {   # fige_worktree_garde <branche> <chemin> <cause> : une ligne tabulée, la cause sur une seule ligne de 200 caractères au plus
+  local f="$donnees/trunk/worktrees-gardes.tsv" cause
+  cause=$(printf '%s' "$3" | tr '\t\n\r' '   ')
+  cause=${cause:0:200}
+  if mkdir -p -- "$donnees/trunk" 2>/dev/null && [ ! -L "$f" ] && printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$cause" >> "$f" 2>/dev/null; then
+    fige_dire "worktree gardé : git a refusé le retrait (voir le rapport du matin)"
+  else
+    fige_dire "worktree gardé : ligne du rapport non écrite"
+  fi
 }

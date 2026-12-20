@@ -15,7 +15,7 @@ If the exit code is 0 and no check is a warning, say so in one line and run noth
 
 ## 2. Explain each check that is not ok
 
-Levels: `ok`, `warning`, `problem`, `skipped` (with its reason). The 11 checks are `db`, `ollama`, `models`, `launchd`, `watch`, `backup`, `offsite`, `disk`, `jira`, `branches`, `run-worktree`. For each check that is a problem or a warning (and each skipped one that matters), give: what it means, the consequence, and the next step as a command for the user to run in the Terminal, never run by you. Problems first.
+Levels: `ok`, `warning`, `problem`, `skipped` (with its reason). The checks are those the tool prints, one line each, in the order of `ORDRE` in `tools/doctor.py` (this file does not copy the list); the explanations below cover some of them, and for any other check you explain the reason the tool prints. For each check that is a problem or a warning (and each skipped one that matters), give: what it means, the consequence, and the next step as a command for the user to run in the Terminal, never run by you. Problems first.
 
 - `db`: the database is not reachable. Next step: `bash tools/db_up.sh`.
 - `ollama`: Ollama does not answer. Next step: `ollama serve`.
@@ -33,4 +33,4 @@ Offer to explain further, but fix nothing.
 
 ## Forbidden
 
-You repair nothing. You run no command other than `uv run tools/doctor.py` without `--record`: no `--record`, no `tools/doctor.sh` (the scheduled wrapper), no `launchctl`, no `security` (Keychain), no `psql`, no `docker`, no `db.py`, no `--source db`, no `history_jira`, no `export_jira_api`, no `flow_import`, no `flow_compare`, no `knowledge_import`, no `finish_train`, no `PMZILLA_SKIP_GREEN_CHECK`. You start, load, unload, pull, delete and prune nothing, and you edit no file. The commands above are given to the user as text.
+You repair nothing. You run no command other than `uv run tools/doctor.py` without `--record`: no `--record`, no `tools/doctor.sh` (the scheduled wrapper), no `launchctl`, no `security` (Keychain), no `psql`, no `docker`, no `db.py`, no `--source db`, no `history_jira`, no `export_jira_api`, no `flow_import`, no `flow_compare` nor any other command of `CLAUDE.md`, "Commands the user alone runs", no `PMZILLA_SKIP_GREEN_CHECK`. You start, load, unload, pull, delete and prune nothing, and you edit no file. The commands above are given to the user as text.

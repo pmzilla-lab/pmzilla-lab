@@ -411,7 +411,7 @@ AUTEUR = "PMZILLA_LAB_CASES_AUTHOR"
 
 
 class RegleDeLaRevueDue(unittest.TestCase):
-    """Une revue est due quand review_due <= aujourd'hui : une seule règle pour le lecteur MCP, le journal et le tableau de bord."""
+    """Une revue est due quand review_due <= aujourd'hui : une seule règle pour le lecteur MCP, le journal et le résumé du matin."""
 
     def test_is_due_cas_limite_le_jour_meme(self):
         hier, jour, demain = dt.date(2027, 2, 28), dt.date(2027, 3, 1), dt.date(2027, 3, 2)

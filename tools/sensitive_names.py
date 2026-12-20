@@ -67,7 +67,7 @@ def load_names(path=None) -> list:
 NOM_EXTRAIT = "equipes-lisibles.yaml"
 # Source unique des noms jugés (A-75 de #629, R-20261112-05) : la liste des noms sensibles ET les noms distinctifs de l'extrait voisin,
 # assemblés ici seulement. Le crochet pre-commit, tools/commit_names_scan.py (donc commit-msg et tools/range_scan.py), tools/gh_issue.py, le
-# contrôle de publication de tools/build_edition.py, la garde de tools/train_auto.py, celle de tools/pilot.py et celle de tools/context_lab.py
+# contrôle de publication de tools/build_edition.py, celle de tools/pilot.py et celle de tools/context_lab.py
 # appellent `names_with_extract`, `load_judged_names` ou `load_judged_split` ; aucun ne refait l'assemblage. Aucune exception (R-20261112-22) :
 # tools/journal_lab.py, cases_store.py, flow_delivery.py, story_quality.py et story_quality_collect.py chargent aussi par cette source ;
 # le test statique de tests/build_edition/test_noms_source_unique.py n'admet que ce module.
@@ -132,8 +132,8 @@ def names_with_extract(names, list_path) -> list:
 
 def load_judged_split(path=None) -> tuple:
     """`(noms de la liste, noms de l'extrait voisin)` : `load_names` (mêmes erreurs : `SensitiveNamesUnavailable`, jamais une liste vide)
-    puis `extract_names`. Pour le seul juge qui distingue les deux origines dans son message (tools/context_lab.py) ; les autres appellent
-    `load_judged_names`."""
+    puis `extract_names`. Pour les seuls juges qui distinguent les deux origines : tools/context_lab.py dans son message, et le producteur des noms
+    jugés de Mothra (judged_names_feed) pour refuser un extrait présent sans nom distinctif ; les autres appellent `load_judged_names`."""
     chemin = Path(path) if path is not None else default_path()
     return load_names(chemin), extract_names(chemin.parent / NOM_EXTRAIT)
 
@@ -145,8 +145,9 @@ def load_judged_names(path=None) -> list:
 
 
 def check_extract_readable(list_path=None) -> None:
-    """Extrait absent : rien. Présent mais illisible : `SensitiveNamesUnavailable("unreadable", <extrait>)`. Pour le seul générateur de
-    l'arbre public, qui échoue fermé (A-75, R-20261112-20 Q-C). Remplace : rien. Retrait : permanent (classe des noms)."""
+    """Extrait absent : rien. Présent mais illisible : `SensitiveNamesUnavailable("unreadable", <extrait>)`. Pour le générateur de l'arbre
+    public et le producteur des noms jugés de Mothra (judged_names_feed), qui échouent fermés (A-75, R-20261112-20 Q-C). Remplace :
+    rien. Retrait : permanent (classe des noms)."""
     chemin = (Path(list_path) if list_path is not None else default_path()).parent / NOM_EXTRAIT
     if not chemin.exists():
         return

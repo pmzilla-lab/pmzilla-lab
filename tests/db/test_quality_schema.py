@@ -163,9 +163,11 @@ class StructureEtColonnes(BaseJetable):
                                   "version_photo_versions", "version_photo_runs", "version_photo_weeks", "version_photo_rows",
                                   "version_photo_n",
                                   # migration 0023 (change cycle-referential-schema), configuration sans texte libre
-                                  "ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
+                                  "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
                                   # migration 0025 (change flow-definitions-referential, R-20261029-09, R-20261028-106) : trois tables de définitions
                                   "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types",
+                                  # migration 0049 (convictions, tâche 3.1, R-20261126-15 (2)) : les résolutions « non faites », des noms de configuration
+                                  "ref_not_done_resolutions",
                                   # migration 0032 (change jira-delivery-fields, R-20261102-16 à -36) : liste fermée étendue par le mécanisme décidé,
                                   # mêmes règles (aucun texte libre, aucune personne, noms filtrés)
                                   "issue_delivery_fields", "sprints", "issue_current_sprints", "issue_current_asset_versions",
@@ -403,8 +405,9 @@ class Vues(BaseJetable):
         c.commit()
         lignes = {r[0]: r for r in self.lire(c, "quality_by_team", colonnes="team, audited, met, not_met, not_applicable, undetermined")}
         self.assertEqual(lignes["Alpha"][1:], (None, None, None, None, None))      # trois stories : tout est masqué
-        # douze stories : les zéros sont masqués, et leur somme nulle les redonnerait : le plus petit compte visible (met, à égalité) aussi (0016)
-        self.assertEqual(lignes["Beta"][1:], (12, None, 6, None, None))
+        # douze stories : deux zéros masqués de somme nulle, le contrôle de A1 échoue (S = 0) et tous les verdicts sont masqués, audited jamais
+        # (aligné sur D19, R-20261112-42 et R-20261122-44 ; remplace le plus petit compte visible de 0016)
+        self.assertEqual(lignes["Beta"][1:], (12, None, None, None, None))
 
     def test_la_vue_par_equipe_porte_l_origine_et_le_lien(self):
         c = self.conn()

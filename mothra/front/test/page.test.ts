@@ -13,18 +13,10 @@ import Value from "typebox/value";
 import type { LecteurVue } from "../src/api/vue.ts";
 import { ContenuVue } from "../src/pages/PageSquelette.ts";
 import { rendre, texte } from "./rendu.ts";
+import { lignesLeadCycle, reponseVueServie } from "./reponses-contrat.ts";
 
-const REPONSE: ReponseVue = {
-  view: "v_team_status",
-  threshold: 5,
-  columns: ["team", "type", "status_category", "status", "tickets"],
-  rows: [
-    { team: "Team A", kind: "team", type: "story", status_category: "done", status: "closed", tickets: { state: "value", value: 14 } },
-    { team: "Team A", kind: "team", type: "bug", status_category: "todo", status: "open", tickets: { state: "masked", threshold: 5 } },
-    { team: "Team B", kind: "team", type: "story", status_category: "doing", status: "review", tickets: { state: "value", value: 5 } },
-  ],
-  sources: ["v_team_status"],
-};
+// The answer of the contract (19.9, R-20261105-29): three rows of v_team_status, one count under the floor (masked), one just at the floor.
+const REPONSE: ReponseVue = reponseVueServie();
 
 test("the fake answer of these tests is a well-formed answer of the contract, and a malformed one is refused by its schema", () => {
   assert.equal(Value.Check(SchemaReponseVue, REPONSE), true);
@@ -48,6 +40,7 @@ test("each API error code is shown as its translated message, in both languages,
   const attendus: Record<string, [string, string]> = {
     UNKNOWN_VIEW: ["This view is not available.", "Cette vue n'est pas disponible."],
     DATABASE_UNAVAILABLE: ["The data is temporarily unavailable.", "Les données sont momentanément indisponibles."],
+    SERVER_UNREACHABLE: ["The server cannot be reached. Check that it is running, then retry.Retry", "Le serveur est injoignable. Vérifiez qu'il est démarré, puis réessayez.Réessayer"],
     INTERNAL: ["Something went wrong.", "Une erreur s'est produite."],
     NOT_FOUND: ["This page does not exist.", "Cette page n'existe pas."],
     BUNDLE_MISSING: ["The application is not built yet.", "Application non construite pour le moment."],
@@ -64,6 +57,15 @@ test("each API error code is shown as its translated message, in both languages,
     THRESHOLDS_NOT_SET: ["No sheet: a threshold this sheet reads is not set yet.", "Pas de fiche : un seuil que lit cette fiche n'est pas encore fixé."],
     DATA_DATE_OUT_OF_RANGE: ["The data date must be today or earlier, in the current quarter (UTC).", "La date des données doit être aujourd'hui ou antérieure, dans le trimestre en cours (UTC)."],
     DATA_DATE_STALE: ["The data date is no longer in the current quarter: create a new sheet.", "La date des données n'est plus dans le trimestre en cours : créez une nouvelle fiche."],
+    ROLE_REQUIRED: ["Your account does not hold the role this action requires.", "Votre compte n'a pas le rôle que demande cette action."],
+    UNKNOWN_ACCOUNT: ["This account does not exist.", "Ce compte n'existe pas."],
+    ACCOUNT_EXISTS: ["An account with this identifier already exists.", "Un compte porte déjà cet identifiant."],
+    ADMIN_PROTECTED: ["The administrator&#x27;s account cannot be deleted.", "Le compte de l'administrateur ne peut pas être supprimé."],
+    IDENTIFIER_REFUSED: ["This identifier is refused: use a pseudonym, never a name or an address.", "Cet identifiant est refusé : utilisez un pseudonyme, jamais un nom ni une adresse."],
+    ROLE_REFUSED_IN_HYDRA: [
+      "The Management role cannot be granted yet: it will come with the management screens.",
+      "Le rôle Direction ne peut pas encore être attribué : il arrivera avec les écrans de direction.",
+    ],
   };
   for (const code of CODES_ERREUR) {
     const anglais = texte(rendre(h(ContenuVue, { etat: { genre: "erreur", code } }), "en"));
@@ -108,7 +110,7 @@ test("the reader turns an error body into its code, and anything else into INTER
   assert.equal(await code(repondre(500, JSON.stringify({ error: "INTERNAL" }))), "INTERNAL");
   assert.equal(await code(repondre(500, JSON.stringify({ error: "SOMETHING_ELSE", detail: "x" }))), "INTERNAL");
   assert.equal(await code(repondre(502, "<html>not json</html>")), "INTERNAL");
-  assert.equal(await code((async () => { throw new TypeError("network"); }) as unknown as typeof fetch), "INTERNAL");
+  assert.equal(await code((async () => { throw new TypeError("network"); }) as unknown as typeof fetch), "SERVER_UNREACHABLE");
 });
 
 test("a declared view is checked with its own schema: a count cell holding 3, a measure that is not a cell and a foreign column are refused", async () => {
@@ -121,28 +123,11 @@ test("a declared view is checked with its own schema: a count cell holding 3, a 
     }
     return false;
   };
-  const ligne = { team: "A", kind: "team", type: "story", status_category: "done", status: "closed" };
+  const ligne = REPONSE.rows[0];
   // a count under the floor, shown as a value cell: refused (the generic union alone would accept it since the measure cell exists)
   assert.equal(await refuse({ ...REPONSE, rows: [{ ...ligne, tickets: { state: "value", value: 3 } }] }, "v_team_status"), true);
-  const debit = {
-    view: "v_team_lead_time_throughput",
-    threshold: 5,
-    columns: ["team", "period", "quarter_start", "lead_median_days", "lead_p85_days", "cycle_median_days", "cycle_p85_days", "throughput", "items_lt", "items_ct", "items_old", "items_without_commitment",
-      // R-20261106-58 : les quatre colonnes de D16 (22.1), et elles seules, en fin de liste, masquées
-      "lead_median_days_excl_old", "lead_p85_days_excl_old", "cycle_median_days_excl_old", "cycle_p85_days_excl_old"],
-    sources: ["flow"],
-    rows: [
-      {
-        team: "A", kind: "team", period: "quarter", quarter_start: "2026-01-01",
-        lead_median_days: { state: "value", value: 3.5 }, lead_p85_days: { state: "masked", threshold: 5 },
-        cycle_median_days: { state: "value", value: 4 }, cycle_p85_days: { state: "value", value: 8 },
-        throughput: { state: "value", value: 20 }, items_lt: { state: "value", value: 20 }, items_ct: { state: "value", value: 20 },
-        items_old: { state: "masked", threshold: 5 }, items_without_commitment: { state: "masked", threshold: 5 },
-        lead_median_days_excl_old: { state: "masked", threshold: 5 }, lead_p85_days_excl_old: { state: "masked", threshold: 5 },
-        cycle_median_days_excl_old: { state: "masked", threshold: 5 }, cycle_p85_days_excl_old: { state: "masked", threshold: 5 },
-      },
-    ],
-  };
+  // The view v_team_lead_time_throughput as the route serves it, from the synthetic rows of the contract module (first row: team-a, 2026-Q1).
+  const debit = reponseVueServie("v_team_lead_time_throughput", lignesLeadCycle());
   assert.equal(await refuse(debit, "v_team_lead_time_throughput"), false);
   assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], throughput: { state: "value", value: 3 } }] }, "v_team_lead_time_throughput"), true);
   assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], lead_median_days: 3.5 }] }, "v_team_lead_time_throughput"), true);

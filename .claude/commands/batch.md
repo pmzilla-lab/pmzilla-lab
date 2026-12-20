@@ -1,5 +1,5 @@
 ---
-description: Prepares one worktree and one session launch per independent ready feature of a milestone (reads the batch through the queue reader, sets In progress after the user's yes, starts no session)
+description: Prepares one worktree and one session launch per independent ready feature of a milestone (reads the batch through the queue reader, creates the worktrees after the user's yes, sets no Status, starts no session)
 argument-hint: "<milestone, e.g. v1.4>"
 allowed-tools: Bash(uv run --with pyyaml python tools/roadmap.py check:*), Bash(uv run --with pyyaml python tools/roadmap.py batch:*), Bash(bash tools/worktree.sh:*), Bash(git status:*), Bash(git rev-parse:*)
 ---
@@ -8,7 +8,7 @@ Prepare a batch of the work queue, milestone: $ARGUMENTS
 
 Language: this command is written in English, but serve the user in THEIR language (French by default when their request is in French). Translate the enumerated values for display (`Ready` is "prêt", `In progress` is "en cours"); identifiers, branches, commands and paths stay as they are.
 
-This command prepares and stops. It creates worktrees and sets Statuses; it never runs a job, a session or a finishing script.
+This command prepares and stops. It creates worktrees; it sets no Status and never runs a job, a session or a finishing script.
 
 ## 1. Read and check (write nothing yet)
 
@@ -23,22 +23,21 @@ This command prepares and stops. It creates worktrees and sets Statuses; it neve
 
 Present the result in the user's language: the retained features (identifier, title, method, branch, launch model, session kind `cadrage` = framing or `exécution` = execution, due date), the `fichiers inconnus` flags (their independence is not checked), the shared files with the features that cite them, the features set aside with their reason (common files with another feature, one `en cours` included, or change not found), and the non-empty conditions, quoted.
 
-Ask one yes. The user may remove features in the answer. A feature with non-empty conditions is started only when the yes confirms them; otherwise drop it from the batch. Nothing is written, no worktree and no GitHub write, before the yes.
+Ask one yes. The user may remove features in the answer. A feature with non-empty conditions is started only when the yes confirms them; otherwise drop it from the batch. Nothing is written, no worktree, before the yes; and this command sends no GitHub write at all.
 
 ## 3. Prepare each kept feature, in rank order
 
 For each kept feature, with the branch the reader printed (never a new slug):
 
 1. Run `bash tools/worktree.sh <branch>`. Keep the folder it prints.
-2. Then run `uv run tools/gh_issue.py status <id> "In progress"` (it writes `started_on` and moves the feature and its sub-issues into the current release). Report the line the tool prints: `moved R-<n> and <k> sub-issue(s) to <milestone>` or `no current release; milestone unchanged`. The user approves each write at the permission prompt.
+2. Set no Status: each kept feature keeps its Status until the first implementation commit of its session, which sets `In progress` and moves the feature and its sub-issues into the current release (`docs/pmzilla/orchestration.md`, section 12).
 
 Failures:
 
 | Event | What you do |
 |---|---|
 | worktree script exits 4 (folder exists, branch open elsewhere) | set the feature aside, say why, send no GitHub write for it, go on with the next one |
-| worktree script exits 2, 3 or 5 | stop the batch; list the worktrees created and the features started so far |
-| write tool exits with any other non-zero code (1, 3, 4, 5, 6, 7) | stop the batch; report the tool's line; list the worktrees created and the features started; the worktree of the failed feature stays, named, for the user to keep or remove |
+| worktree script exits 2, 3 or 5 | stop the batch; list the worktrees created so far |
 
 Never create two worktrees for one feature.
 
@@ -51,8 +50,8 @@ When a `tools/gh_issue.py` command ends with exit code 8 (state unknown): stop t
 One single final message, then one block per started feature:
 
 - the feature (identifier, title), the folder, the branch, the launch model and the session kind;
-- the launch command, to type in the Terminal: `cd <folder> && claude --model <alias> "<prompt>"`, and the prompt alone, to paste if needed. Launch model and prompt follow the reader's line: framing (`openspec` without change, branch `chore/spec-r<n>`): `opus` and the framing prompt `Frame R-<n> as an OpenSpec change with the spec-writer agent: proposal, design, tasks, delta specs and fiche-decisions.md with an empty decision column; run openspec validate --strict; commit on this branch; do not push.`; execution: the model the reader printed (`sonnet` for an `openspec` feature with a change, the feature's model for `direct-prompt`, `sonnet` when `tbd`) and the prompt `/start R-<n>`;
-- the finishing command, labelled as the user's command, to run in the Terminal once that session has ended (the one-branch train, from the run tree): `bash ~/PMZilla-Lab/run/tools/finish_train.sh <branch>`.
+- the launch command, to type in the Terminal: `cd <folder> && claude --model <alias> "<prompt>"`, and the prompt alone, to paste if needed. Launch model and prompt follow the reader's line: framing (`openspec` without change, branch `chore/spec-r<n>`): `opus` and the framing prompt `Frame R-<n> as an OpenSpec change with the ada agent: proposal, design, tasks, delta specs and fiche-decisions.md with an empty decision column; run openspec validate --strict; commit on this branch; do not push.`; execution: the model the reader printed (`sonnet` for an `openspec` feature with a change, the feature's model for `direct-prompt`, `sonnet` when `tbd`) and the prompt `/start R-<n>`;
+- the finishing route (`docs/pmzilla/orchestration.md`, section 17, and the rules R1 to R3 of `docs/pmzilla/regles-processus.md`): the branch is handed to Janus (local run before the push, the review of Argus first for a sensitive path, then `pousser_main.sh`); a branch that touches `.claude/` or a `CLAUDE.md` waits for the author's gesture (route R2, code 92).
 
 Then list the features set aside or dropped and why, and the worktrees left for the user to keep or remove. Never run a launch command or a finishing command.
 
@@ -61,12 +60,12 @@ Then list the features set aside or dropped and why, and the worktrees left for 
 - Launch a session or `claude`.
 - Open a Terminal.
 - Merge, or push.
-- Run the finishing script (`tools/finish_train.sh`).
+- Push or merge (rule B1 of `docs/pmzilla/regles-processus.md`): the push of `main` is Janus's, through the frozen envelopes.
 - Remove a worktree or a branch.
 - Read or write GitHub other than through `tools/gh_issue.py`, or with any `gh` command; pre-approve either in a header.
-- Set a Status other than `In progress` (never `Ready`); change a rank, an estimate, a model, a dependency, a condition or a milestone other than through the Status write; edit `tools/roadmap_settings.yaml`.
+- Set a Status (`In progress` comes from the first implementation commit of each session, never from this command, and never `Ready`); change a rank, an estimate, a model, a dependency, a condition or a milestone; edit `tools/roadmap_settings.yaml`.
 - Start a feature the reader did not retain, or one the user removed.
 - Use `--no-verify` or the owner bypass variable (`PMZILLA_SKIP_GREEN_CHECK`).
-- Launch anything reserved to the user: the real Jira tools (`history_jira.py`, `export_jira_api.py`), `flow_import.py`, `flow_compare.py`, the indexer `pmzilla_lab_library.py` (`index`, `rename-collection`, `probe`, `status`), the database scripts (`db.py`, `db_backup.sh`, `db_up.sh`), any calculation with the database as source (`--source db`), any database client (`psql`, `docker exec`), book conversion, sorting and indexing, the posture evaluation set (announce its cost and wait).
-- Read the content folders (`Bibliotheque-*`, `Watch-Lab`, `Watch-Excluded`), the sensitive files of `Flux-Lab/` (`exports/`, `historique/`, `tableaux/`, `equipes-assets.yaml`, `noms-sensibles.txt`), the database backups or the journal.
+- Launch anything reserved to the user: the list is `CLAUDE.md`, "Commands the user alone runs", which prevails over this reminder; among them the real Jira tools (`history_jira.py`, `export_jira_api.py`), `flow_import.py`, `flow_compare.py` and the database scripts (`db.py` and the others of that list). Also reserved: the indexer `pmzilla_lab_library.py` (`index`, `rename-collection`, `probe`, `status`), any calculation with the database as source (`--source db`), any database client (`psql`, `docker exec`), book conversion, sorting and indexing, the posture evaluation set (announce its cost and wait).
+- Read the content folders (`Bibliotheque-*`, `Watch-Lab`, `Watch-Excluded`), the closed paths of `Flux-Lab/` (`CLAUDE.md`, "Closed and readable paths"), the database backups or the journal.
 - Write a person's, team's or project's name in your answer.

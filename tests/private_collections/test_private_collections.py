@@ -22,6 +22,7 @@ import private_collections as pc  # noqa: E402
 LITTERAL_PERMIS = {
     "tools/private_collections.py": "la définition de la constante, seul endroit permis",
     "tools/lab_paths.py": "le nom du dossier de contexte sous le dossier du lab, pas le nom de la collection",
+    "tools/registre.py": "le nom du dossier de contexte fermé à la recherche des liens du registre, pas le nom de la collection (réunion reduire-gestes-auteur)",
     "tools/journal_lab_messages.py": "l'étiquette française d'une phrase du journal de coaching, sans rapport avec la collection",
 }
 

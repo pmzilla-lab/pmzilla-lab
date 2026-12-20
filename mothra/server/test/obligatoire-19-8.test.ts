@@ -13,7 +13,7 @@ import { construireServeur } from "../src/routes/serveur.ts";
 import type { OptionsFiches } from "../src/routes/fiches.ts";
 import type { OptionsTableaux } from "../src/routes/tableaux.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
 const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
@@ -27,7 +27,7 @@ function monterTableau(desactivees?: () => boolean) {
     mode: REEL,
     ...(desactivees === undefined ? {} : { desactivees }),
   } as unknown as OptionsTableaux;
-  const { app } = construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false, tableaux });
+  const { app } = construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false, tableaux, refus: refusSynthetique() });
   return app;
 }
 

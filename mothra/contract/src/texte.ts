@@ -8,6 +8,10 @@ export const TEXTE_LONGUEUR_MAX = 500;
 
 export type RaisonTexte = "ticket_key" | "email" | "sensitive_name" | "too_long";
 
+// The bounds of the free names of the big room planning (ADR 0011, BR50): a product or value stream name, a release display name; in characters.
+export const NOM_PRODUIT_LONGUEUR_MAX = 60;
+export const NOM_RELEASE_LONGUEUR_MAX = 40;
+
 // Accepted, or refused with the reason; `count` and `max` are present with `too_long` only, the only numbers a refusal holds.
 export type ResultatTexte = { ok: true } | { ok: false; reason: RaisonTexte; count?: number; max?: number };
 
@@ -84,6 +88,17 @@ export function ligneCorrespond(motifs: readonly RegExp[], ligne: string): boole
 
 // The check, in the order of the design: key, e-mail address, name of the lists, length. The result never holds the text nor the value
 // that matched. `motifs` come from `motifsDeNoms` over the two lists the server loaded at start-up.
+// The check of a free name (ADR 0011): the key, e-mail and names of the lists as for a written text, then the bound `limite` counted in Unicode
+// characters after trimming. The result never holds the text; `count` and `limit` come with `too_long` only.
+export type ResultatNom = { ok: true } | { ok: false; reason: RaisonTexte; count?: number; limit?: number };
+export function verifierNomLibre(texte: string, motifs: readonly RegExp[], limite: number): ResultatNom {
+  const propre = texte.trim();
+  const verdict = verifierTexteEcrit(propre, motifs);
+  if (!verdict.ok && verdict.reason !== "too_long") return { ok: false, reason: verdict.reason };
+  const compte = [...propre].length;
+  return compte > limite ? { ok: false, reason: "too_long", count: compte, limit: limite } : { ok: true };
+}
+
 export function verifierTexteEcrit(texte: string, motifs: readonly RegExp[]): ResultatTexte {
   const propre = texte.trim();
   const lue = normaliserTexte(propre);

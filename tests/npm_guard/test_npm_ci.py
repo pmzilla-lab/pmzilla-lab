@@ -298,9 +298,9 @@ class Refus(AvecDepot):
     # --- formes hors npm ci : le chemin habituel ---
 
     def test_les_autres_commandes_npm_gardent_leur_message(self):
-        code, erreur = self.lancer("npm install fastify")
+        code, erreur = self.lancer("npm publish fastify")   # R-20261130-31 : « npm install fastify » passe par _npm_installation (message propre, tests/npm_guard/test_npm_installation.py)
         self.assertEqual(code, 2)
-        self.assertTrue(erreur.startswith("garde npm : refusé : npm install"), erreur)
+        self.assertTrue(erreur.startswith("garde npm : refusé : npm publish"), erreur)
         code, erreur = self.lancer("npm ci && npm install")
         self.assertEqual(code, 2)
         self.assertTrue(erreur.startswith("garde npm : refusé : npm ci; npm install"), erreur)

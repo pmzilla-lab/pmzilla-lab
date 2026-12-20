@@ -60,21 +60,13 @@ posture Delivery lit.
         ni classement) et écrit flux-<nom>-<agrégation>-AAAA-MM-JJ.md (et .json). La console ne porte aucun
         nom de groupe et la comparaison automatique est sautée (compare --name <nom>-<agrégation> la fait à la demande).
 
-    uv run flux_jira.py cycles --name serie [--scope ABC,DEF]
-        Rapport des cycles (R-58, tâche 9.3), lu UNIQUEMENT dans la base (rôle lecture seule) : un fichier CSV donné est refusé
-        (code 1, « no CSV file may be given »). Écrit Flux-Lab/rapports/cycles-<série>-AAAA-MM-JJ.md et .json, par clé de cycle des
-        réglages (cycles, patches, declared_labels, discovery_workflow) : éléments visés, livrés dans la fenêtre, reportés, up-merge
-        et part contre provision, sans patch, versions non mappées, section Epic Review. Ni clé de ticket, ni personne, ni nom de
-        version ou d'étiquette dans la sortie.
-
     uv run flux_jira.py epics --name serie [--language fr|en]
         Rapport de flux des épics du domaine pilote (epic-flow-report), lu UNIQUEMENT dans la base (rôle lecture seule) : un fichier CSV
         donné est refusé (code 1). À lancer par l'utilisateur seul, dans le Terminal (refusé dans une session Claude Code : code 3,
         avant toute lecture). Écrit Flux-Lab/rapports/epics-<série>-AAAA-MM-JJ.md et .json : pour les épics qui portent l'étiquette de
-        domaine déclarée (rôle pilot_domain), une ligne par domaine, par équipe (ordre de nom) et « sans équipe », pour cinq mesures :
-        de l'idée à Ready (étiquette Ready du rôle ready, sinon colonne ready_column), passages en Epic Review, cycle planifié et report
-        (étiquettes de cycle liées à une clé de cycle par cycle_keys, confirmation par le rôle confirmation), épics par colonne du board,
-        âge des épics en cours (active_columns). Un compte sous cinq, un centile sur moins de cinq épics et la suppression secondaire
+        domaine déclarée (rôle pilot_domain), une ligne par domaine, par équipe (ordre de nom) et « sans équipe », pour quatre mesures :
+        de l'idée à Ready (étiquette Ready du rôle ready, sinon colonne ready_column), passages en Epic Review (répartition par nombre de
+        soumissions), épics par colonne du board, âge des épics en cours (active_columns). Un compte sous cinq, un centile sur moins de cinq épics et la suppression secondaire
         s'écrivent « masqué » (« masked » en anglais, idée #417 ; l'introduction du rapport donne le seuil) ; les cellules du JSON sont {value, state}. Sans correspondance validée, rapport réduit. Ni clé de
         ticket, ni titre, ni personne, ni nom d'étiquette ou de version ; les noms d'équipe n'apparaissent que dans les fichiers.
 
@@ -741,30 +733,12 @@ def structure_lines(r: dict, tr) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Cycles (R-58, tâche 9.3) : calcul sur des structures en mémoire, lecture dans la base, rapport
+# Aides de lecture des dates et des colonnes (le cycle de huit semaines est retiré, change mothra-cycle-preparation-removal)
 # ---------------------------------------------------------------------------
-#
-# Un « élément » est un dictionnaire {"type", "projet", "etat", "resolu" (jour dans le fuseau d'export ou None), "motif",
-# "labels": [(étiquette, ajoutée, retirée)], "versions": [(version, ajoutée, retirée)], "transitions": [(instant, départ,
-# arrivée)]} ; les instants sont avec fuseau, `retirée` vaut None tant que la période est ouverte. Les fonctions ci-dessous ne
-# touchent ni la base ni un fichier. Aucune clé de ticket, aucun nom de version ou d'étiquette ne sort du résultat : les cycles
-# et les patches y sont désignés par leur clé neutre (conception D12).
 
 def jour_local(instant: dt.datetime, fuseau: ZoneInfo) -> dt.date:
     """Jour de l'instant dans le fuseau d'export (jamais en UTC)."""
     return instant.astimezone(fuseau).date()
-
-
-def statut_a_la_fin_du_jour(element: dict, retrait: dt.datetime, fuseau: ZoneInfo) -> str | None:
-    """Statut de l'élément à la fin du jour du retrait, le jour et sa fin étant lus dans le fuseau d'export : l'arrivée de la
-    dernière transition avant minuit local (début du jour suivant). Aucune transition avant : le départ de la première
-    (statut initial). Aucune transition du tout : le statut courant."""
-    fin_du_jour = dt.datetime.combine(jour_local(retrait, fuseau) + dt.timedelta(days=1), dt.time.min, tzinfo=fuseau)
-    transitions = sorted(element.get("transitions") or [], key=lambda x: x[0])
-    avant = [x for x in transitions if x[0] < fin_du_jour]
-    if avant:
-        return avant[-1][2]
-    return transitions[0][1] if transitions else element.get("etat")
 
 
 def colonne_du_statut(statut: str | None, discovery: dict) -> str | None:
@@ -775,227 +749,22 @@ def colonne_du_statut(statut: str | None, discovery: dict) -> str | None:
     return next((nom for nom, statuts in discovery["columns"].items() if any(s.strip().casefold() == voulu for s in statuts)), None)
 
 
-def part_de(n: int, total: int) -> float | None:
-    return n / total if total else None
-
-
-def calculer_cycles(elements: list[dict], cycles: list, patches: dict[str, list[str]], etiquettes: dict | None,
-                    discovery: dict | None, exclusions: tuple[set[str], set[str]], motifs_exclus: set[str],
-                    fuseau: ZoneInfo) -> dict:
-    """Rapport des cycles à partir d'éléments en mémoire (voir l'en-tête de la section). Règles :
-
-    - cycle visé d'un élément : sa version corrigée COURANTE mappée à un cycle (la plus tardive s'il y en a plusieurs) ; jamais
-      déduit de l'étiquette de cycle ;
-    - up-merge : exactement une des deux étiquettes d'up-merge courantes. Il compte dans son patch (version mappée à une clé
-      de patch, la plus tardive s'il y en a plusieurs) et pas dans le flux du cycle ; sans version de patch mappée, il va sur la
-      ligne « sans patch » et reste dans la part ; il ne s'arrête rien et rien n'est écarté ;
-    - deux étiquettes d'up-merge : comptées à part, hors de la part et hors du flux ;
-    - livré : date de résolution dans [début, fin] du cycle, motif de résolution non exclu ;
-    - reporté : l'élément a eu une période de version de ce cycle, plus tard retirée, et vise maintenant un cycle ultérieur ;
-    - types de niveau portefeuille et projets exclus : hors du flux et des up-merge (mais l'Epic Review les lit) ;
-    - Epic Review : soumissions = ajouts de l'étiquette déclarée par période, toujours ; passages, rejets, statut non mappé et
-      délai seulement si la correspondance du Discovery Workflow est validée."""
-    par_version = {c.fix_version: c for c in cycles}
-    par_patch = {v: cle for cle, versions in patches.items() for v in versions}
-    declarees = etiquettes or {}
-    legal, hotfix = (declarees["up_merge"]["labels"][:2] + [None, None])[:2] if "up_merge" in declarees else (None, None)
-    etiquettes_cycle = set(declarees.get("cycle", {}).get("labels", []))
-    etiquettes_revue = set(declarees.get("epic_review", {}).get("labels", []))
-    types_exclus, projets_exclus = exclusions
-    valide = bool(discovery and discovery["validated"])
-    sorties = {c.key: {"cle": c.key, "version_de_base": c.base_version, "fenetre": [c.start.isoformat(), c.end.isoformat()],
-                       "vises": 0, "livres": 0, "reportes": 0,
-                       "up_merge": {"resolus": 0, "livres": 0, "part": None, "provision": c.provision, "par_patch": {},
-                                    "sans_patch": 0, "deux_etiquettes": 0},
-                       "epic_review": {"soumissions": 0, "passages": 0, "rejets": 0, "statut_non_mappe": 0,
-                                       "delai": None, "sans_depart": 0}}
-               for c in cycles}
-    delais: dict[str, list[int]] = {c.key: [] for c in cycles}
-    versions_inconnues: set[str] = set()
-    tickets_versions_inconnues = etiquette_cycle_sans_cycle = 0
-
-    def fenetres(jour: dt.date | None):
-        return [c for c in cycles if jour and c.start <= jour <= c.end]
-
-    for e in elements:
-        courantes = {nom for nom, _, retire in e["labels"] if retire is None}
-        versions_courantes = {v for v, _, retire in e["versions"] if retire is None}
-        cycles_courants = [par_version[v] for v in versions_courantes if v in par_version]
-        cible = max(cycles_courants, key=lambda c: (c.start, c.key)) if cycles_courants else None
-        inconnues = {v for v in versions_courantes if v not in par_version and v not in par_patch}
-        if inconnues:
-            versions_inconnues |= inconnues
-            tickets_versions_inconnues += 1
-        if courantes & etiquettes_cycle and cible is None:
-            etiquette_cycle_sans_cycle += 1
-
-        # Epic Review : lue sur tous les éléments qui ont porté l'étiquette déclarée, quel que soit leur type
-        periodes_revue = sorted(((ajout, retrait) for nom, ajout, retrait in e["labels"] if nom in etiquettes_revue),
-                                key=lambda periode: periode[0])
-        if periodes_revue:
-            for ajout, retrait in periodes_revue:
-                for c in fenetres(jour_local(ajout, fuseau)):
-                    sorties[c.key]["epic_review"]["soumissions"] += 1
-                if valide and retrait is not None:
-                    colonne = colonne_du_statut(statut_a_la_fin_du_jour(e, retrait, fuseau), discovery)
-                    for c in fenetres(jour_local(retrait, fuseau)):
-                        revue = sorties[c.key]["epic_review"]
-                        if colonne is None:
-                            revue["statut_non_mappe"] += 1
-                        elif colonne in discovery["review_passed_columns"]:
-                            revue["passages"] += 1
-                        else:
-                            revue["rejets"] += 1
-            if valide:
-                premier_ajout = periodes_revue[0][0]
-                depart = discovery.get("start_column")
-                entree = next((instant for instant, _, vers in sorted(e.get("transitions") or [], key=lambda x: x[0])
-                               if depart and colonne_du_statut(vers, discovery) == depart), None)
-                for c in fenetres(jour_local(premier_ajout, fuseau)):
-                    if entree is not None and jour_local(entree, fuseau) <= jour_local(premier_ajout, fuseau):
-                        delais[c.key].append((jour_local(premier_ajout, fuseau) - jour_local(entree, fuseau)).days)
-                    else:
-                        sorties[c.key]["epic_review"]["sans_depart"] += 1
-
-        # flux des cycles et up-merge : les types de niveau portefeuille et les projets exclus n'y entrent pas
-        if e["type"].casefold() in types_exclus or (e["projet"] and e["projet"].upper() in projets_exclus):
-            continue
-        nb_up_merge = (legal in courantes) + (hotfix in courantes) if legal else 0
-        livre = bool(e["resolu"]) and (e.get("motif") or "").casefold() not in motifs_exclus
-        if nb_up_merge == 2:
-            for c in fenetres(e["resolu"] if livre else None):
-                sorties[c.key]["up_merge"]["deux_etiquettes"] += 1
-        elif nb_up_merge == 1:
-            patchs = sorted({par_patch[v] for v in versions_courantes if v in par_patch})
-            for c in fenetres(e["resolu"] if livre else None):
-                up = sorties[c.key]["up_merge"]
-                up["resolus"] += 1
-                if patchs:
-                    up["par_patch"][patchs[-1]] = up["par_patch"].get(patchs[-1], 0) + 1
-                else:
-                    up["sans_patch"] += 1
-        elif cible is not None:
-            sorties[cible.key]["vises"] += 1
-            if livre and cible.start <= e["resolu"] <= cible.end:
-                sorties[cible.key]["livres"] += 1
-            anciens = {par_version[v] for v, _, retire in e["versions"] if retire is not None and v in par_version}
-            for ancien in anciens:
-                if ancien.key != cible.key and cible.start > ancien.start and not (
-                        livre and ancien.start <= e["resolu"] <= ancien.end):
-                    sorties[ancien.key]["reportes"] += 1
-
-    for c in cycles:
-        s = sorties[c.key]
-        up = s["up_merge"]
-        up["par_patch"] = dict(sorted(up["par_patch"].items()))
-        s["up_merge"]["livres"] = s["livres"]
-        up["part"] = part_de(up["resolus"], s["livres"] + up["resolus"])
-        valeurs = delais[c.key]
-        if valide and discovery.get("start_column"):
-            s["epic_review"]["delai"] = ({"n": len(valeurs), "p50": float(np.percentile(valeurs, 50)),
-                                          "p85": float(np.percentile(valeurs, 85))} if valeurs else {"n": 0, "p50": None, "p85": None})
-        if not valide:
-            for cle in ("passages", "rejets", "statut_non_mappe", "sans_depart"):
-                s["epic_review"].pop(cle)
-            s["epic_review"].pop("delai")
-    return {"cycles": list(sorties.values()),
-            "versions_non_mappees": {"versions": len(versions_inconnues), "tickets": tickets_versions_inconnues},
-            "etiquette_cycle_sans_cycle": etiquette_cycle_sans_cycle,
-            "deux_etiquettes": sum(s["up_merge"]["deux_etiquettes"] for s in sorties.values()),
-            "etiquette_up_merge_declaree": legal is not None,
-            "discovery_valide": valide}
-
-
-def lignes_cycles(r: dict, tr) -> list[str]:
-    """Rapport Markdown des cycles : sections par clé de cycle, étiquettes Jira (up-merge, cycle), versions, Epic Review."""
-    nom = tr("name_suffix", name=r["serie"]) if r["serie"] else ""
-    lignes = [tr("cycles_title", name=nom, date=r["date"]), "", tr("cycles_intro"), ""]
-    for c in r["cycles"]:
-        en_tete = c["cle"] + (f" ({tr('cycles_base_version')})" if c["version_de_base"] else "")
-        lignes += [tr("cycles_cycle_heading", cycle=en_tete), "", tr("cycles_window", start=c["fenetre"][0], end=c["fenetre"][1]), "",
-                   tr("cycles_targeted", n=c["vises"]), tr("cycles_delivered", n=c["livres"]),
-                   tr("cycles_carried", n=c["reportes"]), ""]
-    lignes += [tr("cycles_labels_heading"), "", tr("cycles_labels_intro"), ""]
-    if not r["etiquette_up_merge_declaree"]:
-        lignes += [tr("cycles_labels_not_declared"), ""]
-    else:
-        for c in r["cycles"]:
-            up = c["up_merge"]
-            provision = pourcent(up["provision"], tr) if up["provision"] is not None else tr("cycles_provision_none")
-            patchs = ", ".join(f"{cle} {n}" for cle, n in up["par_patch"].items()) or tr("none_word")
-            lignes += [tr("cycles_up_merge_heading", cycle=c["cle"]), "", tr("cycles_up_merge_resolved", n=up["resolus"]),
-                       tr("cycles_up_merge_share", n=up["resolus"], total=up["livres"] + up["resolus"],
-                          share=pourcent(up["part"], tr), provision=provision),
-                       tr("cycles_per_patch", list=patchs), tr("cycles_without_patch", n=up["sans_patch"]),
-                       tr("cycles_two_labels", phrase=tr("up_merge_two_labels", n=up["deux_etiquettes"])), ""]
-    lignes += [tr("cycles_cycle_label_no_cycle", n=r["etiquette_cycle_sans_cycle"]), "",
-               tr("cycles_versions_heading"), "",
-               tr("cycles_unmapped_versions", versions=r["versions_non_mappees"]["versions"],
-                  tickets=r["versions_non_mappees"]["tickets"]), "",
-               tr("cycles_epic_heading"), "", tr("cycles_epic_intro"), ""]
-    if not r["discovery_valide"]:
-        lignes += [tr("cycles_epic_not_validated"), ""]
-    for c in r["cycles"]:
-        revue = c["epic_review"]
-        valeurs = [tr("epic_submissions", n=revue["soumissions"])]
-        if r["discovery_valide"]:
-            valeurs += [tr("epic_passes", n=revue["passages"]), tr("epic_rejections", n=revue["rejets"]),
-                        tr("epic_status_unmapped", n=revue["statut_non_mappe"])]
-        lignes.append(tr("cycles_epic_line", cycle=c["cle"], values=" ; ".join(valeurs) if tr.language == "fr" else "; ".join(valeurs)))
-        if r["discovery_valide"] and revue["delai"] is not None:
-            d = revue["delai"]
-            lignes.append(tr("cycles_epic_delay", n=d["n"], p50=j(d["p50"], tr=tr), p85=j(d["p85"], tr=tr)) if d["n"]
-                          else tr("cycles_epic_delay_none"))
-    return lignes + ["", tr("cycles_limits"), ""]
-
-
 def fuseau_des_reglages(settings: dict, tr) -> ZoneInfo:
-    """Fuseau export_timezone de flux.yaml : la règle partagée de history_common (idée #169, D9) ; un fuseau inconnu garde le
-    message et la sortie de `cycles`."""
+    """Fuseau export_timezone de flux.yaml : la règle partagée de history_common (idée #169, D9) ; un fuseau inconnu garde son
+    message (`cycles_timezone_unknown`)."""
     try:
         return commun.fuseau_export(settings)
     except commun.ErreurFuseau:
         sys.exit(tr("cycles_timezone_unknown"))
 
 
-def cmd_cycles(args: argparse.Namespace) -> None:
-    """Sous-commande cycles : la base seulement (rôle lecture seule). Un fichier CSV donné est refusé avant toute connexion."""
-    tr = Messages(CATALOGS, args.language)
-    if args.export:
-        sys.exit(tr("cycles_no_csv"))
-    settings = config(tr)
-    cycles = cfg.cycles(settings)
-    if not cycles:
-        sys.exit(tr("cycles_none_configured"))
-    etiquettes = cfg.declared_labels(settings)
-    fuseau = fuseau_des_reglages(settings, tr)
-    revue = list((etiquettes or {}).get("epic_review", {}).get("labels", []))
-    elements = depuis_la_base(lambda store: store.lire_donnees_cycles(settings, revue), tr)
-    perimetre = lire_perimetre(args.perimetre, tr)
-    if perimetre:
-        elements = [e for e in elements if e["projet"] in set(perimetre)]
-    aujourdhui = dt.date.fromisoformat(args.aujourdhui) if args.aujourdhui else dt.date.today()
-    motifs_exclus = {m.casefold() for m in settings.get("motifs_exclus") or []}
-    resultat = calculer_cycles(elements, cycles, cfg.patches(settings), etiquettes, cfg.discovery_workflow(settings),
-                               commun.ensembles_exclus(settings, True), motifs_exclus, fuseau)
-    resultat = {"serie": args.nom, "date": aujourdhui.isoformat(), **resultat}
-    lignes = lignes_cycles(resultat, tr)
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    stem = f"cycles-{args.nom}-{resultat['date']}" if args.nom else f"cycles-{resultat['date']}"
-    (REPORT_DIR / f"{stem}.md").write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    (REPORT_DIR / f"{stem}.json").write_text(json.dumps(resultat, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("\n".join(lignes))
-    print(tr("up_merge_two_labels", n=resultat["deux_etiquettes"]))
-    print(tr("report_path", path=REPORT_DIR / (stem + ".md")))
-
-
 # ---------------------------------------------------------------------------
 # Rapport de flux des épics (epic-flow-report, conceptions D3 à D10)
 #
-# Un épic est le dictionnaire de flow_store.lire_epics ; le contexte (`contexte`) porte les cycles, la correspondance du Discovery
-# Workflow, le fuseau d'export, le jour du calcul, la source de Ready ("label", "colonne" ou None), et les drapeaux `epic_review` (un rôle
-# Epic Review est déclaré), `cycles_lies` (une étiquette de cycle nomme une clé de cycle) et `reference_p85` (85e centile de « de l'idée
-# à Ready » sur tous les cycles, None s'il est masqué ou non calculé). Chaque fonction `calculer_*` rend, pour UNE ligne (une liste
+# Un épic est le dictionnaire de flow_store.lire_epics ; le contexte (`contexte`) porte la correspondance du Discovery
+# Workflow, le fuseau d'export, le jour du calcul, la source de Ready ("label", "colonne" ou None), le drapeau `epic_review` (un rôle
+# Epic Review est déclaré) et `reference_p85` (85e centile de « de l'idée à Ready » sur tous les épics arrivés à Ready, None s'il est
+# masqué ou non calculé). Chaque fonction `calculer_*` rend, pour UNE ligne (une liste
 # d'épics), un dictionnaire nom de cellule -> valeur brute `Brut` ; le masquage et la suppression secondaire sont faits ensuite, une seule
 # fois, par `lignes_par_equipe` (jamais pendant la mise en forme). Aucune clé de ticket, aucun nom d'étiquette ni de version n'entre ici.
 # ---------------------------------------------------------------------------
@@ -1005,7 +774,7 @@ SEUIL_MASQUE = 5
 
 class Brut(NamedTuple):
     """Valeur brute d'une cellule avant masquage. genre : « compte » (valeur = n), « pct » (valeur = le centile, n = l'effectif) ou
-    « etat » (valeur = l'état forcé : cycle_in_progress, not_computed ou no_reference). groupe : cellules d'une même ligne qui font un
+    « etat » (valeur = l'état forcé : not_computed ou no_reference). groupe : cellules d'une même ligne qui font un
     total (compartiments), soumises ensemble à la suppression secondaire."""
     genre: str
     valeur: object
@@ -1087,177 +856,48 @@ def centiles(valeurs: list, prefixe: str) -> dict:
             f"{prefixe}p85": percentile_brut(float(np.percentile(valeurs, 85)), len(valeurs))}
 
 
-def cycle_du_jour(cycles: list, jour: dt.date | None):
-    return next((c for c in cycles if jour and c.start <= jour <= c.end), None)
-
-
 def calculer_idee_a_ready(epics: list[dict], ctx: dict) -> dict:
-    """De l'idée à Ready (D5) : par cycle (celui du jour de fin) et au total, les épics arrivés à Ready, la médiane et le 85e centile
-    de la durée en jours calendaires (fuseau d'export) ; `sans_entree` : arrivés à Ready sans entrée connue dans la colonne de départ,
-    hors durée. Sans correspondance validée ou sans source de Ready : non calculé."""
-    cycles, discovery, fuseau, source = ctx["cycles"], ctx["discovery"], ctx["fuseau"], ctx.get("source_ready")
-    cles = [f"{c.key}.{x}" for c in cycles for x in ("atteints", "p50", "p85")] + ["total.atteints", "total.p50", "total.p85", "sans_entree"]
+    """De l'idée à Ready (D5) : sur tous les épics du pilote arrivés à Ready, sans fenêtre (R-20261205-12), le nombre d'épics arrivés à Ready,
+    la médiane et le 85e centile de la durée en jours calendaires (fuseau d'export) ; `sans_entree` : arrivés à Ready sans entrée connue dans
+    la colonne de départ, hors durée. Sans correspondance validée ou sans source de Ready : non calculé."""
+    discovery, fuseau, source = ctx["discovery"], ctx["fuseau"], ctx.get("source_ready")
+    cles = ["total.atteints", "total.p50", "total.p85", "sans_entree"]
     if not (correspondance_validee(ctx) and discovery.get("start_column") and (source == "label" or (source == "colonne" and discovery.get("ready_column")))):
         return non_calcule(cles)
-    atteints = {c.key: 0 for c in cycles}
-    durees = {c.key: [] for c in cycles}
+    atteints = 0
+    durees = []
     sans_entree = 0
     for e in epics:
         fin = fin_ready(e, discovery, source)
         if fin is None:
             continue
         jour_fin = jour_local(fin, fuseau)
-        cycle = cycle_du_jour(cycles, jour_fin)
         debut = debut_idee(e, discovery)
         jours = (jour_fin - jour_local(debut, fuseau)).days if debut is not None else None
         if jours is not None and jours < 0:
             jours = None
-        if cycle:
-            atteints[cycle.key] += 1
+        atteints += 1
         if jours is None:
             sans_entree += 1
-        elif cycle:
-            durees[cycle.key].append(jours)
-    sortie = {}
-    for c in cycles:
-        sortie[f"{c.key}.atteints"] = compte_brut(atteints[c.key])
-        sortie |= centiles(durees[c.key], f"{c.key}.")
-    sortie["total.atteints"] = compte_brut(sum(atteints.values()))
-    sortie |= centiles([j for v in durees.values() for j in v], "total.")
+        else:
+            durees.append(jours)
+    sortie = {"total.atteints": compte_brut(atteints)}
+    sortie |= centiles(durees, "total.")
     sortie["sans_entree"] = compte_brut(sans_entree)
     return sortie
 
 
 def calculer_passages(epics: list[dict], ctx: dict) -> dict | None:
-    """Passages en Epic Review (D6) : par cycle, les soumissions (chaque ajout de l'étiquette déclarée) et les resoumissions (les ajouts
-    qui ne sont pas le premier de l'épic) ; pour les épics soumis au moins une fois, la répartition par nombre de soumissions (1, 2, 3 ou
-    plus). Ne demande aucune correspondance. None quand aucun rôle Epic Review n'est déclaré."""
+    """Passages en Epic Review (D6) : pour les épics soumis au moins une fois (chaque ajout de l'étiquette déclarée est une soumission), la
+    répartition par nombre de soumissions (1, 2, 3 ou plus). Ne demande aucune correspondance. None quand aucun rôle Epic Review n'est déclaré."""
     if not ctx.get("epic_review"):
         return None
-    cycles, fuseau = ctx["cycles"], ctx["fuseau"]
-    soumissions = {c.key: 0 for c in cycles}
-    resoumissions = {c.key: 0 for c in cycles}
     repartition = Counter()
     for e in epics:
-        ajouts = sorted(p["ajout"] for p in e["periodes"] if p["role"] == "epic_review")
-        for i, ajout in enumerate(ajouts):
-            cycle = cycle_du_jour(cycles, jour_local(ajout, fuseau))
-            if cycle:
-                soumissions[cycle.key] += 1
-                resoumissions[cycle.key] += i > 0
+        ajouts = [p for p in e["periodes"] if p["role"] == "epic_review"]
         if ajouts:
             repartition[min(len(ajouts), 3)] += 1
-    sortie = {}
-    for c in cycles:
-        sortie[f"{c.key}.soumissions"] = compte_brut(soumissions[c.key])
-        sortie[f"{c.key}.resoumissions"] = compte_brut(resoumissions[c.key])
-    for nombre, nom in ((1, "1"), (2, "2"), (3, "3+")):
-        sortie[f"repartition.{nom}"] = compte_brut(repartition[nombre], "repartition")
-    return sortie
-
-
-def cycle_planifie(e: dict, cycles: list, fuseau: ZoneInfo) -> dict | None:
-    """Cycle planifié d'un épic tel qu'il était au démarrage de ce cycle (D7). On part du cycle de la plus ancienne étiquette de cycle ;
-    on prend la dernière étiquette ajoutée avant le premier jour de la fenêtre de ce cycle, et on recommence avec le cycle qu'elle nomme
-    jusqu'à ce qu'il ne change plus. Aucune étiquette ajoutée avant ce premier jour : planifié tard, le cycle de la plus ancienne étiquette.
-    Rend {"cle", "tard", "replanifie" (le cycle planifié n'est pas celui de la plus ancienne étiquette), "decale" (une étiquette d'un autre
-    cycle ajoutée à partir du premier jour du cycle planifié)} ; None sans étiquette de cycle liée à un cycle."""
-    par_cle = {c.key: c for c in cycles}
-    etiquettes = sorted(((p["ajout"], p["cycle"]) for p in e["periodes"] if p["role"] == "cycle" and p["cycle"] in par_cle),
-                        key=lambda x: x[0])
-    if not etiquettes:
-        return None
-    premier = etiquettes[0][1]
-    jours = [(jour_local(ajout, fuseau), cle) for ajout, cle in etiquettes]
-    tard = not any(jour < par_cle[premier].start for jour, _ in jours)
-    courant, vus = premier, {premier}
-    while not tard:
-        avant = [cle for jour, cle in jours if jour < par_cle[courant].start]
-        if not avant or avant[-1] == courant or avant[-1] in vus:
-            break
-        courant = avant[-1]
-        vus.add(courant)
-    decale = any(cle != courant and jour >= par_cle[courant].start for jour, cle in jours)
-    return {"cle": courant, "tard": tard, "replanifie": courant != premier, "decale": decale}
-
-
-COMPARTIMENTS_REPORT = ("dans_le_cycle", "reportes", "report_provisoire", "rejetes")
-CONFIRMATIONS = ("pris", "non_pris", "sans")
-SENS_VERS_CONFIRMATION = {"taken_in": "pris", "not_taken_in": "non_pris"}
-
-
-def confirmation_a(e: dict, instant: dt.datetime) -> str:
-    """Étiquette de confirmation ouverte à l'instant : la dernière ajoutée avant lui et pas encore retirée ; « sans » s'il n'y en a pas."""
-    ouvertes = sorted((p for p in e["periodes"] if p["role"] == "confirmation" and p["ajout"] < instant
-                       and (p["retrait"] is None or p["retrait"] >= instant)), key=lambda p: p["ajout"])
-    return SENS_VERS_CONFIRMATION.get(ouvertes[-1]["sens"], "sans") if ouvertes else "sans"
-
-
-def calculer_report(epics: list[dict], ctx: dict) -> dict | None:
-    """Cycle planifié et report (D7), sans correspondance. Par cycle planifié : les épics planifiés, leur compartiment (dans le cycle
-    planifié, reporté, report provisoire, rejeté), le découpage par étiquette de confirmation ouverte à la fin du dernier jour du cycle (ou
-    du jour du calcul), les planifiés tard, les replanifiés avant démarrage et les indicateurs de décalage déclaré. Un cycle qui n'est pas
-    terminé donne `cycle_in_progress` aux compartiments et aux décalages (les planifiés et les rejetés sont comptés). Un épic sans étiquette
-    de cycle est « non planifié ». None quand aucune étiquette de cycle ne nomme un cycle."""
-    if not ctx.get("cycles_lies"):
-        return None
-    cycles, fuseau, aujourdhui = ctx["cycles"], ctx["fuseau"], ctx["aujourdhui"]
-    par_cle = {c.key: c for c in cycles}
-    compte = {c.key: Counter() for c in cycles}
-    croise = {c.key: Counter() for c in cycles}
-    confirmation = {c.key: Counter() for c in cycles}
-    non_planifies = non_planifies_rejetes = 0
-    for e in epics:
-        rejete = e["resolu"] is not None and e.get("classe") == "not_done"
-        plan = cycle_planifie(e, cycles, fuseau)
-        if plan is None:
-            non_planifies += 1
-            non_planifies_rejetes += rejete
-            continue
-        c = par_cle[plan["cle"]]
-        if rejete:
-            compartiment = "rejetes"
-        elif e["resolu"] is None:
-            compartiment = "report_provisoire"
-        else:
-            compartiment = "dans_le_cycle" if jour_local(e["resolu"], fuseau) <= c.end else "reportes"
-        fin = dt.datetime.combine(min(c.end, aujourdhui) + dt.timedelta(days=1), dt.time.min, tzinfo=fuseau)
-        choix = confirmation_a(e, fin)
-        compte[c.key]["planifies"] += 1
-        compte[c.key][compartiment] += 1
-        compte[c.key]["planifies_tard"] += plan["tard"]
-        compte[c.key]["replanifies_avant_demarrage"] += plan["replanifie"]
-        confirmation[c.key][choix] += 1
-        croise[c.key][(choix, compartiment)] += 1
-        if compartiment != "rejetes":
-            reporte = compartiment in ("reportes", "report_provisoire")
-            if plan["decale"]:
-                compte[c.key]["decalage_declare_reporte" if reporte else "decalage_declare_non_reporte"] += 1
-            elif reporte:
-                compte[c.key]["reporte_sans_decalage_declare"] += 1
-    sortie = {}
-    for c in cycles:
-        termine = c.end < aujourdhui
-        n = compte[c.key]
-
-        def cellule(valeur: int, groupe: str | None = None, force: bool = False) -> Brut:
-            return etat_brut("cycle_in_progress") if (force and not termine) else compte_brut(valeur, groupe)
-        sortie[f"{c.key}.planifies"] = compte_brut(n["planifies"])
-        for compartiment in COMPARTIMENTS_REPORT:
-            sortie[f"{c.key}.{compartiment}"] = cellule(n[compartiment], f"compartiments:{c.key}", compartiment != "rejetes")
-        sortie[f"{c.key}.planifies_tard"] = compte_brut(n["planifies_tard"])
-        sortie[f"{c.key}.replanifies_avant_demarrage"] = compte_brut(n["replanifies_avant_demarrage"])
-        for nom in ("decalage_declare_reporte", "decalage_declare_non_reporte", "reporte_sans_decalage_declare"):
-            sortie[f"{c.key}.{nom}"] = cellule(n[nom], None, True)
-        for choix in CONFIRMATIONS:
-            sortie[f"{c.key}.confirmation.{choix}"] = compte_brut(confirmation[c.key][choix], f"confirmation:{c.key}")
-        for choix in CONFIRMATIONS:
-            for compartiment in COMPARTIMENTS_REPORT:
-                sortie[f"{c.key}.confirmation.{choix}.{compartiment}"] = cellule(
-                    croise[c.key][(choix, compartiment)], f"croise:{c.key}:{choix}", compartiment != "rejetes")
-    sortie["non_planifies"] = compte_brut(non_planifies)
-    sortie["non_planifies_rejetes"] = compte_brut(non_planifies_rejetes)
-    return sortie
+    return {f"repartition.{nom}": compte_brut(repartition[nombre], "repartition") for nombre, nom in ((1, "1"), (2, "2"), (3, "3+"))}
 
 
 def calculer_colonnes(epics: list[dict], ctx: dict) -> dict:
@@ -1379,26 +1019,17 @@ def nombre(valeur, tr) -> str:
     return texte.replace(".", ",") if tr.language == "fr" else texte
 
 
-TEXTES_ETAT = {"lt5": "epics_cell_lt5", "masked": "epics_cell_masked", "cycle_in_progress": "epics_cell_cycle_in_progress",
+TEXTES_ETAT = {"lt5": "epics_cell_lt5", "masked": "epics_cell_masked",
                "no_reference": "epics_cell_no_reference", "not_computed": "epics_cell_not_computed"}
 TEXTES_SOURCE_READY = {"label": "epics_ready_source_label", "column": "epics_ready_source_column"}
 # fin du nom d'une cellule -> clé du catalogue de son libellé (les noms de colonne et de statut s'écrivent tels quels)
 LIBELLES_EPICS = {
     "atteints": "epics_c_atteints", "p50": "epics_c_p50", "p85": "epics_c_p85", "sans_entree": "epics_c_sans_entree",
-    "soumissions": "epics_c_soumissions", "resoumissions": "epics_c_resoumissions", "repartition.1": "epics_c_repartition_1",
-    "repartition.2": "epics_c_repartition_2", "repartition.3+": "epics_c_repartition_3+", "planifies": "epics_c_planifies",
-    "dans_le_cycle": "epics_c_dans_le_cycle", "reportes": "epics_c_reportes", "report_provisoire": "epics_c_report_provisoire",
-    "rejetes": "epics_c_rejetes", "planifies_tard": "epics_c_planifies_tard",
-    "replanifies_avant_demarrage": "epics_c_replanifies_avant_demarrage",
-    "decalage_declare_reporte": "epics_c_decalage_declare_reporte",
-    "decalage_declare_non_reporte": "epics_c_decalage_declare_non_reporte",
-    "reporte_sans_decalage_declare": "epics_c_reporte_sans_decalage_declare",
-    "confirmation.pris": "epics_c_confirmation_pris", "confirmation.non_pris": "epics_c_confirmation_non_pris",
-    "confirmation.sans": "epics_c_confirmation_sans", "non_planifies": "epics_c_non_planifies",
-    "non_planifies_rejetes": "epics_c_non_planifies_rejetes", "statut_non_mappe": "epics_c_statut_non_mappe",
+    "repartition.1": "epics_c_repartition_1", "repartition.2": "epics_c_repartition_2", "repartition.3+": "epics_c_repartition_3+",
+    "statut_non_mappe": "epics_c_statut_non_mappe",
     "en_cours": "epics_c_en_cours", "age.p50": "epics_c_age_p50", "age.p85": "epics_c_age_p85",
     "age_colonne.p50": "epics_c_age_colonne_p50", "age_colonne.p85": "epics_c_age_colonne_p85",
-    "plus_vieux_que_reference": "epics_c_plus_vieux_que_reference", "total": "epics_c_total"}
+    "plus_vieux_que_reference": "epics_c_plus_vieux_que_reference"}
 
 
 def texte_cellule(cellule: dict, tr) -> str:
@@ -1406,19 +1037,15 @@ def texte_cellule(cellule: dict, tr) -> str:
     return nombre(cellule["value"], tr) if cellule["state"] == "ok" else tr(TEXTES_ETAT[cellule["state"]])
 
 
-def libelle_cellule(cle: str, tr) -> tuple[str | None, str]:
-    """(cycle ou None, libellé) d'un nom de cellule. Les noms de colonne et de statut sont écrits tels quels."""
+def libelle_cellule(cle: str, tr) -> str:
+    """Libellé d'un nom de cellule. Les noms de colonne et de statut sont écrits tels quels ; le préfixe « total » des chiffres de l'idée à
+    Ready ne s'écrit pas."""
     premier, _, reste = cle.partition(".")
-    if cfg.CLE_CYCLE.match(premier):
-        if reste.startswith("confirmation.") and reste.count(".") > 1:          # confirmation croisée avec un compartiment
-            confirmation, _, compartiment = reste.rpartition(".")
-            return premier, tr(LIBELLES_EPICS[confirmation]) + " / " + tr(LIBELLES_EPICS[compartiment])
-        return premier, tr(LIBELLES_EPICS[reste])
     if premier == "total":
-        return tr(LIBELLES_EPICS["total"]), tr(LIBELLES_EPICS[reste])
+        return tr(LIBELLES_EPICS[reste])
     if premier in ("colonne", "statut"):
-        return None, reste
-    return None, tr(LIBELLES_EPICS[cle])
+        return reste
+    return tr(LIBELLES_EPICS[cle])
 
 
 def lignes_section(rows: list[dict], tr) -> list[str]:
@@ -1427,10 +1054,7 @@ def lignes_section(rows: list[dict], tr) -> list[str]:
         nom = {"pilot_domain": lambda: tr("epics_row_domain"), "no_team": lambda: tr("no_team")}.get(ligne["row"], lambda: ligne["team"])()
         lignes += [tr("epics_row_heading", row=nom), ""]
         for cle, cellule in ligne["cells"].items():
-            cycle, libelle = libelle_cellule(cle, tr)
-            texte = texte_cellule(cellule, tr)
-            lignes.append(tr("epics_line_cycle", cycle=cycle, label=libelle, cell=texte) if cycle
-                          else tr("epics_line", label=libelle, cell=texte))
+            lignes.append(tr("epics_line", label=libelle_cellule(cle, tr), cell=texte_cellule(cellule, tr)))
         lignes.append("")
     return lignes
 
@@ -1447,9 +1071,9 @@ def lignes_epics(r: dict, tr) -> list[str]:
         lignes += [tr("epics_ready_label_not_configured"), ""]
     if not r["mapping_validated"]:
         lignes += [tr("epics_not_validated"), ""]
-    titres = (("idea_to_ready", "epics_sec_ready"), ("epic_review_passages", "epics_sec_passages"), ("planned_cycle", "epics_sec_report"),
+    titres = (("idea_to_ready", "epics_sec_ready"), ("epic_review_passages", "epics_sec_passages"),
               ("epics_per_column", "epics_sec_columns"), ("age", "epics_sec_age"), ("epics_per_status", "epics_sec_status"))
-    absentes = {"no_epic_review_label": "epics_no_review_label", "no_cycle_label": "epics_no_cycle_label"}
+    absentes = {"no_epic_review_label": "epics_no_review_label"}
     for cle, titre in titres:
         section = r["sections"].get(cle)
         if section is None or section["status"] == "not_computed":
@@ -1470,8 +1094,6 @@ def construire_rapport_epics(pilote: list[dict], avec_historique: list[dict], ct
         "idea_to_ready": section(calcule, avec_historique, calculer_idee_a_ready),
         "epic_review_passages": (section("ok", avec_historique, calculer_passages) if ctx["epic_review"]
                                  else {"status": "no_epic_review_label", "rows": []}),
-        "planned_cycle": (section("ok", avec_historique, calculer_report) if ctx["cycles_lies"]
-                          else {"status": "no_cycle_label", "rows": []}),
         "epics_per_column": section(calcule, pilote, calculer_colonnes),
         "age": section(calcule, avec_historique, calculer_age),
     }
@@ -1486,7 +1108,7 @@ def construire_rapport_epics(pilote: list[dict], avec_historique: list[dict], ct
 
 def cmd_epics(args: argparse.Namespace) -> None:
     """Sous-commande epics (epic-flow-report) : la base seulement (rôle lecture seule), jamais un fichier CSV. Les refus passent avant toute
-    lecture : session Claude Code (code 3, avant même les réglages), fichiers CSV, réglages, cycles, étiquette de domaine."""
+    lecture : session Claude Code (code 3, avant même les réglages), fichiers CSV, réglages, étiquette de domaine."""
     tr = Messages(CATALOGS, args.language)
     if VARIABLE_CLAUDE_CODE in os.environ:
         print(tr("epics_refused_session"))
@@ -1494,9 +1116,6 @@ def cmd_epics(args: argparse.Namespace) -> None:
     if args.export:
         sys.exit(tr("epics_no_csv"))
     settings = config(tr)
-    cycles = cfg.cycles(settings)
-    if not cycles:
-        sys.exit(tr("cycles_none_configured"))
     etiquettes = cfg.declared_labels(settings) or {}
     if not (etiquettes.get("pilot_domain") or {}).get("labels"):
         sys.exit(tr("epics_no_domain"))
@@ -1514,10 +1133,10 @@ def cmd_epics(args: argparse.Namespace) -> None:
     source = ("label" if (etiquettes.get("ready") or {}).get("labels")
               else "colonne" if discovery and discovery.get("ready_column") else None)
     complet = bool(discovery and discovery["validated"] and discovery.get("active_columns") and source)
-    ctx = {"cycles": cycles, "fuseau": fuseau, "aujourdhui": aujourdhui, "source_ready": source,
+    ctx = {"fuseau": fuseau, "aujourdhui": aujourdhui, "source_ready": source,
            "discovery": discovery if complet or discovery is None else {**discovery, "validated": False},
            "epic_review": bool((etiquettes.get("epic_review") or {}).get("labels")),
-           "cycles_lies": any((etiquettes.get("cycle") or {}).get("cycle_keys") or {}), "reference_p85": None}
+           "reference_p85": None}
     reference = calculer_idee_a_ready(avec_historique, ctx)["total.p85"]
     ctx["reference_p85"] = reference.valeur if reference.genre == "pct" and reference.n >= SEUIL_MASQUE else None
     resultat = construire_rapport_epics(pilote, avec_historique, ctx, complet, source, args.nom, aujourdhui)
@@ -2697,12 +2316,6 @@ def main(argv: list[str] | None = None) -> None:
                            "batch_closure_resolutions de flux.yaml pour ce calcul")
     calc.add_argument("--today", dest="aujourdhui", help=argparse.SUPPRESS)   # pour les tests
     add_language_option(calc)
-    cyc = commands.add_parser("cycles", help="rapport des cycles, lu dans la base seulement (aucun fichier CSV)")
-    cyc.add_argument("export", nargs="*", help="refusé : cycles lit la base, jamais un fichier CSV")
-    cyc.add_argument("--name", dest="nom", default="", help="nom de la série, pour le rapport cycles-<série>-AAAA-MM-JJ")
-    cyc.add_argument("--scope", dest="perimetre", help="projets du périmètre (clés séparées par des virgules) ou « tous »")
-    cyc.add_argument("--today", dest="aujourdhui", help=argparse.SUPPRESS)   # pour les tests
-    add_language_option(cyc)
     epi = commands.add_parser("epics", help="rapport de flux des épics du domaine pilote, lu dans la base seulement (aucun fichier CSV)")
     epi.add_argument("export", nargs="*", help="refusé : epics lit la base, jamais un fichier CSV")
     epi.add_argument("--name", dest="nom", default="", help="nom de la série, pour le rapport epics-<série>-AAAA-MM-JJ")
@@ -2720,7 +2333,7 @@ def main(argv: list[str] | None = None) -> None:
     migrate.add_argument("--dry-run", action="store_true", help="dit ce qui changerait, sans rien écrire")
     add_language_option(migrate)
     args = parser.parse_args(cfg.refuse_old_options(sys.argv[1:] if argv is None else argv, OPTIONS_RENOMMEES))
-    {"statuses": cmd_statuts, "compute": cmd_calcul, "cycles": cmd_cycles, "epics": cmd_epics, "compare": cmd_comparer,
+    {"statuses": cmd_statuts, "compute": cmd_calcul, "epics": cmd_epics, "compare": cmd_comparer,
      "config": cmd_config}[args.command](args)
 
 

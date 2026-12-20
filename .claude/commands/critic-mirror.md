@@ -3,7 +3,7 @@ description: Critic's mirror, the objections that recur from one deliverable to 
 argument-hint: "[period: nothing for the current month, or --since YYYY-MM-DD --until YYYY-MM-DD]"
 ---
 
-This command is written in English, but the user is served in their own language (French by default when their request is in French). The fixed formulas are written in the language of the reply, as in `tests/postures/vocabulaire.yaml`: posture tag `[Posture : X]` (French) or `[Posture: X]` (English), "hors bibliothèque" or "outside the library", "J'en déduis" or "I infer", "Hypothèse" or "Hypothesis", "Ma lecture de cette critique" or "My reading of this critique". The section titles written by Critic are recognised in both languages (for example "Ce que Critic conteste / relève / a relevé" or "What Critic challenges / flags / raised", "Objections de Critic" or "Critic's objections", "Revue de Critic" or "Critic's review"). The mirror itself, its table, its categories and its file are written in the language of the reply.
+This command is written in English, but the user is served in their own language, with the fixed formulas of "Response language and fixed formulas" in `CLAUDE.md`. The section titles written by Critic are recognised in both languages (for example "Ce que Critic conteste / relève / a relevé" or "What Critic challenges / flags / raised", "Objections de Critic" or "Critic's objections", "Revue de Critic" or "Critic's review"). The mirror itself, its table, its categories and its file are written in the language of the reply.
 
 Produce Critic's mirror. Period: $ARGUMENTS (nothing = the current month; at the start of a month, before the 8th, the month just ended).
 

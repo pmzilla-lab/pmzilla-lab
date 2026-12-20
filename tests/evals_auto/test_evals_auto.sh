@@ -2,6 +2,7 @@
 # Test de tools/evals_auto.sh : faux HOME, dépôt temporaire, faux uv, claude, curl et osascript qui notent leurs appels.
 # Aucun appel à Claude, à Ollama, au réseau ni à une vraie notification. Lancement à la main : sh tests/evals_auto/test_evals_auto.sh
 set -u
+unset PMZILLA_LAB_WORKSPACE PMZILLA_LAB_DATA PMZILLA_LAB_WORKTREES PMZILLA_LAB_RUN PMZILLA_LAB_CONTEXT   # la passe de nuit les pose vers sa copie : ce test fabrique ses propres racines (incident de 01:43, 14/12)
 unset CLAUDECODE   # le marqueur de session n'est pas hérité : les cas de session le posent eux-mêmes
 script="$(cd "$(dirname "$0")/../../tools" && pwd)/evals_auto.sh"
 tmp=$(mktemp -d) || exit 1
@@ -50,7 +51,8 @@ dit() { printf '%s' "$sortie" | grep -q "$1"; }
 lance
 verifie "sans option : code 0" $([ "$code" -eq 0 ]; echo $?)
 verifie "sans option : le jeu d'essai est rejoué sur l'état commité" $(appele "posture_evals.py --committed-state"; echo $?)
-verifie "sans option : le tableau de bord est régénéré" $(appele "dashboard.py"; echo $?)
+verifie "sans option : aucun appel d'un outil de la page (retrait du tableau de bord, R-147)" $(appele "dashboard"; [ $? -ne 0 ]; echo $?)
+verifie "le script ne nomme plus aucun outil de la page" $(grep -qi "dashboard\|tableau de bord" "$script"; [ $? -ne 0 ]; echo $?)
 verifie "sans option : aucune session claude" $(appele "claude:"; [ $? -ne 0 ]; echo $?)
 verifie "sans option : aucun push" $(dit "Push impossible"; [ $? -ne 0 ]; echo $?)
 verifie "sans option : le verrou est libéré" $([ ! -d "$HOME/.pmzilla-lab/essais/en-cours.lock" ]; echo $?)
@@ -136,7 +138,7 @@ verifie "service absent : une seule notification, celle du report" $([ "$(notifi
 verifie "service absent : le verrou est libéré" $([ ! -d "$etat/en-cours.lock" ]; echo $?)
 printf '#!/bin/sh\nexit 0\n' > "$bin/curl"; chmod +x "$bin/curl"
 
-# un passage sans bilan : notification d'erreur, une seule, et le tableau de bord est quand même régénéré
+# un passage sans bilan : notification d'erreur, une seule, et aucun outil de la page n'est appelé (retrait du tableau de bord, R-147)
 cat > "$bin/uv" <<FAKE
 #!/bin/sh
 echo "uv: \$*" >> "$journal"
@@ -150,7 +152,7 @@ rm -f "$notifs"
 lance
 verifie "passage sans bilan : message d'erreur dans la sortie" $(dit "Essai sans bilan"; echo $?)
 verifie "passage sans bilan : une seule notification, d'erreur" $([ "$(notifie)" = "1" ] && grep -q "en erreur" "$notifs"; echo $?)
-verifie "passage sans bilan : le tableau de bord est régénéré" $(appele "dashboard.py"; echo $?)
+verifie "passage sans bilan : aucun appel d'un outil de la page" $(appele "dashboard"; [ $? -ne 0 ]; echo $?)
 verifie "passage sans bilan : le verrou est libéré" $([ ! -d "$etat/en-cours.lock" ]; echo $?)
 
 # une relance demandée pendant un passage est jouée à la fin de celui-ci : le faux uv demande la relance (second

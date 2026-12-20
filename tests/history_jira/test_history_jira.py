@@ -223,18 +223,22 @@ class Collecte(Base):
         self.assertIn("Tout est réinterrogé (--refresh)", sortie)
         self.assertIn("Tickets traités : 3", sortie)
 
-    def test_seuls_les_tickets_sans_historique_ou_ouverts_sont_interroges(self):
+    def test_seuls_les_tickets_sans_historique_ou_mis_a_jour_sont_interroges(self):
         lignes = self.inventer(4, termines={"ABC-1", "ABC-2"})
         self.ecrire_export(lignes[:3])
         self.lancer("collect")
         self.assertEqual(set(self.cache()), {"ABC-1", "ABC-2", "ABC-3"})
         self.faux.appels.clear()
         self.faux.corps.clear()
-        self.ecrire_export(lignes)                                         # ABC-4 arrive dans la base
+        recent = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)    # après la première collecte
+        self.ecrire_export(lignes[:2] + [(*lignes[2], recent)] + lignes[3:])    # ABC-3 (ouvert) mis à jour ; ABC-4 arrive dans la base
         code, sortie = self.lancer("collect")
         self.assertEqual(code, 0, sortie)
-        self.assertIn("Déjà collectés et terminés (non réinterrogés) : 2 ; à interroger : 2", sortie)
-        self.assertEqual(self.recherches_de_cles(), 1)                    # un seul lot : ABC-3 (non terminé) et ABC-4 (sans historique)
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « Déjà collectés et terminés (non réinterrogés) : 2 ; à interroger : 2 »
+        # (ABC-3, ouvert, était interrogé même immobile ; il l'est maintenant parce qu'il est mis à jour, comme dans le scénario « Second collection »).
+        self.assertIn("Déjà collectés, non mis à jour (non réinterrogés) : 2 ; à interroger : 2", sortie)
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « un seul lot : ABC-3 (non terminé) et ABC-4 (sans historique) »
+        self.assertEqual(self.recherches_de_cles(), 1)                    # un seul lot : ABC-3 (ouvert, mis à jour) et ABC-4 (sans historique)
         self.assertEqual(set(self.cache()), {"ABC-1", "ABC-2", "ABC-3", "ABC-4"})
 
     def test_tout_collecte_et_termine_aucun_appel(self):
@@ -254,7 +258,8 @@ class Collecte(Base):
         self.faux.appels.clear()
         self.faux.corps.clear()
         self.lancer("collect")
-        self.assertEqual(self.recherches_de_cles(), 1)                    # ABC-2 (ouvert) seul est réinterrogé
+        # Assertion modifiée sous feat/history-unresolved-updated-t1 (R-20261202-12) : avant, « self.assertEqual(self.recherches_de_cles(), 1) » (ABC-2, ouvert et immobile, était réinterrogé).
+        self.assertEqual(self.recherches_de_cles(), 0)                    # ni ABC-1 (terminé) ni ABC-2 (ouvert), immobiles, ne sont réinterrogés
 
     def test_equipe_filtre_et_ne_montre_pas_le_nom(self):
         self.ecrire_export(self.inventer(6))

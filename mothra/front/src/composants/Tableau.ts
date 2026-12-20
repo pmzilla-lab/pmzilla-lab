@@ -36,6 +36,9 @@ export const CLES_COLONNE: Record<string, string> = {
   type_group: "column.type_group",
   created: "column.created",
   done: "column.done",
+  epics_n: "column.epics_n",
+  skipped_governance_n: "column.skipped_governance_n",
+  truncated_history_n: "column.truncated_history_n",
 };
 
 export interface PropsTableau {
@@ -63,7 +66,7 @@ export function Tableau({ colonnes, lignes, seuil }: PropsTableau): ReactElement
   return h(
     "div",
     // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0 },
+    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
     h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "table.threshold" }, { threshold: seuil })),
     h("table", { className: "tableau", "aria-describedby": idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
   );

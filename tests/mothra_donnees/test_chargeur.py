@@ -131,6 +131,37 @@ class FausseConnexion:
         return [sql for sql in self.instructions if re.match(r"(INSERT|DELETE|UPDATE)\b", sql)]
 
 
+class FausseSondeDeMarque:
+    """Doublure de la connexion de lecture de la marque (db.marque_jetable_lue, Q10) : gestionnaire de contexte, rend la ligne de marque à la requête
+    du catalogue ; elle enregistre ses instructions à part, jamais dans celles du chargement."""
+
+    def __init__(self):
+        self.instructions: list[str] = []
+        self._derniere = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, type_, valeur, trace):
+        return False
+
+    def execute(self, sql, params=None):
+        self._derniere = " ".join(sql.split())
+        self.instructions.append(self._derniere)
+        return self
+
+    def fetchall(self):
+        return [(1,)] if "pg_db_role_setting" in self._derniere else []
+
+
+def connecteur_avec_sonde(conn, ouvertures):
+    """Première ouverture : la sonde de la garde (lecture de la marque) ; les suivantes : la connexion du chargement, comme avant Q10."""
+    def connecteur(*args, **kwargs):
+        ouvertures.append(kwargs)
+        return FausseSondeDeMarque() if len(ouvertures) == 1 else conn
+    return connecteur
+
+
 class EcrituresSousLeRoleDImport(unittest.TestCase):
     def charger(self) -> list[str]:
         conn = FausseConnexion()
@@ -209,19 +240,20 @@ class EcrituresSousLeRoleDImport(unittest.TestCase):
     def test_main_refuse_une_base_a_donnees_reelles_sortie_2_et_meme_phrase(self):
         conn = FausseConnexion(cles_reelles=3)
         erreur = io.StringIO()
+        ouvertures = []
         env = {"DBTEST_PORT": "55432", "PMZILLA_LAB_DB_PORT": "55432", "PMZILLA_LAB_DB_PASSWORD": "x"}
         with contextlib.redirect_stderr(erreur):
-            code = jeu.main([], env=env, connecter=lambda *a, **k: conn)
+            code = jeu.main([], env=env, connecter=connecteur_avec_sonde(conn, ouvertures))
         self.assertEqual(code, 2)
+        self.assertEqual(len(ouvertures), 2)                       # la sonde de la garde est passee, le refus vient du chargement
+        self.assertTrue(any("count(*)" in s for s in conn.instructions))  # la requete des cles reelles a ete posee
         self.assertIn(MESSAGE, erreur.getvalue())
         self.assertEqual(conn.ecritures(), [])
 
     def test_deux_ouvertures_apres_la_garde_une_sonde_puis_le_chargement(self):
         ouvertures = []
 
-        def connecteur(*args, **kwargs):
-            ouvertures.append(kwargs)
-            return FausseConnexion()
+        connecteur = connecteur_avec_sonde(FausseConnexion(), ouvertures)
 
         env = {"DBTEST_PORT": "55432", "PMZILLA_LAB_DB_PORT": "55432", "PMZILLA_LAB_DB_PASSWORD": "x"}
         with contextlib.redirect_stdout(io.StringIO()):
@@ -253,7 +285,7 @@ class AucuneLectureDeFichierDeFlux(unittest.TestCase):
                 self.assertNotIn(nom, interdits, f"ligne {noeud.lineno}")
 
     def test_imports_en_liste_blanche(self):
-        autorises = {"os", "sys", "datetime", "pathlib", "__future__", "garde_base_jetable", "referentiel_synthetique"}   # R-20261028-107
+        autorises = {"os", "sys", "datetime", "pathlib", "__future__", "garde_base_jetable", "referentiel_synthetique", "demo"}   # R-20261028-107 ; demo : le profil de démo (besoin 370, DD3, décision de la spec, liste pour Argus)
         for noeud in ast.walk(self.arbre):
             if isinstance(noeud, ast.Import):
                 modules = [a.name for a in noeud.names]

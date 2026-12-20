@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { VARIABLES, chargerConfiguration } from "../src/config/index.ts";
 import { RefusDemarrage } from "../src/refus.ts";
+import { MOTIF_UTILISATEUR } from "../src/routes/fiches.ts";
 import { SECRET_SENTINELLE, SECRET_STOCKAGE_SENTINELLE, envMinimal } from "./aide.ts";
 
 function refus(env: Record<string, string | undefined>, lireFichier?: (chemin: string) => string): RefusDemarrage {
@@ -242,6 +243,43 @@ test("any other value, demo included, is SETTING_INVALID, exit 5, naming the var
     assert.equal(erreur.sortie, 5);
     assert.equal(erreur.phrase, "mothra: refused (SETTING_INVALID) MOTHRA_DATASET");
     assert.ok(!erreur.phrase.includes("SENTINELLE"));
+  }
+});
+
+// Task 5.4 (design L5): MOTHRA_ADMIN_USER joins the closed list, optional; a value must match the identifier pattern of mothra.users.
+test("MOTHRA_ADMIN_USER absent or empty is accepted and gives no administrator", () => {
+  assert.equal(VARIABLES.admin, "MOTHRA_ADMIN_USER");
+  assert.equal(chargerConfiguration(envMinimal()).admin, null);
+  assert.equal(chargerConfiguration(envMinimal({ MOTHRA_ADMIN_USER: "" })).admin, null);
+});
+
+test("MOTHRA_ADMIN_USER holding an identifier of mothra.users is read as it is", () => {
+  for (const valeur of ["admin-a", "a", "0abc", "x_y-z", "a".repeat(64)]) {
+    assert.equal(chargerConfiguration(envMinimal({ MOTHRA_ADMIN_USER: valeur })).admin, valeur, valeur);
+  }
+});
+
+test("MOTHRA_ADMIN_USER malformed is SETTING_INVALID, exit 5, naming the variable and never the value", () => {
+  for (const valeur of ["Admin-A", "-admin", "_admin", "admin a", "admin\n", "admin-a ", "a".repeat(65), "adm;in", "admin@exemple.test", "valeur-SENTINELLE"]) {
+    const erreur = refus(envMinimal({ MOTHRA_ADMIN_USER: valeur }));
+    assert.equal(erreur.code, "SETTING_INVALID", valeur);
+    assert.equal(erreur.sortie, 5);
+    assert.equal(erreur.phrase, "mothra: refused (SETTING_INVALID) MOTHRA_ADMIN_USER");
+    assert.ok(!erreur.phrase.includes("SENTINELLE"));
+  }
+});
+
+// The setting keeps its own copy of the identifier pattern (the configuration module imports no route): this test ties the copy to the routes' one.
+test("MOTHRA_ADMIN_USER accepts exactly the identifiers that the routes' pattern accepts", () => {
+  const valeurs = ["a", "a".repeat(64), "a".repeat(65), "A", "Admin-A", "-a", "_a", "a-", "a_", "0a", "a@b", "a b", "a\n", "é", "admin-a"];
+  for (const valeur of valeurs) {
+    let accepte = true;
+    try {
+      chargerConfiguration(envMinimal({ MOTHRA_ADMIN_USER: valeur }));
+    } catch {
+      accepte = false;
+    }
+    assert.equal(accepte, MOTIF_UTILISATEUR.test(valeur), JSON.stringify(valeur));
   }
 });
 

@@ -169,7 +169,7 @@ export function VuePanneau({ reponse, demandee }: { reponse: ReponsePanneau; dem
       : h(
           "div",
           // The scrolling container is reached by the keyboard (A-85).
-          { className: "tableau-conteneur", tabIndex: 0 },
+          { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
           h("p", { className: "tableau-seuil" }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: reponse.threshold })),
           h(Corps, { reponse }),
         ),

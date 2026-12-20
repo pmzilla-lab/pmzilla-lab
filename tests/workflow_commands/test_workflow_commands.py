@@ -23,18 +23,18 @@ LANCEURS_LARGES = re.compile(r"Bash\(\s*(uv run|uv|bash|sh|zsh|python3?|env)?\s*
 BASH_NU = re.compile(r"(^|[\s,])Bash(?![\w(])")
 
 # Le corps doit nommer les actions interdites ; chaque commande en nomme au moins ces éléments.
-CORPS_COMMUNS = ("history_jira", "export_jira_api", "flow_import", "flow_compare", "psql", "finish_train",
-                 "PMZILLA_SKIP_GREEN_CHECK")   # finish_branch devient finish_train (B9)
+CORPS_COMMUNS = ("history_jira", "export_jira_api", "flow_import", "flow_compare", "psql",
+                 "PMZILLA_SKIP_GREEN_CHECK")   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : « finish_train » quitte les motifs communs du corps (le script est retiré, aucun corps ne le nomme) ; test_aucun_corps_ne_nomme_le_script_de_fin_retire exige maintenant son absence
 CORPS_PAR_COMMANDE = {
-    "implement": ("--no-verify", "db.py", "--source db", "Push, merge"),
+    "implement": ("--no-verify", "db.py", "--source db", "Push or merge"),   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « Push, merge »
     "close": ("--no-verify", "db.py", "--source db", "Archive with an unticked task"),
     "add-books": ("convert_books", "sort_by_domain", "pmzilla_lab_library", "db.py", "--source db"),
     "next": ("db.py", "--source db"),
-    "start": ("--no-verify", "db.py", "--source db", "Push, merge", "implement.md"),
+    "start": ("--no-verify", "db.py", "--source db", "Push or merge", "implement.md"),   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « Push, merge » ; la ligne Never dit « Push or merge (rule B1 ...) »
     "doctor": ("--record", "doctor.sh", "launchctl", "security", "docker", "db.py", "--source db"),
-    "batch": ("--no-verify", "db.py", "--source db", "Merge, or push", "finish_train"),
+    "batch": ("--no-verify", "db.py", "--source db", "Merge, or push", "pousser_main.sh"),   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « finish_train » ; le corps nomme pousser_main.sh (route de fin remise à Janus)
     # R-75 (multi-session-piloting, D8) : /pilot nomme chaque action interdite de l'exigence « launches nothing ».
-    "pilot": ("--no-verify", "db.py", "--source db", "finish_train", "Write a note without the user's yes", "Commit, merge, or push",
+    "pilot": ("--no-verify", "db.py", "--source db", "pousser_main.sh", "Write a note without the user's yes", "Commit, merge, or push",   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « finish_train »
               "Remove a worktree", "Write to GitHub", "read a note's file"),
 }
 
@@ -142,16 +142,20 @@ class Commandes(unittest.TestCase):
         corps = lire("start")[1]
         for motif in ("`Ready`", "blocker", "not_before", "conditions", "main", "roadmap.py check", "roadmap.py show",
                       "gh_issue.py status", "gh_issue.py sync-tasks", "gh_issue.py close-feature", "In progress",
-                      "bash ~/PMZilla-Lab/run/tools/finish_train.sh", "`change`", "spec-writer"):   # finish-under-lock D7 : la fin pour tout job ; le train d'une branche depuis B9
+                      "pousser_main.sh", "`change`"):   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « bash ~/PMZilla-Lab/run/tools/finish_train.sh » (la fin pour tout job, D7) ; la fin remet la branche à Janus
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
 
-    def test_start_propose_la_commande_ready_quand_il_refuse_pour_le_status(self):
-        """#207 : le refus pour le Status affiche la commande exacte qui passe en Ready, à faire approuver, jamais lancée."""
+    def test_start_ne_propose_aucun_status_et_passe_in_progress_au_premier_commit(self):
+        """github-status-lifecycle, tâche 3.1 (R-20261104-21, R-20261104-23 ; A6, R-20261115-12) : le refus n'affiche plus
+        aucune commande de Status (ni `status <id> Ready`) ; le Status `In progress` s'écrit après le premier commit."""
         corps = lire("start")[1]
-        for motif in ('uv run tools/gh_issue.py status <id> Ready', "never run it yourself"):
+        for motif in ("print no Status command", "Write nothing, on GitHub or in the repository",
+                      "After the first implementation commit", 'uv run tools/gh_issue.py status <id> "In progress"'):
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
+        self.assertNotIn("status <id> Ready", corps)
+        self.assertNotIn("never run it yourself", corps)
         self.assertNotIn("gh_issue.py status", lire("start")[0])
 
     def test_start_ne_pre_approuve_que_les_lectures_du_lecteur(self):
@@ -164,20 +168,6 @@ class Commandes(unittest.TestCase):
         for motif in ("gh_issue.py sync-tasks", "gh_issue.py close-feature", "In progress", "never invent"):
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
-
-    def test_spec_writer_ecrit_les_balises_de_groupe(self):
-        texte = (COMMANDES.parent / "agents" / "spec-writer.md").read_text(encoding="utf-8")
-        for motif in ("[model: opus]", "[model: sonnet]", "[model: haiku]", "[user]", "[parallel]"):
-            with self.subTest(motif=motif):
-                self.assertIn(motif, texte)
-
-    def test_spec_writer_verifie_les_regles_deny_dans_sa_liste_de_controle(self):
-        """Change deny-rules-review (D4) : la liste « Done » exige la fonction de liste --json et la garde partagée."""
-        texte = (COMMANDES.parent / "agents" / "spec-writer.md").read_text(encoding="utf-8")
-        liste = texte.split("## Done", 1)[1]
-        for motif in ("deny rules", "--json", "shared guard", "Write(path)", "NotebookEdit(path)", "empty permission key"):
-            with self.subTest(motif=motif):
-                self.assertIn(motif, liste)
 
     def test_start_ne_fixe_pas_le_modele(self):
         """Le modèle vient du travail : l'en-tête n'en impose pas, le corps demande de changer de modèle s'il diffère."""
@@ -263,7 +253,13 @@ class Commandes(unittest.TestCase):
         self.assertRegex(corps, r"(?i)every unticked task[^.]*reason")
 
     def test_close_feature_commente_la_branche(self):
-        self.assertIn("naming the branch", lire("start")[1])
+        """github-status-lifecycle, tâche 3.1 (R-20261104-21 ; A6) : /start ne ferme plus la feature, c'est la session
+        d'orchestration, après le train."""
+        corps = lire("start")[1]
+        for motif in ("runs no `gh_issue.py close-feature`", "until it reaches main through pousser_main.sh", "`In progress` until"):   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « after the train »
+            with self.subTest(motif=motif):
+                self.assertIn(motif, corps)
+        self.assertNotIn("naming the branch", corps)
 
     # edition-publish-tooling (D19) : /close et /start vérifient le manifeste et proposent l'étiquette de l'édition publique.
 
@@ -286,10 +282,10 @@ class Commandes(unittest.TestCase):
     def test_start_nomme_la_regle_de_reprise_d_une_feature_du_batch(self):
         corps = lire("start")[1]
         for motif in ("In progress", "resume", "chore/spec-r", "chore/r", "feat/<change>",
-                      "does not set the Status again", "tools/finish_train.sh"):
+                      "does not set the Status again", "pousser_main.sh"):   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « tools/finish_train.sh »
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
-        self.assertRegex(corps, r"(?i)never run it")
+        self.assertRegex(corps, r"(?i)run none of it")   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « never run it » ; start dit « Run none of it. »
 
     # R-61 (batch-milestone, D9, D11, D12) : /batch est une commande contrôlée.
 
@@ -326,33 +322,41 @@ class Commandes(unittest.TestCase):
 
     def test_batch_corps_nomme_les_actions_interdites(self):
         corps = lire("batch")[1]
-        for motif in CORPS_COMMUNS + ("--no-verify", "db.py", "--source db", "finish_train", "claude", "gh_issue.py", "gh",
+        for motif in CORPS_COMMUNS + ("--no-verify", "db.py", "--source db", "pousser_main.sh", "claude", "gh_issue.py", "gh",   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « finish_train »
                                       "tools/roadmap_settings.yaml", "Terminal", "worktree", "branch"):
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
 
     def test_batch_corps_nomme_la_sequence_et_les_arrets(self):
         corps = lire("batch")[1]
-        for motif in ("roadmap.py check", "roadmap.py batch", "tools/worktree.sh", "gh_issue.py status", "In progress", "main",
+        for motif in ("roadmap.py check", "roadmap.py batch", "tools/worktree.sh", "In progress", "main",
                       "exit code 8", "check command", "no further GitHub write", "not sent",
-                      "git rev-parse --abbrev-ref HEAD", "conditions"):
+                      "git rev-parse --abbrev-ref HEAD", "conditions", "Set no Status",
+                      "sends no GitHub write at all"):
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
+        # github-status-lifecycle, tâche 3.1 (R-20261104-21 ; A6) : /batch ne tient plus aucune écriture de Status.
+        self.assertNotIn("gh_issue.py status", corps)
 
-    def test_batch_bloc_de_lancement_donne_la_commande_de_fin(self):
+    def test_batch_bloc_de_lancement_remet_la_fin_a_janus(self):
+        """Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant (test_batch_bloc_de_lancement_donne_la_commande_de_fin), le bloc donnait `bash ~/PMZilla-Lab/run/tools/finish_train.sh <branch>` à l'auteur ; la fin est remise à Janus."""
         corps = lire("batch")[1]
-        self.assertIn("bash ~/PMZilla-Lab/run/tools/finish_train.sh <branch>", corps)
+        self.assertIn("the branch is handed to Janus (local run before the push, the review of Argus first for a sensitive path, then `pousser_main.sh`)", corps)
+        self.assertIn("waits for the author's gesture (route R2, code 92)", corps)
         self.assertIn('cd <folder> && claude --model <alias> "<prompt>"', corps)
         self.assertRegex(corps, r"(?i)never run")
 
     def test_batch_nomme_chaque_action_de_d9(self):
         corps = lire("batch")[1]
-        for motif in ("Launch a session", "Open a Terminal", "Merge", "push", "tools/finish_train.sh",
-                      "Remove a worktree", "other than through `tools/gh_issue.py`", "Status other than `In progress`",
+        for motif in ("Launch a session", "Open a Terminal", "Merge", "push", "Push or merge",   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant « tools/finish_train.sh »
+                      
+                      "Remove a worktree", "other than through `tools/gh_issue.py`", "Set a Status",
                       "`Ready`", "rank", "estimate", "model", "dependency", "condition", "milestone",
                       "tools/roadmap_settings.yaml", "did not retain", "--no-verify", "PMZILLA_SKIP_GREEN_CHECK"):
             with self.subTest(motif=motif):
                 self.assertIn(motif, corps)
+        # tâche 3.1 (A6) : l'interdit vise toute écriture de Status, plus seulement celles autres que `In progress`.
+        self.assertNotIn("Status other than `In progress`", corps)
 
     def test_aucune_affectation_avant_git_commit_dans_batch(self):
         prefixe = re.compile(r"\b[A-Z][A-Z0-9_]*=\S*\s+git\s+commit\b")
@@ -391,11 +395,20 @@ class Commandes(unittest.TestCase):
         for motif in ("note", "--wait", "finish_worktree", "finish_branch", "finish_train", "gh"):   # finish_train s'ajoute (B9) ; les deux anciens noms restent interdits (plus strict, revue 4.7)
             self.assertNotIn(motif, approuve, motif)
 
-    def test_pilot_donne_la_commande_de_fin_comme_celle_de_l_utilisateur(self):
+    def test_pilot_remet_la_fin_a_janus(self):
         corps = lire("pilot")[1]
-        self.assertIn("bash ~/PMZilla-Lab/run/tools/finish_train.sh <branch>", corps)
-        self.assertIn("labelled as the user's command", corps)
+        # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant (test_pilot_donne_la_commande_de_fin_comme_celle_de_l_utilisateur), pilot donnait la commande de fin « labelled as the user's command » ; il remet la branche à Janus.
+        self.assertIn("the branch is handed to Janus (local run before the push, the review of Argus first for a sensitive path, then `pousser_main.sh`)", corps)
+        self.assertIn("waits for the author's gesture (route R2, code 92)", corps)
         self.assertIn("Only one finish runs at a time", corps)
+
+    def test_aucun_corps_ne_nomme_le_script_de_fin_retire(self):
+        """Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant, chaque corps devait nommer finish_train (CORPS_COMMUNS). Le script est retiré : plus strict, aucun corps de commande ne le nomme, ni la commande de l'auteur ni l'inscription du train."""
+        for nom in NOMS_EN_TETE:
+            with self.subTest(commande=nom):
+                corps = lire(nom)[1]
+                for retire in ("finish_train", "train_ready", "run/tools/finish"):
+                    self.assertNotIn(retire, corps, retire)
 
     def test_la_detection_attrape_une_pre_approbation_interdite(self):
         """Garde du test lui-même : un en-tête fautif serait refusé."""

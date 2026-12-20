@@ -1,0 +1,34 @@
+{
+  "description": "Shared cases of the relations of change masking-sums (design D8, table of correspondence; R-20261104-20, answers M14 (a) and M15 (b)), the file of the relation cases of groups 7 and 8 and of the correction of D2 (D19). Synthetic only: invented teams A to G, invented identifiers, no real count. Played by the Python player alone (`players` holds python only) until the TypeScript masking ports these rules; an identifier is unique across this file and contrats/cas-masquage.json. A case gives the cells as the views publish them before the masking rules (a null is a hidden cell), and the cells expected to be masked once every rule is applied. Only the columns listed in `cells` are judged. `related` holds the other views the rule between views reads.",
+  "version": 1,
+  "players": ["python"],
+  "kinds": {
+    "masquer_vue": "Apply masquer_vue(view, columns, rows, threshold, liees=related) and compare the set of [row index, column] pairs of `cells` whose structured cell is masked with `masked`. A masked cell carries the reason under_threshold and the threshold. `regression` true: already correct before this change, kept as a regression case. `witness` true: format witness, every expected masked cell is already null in the input, so the case proves the format and no rule."
+  },
+  "cases": [
+    {
+      "id": "X22",
+      "kind": "masquer_vue",
+      "title": "Quality product row (D10, relation R9; rule A1q of D19): teams A and B have 4 audited items each (masked, the audited cell of a team being in [1, 4]), team C has 30, the product row shows 38. Under the data hypothesis (each audited item belongs to one team) the masked cells add up to 8, the sum of the public upper bounds, so each would read 4: the check of A1q fails and the whole product row is masked. The rule of main published the product row",
+      "regression": false,
+      "view": "quality_by_product",
+      "threshold": 5,
+      "cells": ["audited", "met", "not_met", "not_applicable", "undetermined"],
+      "columns": ["item_kind", "criterion_code", "audited", "met", "not_met", "not_applicable", "undetermined"],
+      "rows": [
+        { "item_kind": "story", "criterion_code": "c1", "audited": 38, "met": 18, "not_met": 10, "not_applicable": 5, "undetermined": 5 }
+      ],
+      "related": {
+        "quality_by_team": {
+          "columns": ["team", "item_kind", "criterion_code", "audited", "met", "not_met", "not_applicable", "undetermined"],
+          "rows": [
+            { "team": "A", "item_kind": "story", "criterion_code": "c1", "audited": 4, "met": 4, "not_met": 0, "not_applicable": 0, "undetermined": 0 },
+            { "team": "B", "item_kind": "story", "criterion_code": "c1", "audited": 4, "met": 4, "not_met": 0, "not_applicable": 0, "undetermined": 0 },
+            { "team": "C", "item_kind": "story", "criterion_code": "c1", "audited": 30, "met": 10, "not_met": 10, "not_applicable": 5, "undetermined": 5 }
+          ]
+        }
+      },
+      "masked": [[0, "audited"], [0, "met"], [0, "not_met"], [0, "not_applicable"], [0, "undetermined"]]
+    }
+  ]
+}

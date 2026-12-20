@@ -20,6 +20,30 @@ def charger_regles() -> dict:
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["rules"]
 
 
+def charger_cycle_de_vie() -> dict:
+    return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["lifecycle"]
+
+
+class CycleDeVieOpenspecConfig(unittest.TestCase):
+    """Le bloc `lifecycle` (OpenSpec 2.3.0) : `validate --all` ne tourne pas en CI, ce test tient lieu de garde de forme."""
+
+    def test_deux_declencheurs_aux_bons_evenements_et_modes(self):
+        cycle = charger_cycle_de_vie()
+        # PyYAML (YAML 1.1) lit la clé `on` comme le booléen True ; OpenSpec lit la chaîne.
+        declencheurs = {(d.get("on", d.get(True)), d["action"], d["mode"]) for d in cycle["triggers"]}
+        self.assertEqual(declencheurs, {("change.create.before", "report-overlaps", "auto"),
+                                        ("change.archive.completed", "mark-entry-done", "auto")})
+        self.assertEqual(len(cycle["triggers"]), 2)
+
+    def test_chaque_declencheur_nomme_une_action_aux_instructions_non_vides(self):
+        cycle = charger_cycle_de_vie()
+        self.assertEqual(set(cycle), {"actions", "triggers"})
+        for d in cycle["triggers"]:
+            self.assertIn(d["action"], cycle["actions"])
+        for nom, action in cycle["actions"].items():
+            self.assertTrue(str(action.get("instructions", "")).strip(), f"lifecycle.actions.{nom} : instructions vides")
+
+
 class ReglesOpenspecConfig(unittest.TestCase):
     def test_rules_est_un_dictionnaire_de_listes(self):
         regles = charger_regles()

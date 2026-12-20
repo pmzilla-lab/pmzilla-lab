@@ -2,6 +2,7 @@
 
     uv run --with pyyaml python -m unittest discover -s tests/composants -v
 """
+import re
 import socket
 import sys
 import unittest
@@ -9,7 +10,8 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_composants import (DIGEST_BASE_CI, DIGEST_UV_CI, RACINE, AvecDepot, ConnexionInterdite, SansReseau,  # noqa: E402
+from aide_composants import (BMOD_CORE_CHEMIN, BMOD_METHOD_CHEMIN, DIGEST_BASE_CI, DIGEST_UV_CI, MODULE_BMB_CHEMIN,  # noqa: E402
+                             RACINE, RENDER_BMAD, AvecDepot, ConnexionInterdite, SansReseau,
                              composants, entete, entree, lancer, verrou)
 
 
@@ -31,7 +33,7 @@ class Format(AvecDepot):
     def test_inventaire_coherent(self):
         code, sortie, _ = self.inventaire("--verify")
         self.assertEqual(code, 0, sortie)
-        self.assertIn("Inventaire à jour : 20 composant(s)", sortie)
+        self.assertIn("Inventaire à jour : 21 composant(s)", sortie)
 
     def test_champ_manquant(self):
         self.depot.modifier_inventaire(lambda e: e[0].pop("upstream"))
@@ -62,6 +64,25 @@ class Format(AvecDepot):
         code, sortie, _ = self.inventaire()
         self.assertEqual(code, 1)
         self.assertIn("Champ inconnu : pyyaml, version", sortie)
+
+    def test_pin_exact_accepte_seulement_pour_la_borne_d_en_tete_de_bmad(self):
+        """R-20261127-53 : jinja2 n'a pas de verrou ; sa version exacte est écrite dans l'inventaire (champ pin), seul écart à « jamais recopiée »."""
+        code, sortie, _ = self.inventaire()
+        self.assertEqual(code, 0, sortie)
+        self.depot.modifier_inventaire(lambda e: e[0].update(pin="==2.1.0"))              # numpy : verrou, pas de pin
+        code, sortie, _ = self.inventaire()
+        self.assertEqual(code, 1)
+        self.assertIn("Champ inconnu : numpy, pin", sortie)
+
+    def test_pin_non_exact_refuse(self):
+        for pin in (">=3.1", "==3.1", "3.1.6", "==3.1.*", "~=3.1.6", ""):
+            with self.subTest(pin=pin):
+                def changer(e):
+                    next(x for x in e if x["name"] == "jinja2")["pin"] = pin
+                self.depot.modifier_inventaire(changer)
+                code, sortie, _ = self.inventaire()
+                self.assertEqual(code, 1, sortie)
+                self.assertIn("Valeur inconnue : jinja2, pin", sortie)
 
     def test_genre_inconnu(self):
         self.depot.modifier_inventaire(lambda e: e[0].update(kind="gadget"))
@@ -125,14 +146,27 @@ class Resolution(AvecDepot):
         self.assertIn("numpy · python-package · 2.1.0 · lock files", lignes["numpy"])
         self.assertIn("python · python-runtime · 3.14 · .python-version", lignes["python"])
         self.assertIn("exemple/base · docker-image · 1.2.0-pg18 · docker-compose.yml", lignes["exemple/base"])
-        self.assertIn("bmad-method · bmad-module · 6.1.0 · BMAD manifest", lignes["bmad-method"])
-        self.assertIn("ext · bmad-module · v2.0.0 · BMAD manifest", lignes["ext"])
-        self.assertIn("core · bmad-module · 6.1.0", lignes["core"])
+        self.assertIn("core-tools · bmad-module · 6.1.0-next · bmod.toml", lignes["core-tools"])
+        self.assertIn("method · bmad-module · 6.1.0-next · bmod.toml", lignes["method"])
+        self.assertIn("bmb · bmad-module · 2.0.0 · module.yaml", lignes["bmb"])
+        self.assertIn("jinja2 · python-package · ==3.1.6 · BMAD script header", lignes["jinja2"])
+        self.assertNotIn("bmad-method", lignes)
         self.assertIn("modele-a · ollama-model · latest · library tool constant", lignes["modele-a"])
         self.assertIn("modele-b · ollama-model · 7b · sorting configuration", lignes["modele-b"])
         self.assertIn("uv · tool · non épinglé · not pinned (Homebrew formula)", lignes["uv"])
         self.assertIn("git · tool · non épinglé · not pinned (Xcode Command Line Tools)", lignes["git"])
         self.assertIn("node · tool · non épinglé · not pinned (fnm)", lignes["node"])
+
+    def test_le_pin_exact_prime_sur_la_borne_de_l_en_tete(self):
+        self.depot.ecrire(RENDER_BMAD, entete(["jinja2>=3.2,<4"]) + "print('x')\n")
+        self.assertIn("jinja2 · python-package · ==3.1.6 · BMAD script header", self.lignes()["jinja2"])
+
+    def test_sans_pin_la_borne_de_l_en_tete_est_lue(self):
+        def sans_pin(e):
+            next(x for x in e if x["name"] == "jinja2").pop("pin")
+        self.depot.modifier_inventaire(sans_pin)
+        self.depot.ecrire(RENDER_BMAD, entete(["jinja2>=3.2,<4"]) + "print('x')\n")
+        self.assertIn("jinja2 · python-package · >=3.2,<4 · BMAD script header", self.lignes()["jinja2"])
 
     def test_verrous_en_desaccord(self):
         self.assertIn("6.0.2 (b), 6.0.3 (a, watch_triage)", self.lignes()["pyyaml"])
@@ -219,11 +253,40 @@ class Reconstruction(AvecDepot):
         code, sortie = self.verifier()
         self.assertIn("Composant à retirer de l'inventaire : claude", sortie)
 
-    def test_modules_et_installation_bmad(self):
-        texte = (self.depot.racine / "_bmad/_config/manifest.yaml").read_text() + "  - name: neuf\n    version: 1.0.0\n    source: built-in\n"
-        self.depot.ecrire("_bmad/_config/manifest.yaml", texte)
+    def test_modules_bmad_lus_dans_leur_bmod_toml(self):
+        self.depot.ecrire(".claude/skills/bmod-neuf/bmod.toml", '[bmod]\ncode = "neuf"\nversion = "1.0.0"\nskills = []\n')
         code, sortie = self.verifier()
-        self.assertIn("Composant à ajouter à l'inventaire : neuf (déclaré dans _bmad/_config/manifest.yaml)", sortie)
+        self.assertIn("Composant à ajouter à l'inventaire : neuf (déclaré dans .claude/skills/bmod-neuf/bmod.toml)", sortie)
+
+    def test_module_bmad_dont_le_bmod_toml_a_disparu_est_a_retirer(self):
+        (self.depot.racine / BMOD_METHOD_CHEMIN).unlink()
+        code, sortie = self.verifier()
+        self.assertIn("Composant à retirer de l'inventaire : method", sortie)
+
+    def test_bmod_toml_illisible_ou_sans_version_ne_declare_rien(self):
+        self.depot.ecrire(BMOD_CORE_CHEMIN, "[bmod\ncode = ")
+        self.depot.ecrire(BMOD_METHOD_CHEMIN, '[bmod]\ncode = "method"\n')
+        code, sortie = self.verifier()
+        self.assertIn("Composant à retirer de l'inventaire : core-tools", sortie)
+        self.assertIn("Composant à retirer de l'inventaire : method", sortie)
+
+    def test_module_externe_bmb_lu_dans_son_module_yaml(self):
+        (self.depot.racine / MODULE_BMB_CHEMIN).unlink()
+        code, sortie = self.verifier()
+        self.assertIn("Composant à retirer de l'inventaire : bmb", sortie)
+
+    def test_dependances_des_scripts_de_bmad_jinja2_et_pyyaml(self):
+        self.depot.ecrire(RENDER_BMAD, entete(["jinja2>=3.1", "markupsafe"]) + "print('x')\n")
+        code, sortie = self.verifier()
+        self.assertIn("Composant à ajouter à l'inventaire : markupsafe (déclaré dans _bmad/scripts/render_skill.py)", sortie)
+        self.assertNotIn("Composant à ajouter à l'inventaire : jinja2", sortie)   # déjà déclaré
+        self.assertNotIn("Composant à ajouter à l'inventaire : pyyaml", sortie)   # déclaré, lu aussi dans tools/
+        self.assertNotIn("Composant à retirer de l'inventaire", sortie)
+
+    def test_jinja2_sans_script_de_bmad_est_a_retirer(self):
+        (self.depot.racine / RENDER_BMAD).unlink()
+        code, sortie = self.verifier()
+        self.assertIn("Composant à retirer de l'inventaire : jinja2", sortie)
 
     def test_configuration_openspec(self):
         (self.depot.racine / "openspec/config.yaml").unlink()
@@ -314,7 +377,7 @@ class ImageCI(AvecDepot):
     def test_entrees_coherentes(self):
         code, sortie = self.verifier()
         self.assertEqual(code, 0, sortie)
-        self.assertIn("Inventaire à jour : 23 composant(s)", sortie)
+        self.assertIn("Inventaire à jour : 24 composant(s)", sortie)
 
     def test_versions_lues_dans_le_dockerfile(self):
         code, sortie, _ = self.inventaire()
@@ -432,7 +495,18 @@ class DepotReel(SansReseau):
         for nom in ("library/node", "ghcr.io/astral-sh/uv", "@fission-ai/openspec"):
             self.assertIn(nom, lignes)
             self.assertTrue(lignes[nom].endswith(" · CI Dockerfile"), lignes[nom])
-        self.assertIn("library/node · docker-image · 26.13.0-slim", lignes["library/node"])   # version exacte, égale à celle de mothra/.node-version (mothra-node-lts D4) ; 26.12.1 → 26.13.0 par R-20261104-64
+        self.assertIn("library/node · docker-image · 26.13.1-slim", lignes["library/node"])   # version exacte, égale à celle de mothra/.node-version (mothra-node-lts D4) ; 26.12.1 → 26.13.0 par R-20261104-64 ; 26.13.0 → 26.13.1 par R-20261116-54
+
+    def test_image_de_la_base_fixee_par_son_empreinte(self):
+        """#751 (R-198, audit A-87) : la ligne image du compose porte @sha256: et 64 caractères hexadécimaux ; l'étiquette lisible est en
+        commentaire juste au-dessus."""
+        lignes = (RACINE / "docker-compose.yml").read_text(encoding="utf-8").splitlines()
+        positions = [i for i, l in enumerate(lignes) if re.match(r"^\s+image:", l)]
+        self.assertEqual(len(positions), 1, "une seule ligne image attendue dans le compose")
+        i = positions[0]
+        self.assertRegex(lignes[i], r"@sha256:[0-9a-f]{64}\s*$")
+        self.assertGreater(i, 0)
+        self.assertRegex(lignes[i - 1], r"^\s*#.*\b[\w./-]+:\d+(\.\d+)+-pg\d+\b")
 
     def test_dockerfile_ci_sans_secret_ni_telechargement(self):
         """local-ci-container D4 : aucun secret, aucun ARG qui en porte un, aucun ADD depuis une adresse."""

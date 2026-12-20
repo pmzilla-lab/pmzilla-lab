@@ -1,0 +1,10 @@
+# Invented names, test data only: exactly the field `names` of mothra/contract/test-data/cas-texte.json (a test compares them).
+Zorglub Martin
+A&B
+abc
+XYZW
++plus
+Quentin Duval
+Straße Martin
+Zoé Fictive
+Marie-Fictive

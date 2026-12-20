@@ -14,6 +14,7 @@ import {
   SchemaPanneauReduit,
   SchemaPanneauStoriesInout,
   PorteeProduitRefusee,
+  RefusVueFermee,
 } from "@mothra/contract";
 import type { CodeJeuDeDonnees, CodePanneau, PanneauComplet, ResultatFiltres } from "@mothra/contract";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -25,6 +26,7 @@ import { CollisionDIdentifiantsEquipe } from "../fiches/panneaux.ts";
 import { reduitEnMode, servirPanneau } from "../service.ts";
 import type { ModeDonnees } from "../service.ts";
 import { SchemaQueryFiltres, SchemaRefusFiltres, aujourdhui as aujourdhuiUTC, lireFiltres } from "./filtres.ts";
+import { Reponse500, repondreRefusMasquage } from "./refus-masquage.ts";
 import { nettoyer } from "./serveur.ts";
 
 export const PREFIXE_ROUTES_PANNEAUX = "/api/panels/";
@@ -44,6 +46,9 @@ export interface OptionsPanneaux {
 const Erreur = <C extends string>(code: C) => Type.Object({ error: Type.Literal(code) }, { additionalProperties: false });
 
 const gererErreur = (erreur: FastifyError, requete: FastifyRequest, reponse: FastifyReply) => {
+  if (erreur instanceof RefusVueFermee) {
+    return repondreRefusMasquage(requete, reponse);
+  }
   const statut = erreur.statusCode;
   if (typeof statut === "number" && statut >= 400 && statut < 500) {
     requete.log.error({ code: "INVALID_REQUEST" }, "request refused");
@@ -87,7 +92,7 @@ export function enregistrerPanneaux(instance: FastifyInstance, options: OptionsP
             400: Erreur("INVALID_REQUEST"),
             409: Erreur("DATA_DATE_STALE"),
             422: SchemaRefusFiltres,
-            500: Erreur("INTERNAL"),
+            500: Reponse500,
             503: Erreur("DATABASE_UNAVAILABLE"),
           },
         }),

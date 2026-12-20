@@ -4,6 +4,7 @@
 // insufficient sample.
 // Only the entry of the bundle (src/main.ts) imports this folder; the screens receive their source by injection.
 import { identifiantEquipe } from "@mothra/contract/equipe";
+import { completerFenetre } from "@mothra/contract/reponse";
 import type { Brouillon, DemandeFiche, ReponseLeadCycle } from "@mothra/contract";
 
 import type { SourceLeadCycle } from "../api/leadCycle.ts";
@@ -55,7 +56,8 @@ const REPONSE_SIMULEE: ReponseLeadCycle = {
 };
 
 export async function lireLeadCycleSimule(): Promise<ReponseLeadCycle> {
-  return REPONSE_SIMULEE;
+  // The window is completed by the function of the contract, as the server does (design D2): a team without a row for a quarter shows a gap.
+  return completerFenetre(REPONSE_SIMULEE, REPONSE_SIMULEE.dataDate);
 }
 
 // The simulated route of "make it a sheet": always a draft with a fixed identifier, nothing stored, nothing sent.

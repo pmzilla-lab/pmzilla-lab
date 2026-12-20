@@ -5,8 +5,7 @@
 `flow_store.lire_epics(settings, motifs_exclus)` rend un élément par épic des types d'épic des réglages, sans clé :
 type, projet, statut, création et résolution (instants avec le fuseau d'export), classe de résolution (`done` ou `not_done`
 d'après la liste passée, jamais le texte de la résolution), équipes dans l'ordre d'attribution, transitions, drapeau d'historique et
-périodes d'étiquettes déclarées par rôle (clé de cycle d'une étiquette de cycle, sens d'une étiquette de confirmation, jamais le
-texte de l'étiquette). Les tickets marqués hors export ne sont rendus nulle part.
+périodes d'étiquettes déclarées par rôle (sens d'une étiquette de confirmation, jamais le texte de l'étiquette). Les tickets marqués hors export ne sont rendus nulle part.
 
 Deux familles : sans base (fausse connexion, toujours exécutée) et avec base (sautée sans Docker). Données inventées.
 """
@@ -37,13 +36,9 @@ REGLAGES_TEXTE = f"""export_timezone: Europe/Paris
 epic_types: [Epic]
 declared_labels:
   pilot_domain: {{prefix: "zz-", labels: ["{DISTINCTIVE}"]}}
-  cycle: {{prefix: "zc-", labels: ["zc-un", "zc-deux"], cycle_keys: {{zc-un: 2026-C1, zc-deux: 2026-C2}}}}
   ready: {{prefix: "zr-", labels: ["zr-pret"]}}
   epic_review: {{prefix: "ze-", labels: ["ze-revue"]}}
   confirmation: {{prefix: "zf-", labels: ["zf-pris", "zf-non"], meanings: {{zf-pris: taken_in, zf-non: not_taken_in}}}}
-cycles:
-  2026-C1: {{fix_version: vA-1, start: 2026-01-05, end: 2026-02-27}}
-  2026-C2: {{fix_version: vA-2, start: 2026-03-02, end: 2026-04-24}}
 """
 REGLAGES = flux_config.to_internal(charger(REGLAGES_TEXTE))
 MOTIFS = {"won't do distinctif"}
@@ -124,8 +119,7 @@ class SansBase(unittest.TestCase):
     def test_periodes_par_role(self):
         e1, _ = self.epics()
         par_role = {p["role"]: p for p in e1["periodes"]}
-        self.assertEqual(set(par_role), {"pilot_domain", "epic_review", "cycle", "confirmation", "ready"})
-        self.assertEqual((par_role["cycle"]["cycle"], par_role["cycle"]["retrait"]), ("2026-C2", None))
+        self.assertEqual(set(par_role), {"pilot_domain", "epic_review", "confirmation", "ready"})
         self.assertEqual(par_role["confirmation"]["sens"], "taken_in")
         self.assertEqual((par_role["epic_review"]["ajout"], par_role["epic_review"]["retrait"]), (self.ajout, self.retrait))
         self.assertTrue(all(p["ajout"].tzinfo is not None for p in e1["periodes"]))
@@ -138,7 +132,7 @@ class SansBase(unittest.TestCase):
         lire_avec(self.connexion)
         requete, parametres = next((r, p) for r, p in self.connexion.requetes if "issue_label_periods" in r)
         self.assertIn("%(etiquettes)s", requete)
-        self.assertEqual(set(parametres["etiquettes"]), {DISTINCTIVE, "zc-un", "zc-deux", "zr-pret", "ze-revue", "zf-pris", "zf-non"})
+        self.assertEqual(set(parametres["etiquettes"]), {DISTINCTIVE, "zr-pret", "ze-revue", "zf-pris", "zf-non"})
 
     def test_chaque_requete_ecarte_les_tickets_marques_et_filtre_les_types(self):
         lire_avec(self.connexion)
@@ -212,7 +206,7 @@ class AvecBase(base.AvecBase):
         e = epics[("Beta", "Alpha")]
         self.assertEqual(e["equipes"], ["Beta", "Alpha"])                       # ordre d'attribution
         self.assertEqual([t[2] for t in e["transitions"]], ["Prete", "Idee"])
-        self.assertEqual({p["role"] for p in e["periodes"]}, {"pilot_domain", "epic_review", "cycle"})
+        self.assertEqual({p["role"] for p in e["periodes"]}, {"pilot_domain", "epic_review"})
         self.assertEqual(e["a_historique"], True)
         self.assertTrue(all(t[0].tzinfo is not None for t in e["transitions"]))
         self.assertEqual(e["transitions"][0][0].utcoffset(), dt.timedelta(hours=1))
@@ -221,8 +215,6 @@ class AvecBase(base.AvecBase):
         texte = repr(self.epics())
         for secret in ("PROJ-", DISTINCTIVE, "zc-un", "ze-revue", "autre-non-declaree", TEXTE_RESOLUTION):
             self.assertNotIn(secret, texte)
-        cycle = next(p for e in self.epics() for p in e["periodes"] if p["role"] == "cycle")
-        self.assertEqual(cycle["cycle"], "2026-C1")
 
     def test_classe_de_resolution(self):
         classes = sorted(str(e["classe"]) for e in self.epics())

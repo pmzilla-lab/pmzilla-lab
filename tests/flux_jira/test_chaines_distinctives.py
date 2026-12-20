@@ -67,8 +67,6 @@ class ChainesDistinctives(unittest.TestCase):
                 for chaine in (ETIQUETTE, VERSION, "Declared Label", "Fix Version"):
                     self.assertNotIn(chaine, texte, f"{chaine} dans {nom}")
 
-    # `cycles` (clés neutres seulement, aucune étiquette ni version) : chaînes distinctives dans test_cycles_commande.py
-
 
 if __name__ == "__main__":
     unittest.main()

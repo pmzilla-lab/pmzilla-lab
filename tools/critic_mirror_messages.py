@@ -2,8 +2,8 @@
 
 Le français reproduit à l'octet près la sortie du script avant le lot 3 (la commande /critic-mirror la relit en français).
 La reconnaissance des sections de Critic dans les livrables ne passe pas par ce catalogue : elle lit
-tests/postures/vocabulaire.yaml, par langue. La grille de classement du miroir (`category_<n>_name` et `category_<n>_cover`, n de 1 à 11) est la seule source de la commande /critic-mirror (option --categories). Le tableau de bord (dashboard.py) lit le nombre d'objections dans la deuxième
-ligne de la sortie : « <n> objection » doit rester présent dans les deux langues.
+tests/postures/vocabulaire.yaml, par langue. La grille de classement du miroir (`category_<n>_name` et `category_<n>_cover`, n de 1 à 11) est la seule source de la commande /critic-mirror (option --categories). Le nombre d'objections s'écrit dans la deuxième
+ligne de la sortie : « <n> objection » doit rester présent dans les deux langues (le tableau de bord qui le lisait est retiré, R-147).
 """
 
 CATALOGS = {

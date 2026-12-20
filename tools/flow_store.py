@@ -13,8 +13,6 @@ l'importent à la lecture (import tardif : psycopg n'est chargé que pour la bas
     lire_dependances(settings)   ->  le dictionnaire de la carte des dépendances (tickets, liens, colonnes, types de liens)
     lire_historique(settings)    ->  {CLÉ_MAJUSCULES: [[date ISO, départ, arrivée], ...]}, une entrée par ticket « avec historique »
     lire_maj_tickets(settings)   ->  {CLÉ_MAJUSCULES: date de dernière mise à jour du ticket ou None} (history_jira.py check)
-    lire_donnees_cycles(settings, etiquettes_revue)  ->  une liste d'éléments (type, projet, résolution, étiquettes et versions avec
-                                 leurs périodes, transitions des tickets à étiquette Epic Review) pour `flux_jira.py cycles`
     lire_epics(settings, motifs_exclus)  ->  un élément par épic (types d'épic des réglages), sans clé, pour `flux_jira.py epics`
                                  (epic-flow-report, conception D13) : instants avec le fuseau d'export, classe de la résolution,
                                  équipes dans l'ordre d'attribution, transitions, périodes des étiquettes déclarées par rôle
@@ -195,54 +193,6 @@ def lire_historique(settings: dict) -> dict[str, list]:
     return histoire
 
 
-# --- lecteurs des cycles (R-58, tâche 9.3) : périodes d'étiquettes et de versions, transitions des épics ---------------------------
-# Chaque requête passe par flow.issues et écarte les tickets marqués hors export (out_of_export_at), comme les autres lecteurs.
-# Les périodes ne portent que des étiquettes déclarées (jamais d'autre) ; les noms de version ne sortent pas de ce module vers un rapport.
-
-REQUETE_ELEMENTS_CYCLES = """
-SELECT i.key, i.project, i.type, i.status, i.resolved_at AT TIME ZONE %(tz)s, i.resolution
-FROM flow.issues i
-WHERE i.out_of_export_at IS NULL
-ORDER BY i.project, length(i.key), i.key
-"""
-REQUETE_PERIODES_ETIQUETTES = (
-    "SELECT p.issue_key, p.label, p.added_at, p.removed_at FROM flow.issue_label_periods p "
-    "JOIN flow.issues i ON i.key = p.issue_key WHERE i.out_of_export_at IS NULL ORDER BY p.issue_key, p.added_at, p.label"
-)
-REQUETE_PERIODES_VERSIONS = (
-    "SELECT p.issue_key, p.version, p.added_at, p.removed_at FROM flow.issue_version_periods p "
-    "JOIN flow.issues i ON i.key = p.issue_key WHERE i.out_of_export_at IS NULL ORDER BY p.issue_key, p.added_at, p.version"
-)
-# transitions des seuls tickets qui ont porté une étiquette Epic Review : les autres n'ont pas besoin de statut
-REQUETE_TRANSITIONS_REVUE = (
-    "SELECT tr.issue_key, tr.transitioned_at, tr.from_status, tr.to_status FROM flow.transitions tr "
-    "JOIN flow.issues i ON i.key = tr.issue_key WHERE i.out_of_export_at IS NULL AND tr.issue_key IN "
-    "(SELECT p.issue_key FROM flow.issue_label_periods p WHERE p.label = ANY(%(etiquettes_revue)s)) "
-    "ORDER BY tr.issue_key, tr.transitioned_at, tr.id"
-)
-
-
-def lire_donnees_cycles(settings: dict, etiquettes_revue: list[str]) -> list[dict]:
-    """Éléments pour le rapport des cycles : {"cle", "projet", "type", "etat", "resolu" (jour dans le fuseau d'export),
-    "motif", "labels": [(étiquette, ajoutée, retirée)], "versions": [(version, ajoutée, retirée)], "transitions":
-    [(instant, départ, arrivée)]}. Les instants sont avec fuseau (timestamptz) ; `retirée` vaut None tant que la période est
-    ouverte. Les transitions ne sont lues que pour les tickets qui ont porté une étiquette de `etiquettes_revue`."""
-    elements: dict[str, dict] = {}
-    for cle, projet, typ, etat, resolu, motif in _lire(settings, REQUETE_ELEMENTS_CYCLES):
-        elements[cle] = {"cle": cle, "projet": projet or (cle.rsplit("-", 1)[0].upper() if "-" in cle else ""),
-                         "type": (typ or "").strip() or "?", "etat": (etat or "").strip(), "resolu": _jour(resolu),
-                         "motif": (motif or "").strip(), "labels": [], "versions": [], "transitions": []}
-    for requete, champ, parametres in ((REQUETE_PERIODES_ETIQUETTES, "labels", None),
-                                       (REQUETE_PERIODES_VERSIONS, "versions", None),
-                                       (REQUETE_TRANSITIONS_REVUE, "transitions", {"etiquettes_revue": list(etiquettes_revue)})):
-        if champ == "transitions" and not etiquettes_revue:
-            continue
-        for cle, a, b, c in _lire(settings, requete, parametres):
-            if cle in elements:
-                elements[cle][champ].append((a, b, c))
-    return list(elements.values())
-
-
 # --- lecteur des épics (epic-flow-report, conception D13, tâche 5.1) ---------------------------------------------------------------
 # Chaque requête passe par flow.issues, écarte les tickets marqués hors export et ne garde que les types d'épic des réglages. La clé ne
 # sert qu'à relier les lignes dans ce module et ne sort jamais ; le texte d'une étiquette ne sert qu'à lui trouver son rôle.
@@ -271,21 +221,20 @@ REQUETE_PERIODES_EPICS = (
 
 
 def roles_des_etiquettes(settings: dict) -> dict[str, dict]:
-    """{texte de l'étiquette: {"role", "cycle", "sens"}} pour les étiquettes déclarées de tous les rôles. `cycle` : clé de cycle d'une
-    étiquette de cycle (ou None), `sens` : sens d'une étiquette de confirmation (ou None)."""
+    """{texte de l'étiquette: {"role", "sens"}} pour les étiquettes déclarées de tous les rôles. `sens` : sens d'une étiquette de
+    confirmation (ou None)."""
     import flux_config as cfg
     roles: dict[str, dict] = {}
     for role, contenu in (cfg.declared_labels(settings) or {}).items():
         for etiquette in contenu["labels"]:
-            roles[etiquette] = {"role": role, "cycle": (contenu.get("cycle_keys") or {}).get(etiquette),
-                                "sens": (contenu.get("meanings") or {}).get(etiquette)}
+            roles[etiquette] = {"role": role, "sens": (contenu.get("meanings") or {}).get(etiquette)}
     return roles
 
 
 def lire_epics(settings: dict, motifs_exclus) -> list[dict]:
     """Un élément par épic : {"type", "projet", "etat", "cree", "resolu" (instants avec le fuseau d'export), "classe" ("done" ou
     "not_done" d'après `motifs_exclus`, None sans résolution ; jamais le texte de la résolution), "equipes" (ordre d'attribution), "transitions"
-    [(instant, départ, arrivée)], "a_historique", "periodes" [{"role", "cycle", "sens", "ajout", "retrait"}]}. Aucune clé, aucun texte
+    [(instant, départ, arrivée)], "a_historique", "periodes" [{"role", "sens", "ajout", "retrait"}]}. Aucune clé, aucun texte
     d'étiquette. `motifs_exclus` : les résolutions « non faites » en minuscules."""
     import flux_config as cfg
     fuseau = fuseau_export(settings)

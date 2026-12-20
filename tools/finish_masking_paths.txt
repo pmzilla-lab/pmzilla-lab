@@ -1,0 +1,63 @@
+# Chemins de masquage : une branche dont la différence touche l'un d'eux est un train de l'auteur, jamais le passage automatique, quelle que soit sa revue
+# (la garde du passage automatique, design D1 et D2, R-20261123-07 (2) et R-20261123-10 (2)).
+# Format : un chemin par ligne ; « # » commence un commentaire ; lignes vides ignorées ; espaces de début et de fin retirés. Une entrée est un motif de chemin Git
+# depuis la racine du dépôt : un dossier écrit avec « / » final (préfixe), un chemin de fichier, ou un motif avec « * » (« * » traverse les dossiers).
+# Source unique, aucune copie ailleurs. Lecteurs :
+#   - tools/finish_checks.py (motifs_proteges, couvert ; `masking_content` et le champ masking_touched du mode branch) : l'union des lectures à origin/main, à main local et au sommet ;
+#     le CONTENU des chemins couverts décide (reduire-gestes-auteur, D3 à D6) : le code par empreinte de blob, les tests Python par unités (fonctions, méthodes, classes, module), les tests TypeScript par texte
+#     normalisé ; un test déplacé au contenu inchangé n'est pas une branche de masquage, un doute (fichier illisible, test qui ne s'analyse pas) en est une ;
+#   - tools/train_auto.py, tools/finish_checks.py (politique) et tools/train_ready.py lisent le champ du JSON de « branch », jamais ce fichier.
+# Garde de dérive : un test de tests/finish_checks/ échoue quand un fichier suivi dont le nom contient `masqu` ou `mask` (hors exceptions écrites avec leur raison),
+# une migration ou une entrée explicite n'est couvert par aucun motif d'ici, et quand une ligne explicite ne nomme aucun fichier suivi (sauf une entrée attendue).
+# Liste figée par la décision R-20261123-20 (variante B de la revue de la tâche 2.1, plus B6) et complétée par R-20261123-29 (G6) ; tout changement passe par la
+# branche de spécification avant le code. Elle se couvre elle-même : une branche qui la desserre est une branche de masquage. Ligne `#[juge]` de tools/finish_protected.txt.
+# Remplace : rien. Retrait : permanent tant qu'un masquage existe dans la base ou dans Mothra.
+
+# Le code de la base : toute migration (Q1 (a)).
+db/migrations/
+
+# Les outils de masquage de la base et de la photo par version.
+tools/flow_views.py
+tools/flow_views_messages.py
+tools/mutation_masking.py
+tools/mutation_masking_seuil.txt
+tools/version_photo.py
+
+# Les cas du masquage.
+contrats/cas-masquage*.json
+
+# Le noyau du masquage de Mothra et ses tests (Q3).
+mothra/contract/src/masquage.ts
+mothra/contract/src/lecture-vue.ts
+mothra/contract/src/cellule.ts
+mothra/contract/test/cellule.test.ts
+mothra/contract/test/cellule-zero-anciens.test.ts
+mothra/contract/test/stats-sans-anciens.test.ts
+
+# Les tests et les oracles de masquage.
+tests/oracle_masquage/
+tests/*masquage*
+tests/*masquer*
+tests/*mask*
+tests/*masquee*
+mothra/*masquage*
+mothra/*masquee*
+
+# Les ajouts de R-20261123-20 (variante B et B6).
+mothra/contract/src/plancher.ts
+contrats/vues.json
+mothra/server/src/service.ts
+mothra/contract/src/chargeur.ts
+mothra/contract/src/reduction.ts
+mothra/contract/src/lead-cycle.ts
+tests/flow_views/test_stats_sans_anciens.py
+
+# Entrée attendue (R-20261123-29, G6) : la source unique des vues fermées que Mothra refuse sur le jeu réel ; créée par la tâche 15.4a du change mothra-real-counts,
+# pas encore suivie. Le test de couverture ne la dit pas périmée tant qu'elle n'est pas suivie.
+contrats/vues-refusees.json
+
+# La clearance du masquage et la plage de masquage de la fusion protégée (change test-strategy-protected-merge, D5) : un fichier dont le nom dit masquage.
+tools/clearance_masquage.py
+
+# Auto-couverture.
+tools/finish_masking_paths.txt

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide import Labo, JOUR, MOT_DE_PASSE, RACINE, SENTINELLE, ms  # noqa: E402
+from aide import Labo, JOUR, MOT_DE_PASSE, RACINE, SENTINELLE, ms, mesures_neutres  # noqa: E402
 
 TITRE_FR = "PMZilla : résumé du matin"
 
@@ -33,7 +33,7 @@ class Secret(Labo):
         from unittest import mock
         sortie, erreur = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
-            code = ms.main(list(argv))
+            code = ms.main(list(argv), mesures=mesures_neutres)
         return code, sortie.getvalue(), erreur.getvalue()
 
     def test_lecture_du_trousseau_en_echec_bilans_indisponibles_et_resume_envoye(self):
@@ -42,7 +42,7 @@ class Secret(Labo):
         code, sortie, erreur = self.lancer_reel("--notify", PMZILLA_SUMMARY_NOTIFY="1")
         self.assertEqual(code, 0)
         self.assertIn("Bilans : indisponible", sortie)
-        self.assertEqual(len(sortie.splitlines()), 5)
+        self.assertEqual(len(sortie.splitlines()), 8)       # reduire-gestes-auteur-mesure : + les trois parties de mesure (« À coller » retirée avec le train)
         appels = self.notifications()
         self.assertEqual(len(appels), 1)
         self.assertIn("Bilans : indisponible", appels[0][-1])

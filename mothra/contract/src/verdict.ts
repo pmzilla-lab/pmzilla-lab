@@ -11,7 +11,7 @@ export type EtatExplication = "ruled_out" | "not_ruled_out" | "not_measurable";
 export type LienId = "h1_first_half" | "h1_second_half" | "h2" | "h3" | "h4" | "h5";
 
 // Relative or percentage-point gaps are compared after rounding, so that a gap equal to its threshold is never read above it.
-const arrondi = (x: number): number => Math.round(x * 1e9) / 1e9;
+export const arrondi = (x: number): number => Math.round(x * 1e9) / 1e9;
 
 // Two thresholds and a grey zone: under the lower one refuted, from the lower to the upper one (both included) not settled, above
 // the upper one confirmed. Measure and thresholds are rounded as everywhere else in the service.

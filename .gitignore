@@ -76,6 +76,9 @@ __pycache__/
 
 /.claude/worktrees/
 
+# Journal des écritures des agents de Claude Code (R-20261206-64) : local, jamais suivi
+/.claude/.cc-writes/
+
 # Mothra : dépendances installées et bundle du front, jamais suivis (le verrou npm, lui, l'est)
 /mothra/**/node_modules/
 /mothra/front/dist/

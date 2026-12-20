@@ -41,7 +41,7 @@ AGE_MAX_VERROU="${PMZILLA_WATCH_LOCK_MAX_AGE:-21600}"
 AGE_MAX_REPERE="${PMZILLA_RUN_MARKER_MAX_AGE:-21600}"
 MAINTENANT="${PMZILLA_RUN_NOW:-$(date +%s)}"
 # Scripts lancés par uv run depuis les points d'entrée planifiés, en plus de la liste des liens de install_links.sh.
-SUPPLEMENTS=(composants.py dashboard.py doctor.py db.py)
+SUPPLEMENTS=(composants.py doctor.py db.py)
 
 # msg CLE [argument] : phrase de la clé dans la langue choisie
 msg() {
@@ -148,6 +148,11 @@ done
 # --- dépôt de développement : le dépôt du script lui-même, et son main local
 chemin_script="${BASH_SOURCE[0]}"
 DEV=$(cd "$(dirname "$chemin_script")/.." 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+# La copie figée de l'enveloppe du tronc (change test-strategy-trunk-push, D10) est lancée hors du dépôt : l'enveloppe pose PMZILLA_RUN_DEPOT, le dépôt de développement. Elle l'emporte sur l'emplacement du script ;
+# elle doit désigner un dépôt Git, sinon refus net plus bas (code 3, « introuvable »). Sans elle, hors de tout dépôt : code 3 (aucun repli sur le dossier courant : un script copié ailleurs n'agit pas sur n'importe quel dépôt).
+if [ -n "${PMZILLA_RUN_DEPOT:-}" ]; then
+  case "$PMZILLA_RUN_DEPOT" in /*) DEV=$(git -C "$PMZILLA_RUN_DEPOT" rev-parse --show-toplevel 2>/dev/null) || DEV="" ;; *) DEV="" ;; esac
+fi
 [ -n "$DEV" ] && DEV=$(cd "$DEV" && pwd -P)
 [ -n "$DEV" ] || refus 3 introuvable
 git -C "$DEV" rev-parse --verify -q refs/heads/main >/dev/null 2>&1 || refus 3 introuvable

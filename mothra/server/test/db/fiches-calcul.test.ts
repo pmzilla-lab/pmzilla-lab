@@ -14,7 +14,7 @@ import { creerAccesPostgres } from "../../src/db/base.ts";
 import { creerAccesStockage } from "../../src/db/stockage.ts";
 import { VUES_DE_LA_FICHE, creerCalculCorps } from "../../src/fiches/corps.ts";
 import { lireVueMasquee } from "../../src/service.ts";
-import { contrat, sautBaseJetable } from "../aide.ts";
+import { contrat, refusSynthetique, sautBaseJetable } from "../aide.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
 import type { BaseJetable } from "./base-jetable.ts";
 
@@ -62,7 +62,7 @@ test("without a threshold in the history, no body is computed", { skip: saut }, 
   const stockage = creerAccesStockage(config);
   try {
     assert.deepEqual(await stockage.seuils(), []);
-    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false } });
+    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
     await assert.rejects(calcul.verifierCreation({ chart: "lead_cycle_h5", scope: "team.0123456789abcdef" }), (e: unknown) => e instanceof Error && e.name === "SeuilsNonFixes");
   } finally {
     await stockage.fermer();
@@ -76,12 +76,12 @@ test("the body of both kinds, for every team of the dataset: allowed verdicts, m
   const acces = creerAccesPostgres(config);
   const stockage = creerAccesStockage(config);
   try {
-    for (const [code, value] of SEUILS) await stockage.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1" });
-    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false } });
+    for (const [code, value] of SEUILS) await stockage.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
+    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
     const dataDate = new Date().toISOString().slice(0, 10);
     const vueLead = contrat.views.find((v) => v.name === VUES_DE_LA_FICHE.leadCycle);
     assert.ok(vueLead !== undefined);
-    const reponse = await lireVueMasquee(acces, vueLead, 5);
+    const reponse = await lireVueMasquee(acces, vueLead, 5, refusSynthetique());
     const equipes = [...new Set(reponse.rows.map((r) => r.team).filter((t): t is string => typeof t === "string"))];
     assert.ok(equipes.length > 0, "the dataset of slice 1 holds teams in the lead time view");
     const tableau = tableauLeadCycle(reponse, { medianMinItems: TAILLE_MEDIANE, p85MinItems: 20 }, dataDate, identifiant);

@@ -30,6 +30,38 @@ context: |
   - Behavior read in code but not tested stays a requirement, marked
     "untested". The gap is listed in openspec/test-gaps.md.
 
+lifecycle:
+  actions:
+    report-overlaps:
+      title: Report changes and backlog entries that overlap the new change
+      instructions: |
+        Before creating the change, compare its intent with the open changes
+        (openspec list --json) and with the BMAD ticket tree: run
+        "uv run tools/backlog.py par-change <planned name>" and read the entry
+        titles from "uv run _bmad/method/scripts/tickets.py status".
+        Report each overlap as a change name, or an entry reference <epic>.<id>
+        with its title, and one line on what overlaps. Report nothing else and
+        change nothing: no entry created, edited or moved, nothing written to
+        GitHub. If a command fails, say so and continue the creation.
+    mark-entry-done:
+      title: Mark the backlog entry of the archived change done
+      instructions: |
+        After the archive, run "uv run tools/backlog.py par-change <change> --json".
+        If exactly one entry with this change in its change key is neither done
+        nor dropped, run "uv run _bmad/method/scripts/tickets.py mark <epic>.<id> done",
+        then "uv run tools/backlog.py check". If check does not exit 0, mark the
+        entry back to its previous status and report the check lines.
+        With no such entry, several, or an entry whose notes group other open
+        changes, change nothing and report it. Never write to GitHub; the plan
+        file goes in the same commit as the archive.
+  triggers:
+    - on: change.create.before
+      action: report-overlaps
+      mode: auto
+    - on: change.archive.completed
+      action: mark-entry-done
+      mode: auto
+
 rules:
   specs:
     - Write requirements as "The system SHALL ...", each with at least one "#### Scenario:" in WHEN/THEN form.
@@ -39,8 +71,11 @@ rules:
     - State the user-visible change and its motivation briefly; link to docs/pmzilla/application.md for the rationale of the work queue instead of repeating it.
     - "Include a section \"What Mothra will consume\" (Mothra is the planned interface layer over the lab's data): the views, service functions, data contract and structured masked cells that the change exposes. A change with nothing to expose says so in one line."
     - "For a change of a feature labelled product:mothra, follow docs/pmzilla/mothra-tranches.md: skeleton slice 0 first, then vertical slices each usable end to end; each slice states what it delivers, what it adds to the foundation and its estimate. Nothing is created before the author's validation."
+    - "Demo data (author's decision of 2026-12-16, a spec requirement): a change of a Mothra product need adds, in the same branch, its part to the shared demo dataset (the loader tests/mothra_donnees/jeu_synthetique.py, with the same value streams, teams and quarters; invented data, visibly fictitious) and extends the end-to-end test that walks the demo. A product need without demo data is not done. Applies from the need 370 \"complete demo dataset\", which also catches up the features already delivered; the proposal names the demo part it adds."
   design:
     - "Include the section \"What Mothra will consume\" (views, service functions, data contract, structured masked cells). No business logic lives only in the output formatting of a command: it lives in a view or a service function that the formatting calls, so that Mothra can consume the same result."
+    - "Demo data: the design states what the change adds to the shared demo dataset (tests/mothra_donnees/jeu_synthetique.py, same value streams, teams and quarters; invented, visibly fictitious data) and which step of the end-to-end demo walk it extends; the ## Tests table carries that end-to-end row. A Mothra product need without demo data is not done (from the need 370 \"complete demo dataset\")."
   tasks:
     - Keep tasks small and verifiable; each one names the test suite that covers it when one exists.
     - "For a change of a feature labelled product:mothra, follow docs/pmzilla/mothra-tranches.md: only the next two slices are detailed in tasks, the others stay hypotheses; an end-of-slice review comes before detailing the next slice; nothing is created before the author's validation."
+    - "Demo data: for a Mothra product need, tasks.md holds one task that adds the change's part to the shared demo dataset (tests/mothra_donnees/jeu_synthetique.py) and one that extends the end-to-end test walking the demo, each naming its suite; the need is not done until both pass (from the need 370 \"complete demo dataset\")."

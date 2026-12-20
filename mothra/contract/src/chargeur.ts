@@ -8,6 +8,7 @@ import Value from "typebox/value";
 
 import { PLANCHER } from "./plancher.ts";
 import { type Contrat, SchemaVues } from "./vues.ts";
+import { type ListeVuesRefusees, SchemaVuesRefusees } from "./vues-refusees.ts";
 
 export type CodeRefus = "CONTRACT_MISSING" | "CONTRACT_INVALID" | "CONTRACT_FLOOR";
 
@@ -56,7 +57,6 @@ export const TABLES_INTERDITES: ReadonlySet<string> = new Set([
   "assessments",
   "overlay_versions",
   "coaching_feedback",
-  "ref_cycles",
   "ref_labels",
   "ref_dw_columns",
   "ref_dw_statuses",
@@ -64,6 +64,7 @@ export const TABLES_INTERDITES: ReadonlySet<string> = new Set([
   "ref_flow_statuses",
   "ref_unplanned_types",
   "ref_blocking_link_types",
+  "ref_not_done_resolutions",
   "issue_delivery_fields",
   "sprints",
   "issue_current_sprints",
@@ -145,6 +146,49 @@ export function chargerContrat(chemin: string | URL): Contrat {
     return refuser(code === "ENOENT" || code === "ENOTDIR" ? "CONTRACT_MISSING" : "CONTRACT_INVALID");
   }
   return lireContrat(texte);
+}
+
+// The list of the closed views (design V1, task 15.4a): a file of contrats/ read by the same loader, with the same refusals (CONTRACT_MISSING,
+// CONTRACT_INVALID), naming no path. Never a fallback on a built-in list and never an empty list: without a valid file the server does not start.
+// The default path is the file at the root of the repository (the reader opens the same one).
+export const CHEMIN_VUES_REFUSEES = new URL("../../../contrats/vues-refusees.json", import.meta.url);
+
+export function validerListeVuesRefusees(valeur: unknown): ListeVuesRefusees {
+  if (!Value.Check(SchemaVuesRefusees, valeur)) {
+    refuser("CONTRACT_INVALID");
+  }
+  const refusees = new Set<string>();
+  for (const entree of valeur.refused) {
+    if (refusees.has(entree.view)) refuser("CONTRACT_INVALID");
+    refusees.add(entree.view);
+  }
+  const gardees = new Set<string>();
+  for (const garde of valeur.migrationGuard) {
+    if (gardees.has(garde.view)) refuser("CONTRACT_INVALID");
+    gardees.add(garde.view);
+  }
+  return valeur;
+}
+
+export function lireListeVuesRefusees(texte: string): ListeVuesRefusees {
+  let valeur: unknown;
+  try {
+    valeur = JSON.parse(texte);
+  } catch {
+    return refuser("CONTRACT_INVALID");
+  }
+  return validerListeVuesRefusees(valeur);
+}
+
+export function chargerListeVuesRefusees(chemin: string | URL): ListeVuesRefusees {
+  let texte: string;
+  try {
+    texte = readFileSync(chemin, "utf8");
+  } catch (erreur) {
+    const code = (erreur as { code?: string }).code;
+    return refuser(code === "ENOENT" || code === "ENOTDIR" ? "CONTRACT_MISSING" : "CONTRACT_INVALID");
+  }
+  return lireListeVuesRefusees(texte);
 }
 
 function entierOuRien(valeur: number | null | undefined): number {

@@ -103,8 +103,8 @@ class LaBorneDeLaVoisineSeuleEstLueCommeSansBorneHaute(unittest.TestCase):
 
     def test_python_producteur_et_consommateur(self):
         source = (RACINE / "tools" / "flow_views.py").read_text(encoding="utf-8")
-        self.assertIn("return y, (max(self.seuil - 1, min(autres)) if autres else None)", source)             # producteur : None sans autre candidate
-        self.assertIn('hi[v] = None if raison[1] is None else max(t - 1, raison[1])', source)                  # consommateur : _construire
+        self.assertIn("return min(candidates), None", source)                                                  # producteur (D19, Q3 bis, R-20261122-32) : la première par position, toujours None
+        self.assertIn('hi[v] = None if raison[1] is None else max(t - 1, raison[1])', source)                  # consommateur : _construire, branche devenue morte (_voisine ne rend que None)
         self.assertNotIn("max(self.seuil - 1, min(autres)) if autres else self.seuil - 1", source)            # l'ancienne valeur T - 1
         self.assertNotRegex(source, r"(?m)^\s*hi\[v\]\s*=\s*max\(t - 1,\s*raison\[1\]\)\s*$")                  # l'ancien consommateur, qui lèverait TypeError sur None
 

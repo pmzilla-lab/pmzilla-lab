@@ -33,6 +33,16 @@ import flux_config as cfg              # noqa: E402
 import history_common as commun        # noqa: E402
 
 PREFIXE_INVALIDE = fr.MESSAGE_INVALIDE
+
+
+def _etiquette(etiquette: str, role: str) -> fr.Etiquette:
+    """Une étiquette sans sens, par nom de champ : verte avant et après le retrait de la clé de cycle de la structure (change mothra-cycle-preparation-removal, D5)."""
+    donnees = {"etiquette": etiquette, "role": role, "sens": None}
+    if "cycle_cle" in {f.name for f in dataclasses.fields(fr.Etiquette)}:
+        donnees["cycle_cle"] = None
+    return fr.Etiquette(**donnees)
+
+
 SESSION = {fd.VARIABLE_CLAUDE_CODE: "1"}
 # les sentinelles : jamais dans une sortie
 S_STATUT, S_TYPE, S_BLOQUANT, S_ATTENTE = "t-sentinelle-statut", "t-sentinelle-type", "t-sentinelle-bloque", "t-sentinelle-attend"
@@ -146,7 +156,7 @@ class Construire(unittest.TestCase):
 
     def test_la_partie_des_cycles_est_vide(self):
         referentiel = fd.referentiel_des_definitions({})
-        self.assertEqual((referentiel.cycles, referentiel.etiquettes, referentiel.colonnes, referentiel.statuts, referentiel.valide_le),
+        self.assertEqual((getattr(referentiel, "cycles", ()), referentiel.etiquettes, referentiel.colonnes, referentiel.statuts, referentiel.valide_le),
                          ((), (), (), (), None))
         self.assertEqual(fr.valider(referentiel, ()), [])
 
@@ -214,15 +224,15 @@ class Charger(unittest.TestCase):
         self.assertEqual(sum(1 for s in ecritures if s.startswith("INSERT")), 9 + 2 + 3 + 1)
         self.assertFalse(any(s.startswith("UPDATE") for s in conn.instructions))
 
-    def test_la_garde_lit_les_quatre_tables_des_cycles_et_aucune_autre(self):
+    def test_la_garde_lit_les_trois_tables_du_referentiel_et_aucune_autre(self):
         conn = FausseConnexion()
         fd.charger_definitions(conn, {})
         lectures = [s for s in conn.instructions if not re.match(r"(INSERT|DELETE)\b", s)]
-        quatre = {"ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses"}
+        trois = {"ref_labels", "ref_dw_columns", "ref_dw_statuses"}
         self.assertEqual(lectures[0], "LOCK TABLE " + ", ".join(f"flow.{t}" for t in fd.TABLES_CYCLES) + " IN SHARE ROW EXCLUSIVE MODE")
-        self.assertEqual(set(re.findall(r"flow\.(\w+)", lectures[0])), quatre)
-        self.assertEqual(lectures[1].count("EXISTS"), 4)
-        self.assertEqual(set(re.findall(r"FROM flow\.(\w+)", lectures[1])), quatre)
+        self.assertEqual(set(re.findall(r"flow\.(\w+)", lectures[0])), trois)
+        self.assertEqual(lectures[1].count("EXISTS"), 3)
+        self.assertEqual(set(re.findall(r"FROM flow\.(\w+)", lectures[1])), trois)
         self.assertEqual(lectures[2:], ["SELECT current_user"])
 
     def test_une_ligne_de_cycle_refuse_sans_aucune_ecriture(self):
@@ -411,8 +421,7 @@ class ColonneDeDepart(unittest.TestCase):
 
     def test_une_partie_des_cycles_non_vide_sans_colonne_de_depart_reste_refusee(self):
         referentiel = fd.referentiel_des_definitions({})
-        autres = {"cycles": (fr.Cycle("2099-C1", date(2099, 1, 5), date(2099, 2, 27)),),
-                  "etiquettes": (fr.Etiquette("t-up", "up_merge", None, None),),
+        autres = {"etiquettes": (_etiquette("t-up", "up_merge"),),
                   "statuts": (fr.Statut("t-st", "t-col"),),
                   "valide_le": date(2099, 1, 1)}
         for champ, valeur in autres.items():
@@ -432,6 +441,42 @@ class Source(unittest.TestCase):
     def test_aucun_drapeau_calcule_ici(self):
         self.assertNotRegex(self.texte, r"StatutFlux\(")
         self.assertIn("definir_statut", self.texte)
+
+
+class LesResolutionsNonFaites(unittest.TestCase):
+    """Les résolutions « non faites » (réglage `excluded_resolutions`) vont de flux.yaml vers une table du référentiel, par la même voie que les
+    définitions ; la vue de l'attente de gouvernance des epics la lit, jamais une liste en dur (tâche 3.1, R-20261126-15 (2))."""
+
+    @staticmethod
+    def interne(**reglages) -> dict:
+        return cfg.to_internal({**reglages_publics(), **reglages}, "flux.yaml")
+
+    def test_le_lecteur_rend_la_liste_des_reglages_sans_doublon_de_casse_et_vide_sans_reglage(self):
+        interne = self.interne(excluded_resolutions=[" T-Rejet ", "t-rejet", "T-Doublon"])
+        self.assertEqual(cfg.excluded_resolutions(interne), ["T-Rejet", "T-Doublon"])
+        self.assertEqual(cfg.excluded_resolutions(self.interne()), [])      # aucun repli sur un nom écrit en dur
+
+    def test_le_constructeur_rend_une_resolution_par_nom_et_le_referentiel_la_porte(self):
+        interne = self.interne(excluded_resolutions=["T-Rejet", "T-Doublon"])
+        self.assertEqual(fd.construire_resolutions(interne), (fr.ResolutionNonFaite("T-Rejet"), fr.ResolutionNonFaite("T-Doublon")))
+        self.assertEqual(fd.referentiel_des_definitions(interne).resolutions_non_faites, fd.construire_resolutions(interne))
+
+    def test_le_chargement_ecrit_chaque_resolution_avant_la_ligne_d_etat_et_garde_les_trois_comptes(self):
+        conn = FausseConnexion()
+        comptes = fd.charger_definitions(conn, self.interne(excluded_resolutions=["T-Rejet", "T-Doublon"]))
+        self.assertEqual(len(comptes), 3)                                    # les trois comptes des définitions ne changent pas
+        ecritures = conn.ecritures()
+        tables = [m.group(1) for s in ecritures if (m := re.match(r"INSERT INTO flow\.(\w+)", s))]
+        self.assertEqual(tables.count("ref_not_done_resolutions"), 2)
+        self.assertEqual(tables[-1], "ref_state")
+        self.assertIn("DELETE FROM flow.ref_not_done_resolutions", ecritures)
+
+    def test_sans_reglage_la_table_est_videe_et_reste_vide(self):
+        conn = FausseConnexion()
+        fd.charger_definitions(conn, self.interne())
+        ecritures = conn.ecritures()
+        self.assertIn("DELETE FROM flow.ref_not_done_resolutions", ecritures)
+        self.assertFalse([s for s in ecritures if s.startswith("INSERT INTO flow.ref_not_done_resolutions")])
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ import { ficheSimulee } from "./fiche-simulee.ts";
 import { ficheH1 } from "./fiches-h1.ts";
 import { ficheH5 } from "./fiches-h5.ts";
 import { rendre } from "./rendu.ts";
-import { identifiantEquipe } from "@mothra/contract/equipe";
+import { reponseCompleteDesEquipes, specMasquee } from "./reponses-contrat.ts";
 import type { Mesure, PointTrimestre, ReponseLeadCycle } from "@mothra/contract";
 
 // ---- A-06: one label for a series made only of insufficient quarters -----------------------------------------------------------
@@ -336,44 +336,34 @@ test("R-20261108-08: the fixed sentence is on EVERY hypothesis 1 page (masked, i
 test("complement of A-05: when every cell of the view is masked for the team and the period, a fixed sentence says so; otherwise it is absent", () => {
   assert.equal(en["tableau.allMasked"], "Everything is masked for this team over the period; choose another team or another period.");
   assert.equal(fr["tableau.allMasked"], "Tout est masqué pour cette équipe sur la période ; choisissez une autre équipe ou une autre période.");
-  const masque = { state: "masked", threshold: 5 } as const;
-  const reponse: ReponseLeadCycle = {
-    threshold: 5,
-    dataDate: "2026-10-27",
-    dataset: "synthetic",
-    product: [{ quarter: "2026-Q1", lead: valeur(41), cycle: valeur(9), items: { state: "value", value: 120 } }],
-    teams: [
-      {
-        team: "Team C",
-        teamId: identifiantEquipe("Team C"),
-        points: [
-          { quarter: "2026-Q1", lead: masque, cycle: masque, items: masque },
-          { quarter: "2026-Q2", lead: masque, cycle: masque, items: masque },
-        ],
-      },
-      {
-        team: "Team B",
-        teamId: identifiantEquipe("Team B"),
-        points: [
-          { quarter: "2026-Q1", lead: masque, cycle: masque, items: masque },
-          { quarter: "2026-Q2", lead: valeur(22), cycle: valeur(5), items: { state: "value", value: 19 } },
-        ],
-      },
-    ],
-  };
+  // The answer of the contract (19.9, R-20261105-29): team-c holds 3 items in each closed quarter (every cell masked, the pooled year included),
+  // team-b holds 3 items in 2026-Q1 (masked) and 40 in the two next quarters (readable). The contract builds no product series (R-20261115-63 E1 (a)).
+  const reponse = reponseCompleteDesEquipes([specMasquee("team-c"), { nom: "team-b", effectifs: [3, 40, 40], statistiques: { lm: 22, lp: 45, cm: 5, cp: 12 } }], true, "2026-10-27");
+  assert.deepEqual(reponse.product, []);
   const contenu = (portee: string, langue: Langue): string =>
     rendre(h(ContenuTableau, { reponse, portee, surPortee: () => undefined, fiche: { genre: "aucune" }, surFaire: () => undefined, surCreer: () => undefined, simulee: true }), langue);
-  assert.ok(contenu("Team C", "en").includes(en["tableau.allMasked"]));
-  assert.ok(contenu("Team C", "fr").includes(fr["tableau.allMasked"]));
-  assert.ok(!contenu("Team B", "en").includes(en["tableau.allMasked"]), "one readable cell is enough to leave the sentence out");
-  assert.ok(!contenu("", "en").includes(en["tableau.allMasked"]), "the product is not masked");
-  // R-20261108-03 Q9 (a): product scope with everything masked, no sentence (it names a team); team scope with everything masked, the sentence.
-  const produitMasque: ReponseLeadCycle = {
-    ...reponse,
-    product: [{ quarter: "2026-Q1", lead: masque, cycle: masque, items: masque }],
-  };
-  const contenuProduit = (portee: string): string =>
-    rendre(h(ContenuTableau, { reponse: produitMasque, portee, surPortee: () => undefined, fiche: { genre: "aucune" }, surFaire: () => undefined, surCreer: () => undefined, simulee: true }), "en");
-  assert.ok(!contenuProduit("").includes(en["tableau.allMasked"]), "product scope, everything masked: no sentence");
-  assert.ok(contenuProduit("Team C").includes(en["tableau.allMasked"]), "team scope, everything masked: the sentence");
+  assert.ok(contenu("team-c", "en").includes(en["tableau.allMasked"]));
+  assert.ok(contenu("team-c", "fr").includes(fr["tableau.allMasked"]));
+  assert.ok(!contenu("team-b", "en").includes(en["tableau.allMasked"]), "one readable cell is enough to leave the sentence out");
+  assert.ok(!contenu("", "en").includes(en["tableau.allMasked"]), "product scope of the contract's answer: no sentence");
+  // The product scope of the contract's answer is the empty state: a table with no row (the masked product series is the next test).
+  assert.match(contenu("", "en"), /<tbody><\/tbody>/, "the product series is empty: the table holds no row");
+});
+
+// Free input of the component (rule 4 of D30, R-20261115-63 E1 (a)): the contract builds no product series, so a product series whose every
+// cell is masked is given to `ContenuTableau` directly. R-20261108-03 Q9 (a): the sentence names a team, so the product scope never shows it.
+const POINTS_PRODUIT_MASQUES_LIBRES: ReponseLeadCycle["product"] = [
+  { quarter: "2026-Q1", lead: masquee, cycle: masquee, items: masquee },
+  { quarter: "2026-Q2", lead: masquee, cycle: masquee, items: masquee },
+];
+
+test("complement of A-05 (free input): a product series entirely masked shows no sentence in the product scope, and the same cells shown in a team scope do", () => {
+  const equipes = reponseCompleteDesEquipes([specMasquee("team-c")], true, "2026-10-27");
+  const contenu = (reponse: typeof equipes, portee: string): string =>
+    rendre(h(ContenuTableau, { reponse, portee, surPortee: () => undefined, fiche: { genre: "aucune" }, surFaire: () => undefined, surCreer: () => undefined, simulee: true }), "en");
+  const produitMasque = { ...equipes, product: POINTS_PRODUIT_MASQUES_LIBRES };
+  assert.ok(!contenu(produitMasque, "").includes(en["tableau.allMasked"]), "product scope, everything masked: no sentence");
+  // Witness: the same cells as a team series bring the sentence, so the absence above is the guard of the product scope and not an empty list.
+  const memesCellulesEnEquipe = { ...equipes, teams: [{ ...equipes.teams[0], points: POINTS_PRODUIT_MASQUES_LIBRES }] };
+  assert.ok(contenu(memesCellulesEnEquipe, "team-c").includes(en["tableau.allMasked"]), "team scope, everything masked: the sentence");
 });

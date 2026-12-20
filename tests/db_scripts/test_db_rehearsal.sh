@@ -324,6 +324,69 @@ sed -i.bak '1d' "$FX/mig-copie"; rm -f "$FX/mig-copie.bak"
 lance up
 verifie "empreinte : la copie diffère des fichiers et de la vraie base : code 1, conteneur supprimé" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
 
+# --- Migrations en attente admises (fix/repetition-attente, H1 : la vraie base n'a pas encore les dernieres migrations) : up --migrations-attente "<noms>"
+# Condition : la vraie base = les fichiers MOINS exactement les migrations nommees, qui sont les dernieres, dans l'ordre ; la copie = tous les fichiers.
+derniere="$(basename "$(ls "$racine"/db/migrations/*.sql | sort | tail -1)")"
+avant_derniere="$(basename "$(ls "$racine"/db/migrations/*.sql | sort | tail -2 | head -1)")"
+premiere="$(basename "$(ls "$racine"/db/migrations/*.sql | sort | head -1)")"
+etat_attente() { etat_nominal; sed -i.bak '$ d' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"; }   # derniere migration : dans les fichiers et la copie, absente de la vraie base
+etat_attente
+lance up --migrations-attente "$derniere"
+verifie "attente (1) : la vraie base sans la derniere migration, option nommant la derniere : code 0, copie prete" "$([ $code -eq 0 ] && grep -q '^copie de répétition prête : ' "$tmp/s" && ! grep -q "l'empreinte des migrations diffère" "$tmp/s" && [ "$(rehearsal_restants)" = 1 ]; echo $?)"
+verifie "attente (1) : la migration admise est nommee dans la sortie" "$(grep -q "$derniere" "$tmp/s"; echo $?)"
+etat_attente
+lance up --port 49200 --migrations-attente "$derniere"
+verifie "attente (1b) : avec --port avant l'option, code 0" "$([ $code -eq 0 ] && grep -q '^copie de répétition prête : ' "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ d' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"
+lance up --migrations-attente "$avant_derniere $derniere"
+verifie "attente (1c) : la vraie base sans les deux dernieres, option nommant les deux dans l'ordre : code 0" "$([ $code -eq 0 ] && grep -q '^copie de répétition prête : ' "$tmp/s"; echo $?)"
+etat_nominal
+lance up --migrations-attente ""
+verifie "attente (1d) : liste vide et rien en attente : code 0 (comportement nominal)" "$([ $code -eq 0 ] && grep -q '^copie de répétition prête : ' "$tmp/s"; echo $?)"
+
+etat_attente
+lance up
+verifie "attente (2) : meme etat sans l'option : code 1, l'empreinte diffère (inchange), copie supprimee" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+etat_attente
+DB_REHEARSAL_MIGRATIONS_ATTENTE="$derniere" DB_RESTORE_MIGRATIONS_ATTENTE="$derniere" lance up
+verifie "attente (2b) : variables d'environnement posees, sans argument : ignorees, code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+
+etat_attente
+lance up --migrations-attente "$avant_derniere"
+verifie "attente (3a) : option nommant une migration qui n'est pas celle qui manque : code 1, empreinte differe, copie supprimee" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+etat_attente
+lance up --migrations-attente "$avant_derniere $derniere"
+verifie "attente (3b) : option nommant en plus une migration deja dans la vraie base : code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ d' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"
+lance up --migrations-attente "$derniere"
+verifie "attente (3c) : la vraie base manque de deux migrations, option n'en nomme qu'une : code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ d' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"
+lance up --migrations-attente "$derniere $avant_derniere"
+verifie "attente (3d) : les deux manquantes nommees dans le desordre : code 1 (dans l'ordre, les dernieres)" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+etat_nominal; sed -i.bak '1 d' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"
+lance up --migrations-attente "$premiere"
+verifie "attente (3e) : la migration absente de la vraie base n'est pas une des dernieres : code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+etat_attente
+lance up --migrations-attente "$derniere 9999_inconnue.sql"
+verifie "attente (3f) : une migration nommee qui n'existe pas : code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ d' "$FX/mig-copie"; rm -f "$FX/mig-copie.bak"
+lance up --migrations-attente "$derniere"
+verifie "attente (3g) : la copie n'a pas tous les fichiers : code 1, copie supprimee" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+etat_attente; sed -i.bak '1 s/[0-9a-f]\{64\}$/0000000000000000000000000000000000000000000000000000000000000000/' "$FX/mig-reelle"; rm -f "$FX/mig-reelle.bak"
+lance up --migrations-attente "$derniere"
+verifie "attente (3h) : empreinte differente d'une migration deja appliquee : code 1" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base" "$tmp/s"; echo $?)"
+for mauvais in "x;y" "*.sql" "../a.sql"; do
+  etat_attente
+  lance up --migrations-attente "$mauvais"
+  verifie "attente (3i) : nom mal forme $(printf '%q' "$mauvais") : code 2, « Nom de migration invalide », aucun conteneur demarre" "$([ $code -eq 2 ] && grep -q 'Nom de migration invalide' "$tmp/s" && ! grep -q '^docker run' "$FAUX_LOG" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+done
+etat_attente
+lance up --migrations-attente
+verifie "attente (3j) : option sans liste : code 2, aucun conteneur demarre" "$([ $code -eq 2 ] && ! grep -q '^docker run' "$FAUX_LOG"; echo $?)"
+etat_attente
+lance status --migrations-attente "$derniere"
+verifie "attente (3k) : l'option est refusee hors de up (status) : code 2" "$([ $code -eq 2 ]; echo $?)"
+
 # --- Échecs de démarrage : aucune copie ne reste
 etat_nominal
 FAUX_UV_ECHEC=1 lance up

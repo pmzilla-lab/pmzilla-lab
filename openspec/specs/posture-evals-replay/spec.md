@@ -240,6 +240,21 @@ The system SHALL exit 2 with `le worktree de <branche> a des modifications non c
 - **WHEN** a run with the branch option completes with a fake session command
 - **THEN** the copies hold the tip's cases and posture memory, and the run record and report are written where a run without the option writes them
 
+### Requirement: Budget option
+The system SHALL, with the budget option, add the estimated cost of every case session, judgment and retry to one running total, and SHALL stop before the next paid call once the total reaches the budget, writing its record marked as stopped, not complete and not validating, with the total, printing the summary with the stop, and exiting with a dedicated non-zero code.
+
+#### Scenario: Budget reached
+- **WHEN** the running total reaches the budget after a case
+- **THEN** no further session or judgment starts, the record is marked stopped with its total and the exit code is the dedicated one
+
+#### Scenario: Judge cost counted
+- **WHEN** a judgment reports a cost
+- **THEN** that cost is part of the running total and of the record
+
+#### Scenario: Stopped record is not validating
+- **WHEN** the replay stops on its budget
+- **THEN** its record says stopped, not complete and not validating
+
 ## Open questions
 
 1. The back-end option only changes the library server configuration (tested); whether both back-ends give the same hits during a session is not covered by any test run on a real database.

@@ -50,7 +50,11 @@ case "${1:-}" in
     nom=""; prev=""
     for a in "$@"; do [ "$prev" = "--name" ] && nom="$a"; prev="$a"; done
     [ "${FAUX_RUN_ECHEC:-0}" = "1" ] && { echo "Unable to find image" >&2; exit 125; }
-    echo "$nom" >> "$FX/conteneurs"; echo "id-$nom"; exit 0 ;;
+    echo "$nom" >> "$FX/conteneurs"
+    if [ "${FAUX_RUN_LENT:-0}" = "1" ]; then   # docker run qui dure : le test envoie TERM ici, puis libère
+      : > "$FX/run-ecrit"; j=0; while [ ! -e "$FX/run-libere" ] && [ "$j" -lt 2400 ]; do j=$((j+1)); sleep 0.05; done
+    fi
+    echo "id-$nom"; exit 0 ;;
   port) echo "127.0.0.1:${FAUX_PORT:-49153}"; exit 0 ;;
   rm) for a in "$@"; do case "$a" in pmzilla-lab-restore-test-*) grep -vx "$a" "$FX/conteneurs" > "$FX/c.tmp"; mv "$FX/c.tmp" "$FX/conteneurs" ;; esac; done; exit 0 ;;
   ps) while read -r n; do echo "id-$n"; done < "$FX/conteneurs"; exit 0 ;;
@@ -86,7 +90,7 @@ unset PMZILLA_LAB_DATA
 
 # Sauvegarde fabriquée par le test (contenu factice, un fichier par schéma comme db_backup.sh).
 sauv="$tmp/sauvegardes"; mkdir -p "$sauv/db-2026-09-01" "$sauv/db-2026-10-08"
-for d in db-2026-09-01 db-2026-10-08; do for s in knowledge cases flow quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
+for d in db-2026-09-01 db-2026-10-08; do for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
 export DB_BACKUP_SAUVEGARDES="$sauv"
 
 # Données de référence : mêmes comptes des deux côtés, empreintes calculées sur les vrais fichiers de migration.
@@ -96,6 +100,7 @@ cases.cases|3
 flow.issues|120
 flow.transitions|900
 knowledge.passages|5000
+mothra.sheets|4
 public.schema_migrations|3
 EOF
   cp "$FX/comptes-reels" "$FX/comptes-restaures"
@@ -130,7 +135,7 @@ lance
 verifie "restore : succès, code 0" "$([ $code -eq 0 ] && grep -q 'RESTAURATION OK' "$tmp/s"; echo $?)"
 verifie "restore : la dernière sauvegarde (db-2026-10-08) est choisie" "$(grep -q 'Sauvegarde restaurée : .*db-2026-10-08' "$tmp/s"; echo $?)"
 mkdir -p "$sauv/db-2026-10-08-matin" "$sauv/db-2026-10-09-essai"
-for d in db-2026-10-08-matin db-2026-10-09-essai; do for s in knowledge cases flow quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
+for d in db-2026-10-08-matin db-2026-10-09-essai; do for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
 etat_nominal
 lance
 verifie "restore : les dossiers avec étiquette (db-AAAA-MM-JJ-matin) sont ignorés, db-2026-10-08 est choisi" "$(grep -q 'Sauvegarde restaurée : .*/db-2026-10-08$' "$tmp/s"; echo $?)"
@@ -138,7 +143,8 @@ rm -rf "$sauv/db-2026-10-08-matin" "$sauv/db-2026-10-09-essai"
 etat_nominal
 lance
 verifie "restore : conteneur jetable supprimé après succès" "$([ ! -s "$FX/conteneurs" ] && grep -q 'rm -f -v pmzilla-lab-restore-test-' "$FAUX_LOG" && grep -q 'Conteneur jetable supprimé' "$tmp/s"; echo $?)"
-verifie "restore : les trois schémas et le dump partiel de quality sont restaurés (quatre pg_restore)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 4 ]; echo $?)"
+verifie "restore : les quatre schémas (dont mothra, R-20261118-28 (8)) et le dump partiel de quality sont restaurés (cinq pg_restore ; compte aligné, liste fermée R-20261116-09)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 5 ]; echo $?)"
+verifie "restore : les comptes de mothra sont comparés comme ceux des autres schémas" "$(grep -Eq '^  mothra\.sheets +4 / 4 +OK$' "$tmp/s"; echo $?)"
 verifie "restore : comptes identiques signalés OK" "$(grep -q 'flow.issues .*OK' "$tmp/s" && grep -q 'comptes identiques' "$tmp/s"; echo $?)"
 
 # --- jamais la vraie base : image fixée, port non publié en 5432, commandes compose en lecture seule
@@ -157,12 +163,12 @@ verifie "restore : mot de passe jetable aléatoire, passé par l'environnement, 
 
 # --- sortie : seulement des noms de tables et des comptes
 verifie "restore : la sortie ne contient aucune valeur parasite ni mot de passe" "$(grep -q "$BRUIT" "$tmp/s"; r1=$?; grep -q "$MDP_REEL" "$tmp/s"; r2=$?; grep -q "$mdp_jetable" "$tmp/s"; r3=$?; [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ $r3 -ne 0 ]; echo $?)"
-verifie "restore : les lignes de comptes ne portent que table, deux nombres et un statut" "$(grep -E '^  (cases|flow|knowledge|public)\.' "$tmp/s" | grep -Evq '^  [a-z_]+\.[a-z_]+ +[0-9]+ / [0-9]+ +OK$'; [ $? -ne 0 ]; echo $?)"
+verifie "restore : les lignes de comptes ne portent que table, deux nombres et un statut" "$(grep -E '^  (cases|flow|knowledge|mothra|public)\.' "$tmp/s" | grep -Evq '^  [a-z_]+\.[a-z_]+ +[0-9]+ / [0-9]+ +OK$'; [ $? -ne 0 ]; echo $?)"
 
 # --- dossier des sauvegardes par défaut : « sauvegardes » sous PMZILLA_LAB_DATA (tools/lab_paths.sh), comme db_backup.sh (idée #257)
 etat_nominal
 donnees="$tmp/donnees-lab"; mkdir -p "$donnees/sauvegardes/db-2026-10-12"
-for s in knowledge cases flow quality-sans-texte; do echo "DUMP $s" > "$donnees/sauvegardes/db-2026-10-12/$s.dump"; done
+for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$donnees/sauvegardes/db-2026-10-12/$s.dump"; done
 env -u DB_BACKUP_SAUVEGARDES PMZILLA_LAB_DATA="$donnees" bash "$racine/tools/db_restore_test.sh" > "$tmp/s" 2>&1; code=$?
 verifie "restore : sans DB_BACKUP_SAUVEGARDES, les sauvegardes sont cherchées sous <PMZILLA_LAB_DATA>/sauvegardes" "$([ $code -eq 0 ] && grep -q "Sauvegarde restaurée : $donnees/sauvegardes/db-2026-10-12\$" "$tmp/s"; echo $?)"
 etat_nominal
@@ -175,7 +181,7 @@ etat_nominal
 lance
 verifie "restore : chaque schéma est vidé (DROP SCHEMA IF EXISTS … CASCADE) dans le conteneur jetable, juste avant son pg_restore" "$(
   suite="$(grep -E '^docker exec (-i )?pmzilla-lab-restore-test-.*(DROP SCHEMA|pg_restore)' "$FAUX_LOG" | sed -E 's/^docker exec (-i )?pmzilla-lab-restore-test-[0-9]+-[0-9]+ .*DROP SCHEMA IF EXISTS ([a-z_]+) CASCADE.*/D:\2/; s/^docker exec -i .*pg_restore.*/R/' | tr '\n' ' ')"
-  [ "$suite" = "D:knowledge R D:cases R D:flow R R " ]; echo $?)"
+  [ "$suite" = "D:knowledge R D:cases R D:flow R D:mothra R R " ]; echo $?)"   # mothra après les trois autres, avant le dump partiel de quality (R-20261118-28 (8))
 verifie "restore : le vidage ne vise que le conteneur jetable (jamais docker compose)" "$(! grep '^docker compose' "$FAUX_LOG" | grep -qi 'drop'; echo $?)"
 verifie "restore : le vidage précède la restauration mais les migrations restent appliquées avant (uv avant le premier DROP)" "$([ "$(grep -n '^uv ' "$FAUX_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'DROP SCHEMA' "$FAUX_LOG" | head -1 | cut -d: -f1)" ]; echo $?)"
 verifie "restore : pg_restore garde --clean --if-exists --exit-on-error --single-transaction" "$(grep -q 'pg_restore -U postgres -d pmzilla --clean --if-exists --exit-on-error --single-transaction' "$FAUX_LOG"; echo $?)"
@@ -241,7 +247,7 @@ verifie "restore : l'écart quality est signalé comme attendu (table jamais sau
 verifie "restore : les trois tables du dump partiel sont comparées comme n'importe quelle table (restaurées avec leur compte réel)" "$(grep -Eq 'quality.team_attributes +2 / 2 +OK$' "$tmp/s" && grep -Eq 'quality.team_reviews +3 / 3 +OK$' "$tmp/s" && grep -Eq 'quality.overlay_versions +1 / 1 +OK$' "$tmp/s"; echo $?)"
 verifie "restore : l'avertissement des tables restaurées à 0 ligne ne vient pas des tables quality" "$(grep -q 'ATTENTION' "$tmp/s"; [ $? -ne 0 ]; echo $?)"
 verifie "restore : la requête de comptes vise aussi le schéma quality (pour que l'écart soit vu)" "$(grep '^docker compose exec' "$FAUX_LOG" | grep -q "'quality'"; echo $?)"
-verifie "restore : quality n'est ni restauré en entier ni vidé (quatre pg_restore dont le dump partiel, aucun DROP SCHEMA quality)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 4 ] && ! grep -q 'DROP SCHEMA IF EXISTS quality' "$FAUX_LOG" && ! grep -qi 'drop schema.*quality' "$FAUX_LOG"; echo $?)"
+verifie "restore : quality n'est ni restauré en entier ni vidé (cinq pg_restore dont le dump partiel, aucun DROP SCHEMA quality ; compte aligné par R-20261118-28 (8))" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 5 ] && ! grep -q 'DROP SCHEMA IF EXISTS quality' "$FAUX_LOG" && ! grep -qi 'drop schema.*quality' "$FAUX_LOG"; echo $?)"
 etat_nominal; quality_pose; sed -i.bak 's/^quality.team_reviews|3$/quality.team_reviews|1/' "$FX/comptes-restaures"
 lance
 verifie "restore : un écart sur une table du dump partiel est signalé comme attendu possible (comme toute table), code 0" "$([ $code -eq 0 ] && grep -q 'quality.team_reviews .*1 / 3 .*écart -2 (attendu possible' "$tmp/s"; echo $?)"
@@ -297,14 +303,34 @@ rm "$sauv/db-2026-10-08/flow.dump"
 lance
 verifie "restore : fichier .dump d'un schéma absent, code 1, conteneur supprimé" "$([ $code -eq 1 ] && grep -q 'flow.dump absent' "$tmp/s" && [ ! -s "$FX/conteneurs" ]; echo $?)"
 echo "DUMP flow" > "$sauv/db-2026-10-08/flow.dump"
+# R-20261118-28 (8) : une sauvegarde faite avant l'ajout de mothra n'a pas mothra.dump ; l'échec le dit et renvoie à une sauvegarde neuve.
+etat_nominal
+rm "$sauv/db-2026-10-08/mothra.dump"
+lance
+verifie "restore : sauvegarde sans mothra.dump, code 1, une ligne dit qu'elle précède probablement l'ajout de mothra, conteneur supprimé" "$([ $code -eq 1 ] && grep -q 'ÉCHEC mothra : fichier mothra.dump absent ou vide' "$tmp/s" && grep -q "précède probablement l'ajout de mothra" "$tmp/s" && [ ! -s "$FX/conteneurs" ]; echo $?)"
+echo "DUMP mothra" > "$sauv/db-2026-10-08/mothra.dump"
 
 # --- interruption (SIGTERM) pendant l'attente du conteneur
 etat_nominal
 FAUX_PRET=1 DB_RESTORE_ATTENTE=40 bash "$racine/tools/db_restore_test.sh" > "$tmp/s" 2>&1 &
 pid=$!
-i=0; while [ ! -s "$FX/conteneurs" ]; do [ "$i" -lt 2400 ] || { echo "test restore : borne de sécurité de 120 secondes atteinte, aucun conteneur jetable n'est apparu" >&2; break; }; i=$((i+1)); sleep 0.05; done
+# Le signe d'attente est la ligne « Conteneur jetable : », écrite après l'affectation de CONTENEUR (le fichier des conteneurs du faux docker, lui, est écrit avant : course).
+i=0; while ! grep -q 'Conteneur jetable : ' "$tmp/s" 2>/dev/null; do [ "$i" -lt 2400 ] || { echo "test restore : borne de sécurité de 120 secondes atteinte, aucun conteneur jetable n'est apparu" >&2; break; }; i=$((i+1)); sleep 0.05; done
 kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; code=$?
-verifie "restore : interruption (SIGTERM), code non nul et conteneur jetable supprimé" "$([ $code -ne 0 ] && [ ! -s "$FX/conteneurs" ] && grep -q 'Conteneur jetable supprimé' "$tmp/s"; echo $?)"
+verifie "restore : interruption (SIGTERM), code non nul" "$([ $code -ne 0 ]; echo $?)"
+verifie "restore : interruption (SIGTERM), conteneur jetable supprimé" "$([ ! -s "$FX/conteneurs" ]; echo $?)"
+verifie "restore : interruption (SIGTERM), ligne « Conteneur jetable supprimé » affichée" "$(grep -q 'Conteneur jetable supprimé' "$tmp/s"; echo $?)"
+
+# --- interruption (SIGTERM) pendant docker run lui-même : le conteneur existe déjà, il doit être supprimé (déterministe)
+etat_nominal
+rm -f "$FX/run-ecrit" "$FX/run-libere"
+FAUX_RUN_LENT=1 FAUX_PRET=1 DB_RESTORE_ATTENTE=40 bash "$racine/tools/db_restore_test.sh" > "$tmp/s" 2>&1 &
+pid=$!
+i=0; while [ ! -e "$FX/run-ecrit" ]; do [ "$i" -lt 2400 ] || { echo "test restore : borne de sécurité de 120 secondes atteinte, docker run n'a pas démarré" >&2; break; }; i=$((i+1)); sleep 0.05; done
+kill -TERM "$pid" 2>/dev/null; : > "$FX/run-libere"; wait "$pid" 2>/dev/null; code=$?
+verifie "restore : TERM pendant docker run, code non nul" "$([ $code -ne 0 ]; echo $?)"
+verifie "restore : TERM pendant docker run, conteneur jetable supprimé" "$([ ! -s "$FX/conteneurs" ]; echo $?)"
+verifie "restore : TERM pendant docker run, ligne « Conteneur jetable supprimé » affichée" "$(grep -q 'Conteneur jetable supprimé' "$tmp/s"; echo $?)"
 
 # --- délai d'attente du conteneur jetable : message d'échec et code 1 quand il ne devient jamais prêt
 etat_nominal
@@ -335,6 +361,56 @@ verifie "restore : --port libre accepté et publié sur 127.0.0.1 seulement" "$(
 etat_nominal
 FAUX_PORT=5432 lance
 verifie "restore : si Docker publiait 5432, refus (code 1) et conteneur supprimé, rien restauré" "$([ $code -eq 1 ] && grep -q 'Refus' "$tmp/s" && ! grep -q 'pg_restore' "$FAUX_LOG" && [ ! -s "$FX/conteneurs" ]; echo $?)"
+
+# --- migrations en attente admises (fix/migrations-attente-admises, decision de l'auteur 15/12, R-20261215-87) : argument --migrations-attente = liste exacte rendue par db.py status (noms separes par des espaces)
+# Seul ecart admis : une migration LISTEE presente dans les fichiers (F) et la base restauree (R), absente de la vraie base (V). Tout autre ecart reste un echec.
+derniere="$(basename "$(ls "$racine"/db/migrations/*.sql | sort | tail -1)")"
+avant_derniere="$(basename "$(ls "$racine"/db/migrations/*.sql | sort | tail -2 | head -1)")"
+etat_attente() { etat_nominal; sed -i.bak '$ d' "$FX/mig-reelle"; }   # derniere migration : dans F et R, absente de V
+etat_attente
+lance --migrations-attente "$derniere"
+verifie "restore attente : migration en attente listee (F et R, pas V), code 0" "$([ $code -eq 0 ] && grep -q 'RESTAURATION OK' "$tmp/s" && ! grep -q "l'empreinte des migrations diffère" "$tmp/s"; echo $?)"
+verifie "restore attente : la migration admise est nommee dans la sortie" "$(grep -q "$derniere" "$tmp/s"; echo $?)"
+verifie "restore attente : conteneur supprime" "$([ ! -s "$FX/conteneurs" ]; echo $?)"
+etat_attente
+lance --migrations-attente ""
+verifie "restore attente : liste vide, migration en attente non listee, code 1" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s"; echo $?)"
+etat_attente
+lance --migrations-attente "$avant_derniere"
+verifie "restore attente : une autre migration est listee, la manquante non listee, code 1" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s" && grep -q "$derniere" "$tmp/s"; echo $?)"
+etat_attente
+lance --migrations-attente "$derniere 9999_inconnue.sql"
+verifie "restore attente : une migration listee mais presente nulle part, code 1, ligne « non admise » avec son nom" "$([ $code -eq 1 ] && grep -q "non admise.*9999_inconnue.sql" "$tmp/s"; echo $?)"
+etat_nominal
+lance --migrations-attente "$derniere"
+verifie "restore attente : listee mais aussi presente dans la vraie base, code 1" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ s/[0-9a-f]\{64\}$/0000000000000000000000000000000000000000000000000000000000000000/' "$FX/mig-restauree"
+lance --migrations-attente "$derniere"
+verifie "restore attente : listee mais empreinte differente entre F et R, code 1, ligne « non admise » avec son nom" "$([ $code -eq 1 ] && grep -q "non admise.*$derniere" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '1 s/[0-9a-f]\{64\}$/0000000000000000000000000000000000000000000000000000000000000000/' "$FX/mig-reelle"
+lance --migrations-attente "$derniere"
+verifie "restore attente : empreinte differente d'une migration appliquee, code 1, l'empreinte diffère (la migration listee reste admise)" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s" && ! grep -q "non admise" "$tmp/s"; echo $?)"
+etat_attente; sed -i.bak '$ d' "$FX/mig-restauree"
+lance --migrations-attente "$derniere"
+verifie "restore attente : listee mais absente de la base restauree, code 1, ligne « non admise » avec son nom" "$([ $code -eq 1 ] && grep -q "non admise.*$derniere" "$tmp/s"; echo $?)"
+etat_attente
+lance
+verifie "restore attente : sans liste (appel direct), comportement inchange, code 1" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s"; echo $?)"
+etat_nominal
+lance --migrations-attente ""
+verifie "restore attente : liste vide et rien en attente, code 0" "$([ $code -eq 0 ] && grep -q 'RESTAURATION OK' "$tmp/s"; echo $?)"
+
+# Variables d'environnement posees, sans argument : ignorees, l'ecart reste un echec (R-20261215-87).
+etat_attente
+DB_RESTORE_MIGRATIONS_ATTENTE="$derniere" DB_RESTORE_GESTE="migrations_groupees" lance
+verifie "restore attente : DB_RESTORE_MIGRATIONS_ATTENTE et DB_RESTORE_GESTE posees, sans argument : ignorees, l'ecart reste un echec (code 1)" "$([ $code -eq 1 ] && grep -q "l'empreinte des migrations diffère" "$tmp/s" && ! grep -q 'RESTAURATION OK' "$tmp/s" && ! grep -q 'Migration en attente admise' "$tmp/s"; echo $?)"
+
+# Nom mal forme dans la liste : refus (code 2) avant tout conteneur, rien restaure.
+for mauvais in "x;y" "*.sql" "../a.sql"; do
+  etat_attente
+  lance --migrations-attente "$mauvais"
+  verifie "restore attente : nom mal forme $(printf '%q' "$mauvais"), code 2, « Nom de migration invalide », rien restaure" "$([ $code -eq 2 ] && grep -q 'Nom de migration invalide' "$tmp/s" && ! grep -q 'pg_restore' "$FAUX_LOG" && ! grep -q 'docker run' "$FAUX_LOG" && [ ! -s "$FX/conteneurs" ]; echo $?)"
+done
 
 # --- hygiène du script
 verifie "restore : le script ne contient ni set -x, ni docker exec sur la vraie base, ni down -v" "$(grep -Eq '^[^#]*(set -[a-z]*x|docker compose (down|up)|compose exec[^|]*pg_restore|down -v)' "$racine/tools/db_restore_test.sh"; [ $? -ne 0 ]; echo $?)"

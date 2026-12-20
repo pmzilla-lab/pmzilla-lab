@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { demarrer, preparer } from "../src/demarrage.ts";
 import type { OptionsDemarrage } from "../src/demarrage.ts";
 import { PHRASE_COLLISION_EQUIPES, collisionsDIdentifiants, nomsDEquipes } from "../src/fiches/equipes.ts";
-import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 function stockageComplet() {
@@ -75,7 +75,7 @@ test("collisions: two different names with one identifier are reported by identi
 });
 
 test("the team names come from the team column of the lead time view, once each", async () => {
-  const noms = await nomsDEquipes(new AccesFictif([ligneEquipe("team-b"), ligneEquipe("team-a"), ligneEquipe("team-b")]), contrat, 5);
+  const noms = await nomsDEquipes(new AccesFictif([ligneEquipe("team-b"), ligneEquipe("team-a"), ligneEquipe("team-b")]), contrat, 5, refusSynthetique());
   assert.deepEqual([...noms].sort(), ["team-a", "team-b"]);
 });
 

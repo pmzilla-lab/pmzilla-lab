@@ -15,6 +15,7 @@ Remplace : rien. Condition de retrait : tombe avec le fichier géré (design D1)
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -203,6 +204,24 @@ def environnement_gere(racine) -> dict[str, str]:
     if not isinstance(env, dict) or not all(isinstance(nom, str) and isinstance(valeur, str) for nom, valeur in env.items()):
         raise ValueError("source du fichier géré : `env` doit être un objet de chaînes")
     return dict(env)
+
+
+def ecritures_dans_dossier_fige(source: dict) -> list[str]:
+    """Les constats qui font qu'une session pourrait écrire dans le dossier des outils figés (`~/.pmzilla-lab/outils-figes`), lus dans la source du fichier géré (R-20261118-07
+    G1, change session-gestures-transfer, tâche 1.1) : une ligne par chemin de `allowWrite` qui contient le dossier, lui est égal ou s'y trouve (un motif à `*` compris), qui
+    nomme le chemin élargi ; une ligne si aucune ligne de `denyWrite` ne couvre le dossier. Liste vide : le dossier n'est pas inscriptible. C'est la preuve que la copie figée
+    de tools/ci_local.sh, reconnue par son propre chemin, ne se forge pas. Source unique du test S9 (suite sandbox_config). Remplace : rien. Retrait : avec le fichier géré."""
+    figes = f"~/.pmzilla-lab/{DOSSIER_FIGES}"
+    fs = source.get("sandbox", {}).get("filesystem", {})
+    constats = []
+    for chemin in fs.get("allowWrite", []):
+        racine = chemin.rstrip("/")
+        if fnmatch.fnmatchcase(figes, chemin) or figes == racine or figes.startswith(racine + "/") or chemin.startswith(figes + "/"):
+            constats.append(f"allowWrite : {chemin} contient le dossier des outils figés ou s'y trouve ({figes})")
+    if not any(fnmatch.fnmatchcase(figes, chemin) or figes == chemin.rstrip("/") or figes.startswith(chemin.rstrip("/") + "/")
+               for chemin in fs.get("denyWrite", [])):
+        constats.append(f"denyWrite : aucune ligne ne couvre le dossier des outils figés ({DOSSIER_FIGES})")
+    return constats
 
 
 def version_en_tuple(texte: str) -> tuple | None:

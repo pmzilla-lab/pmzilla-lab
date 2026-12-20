@@ -228,20 +228,23 @@ class VoisineSeuleCandidate(unittest.TestCase):
         u = {"relations": [("eq", 0, ((0, 1), (1, -1)))], "cellule": [True, True], "publiee": [False, True], "valeur": [None, 40]}
         self.assertEqual(unite._voisine(u, 0), (1, None))
 
-    def test_une_voisine_avec_une_autre_candidate_garde_la_borne_de_la_formule(self):
+    def test_une_voisine_avec_une_autre_candidate_est_la_premiere_par_position_sans_borne(self):
+        """Réécrit (R-20261112-42 et R-20261122-32, revue 26.6) : D19, Q3 bis, la borne enregistrée est toujours None, même quand une autre candidate existe."""
         unite = fv._UnitePhoto.__new__(fv._UnitePhoto)
         unite.seuil = 5
         u = {"relations": [("eq", 0, ((0, 1), (1, -1), (2, -1)))], "cellule": [True] * 3, "publiee": [False, True, True], "valeur": [None, 9, 7]}
-        self.assertEqual(unite._voisine(u, 0), (2, 9))                                  # max(T - 1, la plus petite des autres) : inchangé
+        self.assertEqual(unite._voisine(u, 0), (1, None))                               # main : (2, 9), la plus petite valeur et sa borne
 
     def test_la_relation_p5_des_sommes_n_est_pas_traversee_par_les_anneaux(self):
+        """Réécrit (revue 26.6) : indices inversés, la cellule liée par P5 seule porte le plus petit indice ; sans cela le test ne prouverait plus rien, la première
+        par position gagnant dans les deux lectures."""
         unite = fv._UnitePhoto.__new__(fv._UnitePhoto)
         unite.seuil = 5
-        u = {"relations": [("eq", 0, ((0, 1), (1, -1))), ("eq", 0, ((0, 1), (2, -1)))], "cellule": [True] * 3, "publiee": [False, True, True],
+        u = {"relations": [("eq", 0, ((0, 1), (2, -1))), ("eq", 0, ((0, 1), (1, -1)))], "cellule": [True] * 3, "publiee": [False, True, True],
              "valeur": [None, 9, 7], "hors_anneau": [False, True]}
-        self.assertEqual(unite._voisine(u, 0), (1, None))                                # la cellule 2 n'est liée à x que par la relation P5 : pas candidate
+        self.assertEqual(unite._voisine(u, 0), (2, None))                                # la cellule 1 n'est liée à x que par la relation P5 : pas candidate
         u["hors_anneau"] = [False, False]
-        self.assertEqual(unite._voisine(u, 0), (2, 9))                                   # traversée, elle serait candidate et la plus petite
+        self.assertEqual(unite._voisine(u, 0), (1, None))                                # traversée, elle serait candidate et la première par position
 
 
 class JeuQ3EchecFerme(unittest.TestCase):

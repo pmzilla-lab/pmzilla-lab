@@ -9,7 +9,7 @@ Source of truth: `tests/watch_sh/test_watch_sh.py`, `tools/watch.sh`, `tools/com
 ## Requirements
 
 ### Requirement: Run the steps in a fixed order
-The system SHALL run, when the local model service responds: collection, scoring, apply, shares, ranked reading list, library indexing of both content folders directly into the database, together with the context notes through the indexer's context option when the context folder has a notes folder (requirement "Index the context notes in the daily run"), the BM25 probe, then the dashboard. Scripts SHALL be called through their linked path.
+The system SHALL run, when the local model service responds: collection, scoring, apply, shares, ranked reading list, library indexing of both content folders directly into the database, together with the context notes through the indexer's context option when the context folder has a notes folder (requirement "Index the context notes in the daily run"), then the BM25 probe. Scripts SHALL be called through their linked path.
 
 #### Scenario: Nominal path
 - **WHEN** every step succeeds and the run is manual
@@ -21,15 +21,6 @@ The system SHALL run, when the local model service responds: collection, scoring
 
 Source: `tests/watch_sh/test_watch_sh.py` (test_chemin_nominal_enchaine_toutes_les_etapes_dans_l_ordre, test_journal_horodate_et_les_deux_dossiers_indexes); the context option is untested until implemented.
 
-### Requirement: End a fully successful run without a failure notification
-On full success the system SHALL print a timestamp header, end with "Veille terminée sans erreur", exit 0 and raise no notification but the morning summary of a scheduled run.
-
-Source: `tests/watch_sh/test_watch_sh.py` (test_chemin_nominal_enchaine_toutes_les_etapes_dans_l_ordre, test_journal_horodate_et_les_deux_dossiers_indexes); the scheduled path is untested until implemented.
-
-#### Scenario: Nominal scheduled path
-- **WHEN** every step of a scheduled run succeeds
-- **THEN** the only notification is the morning summary, sent after the dashboard, and exit code is 0
-
 ### Requirement: Run no former import, indexer or parity comparison
 The system SHALL NOT run the former import or verification of the PostgreSQL copy, the former indexer of a frozen copy, or any parity comparison with a former path, whether or not a former parity marker file is present in the data folder.
 
@@ -38,15 +29,6 @@ Source: `tests/watch_sh/test_watch_sh.py` (test_chemin_nominal_enchaine_toutes_l
 #### Scenario: Former parity marker left
 - **WHEN** every step succeeds and a former parity marker file is still present in the data folder
 - **THEN** the steps are the same as without it: no former indexer and no parity comparison is run, and the run script names neither
-
-### Requirement: Degrade gracefully without the model service
-The system SHALL, when the model service does not respond, collect, write the plain reading list, skip scoring and indexing, say they are postponed, generate the dashboard, and exit 0 without recording an index timestamp.
-
-Source: `tests/watch_sh/test_watch_sh.py` (test_ollama_absent_liste_simple_sans_pre_tri_ni_index)
-
-#### Scenario: Service absent
-- **WHEN** the model service is unreachable
-- **THEN** only collect, plain digest and dashboard run, the output says pre-sorting and indexing are postponed, and exit code is 0
 
 ### Requirement: Warn when the index becomes stale
 The system SHALL, when the model service is absent and the last successful indexation is older than a configurable number of days (default applied for missing or invalid values), print a staleness message and raise one desktop notification, without changing the exit code.
@@ -88,15 +70,6 @@ Source: `tests/watch_sh/test_watch_sh.py` (test_collecte_en_erreur_est_journalis
 - **WHEN** collection, scoring and indexing fail
 - **THEN** one notification and one summary line list them in that order
 
-### Requirement: Report a failing indexation without blocking later steps
-An indexation stopped because the database does not answer (indexer exit code 2) SHALL be logged with the "base PostgreSQL injoignable" phrase and named with the step label "indexation (base injoignable)" of design D9 of the archived change db-lot5-watch-triage; any other indexing failure keeps the label "indexation". A failing indexation SHALL NOT prevent the reading list or the dashboard.
-
-Source: `tests/watch_sh/test_watch_sh.py` (test_echec_de_l_indexation_est_dit_et_notifie)
-
-#### Scenario: Database does not answer
-- **WHEN** the indexer exits with code 2
-- **THEN** the log says the database is unreachable, the summary and the single notification name "indexation (base injoignable)", the dashboard runs, the timestamp is unchanged and exit is 1
-
 ### Requirement: Fall back to the plain reading list when the pre-sort chain fails
 A failure of the pre-sort chain (scoring, apply, shares, digest) SHALL stop that chain at the first failing command, fall back to the plain reading list, and still index.
 
@@ -123,19 +96,6 @@ Source: the postponed attempt is untested until implemented.
 #### Scenario: Second postponed attempt of the day
 - **WHEN** a second scheduled launch of the same day is postponed again
 - **THEN** the summary line names the failed step, the exit code is 1 and no notification is raised
-
-### Requirement: Never fail the run on the dashboard
-The system SHALL log a failing dashboard generation, keep exit code 0 and raise no notification for it. The morning summary of a scheduled run SHALL still be sent.
-
-Source: `tests/watch_sh/test_watch_sh.py` (test_echec_du_dashboard_ne_fait_pas_echouer_la_veille); the summary after a dashboard failure is untested until implemented.
-
-#### Scenario: Dashboard error
-- **WHEN** the dashboard fails
-- **THEN** "Tableau de bord non généré" is logged and exit is 0
-
-#### Scenario: Dashboard error on a scheduled run
-- **WHEN** the dashboard fails during a scheduled run whose other steps succeed
-- **THEN** the morning summary is called and is the only notification
 
 ### Requirement: Resolve the watch folder through the shared path logic
 The system SHALL index the current-named watch folder, and SHALL stop the step with an error naming the migration tool when only a former-named folder exists.
@@ -193,19 +153,6 @@ Source: `tests/watch_sh/test_watch_sh.py` (CacheUv)
 - **WHEN** the uv version differs from the recorded one
 - **THEN** the throwaway script runs with network then offline, the output says "Cache de uv rempli et vérifié hors ligne", the new version is recorded, no notification is raised and exit code is 0; a second run does not check again
 
-### Requirement: Retry the uv cache check at the next run after a failure
-On failure of the cache check (network run, offline run, missing wake script, or a wake script without a dependency header, in which case nothing is run) the system SHALL record nothing, so the check is retried at the next run, print a message pointing to the manual procedure of the installation guide ("After an update of uv"), and raise one desktop notification.
-
-Source: `tests/watch_sh/test_watch_sh.py` (CacheUv)
-
-#### Scenario: Offline run fails
-- **WHEN** the offline run of the throwaway script fails
-- **THEN** one notification and one output line mention "After an update of uv", the recorded version is unchanged, collection and dashboard still run, and exit code is 0
-
-#### Scenario: Network run fails
-- **WHEN** the run with network access fails
-- **THEN** the offline run is not attempted, one notification is raised and exit code is 0
-
 ### Requirement: Say the uv cache check is impossible when a version cannot be read
 When the uv or Python version cannot be read, the system SHALL print that the cache check is impossible, raise no notification and run nothing.
 
@@ -224,32 +171,6 @@ Source: `tests/watch_sh/test_watch_sh.py` (CacheUv); the code root: a new CacheU
 - **WHEN** the code root and the content root pin different Python versions and hold different wake-script headers
 - **THEN** the check reads the version and the header of the code root
 
-### Requirement: Probe the BM25 index after a good indexation, without blocking
-The system SHALL run the indexer's BM25 probe after a successful indexation. A probe exiting with code 3 SHALL be logged as an unreadable BM25 index naming the "Damaged BM25 index" section of the installation guide and SHALL raise one notification pointing to it; any other non-zero code SHALL be logged with its code and raise one notification. The system SHALL NOT run the probe when indexing fails or is skipped.
-
-#### Scenario: Unreadable BM25 index
-- **WHEN** the probe exits with code 3
-- **THEN** the log names the unreadable index and the guide section, one notification is raised, the dashboard still runs and exit is 0
-
-#### Scenario: Other probe failure
-- **WHEN** the probe exits with another non-zero code
-- **THEN** the log gives the code, one notification is raised, and exit is 0
-
-#### Scenario: Probe passes
-- **WHEN** the probe exits with 0
-- **THEN** no notification is raised
-
-#### Scenario: Indexing failed
-- **WHEN** the indexation fails
-- **THEN** the probe is not run
-
-### Requirement: Never count a failing BM25 probe as a failed step
-A failing probe SHALL NOT count as a failed step, SHALL leave the exit code unchanged and SHALL let later steps continue. The system SHALL NOT repair anything (rebuilding the index is done by the user alone).
-
-#### Scenario: Probe fails
-- **WHEN** the probe exits with a non-zero code
-- **THEN** the summary names no failed step for it, the dashboard still runs, the exit code is unchanged, and no repair command is run
-
 ### Requirement: Check the database before collecting and skip the day when it does not answer
 The system SHALL, after the uv cache check and before collection, run the database check of the collection tool with a configurable bounded wait (default applied for a missing or invalid value); in scheduled mode, the network check of the requirement "Check the network on a host of the collection" SHALL come between the uv cache check and the database check. When the check succeeds the run SHALL continue as before.
 
@@ -262,15 +183,6 @@ Source: tests/watch_sh/test_watch_sh.py, tools/watch.sh
 #### Scenario: Invalid wait setting
 - **WHEN** the wait setting is not an integer
 - **THEN** the check is called with the default wait
-
-### Requirement: Skip the attempt's steps when the database check fails
-When the database check fails, the system SHALL write the log line of design D5 of the archived change db-lot5-watch-triage for an unreachable database or for absent tables, SHALL skip collection, the pre-sort chain, both reading lists and the library indexing in that attempt, SHALL still generate the dashboard, SHALL name the step "base de données" among the failed steps with the summary line of the failed-steps rule, and SHALL exit 1.
-
-Source: tests/watch_sh/test_watch_sh.py, tools/watch.sh
-
-#### Scenario: Database down at the scheduled time
-- **WHEN** the check exits with the unreachable-database code after the wait, on the first attempt of the day
-- **THEN** the log contains the skipped-day line of the archived design D5 followed by the postponed key phrase of design D3, collection, scoring, digests and indexing are not called, the dashboard is generated, exactly one notification names "base de données", the summary is "Veille terminée avec 1 étape(s) en échec : base de données", the record says postponed and the exit code is 1
 
 ### Requirement: Postpone the day when the database check finds the database unreachable
 When the database check reports an unreachable database, in any mode, the system SHALL then log the "postponed" key phrase of design D3, record the day as postponed and raise the notification only if it is the first postponement of the day, so that a later scheduled launch of the same day retries it (requirement "Postpone a day the database or the network did not let run"); it SHALL NOT treat the day as done.
@@ -327,30 +239,8 @@ The system SHALL run the daily watch without naming, opening, creating or testin
 - **WHEN** the model service is absent and no indexation timestamp exists
 - **THEN** the age is unknown and notified, and no SQLite file is consulted to estimate it
 
-### Requirement: Run the weekly component check just before the dashboard, without blocking
-The system SHALL, at every run, immediately before the dashboard and after the steps that depend on the database check, call the component check with its due option (design.md D4), whatever the outcome of the database check and whether the model service answers; the database check SHALL remain the first step after the uv cache check.
-
-Source: to be covered by tests/watch_sh/test_watch_sh.py (task 4.1)
-
-#### Scenario: Nothing new
-- **WHEN** every step succeeds and the fake check exits 0
-- **THEN** the check is called with the due option just before the dashboard, no notification is raised, and the run ends with "Veille terminée sans erreur" and exit code 0
-
-#### Scenario: Database down
-- **WHEN** the database check fails
-- **THEN** the component check is still called before the dashboard, and the summary names only "base de données"
-
-### Requirement: Notify the component check result without blocking the run
-On exit code 1 of the component check the system SHALL raise one notification with the fixed text of design.md D4; on any code other than 0 and 1 it SHALL log "Veille des composants impossible" with the code and raise one notification.
-
-Source: to be covered by tests/watch_sh/test_watch_sh.py (task 4.1)
-
-#### Scenario: Something new
-- **WHEN** the fake check exits 1
-- **THEN** exactly one notification with the fixed text is raised, the dashboard runs, and the exit code is 0
-
 ### Requirement: Never count the component step as a failed step
-The component step SHALL NOT be added to the failed steps, SHALL NOT change the exit code, including when the network is unreachable, the check fails or the notification itself fails, and SHALL NOT prevent the dashboard.
+The component step SHALL NOT be added to the failed steps, SHALL NOT change the exit code, including when the network is unreachable, the check fails or the notification itself fails, and SHALL NOT prevent the later steps of the run.
 
 Source: to be covered by tests/watch_sh/test_watch_sh.py (task 4.1)
 
@@ -541,7 +431,7 @@ The system SHALL provide a catch-up template that launches the watch job's lab-f
 - **THEN** the day's steps run once and the record names the catch-up trigger
 
 ### Requirement: End a scheduled run with the morning summary
-The system SHALL, at the end of a scheduled run whose outcome is done or failed, after the dashboard and the final write of the run record, call the summary script through its linked path with the notify option, the scheduler variable and the labels of the failed steps (design D1). It SHALL NOT call it after a postponed day, an interrupted run not retried, a launch with nothing to do, a refused launch or a manual run.
+The system SHALL, at the end of a scheduled run whose outcome is done or failed, after the final write of the run record, call the summary script through its linked path with the notify option, the scheduler variable and the labels of the failed steps (design D1). It SHALL NOT call it after a postponed day, an interrupted run not retried, a launch with nothing to do, a refused launch or a manual run.
 
 #### Scenario: Calendar run done
 - **WHEN** a calendar run ends without failed step
@@ -583,7 +473,7 @@ The system SHALL, on a scheduled run with failed steps, let the morning summary 
 - **THEN** the failure notification is raised as before and the summary is not called
 
 ### Requirement: Run the code of the code root on the content of the content root
-The system SHALL take its code root from where its link resolves and its content root from the workspace variable, by default the development checkout, and SHALL export the content root to the tools it runs. It SHALL run the tools, the component check included, from the code root, and collect, index and build the dashboard on the content root. A run SHALL print both roots with the key phrases of design D2. It SHALL NOT write content into the code root.
+The system SHALL take its code root from where its link resolves and its content root from the workspace variable, by default the development checkout, and SHALL export the content root to the tools it runs. It SHALL run the tools, the component check included, from the code root, and collect and index on the content root. A run SHALL print both roots with the key phrases of design D2. It SHALL NOT write content into the code root.
 
 #### Scenario: Run from the run tree
 - **WHEN** the run script is launched through a link that resolves into a run-tree fixture, with a separate content root
@@ -598,7 +488,7 @@ The system SHALL take its code root from where its link resolves and its content
 - **THEN** the line after the timestamp header is the catch-up line, and the two roots lines follow it
 
 ### Requirement: Refuse to run when the content root is the run tree
-The system SHALL, in a run that takes place, once the run record says started and before any step, stop when the content root is the run tree: log the key phrase of design D2, notify once, record the run as failed, release the lock and exit 1. A scheduled launch with nothing to do SHALL stay silent. It SHALL NOT run the uv cache check, collect, index or build the dashboard then. A content root equal to the code root in the development checkout SHALL be accepted.
+The system SHALL, in a run that takes place, once the run record says started and before any step, stop when the content root is the run tree: log the key phrase of design D2, notify once, record the run as failed, release the lock and exit 1. A scheduled launch with nothing to do SHALL stay silent. It SHALL NOT run the uv cache check, collect or index then. A content root equal to the code root in the development checkout SHALL be accepted.
 
 #### Scenario: Content root set to the run tree
 - **WHEN** a due scheduled launch finds that the workspace variable names the run tree
@@ -656,3 +546,113 @@ The system SHALL, in scheduled mode, once the launch is due and before checking 
 #### Scenario: Launch not due
 - **WHEN** a scheduled launch comes before the due time
 - **THEN** the freeze check is not called and the launch exits 0 writing nothing, as before
+
+### Requirement: End a fully successful run without any failure notification
+On full success the system SHALL print a timestamp header, end with "Veille terminée sans erreur", exit 0 and raise no notification but the morning summary of a scheduled run.
+
+Source: `tests/watch_sh/test_watch_sh.py` (test_chemin_nominal_enchaine_toutes_les_etapes_dans_l_ordre, test_journal_horodate_et_les_deux_dossiers_indexes); the scheduled path is untested until implemented.
+
+#### Scenario: Nominal scheduled path
+- **WHEN** every step of a scheduled run succeeds
+- **THEN** the only notification is the morning summary, sent after the last step, and exit code is 0
+
+### Requirement: Degrade without the model service
+The system SHALL, when the model service does not respond, collect, write the plain reading list, skip scoring and indexing, say they are postponed, and exit 0 without recording an index timestamp.
+
+Source: `tests/watch_sh/test_watch_sh.py` (test_ollama_absent_liste_simple_sans_pre_tri_ni_index)
+
+#### Scenario: Service absent
+- **WHEN** the model service is unreachable
+- **THEN** only collect and plain digest run among the content steps, the output says pre-sorting and indexing are postponed, and exit code is 0
+
+### Requirement: Report a failing indexation without blocking the reading list
+An indexation stopped because the database does not answer (indexer exit code 2) SHALL be logged with the "base PostgreSQL injoignable" phrase and named with the step label "indexation (base injoignable)" of design D9 of the archived change db-lot5-watch-triage; any other indexing failure keeps the label "indexation". A failing indexation SHALL NOT prevent the reading list or the later steps.
+
+Source: `tests/watch_sh/test_watch_sh.py` (test_echec_de_l_indexation_est_dit_et_notifie)
+
+#### Scenario: Database does not answer
+- **WHEN** the indexer exits with code 2
+- **THEN** the log says the database is unreachable, the summary and the single notification name "indexation (base injoignable)", the components check still runs, the timestamp is unchanged and exit is 1
+
+### Requirement: The daily run builds no dashboard page
+The system SHALL NOT call a dashboard or page generator in the run script, in any mode and whatever the outcome of the steps (change remove-dashboard, design D3). Its end line, exit code, morning summary and notifications SHALL be those of the other requirements of this capability.
+
+Source: to be covered by tests/watch_sh/test_watch_sh.py (change remove-dashboard, task 3.4)
+
+#### Scenario: Script text
+- **WHEN** the run script is read
+- **THEN** it names no dashboard tool
+
+#### Scenario: Recorded calls
+- **WHEN** a full scheduled run is made with recording fake commands on the path
+- **THEN** no recorded call is a dashboard tool, and the morning summary is still called once
+
+### Requirement: Retry the uv cache check at the next run after a failed check
+On failure of the cache check (network run, offline run, missing wake script, or a wake script without a dependency header, in which case nothing is run) the system SHALL record nothing, so the check is retried at the next run, print a message pointing to the manual procedure of the installation guide ("After an update of uv"), and raise one desktop notification.
+
+Source: `tests/watch_sh/test_watch_sh.py` (CacheUv)
+
+#### Scenario: Offline run fails
+- **WHEN** the offline run of the throwaway script fails
+- **THEN** one notification and one output line mention "After an update of uv", the recorded version is unchanged, collection still runs, and exit code is 0
+
+#### Scenario: Network run fails
+- **WHEN** the run with network access fails
+- **THEN** the offline run is not attempted, one notification is raised and exit code is 0
+
+### Requirement: Probe the BM25 index after a successful indexation, without blocking
+The system SHALL run the indexer's BM25 probe after a successful indexation. A probe exiting with code 3 SHALL be logged as an unreadable BM25 index naming the "Damaged BM25 index" section of the installation guide and SHALL raise one notification pointing to it; any other non-zero code SHALL be logged with its code and raise one notification. The system SHALL NOT run the probe when indexing fails or is skipped.
+
+#### Scenario: Unreadable BM25 index
+- **WHEN** the probe exits with code 3
+- **THEN** the log names the unreadable index and the guide section, one notification is raised, the later steps still run and exit is 0
+
+#### Scenario: Other probe failure
+- **WHEN** the probe exits with another non-zero code
+- **THEN** the log gives the code, one notification is raised, and exit is 0
+
+#### Scenario: Probe passes
+- **WHEN** the probe exits with 0
+- **THEN** no notification is raised
+
+#### Scenario: Indexing failed
+- **WHEN** the indexation fails
+- **THEN** the probe is not run
+
+### Requirement: A failing BM25 probe is never a failed step
+A failing probe SHALL NOT count as a failed step, SHALL leave the exit code unchanged and SHALL let later steps continue. The system SHALL NOT repair anything (rebuilding the index is done by the user alone).
+
+#### Scenario: Probe fails
+- **WHEN** the probe exits with a non-zero code
+- **THEN** the summary names no failed step for it, the components check still runs, the exit code is unchanged, and no repair command is run
+
+### Requirement: Skip the attempt's steps on a failed database check
+When the database check fails, the system SHALL write the log line of design D5 of the archived change db-lot5-watch-triage for an unreachable database or for absent tables, SHALL skip collection, the pre-sort chain, both reading lists and the library indexing in that attempt, SHALL still run the components check, SHALL name the step "base de données" among the failed steps with the summary line of the failed-steps rule, and SHALL exit 1.
+
+Source: tests/watch_sh/test_watch_sh.py, tools/watch.sh
+
+#### Scenario: Database down at the scheduled time
+- **WHEN** the check exits with the unreachable-database code after the wait, on the first attempt of the day
+- **THEN** the log contains the skipped-day line of the archived design D5 followed by the postponed key phrase of design D3, collection, scoring, digests and indexing are not called, the components check is called, exactly one notification names "base de données", the summary is "Veille terminée avec 1 étape(s) en échec : base de données", the record says postponed and the exit code is 1
+
+### Requirement: Run the weekly component check after the database-dependent steps, without blocking
+The system SHALL, at every run, after the steps that depend on the database check and before the weekly mutation tests, call the component check with its due option (design.md D4), whatever the outcome of the database check and whether the model service answers; the database check SHALL remain the first step after the uv cache check.
+
+Source: to be covered by tests/watch_sh/test_watch_sh.py (task 4.1)
+
+#### Scenario: Nothing new
+- **WHEN** every step succeeds and the fake check exits 0
+- **THEN** the check is called with the due option after the content steps, no notification is raised, and the run ends with "Veille terminée sans erreur" and exit code 0
+
+#### Scenario: Database down
+- **WHEN** the database check fails
+- **THEN** the component check is still called, and the summary names only "base de données"
+
+### Requirement: Notify the component check result with the components status command
+On exit code 1 of the component check the system SHALL raise one notification with the fixed text of remove-dashboard design D7, which names the components status command; on any other code than 0 and 1 it SHALL log "Veille des composants impossible" with the code and raise one notification. It SHALL NOT name a dashboard in a notification.
+
+Source: to be covered by tests/watch_sh/test_watch_sh.py (remove-dashboard task 3.4). Author's decision R-20261124-01 (question 4).
+
+#### Scenario: Something new
+- **WHEN** the fake check exits 1
+- **THEN** exactly one notification with the fixed text is raised, the run goes on, and the exit code is 0

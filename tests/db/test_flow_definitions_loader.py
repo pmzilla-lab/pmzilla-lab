@@ -23,7 +23,7 @@ import flow_referential as fr   # noqa: E402
 import flux_config as cfg       # noqa: E402
 
 TABLES_DEFINITIONS = ("ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types")
-TABLES_CYCLES = ("ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses")
+TABLES_CYCLES = ("ref_labels", "ref_dw_columns", "ref_dw_statuses")      # trois tables : la table des cycles est retirée (change mothra-cycle-preparation-removal, D5)
 
 
 def reglages(statuts: int = 3) -> dict:
@@ -41,7 +41,7 @@ class ChargeurAvecBase(unittest.TestCase):
     conn = fs.SchemaFlow.conn
     essaie = fs.SchemaFlow.essaie
     inserer = tfr.ReferentielAvecBase.inserer
-    cycle = tfr.ReferentielAvecBase.cycle
+    une_ligne_du_referentiel = tfr.ReferentielAvecBase.une_ligne_du_referentiel
 
     def charger(self, c, interne):
         c.execute("SET ROLE pmzilla_flow")
@@ -59,11 +59,11 @@ class ChargeurAvecBase(unittest.TestCase):
     def compte(self, c, table):
         return c.execute(f"SELECT count(*) FROM flow.{table}").fetchone()[0]
 
-    def test_un_chargement_remplit_les_trois_tables_et_laisse_les_cycles_vides(self):
+    def test_un_chargement_remplit_les_trois_tables_et_laisse_les_tables_du_referentiel_vides(self):
         c = self.conn()
         self.assertEqual(self.charger(c, reglages(3)), (3, 1, 2))
         self.assertEqual([self.compte(c, t) for t in TABLES_DEFINITIONS], [3, 1, 2])
-        self.assertEqual([self.compte(c, t) for t in TABLES_CYCLES], [0, 0, 0, 0])
+        self.assertEqual([self.compte(c, t) for t in TABLES_CYCLES], [0, 0, 0])
         self.assertEqual(self.compte(c, "ref_state"), 1)
 
     def test_un_second_chargement_avec_moins_de_statuts_remplace_et_date_la_ligne_d_etat(self):
@@ -82,7 +82,7 @@ class ChargeurAvecBase(unittest.TestCase):
         with self.assertRaises(fr.ReferentielInvalide):
             self.charger(c, refuse)
         self.assertEqual([self.compte(c, t) for t in TABLES_DEFINITIONS], [3, 1, 2])
-        self.assertEqual([self.compte(c, t) for t in TABLES_CYCLES], [0, 0, 0, 0])
+        self.assertEqual([self.compte(c, t) for t in TABLES_CYCLES], [0, 0, 0])
 
     def test_le_role_des_vues_de_flux_ne_lit_pas_les_tables_de_definitions(self):
         c = self.conn()
@@ -90,15 +90,15 @@ class ChargeurAvecBase(unittest.TestCase):
         for table in TABLES_DEFINITIONS:
             self.assertFalse(self.essaie(c, "pmzilla_flow_views", f"SELECT * FROM flow.{table}"), table)
 
-    def test_un_cycle_present_refuse_le_chargement_sans_rien_ecrire_et_le_cycle_reste(self):
+    def test_une_ligne_du_referentiel_presente_refuse_le_chargement_sans_rien_ecrire_et_la_ligne_reste(self):
         c = self.conn()
-        self.cycle(c)
+        self.une_ligne_du_referentiel(c)
         with self.assertRaises(fd.CyclesDejaCharges) as refus:
             self.charger(c, reglages(3))
         self.assertEqual(str(refus.exception), fd.MESSAGE_CYCLES_PRESENTS)
         self.assertEqual([self.compte(c, t) for t in TABLES_DEFINITIONS], [0, 0, 0])
         self.assertEqual(self.compte(c, "ref_state"), 0)
-        self.assertEqual(c.execute("SELECT cycle_key FROM flow.ref_cycles").fetchall(), [("2099-C1",)])
+        self.assertEqual(c.execute("SELECT label FROM flow.ref_labels").fetchall(), [("t-up-0",)])
 
     def test_la_garde_ne_depend_pas_de_la_ligne_d_etat(self):
         c = self.conn()

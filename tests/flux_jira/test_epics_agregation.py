@@ -123,11 +123,10 @@ class Masquage(unittest.TestCase):
 
     def test_etat_force_traverse_l_agregation(self):
         def calcul(epics, ctx):
-            return {"x": fj.etat_brut("cycle_in_progress"), "y": fj.etat_brut("not_computed"), "z": fj.etat_brut("no_reference")}
+            return {"y": fj.etat_brut("not_computed"), "z": fj.etat_brut("no_reference")}
         rows = fj.lignes_par_equipe(epics_de(A=6), calcul, contexte())
-        self.assertEqual([rows[1]["cells"][c] for c in ("x", "y", "z")],
-                         [{"value": None, "state": "cycle_in_progress"}, {"value": None, "state": "not_computed"},
-                          {"value": None, "state": "no_reference"}])
+        self.assertEqual([rows[1]["cells"][c] for c in ("y", "z")],
+                         [{"value": None, "state": "not_computed"}, {"value": None, "state": "no_reference"}])
 
     def test_cellules_structurees_dans_le_json(self):
         rows = lignes(epics_de(A=12, B=6, C=2))
@@ -138,7 +137,7 @@ class Masquage(unittest.TestCase):
         for ligne in relu:
             for cellule in ligne["cells"].values():
                 self.assertEqual(set(cellule), {"value", "state"})
-                self.assertIn(cellule["state"], {"ok", "lt5", "masked", "no_reference", "cycle_in_progress", "not_computed"})
+                self.assertIn(cellule["state"], {"ok", "lt5", "masked", "no_reference", "not_computed"})
 
     def test_centile_arrondi_au_dixieme_et_compte_rendu_tel_quel(self):
         """masking-mutation-tests 6.2, mutants tués dans cellule_masquee : `genre == "compte"` devenu `!=` (ou la condition niée)

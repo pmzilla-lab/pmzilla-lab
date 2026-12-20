@@ -18,7 +18,7 @@ import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { creerCalculTableau } from "../src/fiches/tableau.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { SENTINELLE, contrat } from "./aide.ts";
+import { SENTINELLE, contrat, refusReel, refusSynthetique } from "./aide.ts";
 import { controler } from "./controle.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
@@ -32,6 +32,8 @@ const VUE_FLUX: Vue = {
 const CONTRAT: Contrat = { ...contrat, views: [...contrat.views, VUE_FLUX] };
 
 const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
+// The panels that read the refused view of the created and the finished (R-20261126-118, leak T13).
+const LIT_LA_VUE_DE_FLUX: readonly string[] = ["stories-inout", "defects-inout", "correction-share"];
 const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
 const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"]; // the three closed quarters (R-20261114-49)
 // The single date of the day of the test (a day of the quarter after the range).
@@ -101,16 +103,19 @@ class AccesProduit implements AccesVues {
 
 async function monter(mode: ModeDonnees, vuesFermees = false) {
   const depot = new DepotMemoire();
-  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1" });
-  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1" });
+  await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
+  await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   const acces = new AccesProduit();
-  const tableau = creerCalculTableau({ acces, contrat: CONTRAT, seuil: 5, depot, identifiantEquipe, aujourdhui: () => AUJOURDHUI });
-  const panneaux = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe });
+  // R-20261124-20 block 1: the real list of the closed views and the dataset of the mode, the one parameter added.
+  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
+  const tableau = creerCalculTableau({ acces, contrat: CONTRAT, seuil: 5, depot, identifiantEquipe, aujourdhui: () => AUJOURDHUI, refus });
+  const panneaux = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe, refus });
   return construireServeur({
     contrat: CONTRAT,
     acces,
     reglageSeuil: null,
     journal: false,
+    refus,
     vuesFermees,
     tableaux: { ...tableau, mode },
     panneaux: { ...panneaux, mode, aujourdhui: () => AUJOURDHUI },
@@ -155,9 +160,19 @@ test("real dataset, counts not allowed: no key, no title sentinel and no count i
   const { app } = await monter(REEL);
   for (const { route, url } of ROUTES) {
     const r = await app.inject({ method: "GET", url });
-    assert.equal(r.statusCode, 200, route);
     const corps = r.json();
-    assert.equal(corps.dataset, "real", route);
+    // R-20261124-20 block 2 (model R-20261116-47): the dashboard reads the lead time view, closed on real data: it answers the refusal. The
+    // original assertions (status 200 and dataset real for this route) are listed in docs/pmzilla/mothra-tests-bascules-refus.md and
+    // restored before the lifting of that view. The panels read open views: unchanged.
+    // R-20261126-118 (leak T13): the three panels that read the view of the created and the finished answer the refusal too (restore at the lifting
+    // of that view, group 7: status 200 and dataset real).
+    if (route === "GET /api/dashboards/lead_cycle" || LIT_LA_VUE_DE_FLUX.some((code) => route.startsWith(`GET /api/panels/${code}`))) {
+      assert.equal(r.statusCode, 500, route);
+      assert.deepEqual(corps, { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" }, route);
+    } else {
+      assert.equal(r.statusCode, 200, route);
+      assert.equal(corps.dataset, "real", route);
+    }
     assert.deepEqual(controler(route, corps, [], [SENTINELLE, TITRE, CLE, "ZZSENT"]), [], route);
     assert.ok(!r.body.includes(CLE) && !r.body.includes(TITRE), route);
     for (const nombre of TOUS_LES_COMPTES) assert.ok(!contientNombre(r.body, nombre), `${route} ${nombre}`);
@@ -166,9 +181,9 @@ test("real dataset, counts not allowed: no key, no title sentinel and no count i
   await app.close();
 });
 
-test("real dataset, counts not allowed: the answers of the panels are the reduced form, with no point and no total", async () => {
+test("real dataset, counts not allowed: the answers of the panels that read an open view are the reduced form, with no point and no total", async () => {
   const { app } = await monter(REEL);
-  for (const code of CODES_PANNEAUX) {
+  for (const code of CODES_PANNEAUX.filter((c) => !LIT_LA_VUE_DE_FLUX.includes(c))) {
     const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
     const r = await app.inject({ method: "GET", url: `/api/panels/${code}?${equipe}${PLAGE}` });
     const corps = r.json() as Record<string, unknown>;

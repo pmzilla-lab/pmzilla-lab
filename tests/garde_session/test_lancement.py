@@ -14,7 +14,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2]
 OUTILS = RACINE / "tools"
 MARQUE = "MODULE-PLANTE-CHARGE"
-VOISINS = ("npm_guard", "npm_ci_conditions", "lab_paths", "garde_session", "pipe_guard", "json", "re", "os")
+VOISINS = ("npm_guard", "npm_ci_conditions", "lab_paths", "garde_session", "json", "re", "os")
 
 
 def entree(commande, cwd):
@@ -47,10 +47,21 @@ class LancementParCheminAbsolu(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_garde_npm_depuis_un_autre_dossier(self):
-        r = self.lancer("npm_guard.py", entree("npm install x", self.autre))
+        # R-20261130-31 (levées du point 10) : « npm install x » est décidé par le module des conditions (ligne « garde npm : npm install refusé ») ; la commande de ce cas devient « npm publish x »,
+        # qui garde la ligne générale (assertion d'origine inchangée) ; le cas de l'installation suit (assertion modifiée, déclarée)
+        r = self.lancer("npm_guard.py", entree("npm publish x", self.autre))
         self.assertEqual(r.returncode, 2)
         self.assertEqual(r.stdout, "")
         self.assertTrue(r.stderr.startswith("garde npm : refusé"))
+        self.assertNotIn(MARQUE, r.stdout + r.stderr)
+
+    def test_garde_npm_installation_depuis_un_autre_dossier(self):
+        """Sous -I, le module des conditions est chargé depuis le dossier de la garde pour l'installation aussi ; hors d'un worktree : refusée, ligne propre à l'installation."""
+        r = self.lancer("npm_guard.py", entree("npm install x@1.0.0", self.autre))
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertTrue(r.stderr.startswith("garde npm : npm install refusé : "))
+        self.assertNotIn("vérification impossible", r.stderr)
         self.assertNotIn(MARQUE, r.stdout + r.stderr)
 
     def test_garde_npm_charge_le_module_des_conditions_de_npm_ci_depuis_son_dossier(self):
@@ -58,12 +69,6 @@ class LancementParCheminAbsolu(unittest.TestCase):
         r = self.lancer("npm_guard.py", entree("npm ci", self.autre))
         self.assertEqual(r.returncode, 2)
         self.assertNotIn("vérification impossible", r.stderr)
-        self.assertNotIn(MARQUE, r.stdout + r.stderr)
-
-    def test_garde_des_tubes_depuis_un_autre_dossier(self):
-        r = self.lancer("pipe_guard.py", entree("cat x | grep y", self.autre), "--event", "pre")
-        self.assertEqual(r.returncode, 0)
-        self.assertIn("additionalContext", r.stdout)
         self.assertNotIn(MARQUE, r.stdout + r.stderr)
 
     def test_aucune_garde_n_utilise_le_dossier_courant(self):

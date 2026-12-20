@@ -3,9 +3,9 @@
 # (com.pmzilla.doctor.plist), après la veille, la sauvegarde de la base et la copie hors du Mac. Journal : ~/Library/Logs/pmzilla-doctor.log
 #
 # Lance « doctor.py --record » avec DOCTOR_NOTIFIER=1 (état dans le dossier de données, notification s'il y a un problème, au plus une
-# par jour), puis régénère le tableau de bord, sans jamais échouer à cause de lui. Sort avec le code du doctor : 0 sans problème,
-# 1 avec au moins un problème, 2 si le doctor n'a pas pu tourner. Le tableau de bord ouvre une session de base : la session Claude Code
-# ne lance jamais ce script (règles deny de .claude/settings.json) ; elle lance doctor.py, en lecture seule.
+# par jour). Sort avec le code du doctor : 0 sans problème, 1 avec au moins un problème, 2 si le doctor n'a pas pu tourner.
+# L'enregistrement écrit l'état et peut notifier : la session Claude Code ne lance jamais ce script (règles deny de
+# .claude/settings.json) ; elle lance doctor.py, en lecture seule.
 #
 # Exemple :
 #     bash tools/doctor.sh
@@ -26,5 +26,4 @@ if lab_paths_init; then PMZILLA_LAB_WORKSPACE="$LAB_CONTENT_ROOT"; export PMZILL
 echo "=== $(date '+%Y-%m-%d %H:%M') ==="
 code=0
 DOCTOR_NOTIFIER=1 uv run "$RACINE/tools/doctor.py" --record || code=$?
-uv run "$RACINE/tools/dashboard.py" || echo "Tableau de bord non généré (voir ci-dessus)"
 exit "$code"

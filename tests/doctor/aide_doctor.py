@@ -33,7 +33,7 @@ import sandbox_config  # noqa: E402
 SENTINELLE = "SENTINELLE-CONTENU-DE-SAUVEGARDE-9f3a"
 AUJOURDHUI = "2026-10-14"
 HEURE = "10:00"
-SCHEMAS = ("knowledge", "cases", "flow", "quality-sans-texte")   # les dumps de tools/db_backup.sh, dump partiel de quality compris
+SCHEMAS = ("knowledge", "cases", "flow", "mothra", "quality-sans-texte")   # les dumps de tools/db_backup.sh, dump partiel de quality compris
 VERSION_CLAUDE = "2.1.303"   # la version de la doublure `claude`, celle de l'essai du crochet PreToolUse dans l'état sain
 MODELES = {"embedding": None, "watch triage": None}   # remplis par modeles_du_depot()
 

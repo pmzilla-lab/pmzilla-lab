@@ -10,6 +10,8 @@ import type {
   ExclusionsH5,
   Explication,
   ExplicationFiche,
+  ExplicationGouvernanceFiche,
+  GouvernanceFiche,
   LienId,
   MethodeFiche,
   MotifH1,
@@ -65,7 +67,7 @@ export class RefusFiche extends Error {
 export type ResultatCompletion = { ok: true } | { ok: false; code: string; texte?: RefusTexte };
 
 // `ModificationFiche` is the contract's: the three fields a draft is created with or completed by, each optional (design D29).
-export type { ExplicationFiche, ModificationFiche, QuestionDeDirection, RaisonTexte };
+export type { ExplicationFiche, ExplicationGouvernanceFiche, GouvernanceFiche, ModificationFiche, QuestionDeDirection, RaisonTexte };
 
 // The shapes of the sheet's answer are the contract's own (one data layer, D30); the screen imports them through this module.
 export type {

@@ -25,7 +25,7 @@ class Porte(Labo):
         self.assertEqual(titre, TITRE)
         lignes = sortie.splitlines()[1:]
         self.assertEqual(corps, " ; ".join(lignes))
-        self.assertEqual(len(corps.split(" ; ")), 4)
+        self.assertEqual(len(corps.split(" ; ")), 7)       # reduire-gestes-auteur-mesure : + les trois parties de mesure (« À coller » retirée avec le train)
         self.assertEqual(json.loads(self.memoire().read_text(encoding="utf-8")), {"date": JOUR})
         self.assertEqual(stat.S_IMODE(self.memoire().stat().st_mode), 0o600)
         self.assertEqual([p.name for p in self.donnees.glob(".*.tmp")], [])

@@ -37,6 +37,13 @@ export const CLES_MESURE: Record<ColonneMesure, string> = {
   lead_p85_days: "fiche.measure.lead_p85_days",
   median_ratio: "fiche.measure.median_ratio",
   p85_ratio: "fiche.measure.p85_ratio",
+  governance_median_days: "fiche.measure.governance_median_days",
+  governance_p85_days: "fiche.measure.governance_p85_days",
+  governance_median_share: "fiche.measure.governance_median_share",
+  governance_p85_share: "fiche.measure.governance_p85_share",
+  epics: "fiche.measure.epics",
+  skipped_governance: "fiche.measure.skipped_governance",
+  truncated_history: "fiche.measure.truncated_history",
 };
 
 export const CLES_SEUIL: Record<CodeSeuil, string> = {
@@ -51,10 +58,13 @@ export const CLES_SEUIL: Record<CodeSeuil, string> = {
   attachment_threshold_points: "fiche.threshold.attachment_threshold_points",
   sample_median_min_items: "fiche.threshold.sample_median_min_items",
   sample_p85_min_items: "fiche.threshold.sample_p85_min_items",
+  c2_governance_days_max: "fiche.threshold.c2_governance_days_max",
+  c2_governance_share_max: "fiche.threshold.c2_governance_share_max",
 };
 
 export const CLES_METHODE: Record<CodeMethode, string> = {
   lead_time_against_cycle_time: "fiche.methodName.lead_time_against_cycle_time",
+  governance_wait_before_commitment: "fiche.methodName.governance_wait_before_commitment",
 };
 
 export const CLES_PERIMETRE: Record<string, string> = {
@@ -70,6 +80,11 @@ export const CLES_LIMITE: Record<CodeLimite, string> = {
   attachment_signal_product_level: "fiche.limit.attachment_signal_product_level",
   throughput_own_past_only: "fiche.limit.throughput_own_past_only",
   reduced_form: "fiche.limit.reduced_form",
+  governance_sum_only: "fiche.limit.governance_sum_only",
+  entry_date_not_decision_date: "fiche.limit.entry_date_not_decision_date",
+  truncated_history_left_out: "fiche.limit.truncated_history_left_out",
+  thresholds_set_after_reading_real_values: "fiche.limit.thresholds_set_after_reading_real_values",
+  correlation_not_causation: "fiche.limit.correlation_not_causation",
 };
 
 // The label of each coverage state of the reduced form (D29, D34): the service sends the code, the screen only translates it.
@@ -218,7 +233,7 @@ function CellulesMasquees({ methode }: { methode: MethodeFiche }): ReactElement 
   return h(
     "div",
     // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0 },
+    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
     commun === undefined ? null : legendeSeuil(intl, commun),
     h(
       "table",

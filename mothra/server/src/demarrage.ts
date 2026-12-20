@@ -4,18 +4,20 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { REAL_DATA_COUNTS_ALLOWED, RefusContrat, chargerContrat, motifsDeNoms, seuilEffectif } from "@mothra/contract";
+import { REAL_DATA_COUNTS_ALLOWED, RefusContrat, chargerContrat, chargerListeVuesRefusees, motifsDeNoms, seuilEffectif } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
-import type { Contrat } from "@mothra/contract";
+import type { ContexteRefus, Contrat, ListeVuesRefusees } from "@mothra/contract";
 import type { FastifyInstance } from "fastify";
 
 import { chargerConfiguration } from "./config/index.ts";
 import type { Configuration, Environnement } from "./config/index.ts";
+import { BaseIndisponible, envelopperAcces } from "./db/acces.ts";
 import type { AccesVues } from "./db/acces.ts";
 import { creerAccesPostgres, marqueurPostgres } from "./db/base.ts";
 import { creerAccesStockage } from "./db/stockage.ts";
 import type { AccesStockage, AccesStockageComplet } from "./db/stockage.ts";
 import { creerCalculCorps } from "./fiches/corps.ts";
+import type { DepotUtilisateurs } from "./fiches/depot.ts";
 import { creerCalculPanneaux } from "./fiches/panneaux.ts";
 import { creerCalculTableau } from "./fiches/tableau.ts";
 import { reduitEnMode } from "./service.ts";
@@ -51,8 +53,14 @@ export function verifierEnvironnement(config: Configuration): void {
   }
 }
 
+// The list of the closed views (design V1, task 15.4a): the file of contrats/ at the root of the repository, the one the reader of the views
+// opens too. A test may give another path. Replaces: nothing. Removal: with the file, when both lists are empty (V1).
+export const CHEMIN_VUES_REFUSEES_PAR_DEFAUT = new URL("../../../contrats/vues-refusees.json", import.meta.url);
+
 export interface OptionsDemarrage {
   cheminContrat: string | URL;
+  // The file of the list of the closed views (default: contrats/vues-refusees.json); missing: CONTRACT_MISSING, invalid: CONTRACT_INVALID (exit 3).
+  cheminVuesRefusees?: string | URL;
   lireFichier?: (chemin: string) => string;
   // The reader of the two lists of names (default: the file system); a test gives its own, never the real lists.
   lireListe?: (chemin: string) => string;
@@ -80,10 +88,15 @@ export interface Serveur {
   motifsNoms: readonly RegExp[];
   // The view access; its pool is closed on a refusal when it has one (the default access has, a test double may not).
   acces: AccesVues & { fermer?: () => Promise<void> };
+  // The list of the closed views and the dataset, fixed at the start: the service, the wrapped access and the body builders receive it.
+  refus: ContexteRefus;
   routes: Array<{ method: string; url: string }>;
   // Whether the sheet routes are registered: with a complete storage access, on either dataset (the guard "synthetic only" of task 18.4 was
   // removed by task 19.5, in the branch of `reduceToStatistics`).
   fichesEnregistrees: boolean;
+  // The teams seen in the import, read at the start from the views already served (the opaque identifier and the name): the organisation page and the
+  // release routes work with the identifier, the name is served only under the setting and the account role agile_lead (R-20261205-22).
+  equipes: Map<string, string>;
   // Mutable state decided after the start checks: the sheet routes are switched off when two team names give one identifier.
   etat: { fichesDesactivees: boolean };
 }
@@ -93,28 +106,87 @@ function stockageComplet(s: AccesStockage): s is AccesStockageComplet {
   return typeof x.seuils === "function" && typeof x.creer === "function" && typeof x.utilisateurExiste === "function" && typeof x.creeeLe === "function";
 }
 
+// Whether the complete storage gives the account functions too (task 9.1): a double of the start tests may not; the real access always does.
+function stockageDesComptes(s: AccesStockageComplet): boolean {
+  const x = s as Partial<AccesStockageComplet>;
+  return typeof x.listerComptes === "function" && typeof x.creerCompte === "function" && typeof x.definirRoles === "function" && typeof x.supprimerCompte === "function";
+}
+
+// Whether the complete storage gives the release calendar functions too (mothra-bigroom-release-calendar): a double of the start tests may not.
+function stockageBigRoom(s: AccesStockageComplet): boolean {
+  const x = s as Partial<AccesStockageComplet>;
+  return (
+    typeof x.lireReleases === "function" &&
+    typeof x.lireRelease === "function" &&
+    typeof x.creerRelease === "function" &&
+    typeof x.modifierRelease === "function" &&
+    typeof x.lireEvenement === "function" &&
+    typeof x.lireEvenements === "function" &&
+    typeof x.ecrireDateEvenement === "function"
+  );
+}
+
+// Whether the complete storage gives the organisation functions too (need 1b): a double of the start tests may not.
+function stockageOrganisation(s: AccesStockageComplet): boolean {
+  const x = s as Partial<AccesStockageComplet>;
+  return typeof x.lireOrganisation === "function" && typeof x.creerProduit === "function" && typeof x.rattacherEquipe === "function";
+}
+
+// The storage with the teams seen in the import given by the views read at the start (the storage reads none of them on real data).
+function avecEquipes(stockage: AccesStockageComplet, equipes: ReadonlyMap<string, string>): AccesStockageComplet {
+  return {
+    ...stockage,
+    async lireOrganisation() {
+      return { ...(await stockage.lireOrganisation()), equipesVues: [...equipes.keys()] };
+    },
+  };
+}
+
 // The last start check, the only one that connects (design D17, D34): the database marker against MOTHRA_DATASET. `synthetic` on a database
 // without the marker, or `real` on a database with it, stops the start, exit 4, naming neither the database nor a value.
 export async function verifierJeuDeDonnees(
   config: Configuration,
   lireMarqueur: (config: Configuration) => Promise<boolean>,
 ): Promise<void> {
-  const marqueur = await lireMarqueur(config);
+  let marqueur: boolean;
+  try {
+    marqueur = await lireMarqueur(config);
+  } catch (erreur) {
+    // The database does not answer: a named start refusal with its own exit code, instead of the generic failure (chimera#18).
+    if (erreur instanceof BaseIndisponible) throw new RefusDemarrage("DATABASE_UNAVAILABLE");
+    throw erreur;
+  }
   if ((config.jeu === "synthetic") !== marqueur) {
     throw new RefusDemarrage("DATASET_MISMATCH");
   }
 }
 
-// The whole start before listening: contract (3), configuration (5), environment (4: loopback, session rule, then the dataset check).
+// The administrator check (design L5), after the dataset check: when MOTHRA_ADMIN_USER is set, the user must hold the stored role `admin`,
+// read under the storage role. A storage access that cannot answer is a refusal, never a grant. The refusal names neither the identifier nor
+// the database. Wired to the guard by task 9.1 (`administrateur` of the server options). Removal: with single sign-on, with the setting.
+export async function verifierAdministrateur(config: Configuration, stockage: AccesStockage): Promise<void> {
+  if (config.admin === null) {
+    return;
+  }
+  const lecteur = stockage as Partial<DepotUtilisateurs>;
+  if (typeof lecteur.estAdministrateur !== "function" || !(await lecteur.estAdministrateur(config.admin))) {
+    throw new RefusDemarrage("ADMIN_UNKNOWN");
+  }
+}
+
+// The whole start before listening: contract (3), configuration (5), environment (4: loopback, session rule, then the dataset check and the
+// administrator check).
 // It never listens; the entry listens after it. On a refusal the pools are closed, nothing having connected but the one lookup.
 export async function demarrer(env: Environnement, options: OptionsDemarrage): Promise<Serveur> {
   const serveur = preparer(env, options);
   try {
     await verifierJeuDeDonnees(serveur.config, options.lireMarqueur ?? marqueurPostgres);
+    await verifierAdministrateur(serveur.config, serveur.stockage);
     // Two team names must not give one identifier (R-20261030-61): otherwise the sheet routes are not served, the rest is.
     if (serveur.fichesEnregistrees) {
       const seuil = seuilEffectif(serveur.contrat, serveur.config.seuil, null);
-      const noms = await nomsDEquipes(serveur.acces, serveur.contrat, seuil);
+      const noms = await nomsDEquipes(serveur.acces, serveur.contrat, seuil, serveur.refus);
+      for (const nom of noms) serveur.equipes.set((options.identifiantEquipe ?? identifiantEquipe)(nom), nom);
       if (collisionsDIdentifiants(noms, options.identifiantEquipe ?? identifiantEquipe).length > 0) {
         serveur.etat.fichesDesactivees = true;
         (options.avertir ?? ((message: string) => console.error(message)))(PHRASE_COLLISION_EQUIPES);
@@ -139,13 +211,29 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
     }
     throw erreur;
   }
+  // The list of the closed views, loaded with the contract (exit 3): nothing listens and nothing connects without a valid list.
+  let listeRefusee: ListeVuesRefusees;
+  try {
+    listeRefusee = chargerListeVuesRefusees(options.cheminVuesRefusees ?? CHEMIN_VUES_REFUSEES_PAR_DEFAUT);
+  } catch (erreur) {
+    if (erreur instanceof RefusContrat) {
+      throw new RefusDemarrage(erreur.code);
+    }
+    throw erreur;
+  }
   const config = chargerConfiguration(env, options.lireFichier, options.lireListe);
   verifierEnvironnement(config);
-  const acces = (options.creerAcces ?? creerAccesPostgres)(config);
+  const refus: ContexteRefus = { liste: listeRefusee, jeu: config.jeu };
+  // The second lock (design V2): the access created at the start refuses a closed view on real data and sends no query.
+  const acces = envelopperAcces((options.creerAcces ?? creerAccesPostgres)(config), refus);
   const stockage = (options.creerStockage ?? creerAccesStockage)(config);
   const dossierBundle = options.dossierBundle ?? DOSSIER_BUNDLE_STANDARD;
-  const motifsNoms = motifsDeNoms([...config.noms.sensibles, ...config.noms.equipes]);
+  // The patterns of the written-text check and the identifier judge of the account routes: the judged names of the single source, served by the producer
+  // at start (design L8, L14, tasks 9.4 and 16.2b, R-20261115-87 S1), nothing else; the server reads no names file.
+  const motifsNoms = motifsDeNoms(config.nomsJuges);
+  const motifsIdentifiants = motifsNoms;
   const etat = { fichesDesactivees: false };
+  const equipes = new Map<string, string>();
   // Task 19.5 (D34): the sheet routes no longer depend on the dataset (the guard of task 18.4, Q9, is removed): on real data the service
   // layer reduces every body to statistics and the routes register the schema without any count field.
   const fichesEnregistrees = stockageComplet(stockage);
@@ -157,9 +245,21 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
     journal: options.journal ?? { level: "info" },
     dossierBundle,
     vuesFermees: reduitEnMode(mode),
+    refus,
     afficherNoms: config.afficherNomsEquipes,
+    // The setting MOTHRA_ADMIN_USER reaches the guard (design L5, task 9.1): the stored role confirms it at start (`verifierAdministrateur`).
+    administrateur: config.admin,
     ...(fichesEnregistrees && stockageComplet(stockage)
       ? {
+          // The account routes (task 9.1): with the complete storage, the account functions given; their identifier judge reads the judged names.
+          ...(stockageDesComptes(stockage) ? { comptes: { depot: stockage, motifsIdentifiants } } : {}),
+          // The release calendar of the big room planning (need 1a): with the complete storage, the calendar functions given; no view is read.
+          // The teams seen in the import come from the views read at the start (they honour the list of the closed views), never from the storage.
+          ...(stockageBigRoom(stockage) ? { bigRoom: { depot: avecEquipes(stockage, equipes), motifsNoms, fichierModele: config.bigRoom.fichierModele, fichierFeries: config.bigRoom.fichierFeries } } : {}),
+          // The organisation page of need 1b: its storage and the setting of the team names.
+          ...(stockageOrganisation(stockage)
+            ? { organisation: { depot: avecEquipes(stockage, equipes), motifsNoms, nomsEquipes: { ouvert: () => config.afficherNomsEquipes, nom: (id: string) => equipes.get(id) } } }
+            : {}),
           fiches: {
             depot: stockage,
             ...creerCalculCorps({
@@ -169,6 +269,7 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
               depot: stockage,
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
               mode,
+              refus,
             }),
             motifsNoms,
             desactivees: () => etat.fichesDesactivees,
@@ -183,6 +284,7 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
               depot: stockage,
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
               aujourdhui: options.aujourdhui ?? (() => new Date().toISOString().slice(0, 10)),
+              refus,
             }),
             mode,
             desactivees: () => etat.fichesDesactivees,
@@ -194,6 +296,7 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
               contrat,
               seuil: seuilEffectif(contrat, config.seuil, null),
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
+              refus,
             }),
             mode,
             aujourdhui: options.aujourdhui ?? (() => new Date().toISOString().slice(0, 10)),
@@ -206,5 +309,5 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
   if (!existsSync(join(dossierBundle, "index.html"))) {
     (options.avertir ?? ((message: string) => console.error(message)))(AVERTISSEMENT_BUNDLE_ABSENT);
   }
-  return { app, config, contrat, stockage, motifsNoms, acces, routes, fichesEnregistrees, etat };
+  return { app, config, contrat, stockage, motifsNoms, acces, refus, routes, fichesEnregistrees, equipes, etat };
 }

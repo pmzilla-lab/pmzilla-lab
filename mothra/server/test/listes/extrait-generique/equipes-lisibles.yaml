@@ -1,0 +1,5 @@
+# Invented team names, test data only.
+referential_teams:
+  - name: Tarnowsky
+catalogue_teams:
+  - name: Platform Team

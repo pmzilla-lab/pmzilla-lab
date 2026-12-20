@@ -6,6 +6,7 @@
 # Une ligne : « <suite> » éventuellement suivie de « # pourquoi », ou « !<suite> : <raison> » pour une suite que le balayage signale
 # sans qu'elle lise le contenu de openspec/ (exemptée : jamais lancée sur le chemin allégé). Une suite apparaît une seule fois.
 # Le nom d'une suite est celui de son dossier sous tests/ (« hooks » et « installation » comme le lanceur les nomme).
+# Deuxième lecteur (change light-gate-doc-branches, R-20261203-32) : tools/preuve_arbre.py (--legere) prend l'ensemble léger d'une branche documentaire comme l'union de la sélection de la plage et de cette liste.
 
 workflow_commands      # lit openspec/config.yaml du dépôt
 roadmap_model          # lit le tasks.md d'un change depuis la racine du dépôt (ignoré une fois le change archivé)
@@ -14,6 +15,7 @@ correspondance_suites  # vérifie chaque chemin suivi face à la correspondance 
 composants             # déclarée à la main : DepotReel lance « composants.py inventory --verify » sur la racine réelle, qui lit openspec/config.yaml
 finish_codes           # déclarée à la main : lit les tasks.md des changes qui réservent des codes
 spec_sources           # lit chaque ligne Source des specs principales de openspec/specs et vérifie les tests cités
+backlog                # déclarée à la main : le test de l'arbre suivi lance tools/backlog.py sur la racine réelle, qui lit openspec/changes/ (change inconnu, contrainte du « fait », D5)
 secret_scan            # la garde du dépôt réel cherche des secrets dans chaque fichier suivi, openspec/ compris (pre-commit-secret-scan, D6)
 
 # La suite db liste les fichiers suivis mais n'en garde que tools/, et le balayage ne la signale pas.

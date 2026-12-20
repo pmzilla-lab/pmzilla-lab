@@ -5,7 +5,7 @@ sous-dossier de collection `veille/` devient `watch/`), `Veille-Ecartes/` `Watch
 `_to-read.md`. Les anciens noms ne sont plus acceptés : quand seul l'ancien dossier existe, la résolution s'arrête avec
 un message qui donne le nom actuel et demande de renommer à la main (code de sortie non nul en ligne de commande). Sinon : le dossier actuel (il sera créé s'il manque).
 
-Une seule logique, importée par watch_lab.py, watch_triage.py et dashboard.py ; watch.sh l'appelle par la ligne de
+Une seule logique, importée par watch_lab.py et watch_triage.py ; watch.sh l'appelle par la ligne de
 commande (`python3 watch_paths.py lab|excluded|config|collection <workspace>` écrit le chemin ou le nom à utiliser).
 Sans dépendance hors de la bibliothèque standard.
 

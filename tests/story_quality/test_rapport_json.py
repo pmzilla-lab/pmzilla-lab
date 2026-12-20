@@ -14,12 +14,15 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_rapport import ALPHA, BETA, VUE_EQUIPE, EspaceRapport, sr  # noqa: E402
+from aide_rapport import ALPHA, BETA, VUE_EQUIPE, EspaceRapport, bascule_refus, sr, vider_refus  # noqa: E402
 from test_donnees_rapport import (  # noqa: E402
     verifier_cellule, verifier_cle, verifier_part,
 )
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus
+# (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md).
+@bascule_refus
 class Document(EspaceRapport):
     def json(self, *options):
         code, sortie, erreur = self.lancer("report", "--name", "pilote", "--json", *options)
@@ -141,6 +144,8 @@ class Document(EspaceRapport):
         self.assertEqual((code, json.loads(sortie)), (0, resultat))                 # même ordre que le service, rien d'ajouté ni de trié
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class MemesChiffresQueLeMarkdown(EspaceRapport):
     def test_memes_chiffres_memes_cellules_masquees_meme_ordre(self):
         self.lancer("report", "--name", "pilote", "--language", "en")
@@ -168,6 +173,8 @@ class MemesChiffresQueLeMarkdown(EspaceRapport):
         self.assertEqual(len(re.findall(r"share met: masked", markdown)), masquees)  # une part masquée du JSON est « masked » dans le Markdown
 
 
+# R-20261116-47 : tests basculés vers le refus du rapport ; corps d'origine intacts, à rétablir à la levée du refus : retirer @bascule_refus.
+@bascule_refus
 class Codes(EspaceRapport):
     def test_vues_illisibles_rien_sur_la_sortie_standard(self):
         with mock.patch.object(sr, "lire_vue", side_effect=RuntimeError("zz")):
@@ -178,6 +185,13 @@ class Codes(EspaceRapport):
     def test_nom_invalide_en_usage_sans_sortie(self):
         code, sortie, _ = self.lancer("report", "--name", "../x", "--json")
         self.assertEqual((code, sortie), (2, ""))
+
+
+
+class SocleEnCode3(EspaceRapport):
+    def setUp(self):
+        super().setUp()
+        vider_refus(self)
 
     def test_socle_absent_en_code_3_sans_sortie(self):
         self.socle.unlink()

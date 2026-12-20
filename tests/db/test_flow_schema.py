@@ -25,8 +25,9 @@ TABLES_LIVRAISON = {"issue_delivery_fields", "sprints", "issue_current_sprints",
                     "release_versions"}      # champs de livraison (jira-delivery-fields, R-20261102-16 à -36, migration 0032)
 TABLES_PHOTO = {"version_photo_versions", "version_photo_runs", "version_photo_weeks", "version_photo_rows",
                 "version_photo_n"}                          # magasin des photos de qualité par version (migration 0019, change version-quality-photo)
-TABLES_REFERENTIEL = {"ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
-                      "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types"}   # référentiel des cycles (change cycle-referential-schema, décision R-20261028-91) et ses définitions (change flow-definitions-referential, décision R-20261029-09)
+TABLES_REFERENTIEL = {"ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
+                      "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types",
+                      "ref_not_done_resolutions"}   # tâche 3.1 des convictions (R-20261126-15 (2)) ; référentiel des cycles (change cycle-referential-schema, décision R-20261028-91) et ses définitions (change flow-definitions-referential, décision R-20261029-09)
 TABLES = {"teams", "issues", "issue_teams", "transitions", "links", "issue_label_periods", "issue_version_periods",
           "issue_current_versions"} | TABLES_BRUTES | TABLES_PHOTO | TABLES_REFERENTIEL | TABLES_LIVRAISON      # issue_current_versions : migration 0017 (change flow-version-share)
 TABLE_ETIQUETTES = "issue_label_periods"                  # périodes d'étiquettes déclarées (migration 0008)
@@ -42,7 +43,8 @@ VUES_TRANCHE_1 = {"v_team_lead_time_throughput", "v_task_without_team_share", "v
 VUE_INTERNE_T3 = "v_t3_withheld"                        # vue interne de la relation T3 (masking-sums D17, migration 0030) : aucun rôle n'y a de droit
 VUE_FLUX = {"v_team_flow_inout"}                          # créés et finis par équipe et trimestre clos, rôle des vues (migration 0031, mothra-slices 36.1)
 VUE_COUVERTURE = {"v_team_delivery_fields_coverage"}      # couverture des champs de livraison, rôle des vues (migration 0033, jira-delivery-fields, R-20261102-16 à -36)
-VUES_DU_SCHEMA = VUES | VUES_NOMS | {VUE_EQUIPES_VUES, VUE_PART_VERSIONS} | VUES_PHOTO | VUES_TRANCHE_1 | {VUE_INTERNE_T3} | VUE_FLUX | VUE_COUVERTURE
+VUE_GOUVERNANCE = {"v_epic_governance_wait"}             # l'attente de gouvernance des epics, rôle des vues (migration de la tâche 3.1 de la conviction 2) ; élément ajouté à une liste fermée (R-20261116-09)
+VUES_DU_SCHEMA = VUES | VUES_NOMS | {VUE_EQUIPES_VUES, VUE_PART_VERSIONS} | VUES_PHOTO | VUES_TRANCHE_1 | {VUE_INTERNE_T3} | VUE_FLUX | VUE_COUVERTURE | VUE_GOUVERNANCE
 
 
 class SchemaFlow(unittest.TestCase):

@@ -5,18 +5,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { CODES_DE_SORTIE, RefusDemarrage, SORTIE_CONFIGURATION, SORTIE_CONTRAT, SORTIE_ENVIRONNEMENT, codeDeSortie } from "../src/refus.ts";
-import type { CodeRefus } from "../src/refus.ts";
+import type { CodeDemarrageBase, CodeRefus } from "../src/refus.ts";
 
-const ATTENDU: Record<CodeRefus, number> = {
+const ATTENDU: Record<CodeRefus | CodeDemarrageBase, number> = {
   CONTRACT_MISSING: 3,
   CONTRACT_INVALID: 3,
   CONTRACT_FLOOR: 3,
   NOT_LOOPBACK: 4,
   SESSION_WITHOUT_THROWAWAY_DB: 4,
   DATASET_MISMATCH: 4,
+  ADMIN_UNKNOWN: 4,
   SECRET_MISSING: 5,
   SETTING_MISSING: 5,
   SETTING_INVALID: 5,
+  // Task 9.4 (design L14, R-20261115-89 (3)): the two codes of the names producer, both configuration refusals (entries added to the list).
+  NAMES_INTERPRETER_MISSING: 5,
+  NAMES_SOURCE_UNAVAILABLE: 5,
+  // chimera#18 (R-20261209-119): the database-unavailable refusal, exit 6 (entry added to the list, nothing removed).
+  DATABASE_UNAVAILABLE: 6,
 };
 
 test("the closed list of start refusals is the one of D7 and D17, nothing more, nothing less", () => {
@@ -25,10 +31,10 @@ test("the closed list of start refusals is the one of D7 and D17, nothing more, 
 
 test("each start refusal phrase maps to one exit code only, the expected one", () => {
   for (const [code, sortie] of Object.entries(ATTENDU)) {
-    const refus = new RefusDemarrage(code as CodeRefus, code.startsWith("SETTING") || code.startsWith("SECRET") ? "MOTHRA_X" : undefined);
+    const refus = new RefusDemarrage(code as CodeRefus | CodeDemarrageBase, code.startsWith("SETTING") || code.startsWith("SECRET") ? "MOTHRA_X" : undefined);
     assert.equal(refus.sortie, sortie, code);
-    assert.equal(codeDeSortie(code as CodeRefus), sortie, code);
-    assert.equal(CODES_DE_SORTIE[code as CodeRefus], sortie, code);
+    assert.equal(codeDeSortie(code as CodeRefus | CodeDemarrageBase), sortie, code);
+    assert.equal(CODES_DE_SORTIE[code as CodeRefus | CodeDemarrageBase], sortie, code);
     // The phrase holds its own code and no other one.
     const autres = Object.keys(ATTENDU).filter((autre) => autre !== code && refus.phrase.includes(`(${autre})`));
     assert.deepEqual(autres, [], code);

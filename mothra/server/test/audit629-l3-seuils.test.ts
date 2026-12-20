@@ -80,7 +80,7 @@ test("L3-04 : un couple de seuils bas >= haut est refusé à l'écriture", async
 test("L3-04 : avec un historique déjà incohérent, l'écriture d'un autre code passe ; celle d'un code du couple est refusée", async () => {
   // Revue Opus du groupe S2, point b : le refus ne vise que le couple qui touche le code écrit.
   const { app, depot } = monter();
-  depot.historique.push({ code: "h1_lower", value: 5, setOn: "2026-10-01", setBy: "agile-lead-1" }, { code: "h1_upper", value: 2, setOn: "2026-10-01", setBy: "agile-lead-1" });
+  depot.historique.push({ code: "h1_lower", value: 5, setOn: "2026-10-01", setBy: "agile-lead-1", setByRole: "author" }, { code: "h1_upper", value: 2, setOn: "2026-10-01", setBy: "agile-lead-1", setByRole: "author" });
   assert.equal(await ecrireSeuil(app, SEUIL_VALIDE), 200);
   assert.equal(depot.historique.length, 3);
   assert.ok(refuse(await ecrireSeuil(app, { code: "h1_upper", value: 2.5, setOn: "2026-10-30" })));
@@ -117,7 +117,7 @@ test("R-20261107-29 décision 7 : les couples H5 (bande <= double bande, planche
 
 test("R-20261107-29 décision 7 : avec un couple H5 déjà incohérent, l'écriture d'un autre code passe ; celle d'un code du couple est refusée", async () => {
   const { app, depot } = monter();
-  depot.historique.push({ code: "h5_band", value: 0.9, setOn: "2026-10-01", setBy: "agile-lead-1" }, { code: "h5_double_band", value: 0.4, setOn: "2026-10-01", setBy: "agile-lead-1" });
+  depot.historique.push({ code: "h5_band", value: 0.9, setOn: "2026-10-01", setBy: "agile-lead-1", setByRole: "author" }, { code: "h5_double_band", value: 0.4, setOn: "2026-10-01", setBy: "agile-lead-1", setByRole: "author" });
   assert.equal(await ecrireSeuil(app, { code: "h5_run_rises", value: 2, setOn: "2026-10-30" }), 200);
   assert.equal(depot.historique.length, 3);
   assert.equal(await ecrireSeuil(app, { code: "h5_double_band", value: 0.45, setOn: "2026-10-30" }), 400);

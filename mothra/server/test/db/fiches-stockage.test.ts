@@ -233,7 +233,8 @@ test("a user is known when the table users holds its identifier; a malformed ide
   await client.connect();
   try {
     assert.equal(await depot.utilisateurExiste("agile-lead-9"), false);
-    await client.query("INSERT INTO mothra.users (id, role) VALUES ('agile-lead-9', 'author')");
+    await client.query("INSERT INTO mothra.users (id) VALUES ('agile-lead-9')");
+    await client.query("INSERT INTO mothra.user_roles (user_id, role) VALUES ('agile-lead-9', 'author')");
     assert.equal(await depot.utilisateurExiste("agile-lead-9"), true);
     assert.equal(await depot.utilisateurExiste("Agile Lead; DROP TABLE users"), false);
   } finally {

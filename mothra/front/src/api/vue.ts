@@ -21,6 +21,8 @@ export type Valeur = Cellule | ValeurSimple;
 export const CODES_ERREUR = [
   "UNKNOWN_VIEW",
   "DATABASE_UNAVAILABLE",
+  // Code of the front only (chimera#18): the fetch failed, no answer of the server arrived. The server never sends it.
+  "SERVER_UNREACHABLE",
   "INTERNAL",
   "NOT_FOUND",
   "BUNDLE_MISSING",
@@ -40,6 +42,14 @@ export const CODES_ERREUR = [
   // The data date of a sheet (A-66, R-20261112-30, D29): refused at creation (422), stale draft refused at review and publication (409).
   "DATA_DATE_OUT_OF_RANGE",
   "DATA_DATE_STALE",
+  // Role guard of the writing routes, #714 L4.
+  "ROLE_REQUIRED",
+  // The account routes, #714 L8 (task 11.1).
+  "UNKNOWN_ACCOUNT",
+  "ACCOUNT_EXISTS",
+  "ADMIN_PROTECTED",
+  "IDENTIFIER_REFUSED",
+  "ROLE_REFUSED_IN_HYDRA",
 ] as const;
 export type CodeErreur = (typeof CODES_ERREUR)[number];
 
@@ -47,10 +57,17 @@ export function estCodeErreur(valeur: unknown): valeur is CodeErreur {
   return typeof valeur === "string" && (CODES_ERREUR as readonly string[]).includes(valeur);
 }
 
+// The code read from the BODY of an answer that arrived (chimera#18, review B4): SERVER_UNREACHABLE is born only when no answer arrived, so a body
+// that claims it (a proxy, a future server) is the internal error. Any other known code is kept; an unknown one is the internal error too.
+export function codeDeReponse(valeur: unknown): CodeErreur {
+  return estCodeErreur(valeur) && valeur !== "SERVER_UNREACHABLE" ? valeur : "INTERNAL";
+}
+
 // The catalogue key of each API error code.
 export const CLES_ERREUR: Record<CodeErreur, string> = {
   UNKNOWN_VIEW: "error.UNKNOWN_VIEW",
   DATABASE_UNAVAILABLE: "error.DATABASE_UNAVAILABLE",
+  SERVER_UNREACHABLE: "error.SERVER_UNREACHABLE",
   INTERNAL: "error.INTERNAL",
   NOT_FOUND: "error.NOT_FOUND",
   BUNDLE_MISSING: "error.BUNDLE_MISSING",
@@ -67,6 +84,12 @@ export const CLES_ERREUR: Record<CodeErreur, string> = {
   THRESHOLDS_NOT_SET: "error.THRESHOLDS_NOT_SET",
   DATA_DATE_OUT_OF_RANGE: "error.DATA_DATE_OUT_OF_RANGE",
   DATA_DATE_STALE: "error.DATA_DATE_STALE",
+  ROLE_REQUIRED: "error.ROLE_REQUIRED",
+  UNKNOWN_ACCOUNT: "error.UNKNOWN_ACCOUNT",
+  ACCOUNT_EXISTS: "error.ACCOUNT_EXISTS",
+  ADMIN_PROTECTED: "error.ADMIN_PROTECTED",
+  IDENTIFIER_REFUSED: "error.IDENTIFIER_REFUSED",
+  ROLE_REFUSED_IN_HYDRA: "error.ROLE_REFUSED_IN_HYDRA",
 };
 
 // An unknown code is shown as the internal error: the front never shows a code or a message it does not translate.
@@ -90,7 +113,7 @@ async function codeDe(reponse: Response): Promise<CodeErreur> {
   try {
     const corps: unknown = await reponse.json();
     const code = typeof corps === "object" && corps !== null ? (corps as { error?: unknown }).error : undefined;
-    return estCodeErreur(code) ? code : "INTERNAL";
+    return codeDeReponse(code);
   } catch {
     return "INTERNAL";
   }
@@ -101,7 +124,7 @@ export async function lireVue(vue: string, appeler: typeof fetch = fetch): Promi
   try {
     reponse = await appeler(`/api/views/${encodeURIComponent(vue)}`, { headers: { accept: "application/json" } });
   } catch {
-    throw new ErreurApi("INTERNAL");
+    throw new ErreurApi("SERVER_UNREACHABLE");
   }
   if (!reponse.ok) throw new ErreurApi(await codeDe(reponse));
   let corps: unknown;

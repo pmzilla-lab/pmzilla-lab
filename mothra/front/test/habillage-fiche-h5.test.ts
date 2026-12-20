@@ -154,7 +154,7 @@ test("the judged quarter is the only row marked, with the current-item attribute
   // The mark is in the stylesheet by weight and line, with no colour of its own.
   const css = readFileSync(`${FRONT}src/styles/styles.css`, "utf8");
   const regle = /\.ligne-jugee th,\s*\.ligne-jugee td\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(regle, /font-weight:\s*700/);
+  assert.match(regle, /font-weight:\s*var\(--font-weight-bold\)/);
   assert.doesNotMatch(regle, /color|background/);
 });
 
@@ -225,7 +225,7 @@ test("on every case, the hypothesis 5 page shows no bar, no waiting and none of 
         assert.doesNotMatch(html, /barre-parts|barre-titre|barre-svg|data-barre|data-marqueur|data-rapport|data-hors-echelle|class="composition|cache-visuel|ligne-axe|part-attente|part-travail/, note);
         assert.doesNotMatch(html, /data-chiffre="(wait|work)"/, note);
         // The only drawings of the page are the vector icons (the badge, the lock, the ellipsis): no chart, no bar.
-        assert.doesNotMatch(html, /<svg(?![^>]*data-icone=)/, note);
+        assert.doesNotMatch(html, /<svg(?![^>]*(?:data-icone=|class="silhouette |class="motif-barres"))/, note);
         assert.doesNotMatch(html, /role="img"/, note);
         for (const cle of CLES_H1_SEULEMENT) assert.ok(!texte(html).includes(fragment(catalogues[langue], cle)), `${note} : ${cle}`);
       }
@@ -465,7 +465,8 @@ test("the table draws a value, a masked measure and an insufficient measure by t
   for (const langue of ["en", "fr"] as const) {
     const c = catalogues[langue];
     const valeurs = tableau(proprietes(ficheH5("confirmed")), langue);
-    assert.match(valeurs, /^<div class="tableau-conteneur" tabindex="0"><table class="tableau tableau-stabilite" data-tableau="stabilite">/);
+    assert.match(valeurs, /^<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")[^>]*><table class="tableau tableau-stabilite" data-tableau="stabilite">/);
+    assert.ok(valeurs.startsWith("<div") && valeurs.slice(0, valeurs.indexOf(">")).includes(`aria-label="${c["table.region"]}"`), "region named by the catalogue (R-20261214-06)");
     assert.equal((valeurs.match(/<td class="cellule cellule-valeur" data-state="value">/g) ?? []).length, 6, "two measures in three rows");
     assert.ok(texte(valeurs).includes(c["conviction.chart.days"].replace("{days}", "10")));
     assert.ok(texte(valeurs).includes(c["conviction.h5.table.title"]));

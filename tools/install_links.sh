@@ -27,10 +27,10 @@ set -u
 lab_paths_init || exit $?
 LAB="$LAB_FOLDER"
 RUN="$LAB_RUN_TREE"
-# Les scripts que lance un modèle launchd (watch.sh, db_backup.sh, offsite_backup.sh, doctor.sh) y figurent : un modèle ne nomme jamais un dossier de code.
+# Les scripts que lance un modèle launchd (watch.sh, db_backup.sh, offsite_backup.sh, doctor.sh, portables_mac.sh) y figurent : un modèle ne nomme jamais un dossier de code.
 SCRIPTS=(convert_books.py posture_evals.py flux_jira.py
          mapping_lab.py pmzilla_lab_library.py watch_triage.py watch_lab.py sort_by_domain.py morning_summary.py watch.sh
-         db_backup.sh offsite_backup.sh doctor.sh)
+         db_backup.sh offsite_backup.sh doctor.sh portables_mac.sh)
 # Reliquats : d'anciennes sauvegardes et l'ancien lien history_common.py (inutile : le module est trouvé à côté de la cible du lien de
 # flux_jira.py), rangés avec les copies, qu'ils soient un fichier, un lien valide ou un lien cassé.
 RELIQUATS=(pmzilla_lab_library.py.avant-veille history_common.py)

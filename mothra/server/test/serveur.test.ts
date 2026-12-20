@@ -9,7 +9,7 @@ import Type from "typebox";
 
 import { BaseIndisponible } from "../src/db/acces.ts";
 import { construireServeur, exigerSchemaDeReponse, nettoyer } from "../src/routes/serveur.ts";
-import { AccesFictif, CHEMIN_CAS_PARITE, SENTINELLE, SECRET_SENTINELLE, contrat, journalCapture, ligneStatut } from "./aide.ts";
+import { AccesFictif, CHEMIN_CAS_PARITE, SENTINELLE, SECRET_SENTINELLE, contrat, journalCapture, ligneStatut, refusSynthetique } from "./aide.ts";
 
 // R-20261104-69 Q1: the existing checks below read the route with the setting on (the column `team` served); the setting off has its own
 // test further down. Not a weakening: the assertions are unchanged, the route's default (off) is tested separately.
@@ -20,6 +20,7 @@ function serveur(acces: AccesFictif, reglageSeuil: number | null = null, journal
     reglageSeuil,
     afficherNoms: true,
     journal: journal === undefined ? false : { level: "info", stream: journal.stream },
+    refus: refusSynthetique(),
   });
 }
 
@@ -265,7 +266,7 @@ const VUE_QUALITE = { name: "v_qualite", schema: "quality", roleKind: "quality",
 const CONTRAT_LARGE = { views: [...contrat.views, VUE_QUALITE] };
 
 async function lireAvec(options: { vuesServies?: readonly string[] }, acces: AccesFictif, url: string) {
-  const { app } = construireServeur({ contrat: CONTRAT_LARGE, acces, reglageSeuil: null, journal: false, afficherNoms: true, ...options });
+  const { app } = construireServeur({ contrat: CONTRAT_LARGE, acces, reglageSeuil: null, journal: false, afficherNoms: true, refus: refusSynthetique(), ...options });
   const reponse = await app.inject({ method: "GET", url });
   await app.close();
   return { statut: reponse.statusCode, corps: reponse.json() as Record<string, unknown> };
@@ -304,7 +305,7 @@ test("the response schema is per view: a row holds the columns of its own view a
 test("setting off or absent: no served row nor column holds `team`; setting on: it is served", async () => {
   for (const [nom, options] of [["absent", {}], ["false", { afficherNoms: false }], ["true", { afficherNoms: true }]] as const) {
     const acces = new AccesFictif([ligneStatut("Team A", 12), ligneStatut("Team B", 2)]);
-    const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, ...options });
+    const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, refus: refusSynthetique(), ...options });
     const reponse = await app.inject({ method: "GET", url: "/api/views/v_team_status" });
     await app.close();
     assert.equal(reponse.statusCode, 200, nom);

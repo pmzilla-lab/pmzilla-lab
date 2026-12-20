@@ -28,6 +28,8 @@ export const POLICES_ADMISES = [
   "ibm-plex-sans-latin-700-normal",
   "ibm-plex-serif-latin-500-normal",
   "ibm-plex-serif-latin-600-normal",
+  "outfit-latin-700-normal",
+  "outfit-latin-800-normal",
 ] as const;
 const DOSSIER_POLICES = "assets/";
 const FICHIER_POLICE = new RegExp(`^${DOSSIER_POLICES}(?:${POLICES_ADMISES.join("|")})-[A-Za-z0-9_-]{8}\\.(?:woff2|woff)$`);

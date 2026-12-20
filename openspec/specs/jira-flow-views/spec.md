@@ -16,13 +16,17 @@ Source: tests/flow_views/test_flow_views.py (test_liste_des_vues, VuesDeQualite,
 - **THEN** every known view appears, the three quality views and the two team-name views included with a description in that language, and the exit code is 0
 
 ### Requirement: Known views
-The system SHALL accept only the known views: the four flow views, the two team-name views, the fix version share view, the version quality photo view, the fix version lag view, the delivery fields coverage view and the three story quality views.
+The system SHALL accept only the known views: the four flow views, the two team-name views, the fix version share view, the version quality photo view, the fix version lag view, the delivery fields coverage view and the three story quality views, and the Mothra views of the scenario "Mothra views".
 
-Source: tests/flow_views (test_flow_views.py, test_part_fix_version.py); photo, lag and coverage views untested until implemented
+#### Scenario: Mothra views
+- **WHEN** the known views are listed from Mothra slice 1
+- **THEN** they also hold the six aggregated views (five per team and quarter, and the unplanned share view per quarter for the product, mothra-slices design D33) and, under the exception F12 (mothra-slices design D35), the view of created and done items per team and closed quarter for the product scope
 
 #### Scenario: Views of the migrations
 - **WHEN** the known views are compared with the migrations
-- **THEN** the four flow views are those of the flow migration, the two team-name views those of migration `0014`, the share view that of migration `0018`, the photo and lag views those of the photo views migration, the coverage view that of the delivery fields view migration, and the three quality views those of the quality migration
+- **THEN** the four flow views are those of the flow migration, the two team-name views those of migration `0014`, the share view that of migration `0018`, the photo and lag views those of the photo views migration, the coverage view that of the delivery fields view migration, the three quality views those of the quality migration and, from slice 1, the six aggregated views those of the slice 1 migration
+
+Source: tests/flow_views (test_flow_views.py, test_part_fix_version.py); photo, lag and coverage views untested until implemented; six views untested (slice 1); views of the exception F12 untested
 
 ### Requirement: Unknown view refused
 Any other name (a table name of either schema, a schema-qualified name, a name in another case, injection text or empty) SHALL be refused before any database connection, with exit code 1 and an "unknown view" message, and the reader SHALL raise an error for it.
@@ -38,22 +42,30 @@ Source: tests/flow_views/test_flow_views.py (test_vue_inconnue_refusee_avant_tou
 - **THEN** exit code 1, "unknown view" on stderr, and no connection is opened
 
 ### Requirement: Listing language and structured cells
-The listing SHALL describe the quality views and the team-name views in the message language. Count columns SHALL be returned by a service function as structured cells, a masked cell carrying its reason and threshold, and `show` SHALL only format them; the Jira team identifier and the team type SHALL never be masked.
+The listing SHALL describe the quality views, the team-name views and the aggregated views in the message language. Count columns SHALL be returned by a service function as structured cells, a masked cell carrying its reason and threshold (scenarios below), and `show` SHALL only format them.
 
-Source: tests/flow_views/test_flow_views.py (VuesDeQualite, VuesDesNomsDEquipe); tests/flow_views/test_langue.py (test_liste_des_vues_dans_chaque_langue)
+Source: tests/flow_views/test_flow_views.py (VuesDeQualite, VuesDesNomsDEquipe); tests/flow_views/test_langue.py (test_liste_des_vues_dans_chaque_langue); cell of design D3 untested
 
 #### Scenario: Structured masked cell
 - **WHEN** a count of 3 is read from a team-name view with the threshold at 5
 - **THEN** the service function returns the cell with no value, the reason "under_threshold" and the threshold 5, and `show` prints it as "masqué" ("masked" in English) while the Jira team identifier of the same row is printed as stored
 
-### Requirement: Dedicated view role
-The system SHALL connect only under a views role whose rights are limited to views: the flow views role for the flow and team-name views, in the flow schema, and the quality views role for the quality views, in the quality schema.
+#### Scenario: Cell of design D3
+- **WHEN** the reader reads the contract (later slice) and a count of 3 is read with the threshold at 5
+- **THEN** the service function returns the cell of mothra-slices design D3, `{ "state": "masked", "threshold": 5 }`, with no value property: from then on every masked cell is that cell and never carries a value, and `show` prints it as before
 
-Source: tests/flow_views/test_flow_views.py (test_connexion_sous_le_seul_role_des_vues, VuesDeQualite, VuesDesNomsDEquipe, AvecBase)
+#### Scenario: Identifier and team type never masked
+- **WHEN** a row of a view holds a masked count
+- **THEN** the Jira team identifier and the team type of that row are never masked
+
+### Requirement: Dedicated view role
+The system SHALL connect only under a views role whose rights are limited to views: the flow views role for the flow, team-name and aggregated per team and quarter views, in the flow schema, and the quality views role for the quality views, in the quality schema.
+
+Source: tests/flow_views/test_flow_views.py (test_connexion_sous_le_seul_role_des_vues, VuesDeQualite, VuesDesNomsDEquipe, AvecBase); six views untested (slice 1)
 
 #### Scenario: Role per view
 - **WHEN** each of the views is read
-- **THEN** the flow views, the fix version share view and the team-name views are read under the flow views role in the flow schema, and the quality views under the quality views role in the quality schema
+- **THEN** the flow views, the fix version share view, the team-name views and the aggregated per team and quarter views are read under the flow views role in the flow schema, and the quality views under the quality views role in the quality schema
 
 ### Requirement: Unreachable database reported
 The system SHALL print the database error with exit code 1 when the database is unreachable.
@@ -461,9 +473,15 @@ Source: untested until implemented (tasks 2.1, 2.2)
 - **THEN** the oldest quarter is shown with its rows, unmasked by this rule
 
 ### Requirement: Grouped row of the last three quarters
-The system SHALL give, in the lead time, cycle time and throughput view, one grouped row per team: its counts are the sums of the three quarterly counts shown, its statistics are computed over the items of those quarters. Its masking rules SHALL be unchanged, the series having three terms. The system SHALL NOT pool a quarter that the view does not show.
+The system SHALL give, in the lead time, cycle time and throughput view, one grouped row per team: its counts are the sums of the three quarterly counts shown, its statistics are computed over the items of those quarters. Each count of the grouped row SHALL be masked as soon as one quarterly cell of its series is masked (scenario "Masked series"). Its other masking rules SHALL be unchanged, the series having three terms.
 
-Source: untested until implemented (change flow-three-closed-quarters, task 2.1)
+#### Scenario: Nothing published or pooled outside the rule
+- **WHEN** a grouped count is computed
+- **THEN** no grouped count whose series has a masked quarter is published, whatever the sum of the masked quarters, and no quarter that the view does not show is pooled
+
+#### Scenario: Masked series
+- **WHEN** one quarterly cell of the series of a grouped count is masked
+- **THEN** that count (throughput, items_lt, items_ct, items without commitment or items_old) is masked, in the view read directly as in the reader (design D1); a readable quarterly zero of items without commitment (throughput and items_ct visible) does not count as a masked cell of its series
 
 #### Scenario: Sum of the three quarters
 - **WHEN** a team's three quarterly throughput cells are 10, 12 and 9, all visible, on the synthetic dataset
@@ -472,3 +490,98 @@ Source: untested until implemented (change flow-three-closed-quarters, task 2.1)
 #### Scenario: A masked quarter
 - **WHEN** one of a team's three quarterly throughput cells is masked
 - **THEN** the throughput of its grouped row is masked
+
+#### Scenario: Two masked quarters that would pin each cell
+- **WHEN** a team's quarterly throughputs are 4, 4 and 10 on a disposable database, and the view is read directly
+- **THEN** the throughput of the grouped row is NULL, never 18
+
+#### Scenario: Three masked quarters
+- **WHEN** a team's quarterly throughputs are 4, 4 and 4 on a disposable database, and the view is read directly
+- **THEN** the throughput of the grouped row is NULL, never 12
+
+#### Scenario: Two masked quarters adding up to five or more
+- **WHEN** a team's quarterly throughputs are 6, 3 and 3 on a disposable database, and the view is read directly
+- **THEN** the throughput of the grouped row is NULL
+
+#### Scenario: Lead time masked by the pair rule
+- **WHEN** a team's quarterly throughputs are 10, 10 and 20, all visible, and its quarterly items_lt are 9, 9 and 10, on a disposable database
+- **THEN** the grouped row shows a throughput of 40 and its items_lt is NULL, never 28
+
+#### Scenario: Counts that appear when items_lt is masked
+- **WHEN** a team's quarterly throughputs are 10, 10 and 20, its items_lt 9, 9 and 10, and its items_ct 5, 5 and 15, on a disposable database
+- **THEN** the grouped row's items_lt is NULL, and its items_ct 25, items without commitment 15 and items_old 0 are shown, each the sum of published quarterly cells
+
+#### Scenario: Parity with the reader
+- **WHEN** the view and the reader's masking of the year are computed on the same grid of teams, with a quarter where items without commitment is 0 (the year at 5 or more) and a case where items_ct is 0
+- **THEN** each count of each grouped row is visible in the view exactly when the reader shows it, except a grouped items without commitment of 0, which the view shows and the reader masks
+
+Source: tests/db/test_flow_slice1_views.py; untested until implemented for two or more masked quarters (change masking-year-from-quarters-sql, tasks 2.1 to 2.3 and the switched expectation of task 3.2)
+
+### Requirement: The reader takes its views from the contract folder without relaxing anything
+The system SHALL read its closed list of views, their schema and role kind and their count columns from the views contract (mothra-slices design D2), SHALL keep its floor of five in its code, and SHALL compute the threshold as the highest of the floor, the contract threshold, the setting and the option. It SHALL NOT fall back to a built-in list, lower the threshold, mask a non-count column or accept a view absent from the contract.
+
+#### Scenario: Existing behaviour kept
+- **WHEN** the existing suite of the reader runs with the tracked contract
+- **THEN** every existing test passes without change, except the structured-cell test, rewritten to the cell of mothra-slices design D3
+
+#### Scenario: Parity cases
+- **WHEN** the Python suite plays the parity cases of the contract folder
+- **THEN** every cell, view and threshold case gives the expected result
+
+Source: untested until implemented (later slice)
+
+### Requirement: The reader refuses a bad contract with exit code 3
+The system SHALL refuse, before any connection, with exit code 3 and the catalogue phrase `contrat des vues absent`, `contrat des vues invalide` or `seuil du contrat sous le plancher` (English with `--language en`: `views contract missing`, `views contract invalid`, `contract threshold below the floor`), naming no path. It SHALL NOT change the meaning of exit codes 0 and 1.
+
+#### Scenario: Invalid contract in English
+- **WHEN** `list` runs with `--language en` and the contract is not valid JSON
+- **THEN** the exit code is 3, stderr holds `views contract invalid`, and no connection is opened
+
+Source: untested until implemented (later slice)
+
+### Requirement: Aggregated views per team and quarter feed Mothra's verdicts
+The system SHALL offer, under the flow views role, aggregated views with item counts: per team and quarter, lead time, cycle time and throughput (the team's stories and tasks), ready queue, blocked share; per quarter for the product, unplanned share and share of done tasks without a team. It SHALL NOT expose a key, a title, a person or a ticket row, attach an item to a team by link, parent or epic, nor rank teams.
+
+Source: untested until implemented (tests/db, tests/flow_views, tasks 15.1, 15.2)
+
+#### Scenario: Listed and served
+- **WHEN** `list` is run after the migration of the slice 1 views
+- **THEN** the aggregated views of slice 1 appear, and a table name is still refused before any connection
+
+#### Scenario: No per-ticket row
+- **WHEN** the columns of an aggregated view of slice 1 are read
+- **THEN** they hold a team or the product, a quarter, statistics and item counts, never a key, a title or a person
+
+#### Scenario: Unplanned share for the product only
+- **WHEN** the unplanned share view is read while defects carry no team
+- **THEN** it has no team column and gives, per quarter, the product's unplanned share and share of done tasks without a team
+
+#### Scenario: Throughput without deduced attachment
+- **WHEN** a done task carries no team but is linked to a story of a team or sits under its epic
+- **THEN** it counts in no team's throughput and in the product share of done tasks without a team
+
+### Requirement: Statistics of the aggregated views are masked under the floor
+The system SHALL mask, in the aggregated views per team and quarter, every count and every statistic (median, P85, share) computed on fewer items than the threshold, never below five, as NULL in the view and a structured masked cell in the reader. It SHALL NOT expose, estimate or recompute a masked statistic, nor say which masking hid it.
+
+Source: untested until implemented (tests/db, tests/flow_views, task 15.1)
+
+#### Scenario: Small quarter
+- **WHEN** a team's quarter holds 3 done items
+- **THEN** its item count and its median cycle time are masked
+
+### Requirement: Created and done items per team and closed quarter for the product scope
+The system SHALL offer, under the flow views role, stories and defects created and done per team and product row, for each of the last three closed quarters, for the product scope (mothra-slices design D35), masked by the rules of masking-sums. It SHALL NOT expose a running or older quarter, a week grain, a key, a title or a person, nor attach a defect to a team by link, parent or epic.
+
+Source: untested until implemented (tests/db, tests/flow_views, exception F12, task 36.1)
+
+#### Scenario: Product row with a masked team cell
+- **WHEN** one team cell of a quarter's column is masked
+- **THEN** the product row of that column is masked too
+
+#### Scenario: Defects without a team
+- **WHEN** defects carry no team
+- **THEN** they are counted under the row without a team and in the product row, never in a team's row
+
+#### Scenario: Running quarter
+- **WHEN** the view is read during a quarter
+- **THEN** that quarter has no row

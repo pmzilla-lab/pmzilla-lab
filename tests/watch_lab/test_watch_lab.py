@@ -15,8 +15,11 @@ import contextlib
 import datetime as dt
 import email.utils
 import io
+import json
+import os
 import shutil
 import socket
+import stat
 import sys
 import tempfile
 import unittest
@@ -91,6 +94,13 @@ class Base(unittest.TestCase):
                 return httpx.Response(200, content=reponse, headers={"content-type": "application/rss+xml"})
             return reponse
 
+        # retrait de la page (R-147), tâche 3.2 : la collecte écrit un fichier de compte dans le dossier de données ; il est posé ici,
+        # hors de self.tmp (que des tests comparent avant et après), jamais dans le vrai dossier de données
+        self.donnees = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.donnees, True)
+        env = mock.patch.dict(os.environ, {"PMZILLA_LAB_DATA": str(self.donnees), "PMZILLA_LAB_TODAY": "2026-10-14"})
+        env.start()
+        self.addCleanup(env.stop)
         self.data = fake_store.install(self)
         self.store = fake_store.FakeWatchStore(self.data)      # lecture des assertions : n'ajoute aucune ouverture de rôle
         self.faux_client = lambda: httpx.Client(transport=httpx.MockTransport(repondre), follow_redirects=True)
@@ -462,6 +472,68 @@ class Collecte(Base):
         self.collecter()
         self.assertEqual(len(self.articles(OWN)), 1)
         self.assertEqual(self.articles(), [])
+
+
+class CompteDesSourcesEnErreur(Base):
+    """Retrait du tableau de bord (R-147), tâche 3.2, design D5 : à la fin de chaque collecte, le fichier `veille-sources-en-erreur.json` du dossier
+    de données porte la date du passage et le nombre de sources en erreur, écrit en remplaçant atomiquement, droits du propriétaire, sans aucun nom
+    de source, adresse ni texte d'erreur. Remplace : le tableau des sources en erreur de la page retirée. Retrait : avec le résumé du matin."""
+
+    FICHIER = "veille-sources-en-erreur.json"
+
+    def lire(self):
+        return json.loads((self.donnees / self.FICHIER).read_text(encoding="utf-8"))
+
+    def test_deux_sources_en_erreur_le_fichier_porte_la_date_et_le_compte_2(self):
+        self.activer(self.source("panne.test"), self.source("inconnue.test"), self.source("blog.test"))
+        self.routes["https://panne.test/feed"] = httpx.Response(500, text="oups")
+        self.routes["https://inconnue.test/feed"] = httpx.Response(404, text="absent")
+        self.routes["https://blog.test/feed"] = rss([
+            {"title": "Article", "link": "https://blog.test/un", "date": il_y_a(1), "html": paragraphes(30)}])
+        self.collecter()
+        chemin = self.donnees / self.FICHIER
+        self.assertEqual(self.lire(), {"date": "2026-10-14", "count": 2})
+        self.assertEqual(stat.S_IMODE(chemin.stat().st_mode), 0o600)
+        texte = chemin.read_text(encoding="utf-8")
+        for interdit in ("panne.test", "inconnue.test", "blog.test", "500", "oups", "ERREUR", "http"):
+            self.assertNotIn(interdit, texte)
+
+    def test_aucune_source_en_erreur_le_compte_est_zero(self):
+        self.activer(self.source())
+        self.routes["https://blog.test/feed"] = rss([
+            {"title": "Article", "link": "https://blog.test/un", "date": il_y_a(1), "html": paragraphes(30)}])
+        self.collecter()
+        self.assertEqual(self.lire(), {"date": "2026-10-14", "count": 0})
+
+    def test_le_passage_suivant_remplace_le_compte_sans_fichier_temporaire_restant(self):
+        self.activer(self.source("panne.test"))
+        self.routes["https://panne.test/feed"] = httpx.Response(500, text="oups")
+        self.collecter()
+        self.assertEqual(self.lire()["count"], 1)
+        self.routes["https://panne.test/feed"] = rss([
+            {"title": "Réparé", "link": "https://panne.test/un", "date": il_y_a(1), "html": paragraphes(30)}])
+        self.collecter()
+        self.assertEqual(self.lire(), {"date": "2026-10-14", "count": 0})
+        self.assertEqual(sorted(p.name for p in self.donnees.iterdir()), [self.FICHIER])
+
+    def test_la_sortie_et_le_rapport_ne_changent_pas(self):
+        self.activer(self.source("panne.test"))
+        self.routes["https://panne.test/feed"] = httpx.Response(500, text="oups")
+        sortie = self.collecter()
+        self.assertIn("panne.test : ERREUR", sortie)
+        self.assertIn("1 sources en erreur", (self.dir / "_rapport_collecte.txt").read_text(encoding="utf-8"))
+        self.assertNotIn(self.FICHIER, sortie)
+
+    def test_un_dossier_de_donnees_non_inscriptible_ne_fait_pas_echouer_la_collecte(self):
+        self.activer(self.source("panne.test"))
+        self.routes["https://panne.test/feed"] = httpx.Response(500, text="oups")
+        self.donnees.chmod(stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(self.donnees.chmod, 0o700)
+        if os.access(self.donnees, os.W_OK):
+            self.skipTest("l'utilisateur du test écrit malgré les droits (administrateur)")
+        sortie = self.collecter()
+        self.assertIn("panne.test : ERREUR", sortie)
+        self.assertTrue((self.dir / "_rapport_collecte.txt").exists())
 
 
 class AutresCommandes(Base):

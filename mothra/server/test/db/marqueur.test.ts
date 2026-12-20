@@ -7,7 +7,7 @@ import { VARIABLES, lireEnvironnement } from "../../src/config/index.ts";
 import { marqueurPostgres } from "../../src/db/base.ts";
 import { demarrer } from "../../src/demarrage.ts";
 import { RefusDemarrage } from "../../src/refus.ts";
-import { AccesFictif, CHEMIN_CONTRAT, LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, sautBaseJetable } from "../aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, interpreteDesSuites, sautBaseJetable } from "../aide.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
 import type { BaseJetable } from "./base-jetable.ts";
 
@@ -49,6 +49,8 @@ test("the start check agrees with the database: synthetic without the marker is 
         // The two lists of names (task 18.3): fake lists of invented names.
         [VARIABLES.nomsSensibles]: LISTE_SENSIBLE_FICTIVE,
         [VARIABLES.nomsEquipes]: LISTE_EQUIPES_FICTIVE,
+        // The interpreter of the suites (task 16.2a, R-20261124-44): the start runs the producer of the judged names. Preparation only.
+        ...interpreteDesSuites(),
       },
       { cheminContrat: CHEMIN_CONTRAT, creerAcces: () => new AccesFictif(), journal: false, avertir: () => {} },
     ),

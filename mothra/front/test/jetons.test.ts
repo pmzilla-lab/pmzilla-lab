@@ -45,6 +45,28 @@ test("the checker names the file and the line of a size or spacing literal", () 
   assert.deepEqual(valeursEnDur("a.ts", 'const style = { width: "12px" };'), ["a.ts:1"]);
 });
 
+// R-20261203-31 (task 4.1): a font weight and a line height are tokens too.
+test("a hand-written font-weight or line-height is reported with file and line, a var(...) is accepted", () => {
+  assert.deepEqual(valeursEnDur("a.css", "p {\n  font-weight: 600;\n}"), ["a.css:2"]);
+  assert.deepEqual(valeursEnDur("a.css", "p {\n  margin: 0;\n  line-height: 1.2;\n}"), ["a.css:3"]);
+  assert.deepEqual(valeursEnDur("a.css", "p { font-weight: bold; }"), ["a.css:1"]);
+  assert.deepEqual(valeursEnDur("a.css", "p { line-height: 1; }"), ["a.css:1"]);
+  assert.deepEqual(valeursEnDur("a.css", "p { font-weight: var(--font-weight-strong); line-height: var(--line-height-body); }"), []);
+  assert.deepEqual(valeursEnDur("a.css", "/* font-weight: 600; */\np { color: var(--color-text); }"), []);
+});
+
+test("the font weight and line height tokens exist and the real stylesheet writes none by hand", () => {
+  const jetons = JSON.parse(readFileSync(`${FRONT}src/styles/tokens.json`, "utf8")) as Jetons;
+  for (const nom of ["font-weight-regular", "font-weight-strong", "font-weight-bold", "font-weight-display", "line-height-body", "line-height-tight", "line-height-heading", "line-height-none"]) {
+    assert.ok(Object.hasOwn(jetons.scale, nom), nom);
+  }
+  assert.equal(jetons.scale["font-weight-strong"], "600");
+  assert.equal(jetons.scale["font-weight-bold"], "700");
+  assert.equal(jetons.scale["font-weight-display"], "800");
+  const css = readFileSync(`${FRONT}src/styles/styles.css`, "utf8");
+  assert.deepEqual(valeursEnDur("src/styles/styles.css", css), []);
+});
+
 test("tokens, zero, percentages, comments and a colour word inside a token name pass", () => {
   const css = [
     "/* a comment: #fff, 4px, red */",
@@ -133,7 +155,7 @@ test("task 24.1: a stale generated file fails with the file name, an up-to-date 
 
 test("task 24.1: the generated file is headed by its generated notice and holds the semantic tokens", () => {
   const css = genererCss(SOURCE_FAUSSE);
-  assert.match(css.split("\n")[0], /Generated from tokens\.json by `npm run generate-tokens`: do not edit/);
+  assert.match(css.split("\n")[0], /généré depuis DESIGN\.md par npm run generate-tokens, ne pas modifier/);
   assert.ok(css.includes("--color-bg: #F6F2E7;") && css.includes("--space-1: 0.25rem;"));
 });
 

@@ -7,16 +7,19 @@ import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 
-import type { ExplicationFiche } from "../api/fiche.ts";
-import { CLES_EXPLICATION, CLES_MOTIF, PRESENTATION_ETAT_EXPLICATION } from "./Fiche.ts";
+import type { ExplicationFiche, ExplicationGouvernanceFiche } from "../api/fiche.ts";
+import { cleExplication, CLES_MOTIF, PRESENTATION_ETAT_EXPLICATION } from "./Fiche.ts";
 import { Icone } from "./FicheEtats.ts";
+import { TitreSection } from "./TitreSection.ts";
 import { Mentions } from "./FicheMentions.ts";
 
 export interface PropsExplicationsConcurrentes {
-  explications: readonly ExplicationFiche[];
+  explications: ReadonlyArray<ExplicationFiche | ExplicationGouvernanceFiche>;
   // The attachment signal: shown, or not; and the reason codes the service gives with it.
   signalMontre: boolean;
   motifsSignal: readonly string[];
+  // The row of the attachment signal belongs to the sheets of the lead time dashboard: conviction 2 has none (design D7b), `false` leaves it out.
+  avecSignal?: boolean;
 }
 
 // The pill class of each state the contract knows; any other state has the neutral pill.
@@ -27,7 +30,7 @@ const PASTILLE_ETAT: Record<string, string> = {
 };
 
 function nom(intl: IntlShape, code: string): string {
-  return intl.formatMessage({ id: Object.hasOwn(CLES_EXPLICATION, code) ? CLES_EXPLICATION[code] : "fiche.explanation.unknown" });
+  return intl.formatMessage({ id: cleExplication(code) });
 }
 
 function motif(intl: IntlShape, code: string): string {
@@ -45,13 +48,13 @@ function phraseSignal(signalMontre: boolean, motifs: readonly string[]): { cle: 
   return { cle: "fiche.signal.notRaised", etat: "not_raised" };
 }
 
-export function ExplicationsConcurrentes({ explications, signalMontre, motifsSignal }: PropsExplicationsConcurrentes): ReactElement {
+export function ExplicationsConcurrentes({ explications, signalMontre, motifsSignal, avecSignal = true }: PropsExplicationsConcurrentes): ReactElement {
   const intl = useIntl();
   const signal = phraseSignal(signalMontre, motifsSignal);
   return h(
     "section",
     { className: "explications-concurrentes" },
-    h("h2", { className: "explications-titre" }, intl.formatMessage({ id: "fiche.explanations.title" })),
+    h(TitreSection, { classe: "explications-titre" }, intl.formatMessage({ id: "fiche.explanations.title" })),
     h("p", { className: "explications-intro" }, intl.formatMessage({ id: "conviction.explanations.intro" })),
     h(
       "ul",
@@ -78,12 +81,14 @@ export function ExplicationsConcurrentes({ explications, signalMontre, motifsSig
           ),
         ),
       ),
-      h(
-        "li",
-        { key: "tasks_attachment", className: "explication-ligne", "data-signal": signal.etat },
-        h("span", { className: "explication-nom" }, intl.formatMessage({ id: "fiche.explanation.tasks_attachment" })),
-        h("span", { className: "explication-suite" }, h("span", { className: "pastille pastille-neutre" }, intl.formatMessage({ id: signal.cle }))),
-      ),
+      avecSignal
+        ? h(
+            "li",
+            { key: "tasks_attachment", className: "explication-ligne", "data-signal": signal.etat },
+            h("span", { className: "explication-nom" }, intl.formatMessage({ id: "fiche.explanation.tasks_attachment" })),
+            h("span", { className: "explication-suite" }, h("span", { className: "pastille pastille-neutre" }, intl.formatMessage({ id: signal.cle }))),
+          )
+        : null,
     ),
   );
 }

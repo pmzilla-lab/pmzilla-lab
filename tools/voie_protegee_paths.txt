@@ -1,0 +1,161 @@
+# La liste unique des chemins sensibles de la voie protégée (change test-strategy-simple-push, design D1 ; R-20261216-14) : le projet Jira interdit, la base réelle, l'ancienne classe `sensible` et l'outillage de la poussée. Un chemin de la différence d'une branche
+# qui est couvert par une entrée d'ici ne pousse qu'avec la revue d'Argus pour l'arbre exact (tools/outils_figes/pousser_main.sh, code 95 sans elle) ; une entrée de la route R2 ou une baisse d'une protection des données réelles est refusée (codes 92 et 91). Elle s'ajoute à l'ensemble du masquage
+# (tools/finish_masking_paths.txt), lu par tools/voie_protegee.py ; l'ancienne garde Jira de tools/finish_checks.py et la classe `sensible` de tools/finish_protected.txt ne sont plus lues, leurs chemins sont reportés ci-dessous.
+# Format : un motif par ligne, comme la liste du masquage ; « # » commence un commentaire ; lignes vides ignorées ; un dossier écrit avec « / » final (préfixe), un fichier, ou un motif avec « * » (« * » traverse
+# les dossiers). Lue aux trois lectures (origin/main, main local, le sommet) : une entrée retirée par la branche reste appliquée par main.
+# Contenu : posé par la session de code d'après les outils qui touchent Jira (client, filtre du projet interdit, réglages) et la base réelle (couche base, sauvegardes, copie de répétition, comptes, import) ;
+# confirmée par l'auteur le 10/12 (le design l'avait laissé ouvert : la liste est de la configuration), avec tools/version_photo.py et tools/story_quality.py ajoutés.
+# Remplace : rien (liste neuve). Retrait : avec la poussée par tools/outils_figes/pousser_main.sh.
+
+# Le client Jira et ce qui lit ou exporte Jira : le filtre du projet interdit passe par eux.
+tools/history_*.py
+tools/export_jira_api*.py
+tools/dependencies_jira*.py
+tools/epic_statuses.py
+tools/flux_jira*.py
+tools/story_quality.py
+tools/story_quality_collect.py
+tools/story_quality_patient.py
+
+# La base réelle : la couche base, ses scripts de démarrage, de sauvegarde et de copie de répétition, l'import et la rétention, les comptes de Mothra.
+tools/db.py
+tools/db_*.sh
+tools/flow_import*.py
+tools/flow_retention*.py
+tools/flow_compare.py
+tools/segment_sample.py
+tools/version_photo.py
+tools/flow_definitions.py
+tools/flow_store.py
+tools/flow_raw.py
+tools/flow_referential.py
+tools/mothra_accounts*
+tools/offsite_backup.sh
+tools/com.pmzilla.db-backup.plist
+docker-compose.yml
+
+# La copie épinglée (outil de l'auteur cité par CLAUDE.md ; create, update, verrouiller et deverrouiller refusent en session, code 3).
+tools/copie_epinglee.sh
+
+# Les routes de l'auteur (revue d'Argus tour 2, F1 ; arbitrage du 10/12, ajout vers le plus strict) : les consignes (chaque CLAUDE.md), les skills pmzilla-*, le module des causes de la route R2 et la porte du masquage.
+CLAUDE.md
+*/CLAUDE.md
+.claude/skills/pmzilla-*
+tools/causes_r2*
+tools/__pycache__/
+tools/porte_masquage.py
+tools/porte_masquage_messages.py
+tests/porte_masquage/
+
+# Auto-couverture.
+tools/voie_protegee_paths.txt
+tools/retrait_ancien_autorises.txt
+
+# Constat d'audit Q2 (décision de l'auteur du 17/12) : la garde de session (CLAUDE.md : « tools/garde_session.py, the hooks ») et le convertisseur qui écrit le vert lu par la poussée. Resserrement : trois entrées ajoutées, aucune retirée.
+tools/garde_session.py
+.githooks/
+tools/revue_vers_json.py
+
+# Report de la classe `sensible` de tools/finish_protected.txt et des chemins de la garde Jira de tools/finish_checks.py (change test-strategy-simple-push, design D1, tâche 1.1 ; R-20261216-14) : ces
+# deux sources ne sont plus lues, cette liste classe seule avec celle du masquage. Resserrement : aucun chemin n'est retiré. Remplace : la classe `sensible` et GARDE_JIRA / TESTS_GARDE_JIRA. Retrait : avec le tronc direct.
+.claude/skills/bmad-bmb-setup/assets/module.yaml
+.claude/skills/bmod-core-tools/bmod.toml
+.claude/skills/bmod-method/bmod.toml
+docs/pmzilla/watch-prompts-en-correspondance.md
+# La graine de démonstration de Mothra refuse un DBTEST_PORT égal au port de la base réelle (commit 71089e9da) : la garde est dans le fichier (change test-strategy-switchover-follow-up, design D3). Resserrement : une entrée ajoutée, aucune retirée.
+mothra/outils/graine.ts
+mothra/server/test/listes/
+tests/fixtures_library/demo_expected.py
+tests/mothra_donnees/jeu_synthetique.py
+tests/mothra_donnees/reglages_fictifs.yaml
+tests/mothra_donnees/tranche1.py
+tools/book_catalog.yaml
+tools/cases_store.py
+tools/composants.py
+tools/context_lab.py
+tools/critic_mirror.py
+tools/critic_mirror_messages.py
+tools/delais_livraison.py
+tools/doctor.py
+tools/doctor.sh
+tools/doctor_messages.py
+tools/epic_statuses_messages.py
+tools/flow_delivery.py
+tools/flow_glossary.py
+tools/flow_organisation.py
+tools/flow_views.py
+tools/flow_views_messages.py
+tools/flux_config.py
+tools/hybrid_search.py
+tools/install_lab.py
+tools/install_lab.sh
+tools/install_lab_check.py
+tools/install_lab_context.py
+tools/install_lab_database.py
+tools/install_lab_launchd.py
+tools/install_lab_mcp.py
+tools/install_lab_prereqs.py
+tools/install_lab_repo.py
+tools/install_links.sh
+tools/journal_lab.py
+tools/journal_lab_messages.py
+tools/knowledge_library.py
+tools/mapping_lab.py
+tools/messages.py
+tools/mesures_auteur.py
+tools/mesures_auteur_messages.py
+tools/morning_summary.py
+tools/morning_summary_messages.py
+tools/mutation_masking.py
+tools/mutation_masking_seuil.txt
+tools/nuit_trunk.py
+tools/echappements.py
+tools/patient_data.py
+tools/pmzilla_lab_library.py
+tools/portables_mac.sh
+tools/private_collections.py
+tools/relais_session.py
+tools/roadmap_model.py
+tools/roadmap_settings.yaml
+tools/sandbox_config.py
+tools/story_quality_analyse.py
+tools/story_quality_audit_store.py
+tools/story_quality_coach.py
+tools/story_quality_data.py
+tools/story_quality_engine.py
+tools/story_quality_grid.json
+tools/story_quality_messages.py
+tools/story_quality_overlay.py
+tools/story_quality_overlay.schema.json
+tools/story_quality_report.py
+tools/story_quality_review.py
+tools/story_quality_scrub.py
+tools/story_quality_store.py
+tools/watch.sh
+tools/watch_config.py
+tools/watch_lab.py
+tools/watch_paths.py
+tools/watch_prompts_en.py
+tools/watch_store.py
+tools/watch_triage.py
+tools/yaml_strict.py
+watch/sources.yaml
+watch/tri.yaml
+tests/export_jira_api/test_lecture_seule.py
+tests/history_jira/test_lecture_seule.py
+tests/story_quality/test_lecture_seule.py
+tools/voie_protegee.py
+tools/route_r2.py
+tools/refus_tronc.py
+tools/outils_figes/
+tests/outils_figes/
+tests/protections_conservees/
+tools/install_hooks.sh
+tests/run_all.sh
+tools/select_suites.py
+tests/suites_protection.txt
+tests/run_all/
+tests/voie_protegee/
+# Passe de nuit avancée du 17/12 (argus-securite S1, décision de l'auteur) : les tests des deux outils sensibles sont sensibles à leur tour. Resserrement : deux entrées ajoutées, aucune retirée.
+tests/echappements/
+tests/select_suites/

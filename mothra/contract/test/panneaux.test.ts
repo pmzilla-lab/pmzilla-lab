@@ -19,10 +19,10 @@ import {
   panneauCorrectionShare,
   panneauDefectsInout,
   panneauStoriesInout,
-  partDeDebitEnCorrection,
 } from "../src/panneaux.ts";
 import * as modulePanneaux from "../src/panneaux.ts";
 import type { EntreeBloque, EntreeFlux } from "../src/panneaux.ts";
+import { partDeDebitEnCorrection } from "../src/masquage-totaux-pur.ts";
 import { reduceToStatistics } from "../src/reduction.ts";
 
 const v = (n: number): Cellule => cellule(n, 5);

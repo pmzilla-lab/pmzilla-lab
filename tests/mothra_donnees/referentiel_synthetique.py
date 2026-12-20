@@ -1,9 +1,7 @@
 """Référentiel synthétique des cycles de Mothra (change cycle-referential-schema, conception D6) : une fonction pure du jour du chargement.
 
-    construire(jour, variante)   le Referentiel de tools/flow_referential.py : quatre cycles de huit semaines, du lundi au vendredi, contigus
-                                 (un terminé, un en cours le jour du chargement, deux à venir ; le dernier à venir est celui que la tâche 39.1
-                                 de mothra-slices laisse sans épique) ; une étiquette par rôle, deux étiquettes de fusion, une étiquette par
-                                 cycle qui nomme sa clé, deux étiquettes de confirmation (une par sens) ; quatre colonnes (départ actif,
+    construire(jour, variante)   le Referentiel de tools/flow_referential.py : une étiquette par rôle, deux étiquettes de fusion, deux étiquettes
+                                 de confirmation (une par sens) ; quatre colonnes (départ actif,
                                  revue passée active, Ready non active, une colonne simple) et au moins un statut par colonne
     etiquettes_declarees(jour)   l'ensemble que le jeu synthétique déclare, son substitut du bloc des étiquettes déclarées des réglages de flux :
                                  le chargeur le passe à `ecrire`, et le référentiel n'utilise que ces étiquettes
@@ -13,7 +11,7 @@
 Deux variantes de la correspondance, choisies par argument : `validated` (date de validation quelques jours avant le jour du chargement) et
 `not_validated` (aucune date), par défaut : l'état réel à la démonstration. Tout est inventé, préfixé par celui du jeu synthétique (SYN-) ; aucun
 réglage de flux n'est lu, aucune valeur n'en est copiée, rien ne se déduit de données réelles, aucun fichier n'est ouvert. Dates : un jour donné
-donne toujours les mêmes cycles ; le cycle en cours est placé de sorte que le jour du chargement tombe à sa quatrième semaine, même un samedi.
+donne toujours le même référentiel.
 """
 from __future__ import annotations
 
@@ -28,8 +26,6 @@ PREFIXE = "SYN-"      # celui des clés du jeu synthétique (jeu_synthetique.PRE
 VARIANTES = ("not_validated", "validated")
 VARIANTE_DEFAUT = "not_validated"
 JOURS_AVANT_LE_CHARGEMENT = 5       # variante validée : la date de validation précède le jour du chargement de ces jours
-SEMAINES = 8
-DUREE_JOURS = 53                    # huit semaines, du lundi au vendredi (celle de tools/flux_config.py)
 STATUT_NON_ASSOCIE = PREFIXE + "statut-sans-colonne"
 
 _FIXES = {
@@ -71,55 +67,40 @@ def definitions(noms_du_jeu=None) -> tuple[tuple[fr.StatutFlux, ...], tuple[fr.T
              fr.TypeLienBloquant(TYPE_LIEN_ATTENTE, "waits_for")))
 
 
-def _cycles(jour: date) -> tuple[fr.Cycle, ...]:
-    lundi = jour - timedelta(days=jour.weekday())
-    debut_en_cours = lundi - timedelta(weeks=3)        # le jour du chargement est dans la quatrième semaine du cycle en cours
-    annee = debut_en_cours.year
-    cycles = []
-    for rang, decalage in enumerate((-1, 0, 1, 2), start=1):        # un terminé, un en cours, deux à venir
-        debut = debut_en_cours + timedelta(weeks=SEMAINES * decalage)
-        cycles.append(fr.Cycle(f"{annee}-C{rang}", debut, debut + timedelta(days=DUREE_JOURS)))
-    return tuple(cycles)
-
-
-def _etiquette_de_cycle(cle: str) -> str:
-    return f"{PREFIXE}cycle-{cle}"
-
-
 def etiquettes_declarees(jour: date) -> frozenset[str]:
-    """Les étiquettes que le jeu synthétique déclare pour ce jour : les fixes et celles des quatre cycles."""
-    fixes = {*_FIXES["up_merge"], _FIXES["epic_review"], _FIXES["pilot_domain"], _FIXES["ready"], *_FIXES["confirmation"].values()}
-    return frozenset(fixes | {_etiquette_de_cycle(c.cle) for c in _cycles(jour)})
+    """Les étiquettes que le jeu synthétique déclare pour ce jour : les étiquettes fixes."""
+    return frozenset({*_FIXES["up_merge"], _FIXES["epic_review"], _FIXES["pilot_domain"], _FIXES["ready"], *_FIXES["confirmation"].values()})
 
 
 def construire(jour: date, variante: str = VARIANTE_DEFAUT, noms_du_jeu=None) -> fr.Referentiel:
     if variante not in VARIANTES:
         raise ValueError(f"référentiel synthétique : variante inconnue (attendu : {', '.join(VARIANTES)})")
-    cycles = _cycles(jour)
     etiquettes = (
-        *(fr.Etiquette(nom, "up_merge", None, None) for nom in _FIXES["up_merge"]),
-        *(fr.Etiquette(_etiquette_de_cycle(c.cle), "cycle", c.cle, None) for c in cycles),
-        fr.Etiquette(_FIXES["epic_review"], "epic_review", None, None),
-        fr.Etiquette(_FIXES["pilot_domain"], "pilot_domain", None, None),
-        fr.Etiquette(_FIXES["ready"], "ready", None, None),
-        *(fr.Etiquette(nom, "confirmation", None, sens) for sens, nom in _FIXES["confirmation"].items()),
+        *(fr.Etiquette(nom, "up_merge", None) for nom in _FIXES["up_merge"]),
+        fr.Etiquette(_FIXES["epic_review"], "epic_review", None),
+        fr.Etiquette(_FIXES["pilot_domain"], "pilot_domain", None),
+        fr.Etiquette(_FIXES["ready"], "ready", None),
+        *(fr.Etiquette(nom, "confirmation", sens) for sens, nom in _FIXES["confirmation"].items()),
     )
     colonnes = (
+        # engagement des epics sur la colonne qui n'a aucun des trois drapeaux, sur données inventées seulement
         fr.Colonne(PREFIXE + "colonne-a", 1, True, False, False, True),
         fr.Colonne(PREFIXE + "colonne-b", 2, False, True, False, True),
         fr.Colonne(PREFIXE + "colonne-c", 3, False, False, True, False),
-        fr.Colonne(PREFIXE + "colonne-d", 4, False, False, False, False),
+        fr.Colonne(PREFIXE + "colonne-d", 4, False, False, False, False, engagement_epic=True),
     )
     statuts = (
-        fr.Statut(PREFIXE + "statut-a1", PREFIXE + "colonne-a"), fr.Statut(PREFIXE + "statut-a2", PREFIXE + "colonne-a"),
+        fr.Statut(PREFIXE + "statut-a1", PREFIXE + "colonne-a"), fr.Statut(PREFIXE + "statut-a2", PREFIXE + "colonne-a", gouvernance=True),
         fr.Statut(PREFIXE + "statut-b1", PREFIXE + "colonne-b"),
         fr.Statut(PREFIXE + "statut-c1", PREFIXE + "colonne-c"),
-        fr.Statut(PREFIXE + "statut-d1", PREFIXE + "colonne-d"),
+        fr.Statut(PREFIXE + "statut-d1", PREFIXE + "colonne-d", gouvernance=True),     # un statut de gouvernance avant la colonne d'engagement, un dedans
     )
     valide_le = jour - timedelta(days=JOURS_AVANT_LE_CHARGEMENT) if variante == "validated" else None
     statuts_flux, types_non_planifies, types_liens_bloquants = definitions(noms_du_jeu)
-    return fr.Referentiel(cycles=cycles, etiquettes=etiquettes, colonnes=colonnes, statuts=statuts, valide_le=valide_le,
-                          statuts_flux=statuts_flux, types_non_planifies=types_non_planifies, types_liens_bloquants=types_liens_bloquants)
+    return fr.Referentiel(etiquettes=etiquettes, colonnes=colonnes, statuts=statuts, valide_le=valide_le,
+                          statuts_flux=statuts_flux, types_non_planifies=types_non_planifies, types_liens_bloquants=types_liens_bloquants,
+                          # la liste des résolutions « non faites » (tâche 3.1 des convictions) : un nom inventé, par la même voie que les définitions
+                          resolutions_non_faites=(fr.ResolutionNonFaite(PREFIXE + "resolution-non-faite"),))
 
 
 def charger(conn, jour: date, variante: str = VARIANTE_DEFAUT, noms_du_jeu=None) -> None:

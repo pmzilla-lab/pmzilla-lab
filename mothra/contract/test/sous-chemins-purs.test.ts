@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const SRC = new URL("../src/", import.meta.url);
-const SOUS_CHEMINS = ["./equipe", "./listes-fiche", "./composition"];
+const SOUS_CHEMINS = ["./equipe", "./listes-fiche", "./composition", "./roles"];
 
 function importsAExecution(source: string): string[] {
   const specifieurs: string[] = [];

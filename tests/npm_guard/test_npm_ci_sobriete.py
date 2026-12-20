@@ -80,14 +80,21 @@ class SourceDuModule(unittest.TestCase):
         """Les chaînes littérales du code (docstrings exclues) ne nomment ni une écriture de Git, ni npm, ni node."""
         interdits = {"fetch", "pull", "push", "clone", "checkout", "commit", "add", "reset", "gc", "update-ref", "config",
                      "curl", "ssh"}   # npm et node : « npm » est un mot du lecteur de forme ; le test des appels de sous-processus les exclut
+        racine = arbre()   # un seul arbre : les identifiants des noeuds ne se comparent que dans le même arbre
         docstrings = set()
-        for n in ast.walk(arbre()):
+        for n in ast.walk(racine):
             if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)):
                 corps = n.body
                 if corps and isinstance(corps[0], ast.Expr) and isinstance(corps[0].value, ast.Constant):
                     docstrings.add(id(corps[0].value))
-        for n in ast.walk(arbre()):
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
+        # R-20261130-31 (D4) : « add » est une sous-commande de npm admise en worktree ; ses seules occurrences permises sont les éléments des tuples de mots
+        # d'installation, qui ne sont jamais passés à Git (les appels de sous-processus sont comptés et fixés par les tests voisins).
+        mots_npm = set()
+        for n in ast.walk(racine):
+            if isinstance(n, ast.Assign) and any(isinstance(c, ast.Name) and c.id in ("MOTS_INSTALLATION", "MOTS_AJOUT") for c in n.targets):
+                mots_npm.update(id(c) for c in ast.walk(n.value) if isinstance(c, ast.Constant))
+        for n in ast.walk(racine):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings and id(n) not in mots_npm:
                 self.assertNotIn(n.value, interdits, f"ligne {n.lineno}")
 
     def test_le_nom_du_verrou_est_celui_de_finish_lock(self):
@@ -106,7 +113,8 @@ class ImportDansLaGarde(unittest.TestCase):
             if isinstance(n, (ast.Import, ast.ImportFrom)):
                 self.assertNotIn("npm_ci_conditions", importes(n), "import au niveau du module")
         fonctions = [n for n in ast.walk(tete) if isinstance(n, ast.FunctionDef) and "npm_ci_conditions" in importes(n)]
-        self.assertEqual([f.name for f in fonctions], ["_npm_ci"])
+        # R-20261130-31 (levées du point 10) : la fonction de l'installation importe le même module ; assertion modifiée, déclarée (avant : seulement `_npm_ci`)
+        self.assertEqual(sorted(f.name for f in fonctions), ["_npm_ci", "_npm_installation"])
 
     def test_refus_de_reste_pur_et_ne_connait_pas_le_module(self):
         tete = ast.parse(GARDE.read_text(encoding="utf-8"))
@@ -121,7 +129,7 @@ class ImportDansLaGarde(unittest.TestCase):
         sys.modules.pop("npm_ci_conditions", None)
         try:
             with contextlib.redirect_stderr(io.StringIO()):
-                for commande in ("ls", "npm test", "npm install x", "node server.js"):
+                for commande in ("ls", "npm test", "npm publish x", "node server.js"):   # R-20261130-31 : « npm install x » passe par l'installation, qui importe le module ; remplacé par npm publish (assertion modifiée, déclarée)
                     npm_guard.main([], json.dumps({"tool_name": "Bash", "tool_input": {"command": commande}}))
             self.assertNotIn("npm_ci_conditions", sys.modules)
         finally:

@@ -14,7 +14,8 @@ surveillé ; les autres gardes et les règles deny s'appliquent ensuite.
     python3 tools/garde_session.py   refusé : une ligne sur la sortie d'erreur, code 2 (le hook la lance par chemin absolu, sous -I)
 
 Sortie (D10) : code 0 pour laisser passer, code 2 pour refuser ; rien sur la sortie standard ; une ligne en français sur la sortie d'erreur,
-`garde de session : refusé : <classe> : <forme>. Voie permise : <voie>.`, qui ne reproduit jamais la commande. Entrée illisible ou exception
+`garde de session : refusé : <classe> : <forme>. Voie permise : <voie>.`, qui ne reproduit jamais la commande. Une imbrication de plus de 64 niveaux est une entrée illisible (R-20261128-40 ; remplace la RecursionError de CPython 3.13 ou antérieur ; retrait : permanent).
+Entrée illisible ou exception
 de la garde, lecture de l'entrée et import du module voisin compris : code 2 (fermé par défaut, Q16). Objet sans tool_name lisible : code 2. Autre outil que
 Bash, bien formé, ou commande vide : code 0.
 
@@ -32,8 +33,20 @@ lancé, les fonctions et alias définis dans la même commande, l'écart entre l
 liste, les variables posées dans un script, l'accès au shell de Colima.
 
 Bibliothèque standard seulement. Ne lit que l'entrée standard, les fichiers de configuration de Git par `git config` et le fichier docker-compose
-du dossier de contenu ; n'écrit aucun fichier ; ne lance que des lectures de Git (git config --get-all, git rev-parse), avec un environnement
-réduit à PATH et au vrai HOME.
+du dossier de contenu ; ne lance que des lectures de Git (git config --get-all, git rev-parse), avec un environnement réduit à PATH et au vrai HOME.
+Son seul fichier écrit est la ligne du journal des refus (change delivery-refusal-logs, design D4) : lancée comme hook, avec une entrée portant un
+`hook_event_name` et un `session_id`, elle ajoute après son verdict et sa sortie une ligne `session`, `refus` et la clé du verdict, par
+tools/journal_refus.py, importé seulement dans le bloc `__main__`, dans une fonction que `main` appelle après le verdict, sous `except BaseException` ; un échec
+ou un module introuvable ne change ni le code ni les sorties. Un passage n'écrit rien ; `main` appelée sans `journaliser` n'écrit rien.
+R-20261128-40 : tout `except` qui protège le verdict est `except BaseException` (remplace `except Exception`, qui laissait passer SystemExit(0) et donc la
+commande ; retrait : permanent), l'import de journal_refus est passé après le verdict (remplace l'import avant `main` ; retrait : permanent), et `sys.pycache_prefix`
+est posé en lancement comme hook (remplace `dont_write_bytecode` seul ; retrait : permanent).
+Limite : du code d'un module voisin qui appelle os._exit, remplace sys.exit, pose un atexit, lance un fil ou ne rend pas la main (borne de 10 s, puis onFailure) change encore le code, de même qu'un module qui rend une valeur permissive ; seule la classe (A) de ses fichiers le couvre (R-20261128-39 (2), R-20261128-40, R-20261128-44). Un paquet ou une extension .so du même nom dans tools/ masquerait le module : réserve de R-20261128-39, non fermée ici.
+Remplace : la promesse d'une garde sans aucune écriture de fichier. Retrait : permanent tant que les gardes ont `onFailure: block` ; le journal est revu au premier désherbage
+après la refonte de la livraison.
+names-lists-write-guard (R-20261129-05) : les clés C-local (écriture du shell vers l'une des cinq listes de noms ou fichiers locaux de FICHIERS_LOCAUX_PROTEGES, D1 et D2)
+et C-interprete (code en ligne d'un interprète qui en nomme une, D3). Remplace : rien (le refus accidentel de la liste des noms sensibles par les fragments 03 et 29 reste) ;
+la fonction `_ecrit_vers_protege`, que le contrôle des cibles par clé remplace, est retirée. Retrait : avec le bac à sable de niveau 2, comme la classe C. Limites : D9 de ce change.
 """
 import json
 import os
@@ -44,12 +57,17 @@ import sys
 from typing import NamedTuple
 
 sys.dont_write_bytecode = True   # R-20261111-13 : `python3 -I` ignore PYTHONDONTWRITEBYTECODE ; l'import du module voisin n'écrit aucun .pyc (comme finish_checks.py)
+if __spec__ is None:   # lancée comme script (jamais importée : un import garde le préfixe de son processus)
+    # R-20261128-40. Lancée comme hook, aucun .pyc de tools/__pycache__ n'est lu à l'import des modules voisins : le préfixe est un chemin qui ne peut pas être un
+    # dossier (os.devnull), donc aucun code compilé n'y existe ni ne peut y être posé. Remplace : `dont_write_bytecode` seul ; les crochets Git utilisent un dossier
+    # neuf (mkdtemp), que le test de sobriété de cette garde (bibliothèque réduite, aucun nettoyage de fichiers) interdit ici. Retrait : permanent.
+    sys.pycache_prefix = os.devnull
 _DOSSIER = os.path.dirname(os.path.realpath(__file__))
 if sys.path[:1] != [_DOSSIER]:
     sys.path.insert(0, _DOSSIER)
 try:
     import npm_guard  # noqa: E402  (module voisin, chargé depuis le dossier de ce fichier)
-except Exception:   # module voisin absent ou cassé : la garde refuse (code 2) au lieu de sortir en 1 sur une trace (revue Opus, constat 14)
+except BaseException:   # module voisin absent, cassé ou qui sort (SystemExit comprise) : la garde refuse (code 2) au lieu de sortir en 1 sur une trace (revue Opus, constat 14 ; R-20261128-40)
     npm_guard = None
 
 INCONNU = getattr(npm_guard, "INCONNU", "\x03")
@@ -59,7 +77,7 @@ VARIABLE_BRUTE = re.compile("[" + getattr(npm_guard, "VAR_DEB", "\x01") + getatt
 # --- Messages (D10) -----------------------------------------------------------------------------------------------------------------------
 # clé : (classe, forme, voie permise). Les formes sont les phrases clés du design ; les exigences et les tests s'y réfèrent.
 FORMES = {
-    "A1": ("A1", "git push, send-pack ou http-push", "le train lancé par l'auteur"),
+    "A1": ("A1", "git push, send-pack ou http-push", "`pousser_main.sh`, tenue par Janus"),
     "A2": ("A2", "sous-commande git inconnue ou alias", "la sous-commande git écrite en toutes lettres"),
     "A3": ("A3", "git qui écrit l'arbre de l'espace de travail ou de run", "la même commande dans un worktree"),
     "A4": ("A4", "security", "aucune en session : le Trousseau reste à l'auteur"),
@@ -74,7 +92,11 @@ FORMES = {
     "B-variable": ("B", "variable de gh", "la même commande sans cette variable"),
     "C3": ("C3", "gh_issue.py hors de la copie de l'espace de travail", "la copie de l'espace de travail, par son chemin"),
     "C": ("C", "écriture du shell vers un chemin protégé",
-          "une branche dans un worktree, puis un train ; un réglage passe par un fichier d'étape de l'auteur"),
+          "une branche dans un worktree, puis `pousser_main.sh` ; un réglage passe par un fichier d'étape de l'auteur"),
+    # names-lists-write-guard (R-20261129-05, design D7). Remplace : rien. Retrait : avec le bac à sable de niveau 2 (comme la classe C).
+    "C-local": ("C", "écriture du shell vers une liste de noms ou un fichier local", "l'auteur, dans son Terminal"),
+    "C-interprete": ("C", "code en ligne d'un interprète qui nomme une liste de noms ou un fichier local",
+                     "les outils Read et Grep pour lire ; l'auteur, dans son Terminal, pour écrire"),
     "E": ("E", "variable de réglage des gardes", "la même commande sans cette variable"),
     "G": ("G", "docker sur la vraie base, compose du projet, montage de l'hôte ou destruction", "bash tools/ci_local.sh run <branche>"),
     "H": ("H", "skill en quarantaine", "aucune avant le go ou no-go de BMAD 7 et une revue Opus"),
@@ -96,7 +118,7 @@ class Verdict(NamedTuple):
 # et 39 (git branch -M|-C … main, texte hooksPath et GIT_CONFIG_), qui restent posés jusqu'au désherbage du niveau 1 (bac à sable posé, sonde verte deux
 # semaines). Retrait : permanent pour les formes elles-mêmes ; cette table fusionne dans FORMES au désherbage.
 FORMES_REPRISES = {
-    "A1-fusion": ("A1", "git merge ou git pull", "git -C <worktree> rebase main ; l'intégration dans main est faite par les scripts de fin que l'auteur lance"),
+    "A1-fusion": ("A1", "git merge ou git pull", "git -C <worktree> rebase main ; l'intégration dans main est faite par `pousser_main.sh`, tenue par Janus"),
     "A1-texte": ("A1", "texte push dans une commande git -C", "l'outil Grep ou Read ; git commit -F <fichier> pour un message"),
     "A6-force": ("A6", "option --force, ou ce texte, dans une commande git", "la même commande sans --force ; git commit -F <fichier> pour un message"),
     "A6-main": ("A6", "git branch -M ou -C visant main", "aucune : main n'est jamais renommée ni écrasée en session"),
@@ -114,7 +136,7 @@ FORMES_REPRISES = {
     "A6-recree": ("A6", "git checkout -B ou git switch -C (recrée une branche existante et déplace sa pointe)",
                   "la session recrée la branche ; git checkout -b <x> ou git switch -c <x> pour un nom neuf"),
     "A6-reflog": ("A6", "git reflog expire, delete, drop ou write", "git reflog ou git reflog show"),
-    "A6-fetch": ("A6", "git fetch qui écrit la branche main", "git fetch sans refspec vers main ; main avance par les scripts de fin que l'auteur lance"),
+    "A6-fetch": ("A6", "git fetch qui écrit la branche main", "git fetch sans refspec vers main ; main avance par `pousser_main.sh`, tenue par Janus"),
     # R-20261108-07 : PATH modifié devant une commande git qui lance des crochets. Remplace : rien. Retrait : permanent.
     "E-path": ("E", "PATH modifié devant une commande git qui lance des crochets", "la même commande sans changer PATH"),
     # R-20261108-09. Remplace : rien. Retrait : permanent (le bac à sable limite ce qu'un programme atteint, pas quel programme tourne).
@@ -145,11 +167,22 @@ def message(v: Verdict) -> str:
 
 # Chemins protégés (D7), relatifs à l'espace de travail et à l'arbre de run. Source unique : le fragment 41 en est calculé
 # (tests/settings_deny/test_settings_deny_gardes.py) et la règle C de cette garde les lit ici. Remplace : rien. Retrait : permanent tant que le fragment 41 existe.
+# npm_verrou_session.py est en fin de liste (R-20261119-12) : l'ordre de la liste est celui du fragment 41 ; l'outil juge un verrou npm que la session ne doit
+# pas pouvoir réécrire. Remplace : rien. Retrait : permanent tant que l'outil est classé juge (tools/finish_protected.txt).
+# journal_refus.py ferme la liste (delivery-refusal-logs, D10) : l'écrivain du journal des refus, importé par les trois gardes, qu'une session ne doit pas pouvoir
+# réécrire. Remplace : rien. Retrait : permanent tant que le fragment 41 existe.
 DOSSIERS_PROTEGES = ("tools/hooks", ".claude")
 FICHIERS_TOOLS_PROTEGES = (
-    "npm_guard.py", "npm_ci_conditions.py", "pipe_guard.py", "garde_session.py", "finish_lock.py", "lab_paths.py", "lab_paths.sh",
-    "sensitive_names.py", "secret_scan.py", "commit_names_scan.py", "preuve_arbre.py", "identifiants_personnels.py", "gh_issue.py",
-    "roadmap_model.py", "settings_assemble.py",
+    "npm_guard.py", "npm_ci_conditions.py", "garde_session.py", "finish_lock.py", "lab_paths.py", "lab_paths.sh",
+    "sensitive_names.py", "secret_scan.py", "commit_names_scan.py", "preuve_arbre.py", "famille_outillage.py", "identifiants_personnels.py", "gh_issue.py",
+    "roadmap_model.py", "settings_assemble.py", "npm_verrou_session.py", "journal_refus.py",
+    # R-20261128-40 : fichier de données qui décide du verdict du pre-commit ; protégé comme les outils (A). Remplace : le seul refus, par pre-commit, de la liste
+    # indexée sous CLAUDECODE (aucune protection contre l'écriture par le shell). Retrait : permanent.
+    "secret_scan_exemples.txt",
+    # relais_session.py : lu par les crochets UserPromptSubmit et PostToolUse du relais (R-20261205-36 (7), R-20261205-45 G7), hors de la portée de la garde PreToolUse ;
+    # la session ne doit pas pouvoir le réécrire (R-20261206-01). Effet : il devient un mot surveillé, une commande illisible qui le nomme est refusée.
+    # Remplace : rien. Retrait : permanent tant que les crochets du relais existent.
+    "relais_session.py",
 )
 FICHIERS_PROTEGES = tuple(f"tools/{nom}" for nom in FICHIERS_TOOLS_PROTEGES)
 REGLAGES_PARTOUT = re.compile(r"settings[^/]*\.json")   # `.claude/settings*.json` dans tout dossier, et celui du dossier personnel
@@ -222,7 +255,7 @@ VARIABLES_GH = frozenset({"GH_TOKEN", "GH_HOST", "GH_CONFIG_DIR"})
 VARIABLES_GIT = frozenset({"HOME", "XDG_CONFIG_HOME"})
 
 # Scripts que le fragment 07 refuse (classe A5, tâche 3.2) ; la matrice des doublons compare cette liste au fragment.
-SCRIPTS_RESERVES = frozenset({"db_backup.sh", "doctor.sh", "finish_branch.sh", "finish_worktree.sh", "finish_train.sh"})
+SCRIPTS_RESERVES = frozenset({"db_backup.sh", "doctor.sh", "finish_branch.sh", "finish_worktree.sh"})
 INTERPRETES_DE_SCRIPT = frozenset({"bash", "sh", "zsh", "dash", "ksh", "source", "."})
 ETIQUETTES_LAUNCHCTL = ("com.pmzilla.db-backup", "com.pmzilla.offsite-")
 
@@ -289,7 +322,7 @@ def contexte_par_defaut(cwd=None) -> Contexte:
         code = lab_paths.code_root(__file__)
         contenu = lab_paths.content_root({}, code)
         espace, run = str(contenu), str(lab_paths.run_tree(contenu, {}))
-    except Exception:
+    except BaseException:   # R-20261128-40 : SystemExit comprise
         espace = run = None
     return Contexte(cwd=cwd, espace=espace, run=run)
 
@@ -363,6 +396,222 @@ def protege(chemin: str, ctx: Contexte) -> bool:
         if dans(chemin, racine) and relatif_protege(os.path.relpath(chemin, racine)):
             return True
     return bool(REGLAGES_PARTOUT.fullmatch(os.path.basename(chemin))) and os.path.basename(os.path.dirname(chemin)) == ".claude"
+
+
+# --- C-local et C-interprete : les listes de noms et les fichiers locaux de l'auteur (change names-lists-write-guard, R-20261129-05, design D1 à D3) ---------
+
+# D1 : les cinq fichiers locaux qui décident ce que les gardes jugent, relatifs à la racine du contenu, dans l'ordre du tableau du design : liste des noms
+# sensibles, extrait des noms d'équipes, noms génériques, identifiants personnels, auteur des cas. SOURCE UNIQUE : la clé C-local (D2), les noms lus par
+# C-interprete (D3) et le fragment 43 (tests/settings_deny, fonction de liste) en sont calculés ; aucune seconde copie. Le fragment 41 (FICHIERS_PROTEGES) est
+# une autre liste, sans entrée commune. Remplace : rien. Retrait : permanent tant que les gardes lisent ces fichiers.
+FICHIERS_LOCAUX_PROTEGES = (
+    "Flux-Lab/noms-sensibles.txt",
+    "Flux-Lab/equipes-lisibles.yaml",
+    "Flux-Lab/noms-generiques.txt",
+    ".pmzilla/identifiants.txt",
+    ".pmzilla/cases.yaml",
+)
+# D3 : interprètes dont le programme est en ligne. python : -c ou programme lu sur l'entrée standard ; perl et ruby : une option e ou E ; php : -r ; awk et ses
+# variantes : tout appel. node n'y est pas (le fragment 31 refuse toute évaluation Node en ligne de commande). Remplace : rien. Retrait : comme C-local.
+INTERPRETES_EN_LIGNE = frozenset({"python", "perl", "ruby", "php", "awk", "gawk", "mawk", "nawk"})
+JOKERS_LOCAUX = re.compile(r"[*?\[]")
+RECURSIF_COURT = "rRa"   # lettres de cp : copie récursive (-r, -R, -a) ; longues : --recursive, --archive
+
+
+def noms_locaux() -> tuple:
+    """Dernier composant de chaque place, casse pliée."""
+    return tuple(lieu.rsplit("/", 1)[-1].lower() for lieu in FICHIERS_LOCAUX_PROTEGES)
+
+
+def _regex_du_joker(motif: str):
+    """Le motif de joker (*, ?, [...]) en expression régulière, comme fnmatch (la bibliothèque est réduite : pas d'import de plus). Un motif illisible
+    désigne tout : la garde refuse dans le doute."""
+    sortie, i = [], 0
+    while i < len(motif):
+        c = motif[i]
+        if c == "*":
+            sortie.append(".*")
+        elif c == "?":
+            sortie.append(".")
+        elif c == "[" and motif.find("]", i + 2) > 0:
+            j = motif.find("]", i + 2)
+            bloc = motif[i + 1:j]
+            sortie.append("[" + ("^" + bloc[1:].replace("[", "\\[") if bloc[:1] == "!" else bloc.replace("\\", "\\\\").replace("[", "\\[")) + "]")
+            i = j
+        else:
+            sortie.append(re.escape(c))
+        i += 1
+    try:
+        return re.compile("".join(sortie) + r"\Z", re.DOTALL)
+    except re.error:
+        return re.compile(r".*", re.DOTALL)
+
+
+def peut_designer(motif: str, nom: str) -> bool:
+    """Le motif de joker (casse pliée) peut-il désigner ce nom ?"""
+    return _regex_du_joker(motif.lower()).match(nom.lower()) is not None
+
+
+def chemin_ecrit(cible: str, cwd, home: str):
+    """Chemin absolu de la cible tel qu'écrit, ~ et dossier courant appliqués, . et .. repliés, liens non suivis ; None si un mot est inconnu ou si le dossier
+    courant l'est."""
+    if INCONNU in cible:
+        return None
+    if cible == "~" or cible.startswith("~/"):
+        cible = home + cible[1:]
+    if not cible.startswith("/"):
+        if cwd is None:
+            return None
+        cible = cwd + "/" + cible
+    return os.path.normpath(cible)
+
+
+def _finit_par_une_place(chemin: str) -> bool:
+    bas = chemin.lower()
+    return any(bas.endswith("/" + lieu.lower()) for lieu in FICHIERS_LOCAUX_PROTEGES)
+
+
+def _lien_dur_d_une_place(chemin: str, ctx: Contexte) -> bool:
+    """Le fichier existant est-il le même (périphérique et inode) qu'une des cinq places de la racine du contenu ? Métadonnées seulement, aucun contenu lu ;
+    realpath ne suit pas un lien dur."""
+    try:
+        vu = os.stat(chemin)
+    except OSError:
+        return False
+    if vu.st_nlink < 2:
+        return False
+    for lieu in FICHIERS_LOCAUX_PROTEGES:
+        try:
+            place = os.stat(os.path.join(ctx.espace, lieu))
+        except OSError:
+            continue  # place absente : les suivantes restent jugées
+        if (place.st_dev, place.st_ino) == (vu.st_dev, vu.st_ino):
+            return True
+    return False
+
+
+def _fin_locale_inconnue(cible: str) -> bool:
+    """D2, sens 3 : cible dont le début est inconnu. Le texte qui suit la dernière expansion finit par le dernier composant d'une place ; ou le dossier est connu,
+    finit par Flux-Lab ou .pmzilla, et le dernier composant porte une expansion."""
+    reste = cible.rsplit(INCONNU, 1)[-1].lstrip(getattr(npm_guard, "QUOTE", "\x05")).lower()
+    if any(reste.endswith(nom) for nom in noms_locaux()):
+        return True
+    dernier = reste.rsplit("/", 1)[-1]
+    if JOKERS_LOCAUX.search(dernier) and any(peut_designer(dernier, nom) for nom in noms_locaux()):
+        return True
+    composants = cible.split("/")
+    dossier = [p for p in composants[:-1] if p not in ("", ".")]
+    return INCONNU in composants[-1] and bool(dossier) and INCONNU not in "/".join(dossier) and dossier[-1].lower() in ("flux-lab", ".pmzilla")
+
+
+def dossiers_des_places(ctx: Contexte) -> set:
+    """Les dossiers qui contiennent une place de la racine du contenu, casse pliée : ses dossiers Flux-Lab et .pmzilla, la racine du contenu et tous ses ancêtres
+    (D2, point 4)."""
+    dossiers = set()
+    for lieu in FICHIERS_LOCAUX_PROTEGES:
+        dossier = os.path.dirname(os.path.join(ctx.espace, lieu))
+        while dossier.lower() not in dossiers:
+            dossiers.add(dossier.lower())
+            dossier = os.path.dirname(dossier)
+    return dossiers
+
+
+def _joker_local(cible: str, cwd, ctx: Contexte, dossiers: bool) -> bool:
+    """D2, fin : cible à joker (entre guillemets ou non). Refusée quand son dossier est un dossier de place de la racine du contenu, ou que son dernier composant
+    peut désigner le dernier composant d'une place ; pour les programmes du point 4 et les copies récursives, aussi quand elle peut désigner, composant par
+    composant, un dossier du point 4."""
+    dossier, _, dernier = cible.rpartition("/")
+    if any(peut_designer(dernier, nom) for nom in noms_locaux()):
+        return True
+    ecrit = chemin_ecrit(cible, cwd, ctx.home)
+    if dossiers:
+        if ecrit is None:
+            if peut_designer(dernier, "flux-lab") or peut_designer(dernier, ".pmzilla"):
+                return True
+        else:
+            composants = ecrit.lower().split("/")
+            for ancetre in dossiers_des_places(ctx):
+                modele = ancetre.split("/")
+                if len(modele) == len(composants) and all(_regex_du_joker(a).match(b) for a, b in zip(composants, modele)):
+                    return True
+    if JOKERS_LOCAUX.search(dossier):
+        return False   # dossier à joker : jugé par le dernier composant seulement
+    parent = chemin_ecrit(dossier if dossier else ("/" if cible.startswith("/") else "."), cwd, ctx.home)
+    return parent is not None and os.path.realpath(parent).lower() in {os.path.dirname(os.path.join(ctx.espace, lieu)).lower() for lieu in FICHIERS_LOCAUX_PROTEGES}
+
+
+def cible_locale(cible: str, cwd, ctx: Contexte, dossiers: bool = False) -> bool:
+    """D2 : la cible d'écriture (mot déjà nettoyé) est-elle une place du tuple, une liste ou un fichier local ? Sens 1 et 2 : le chemin écrit, puis le chemin
+    résolu (liens existants suivis), finissent par une place, dans tout dossier, casse pliée ; un lien dur existant vers une place compte aussi (périphérique et
+    inode). Sens 3 : mot inconnu. Jokers : fnmatch. `dossiers` (point 4) : la cible est aussi refusée quand c'est un dossier qui contient une place."""
+    if not cible:
+        return False
+    if INCONNU in cible:
+        return _fin_locale_inconnue(cible)
+    if JOKERS_LOCAUX.search(cible):
+        return _joker_local(cible, cwd, ctx, dossiers)
+    ecrit = chemin_ecrit(cible, cwd, ctx.home)
+    if ecrit is None:   # relatif, dossier courant inconnu : le mot entier est lu comme fin de chemin
+        return any(cible.lower().endswith(nom) for nom in noms_locaux())
+    reel = os.path.realpath(ecrit)
+    if _finit_par_une_place(ecrit) or _finit_par_une_place(reel) or _lien_dur_d_une_place(reel, ctx):
+        return True
+    return dossiers and (ecrit.lower() in dossiers_des_places(ctx) or reel.lower() in dossiers_des_places(ctx))
+
+
+def cle_des_cibles(cibles: list, cwd, c, en_dossier=()):
+    """La clé du refus des cibles d'écriture : C quand le fragment 41 en protège une (elle garde la clé), sinon C-local quand une est une liste de noms ou un
+    fichier local, sinon None. `en_dossier` : les cibles jugées aussi comme dossier qui contient une place (rm, mv, chmod…)."""
+    local = False
+    for cible in cibles:
+        if cible_protegee(cible, cwd, c.ctx):
+            return "C"
+        local = local or cible_locale(cible, cwd, c.ctx, cible in en_dossier)
+    return "C-local" if local else None
+
+
+def _sources_vers_dossier(args: list, pos: list, c) -> list:
+    """D2, sens 6 : cp, install, ln et mv dont la cible est un dossier (valeur de -t, ou dernier positionnel qui finit par / ou qui est un dossier existant) :
+    le dernier composant de chaque source, joint à ce dossier, est une cible."""
+    par_option = valeur_option(args, ("-t", "--target-directory"))
+    if par_option:
+        dossier, sources = par_option[-1], pos
+    elif len(pos) >= 2:
+        dossier, sources = pos[-1], pos[:-1]
+        chemin = resoudre(dossier, c.cwd, c.ctx.home)
+        if not (dossier.endswith("/") or (chemin is not None and os.path.isdir(chemin))):
+            return []
+    else:
+        return []
+    noms = [s.rstrip("/").rsplit("/", 1)[-1] for s in sources]
+    return [dossier.rstrip("/") + "/" + nom for nom in noms if nom]
+
+
+def _copie_recursive(args: list) -> bool:
+    for a in args:
+        if a == "--":
+            break
+        if a in ("--recursive", "--archive") or (a.startswith("-") and not a.startswith("--") and any(lettre in RECURSIF_COURT for lettre in a[1:])):
+            return True
+    return False
+
+
+def _documents_ici_nomment_une_place(commande: str) -> bool:
+    """Le texte d'un here-document ou d'une here-string de la commande nomme-t-il une place (casse pliée) ? L'analyseur saute ces corps : la lecture se fait sur le
+    texte de la commande. Appelée seulement quand une commande simple est un interprète qui lit son programme sur l'entrée standard (D3)."""
+    textes = [m.group(1) for m in re.finditer(r"<<<[ \t]*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|)]+)", commande)]
+    lignes = commande.split("\n")
+    for k, ligne in enumerate(lignes):
+        for m in re.finditer(r"(?<!<)<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([A-Za-z_][A-Za-z0-9_]*))", ligne):
+            delimiteur = m.group(2) or m.group(3) or m.group(4)
+            corps = []
+            for suivante in lignes[k + 1:]:
+                if (suivante.lstrip("\t") if m.group(1) else suivante) == delimiteur:
+                    break
+                corps.append(suivante)
+            textes.append("\n".join(corps))
+    texte = "\n".join(textes).lower()
+    return any(nom in texte for nom in noms_locaux())
 
 
 def positionnels(args: list, avec_valeur=frozenset()) -> list:
@@ -471,7 +720,8 @@ def python_lit_stdin(mots: list) -> bool:
 
 # --- E-enveloppe et E-interprete (design D13) -----------------------------------------------------------------------------------------------
 
-ENVELOPPES_FIGEES = ("ci_local", "gh_issue", "flow_views", "worktree")
+# R-20261118-05 (1) (change session-gestures-transfer, tâche 1.7, design D7) : `gestes` est la cinquième enveloppe exclue du bac à sable. Remplace : rien. Retrait : avec le bac à sable.
+ENVELOPPES_FIGEES = ("ci_local", "gh_issue", "flow_views", "worktree", "gestes", "pousser_main")   # `pousser_main` : bascule de la stratégie de test, condition B (R-20261210-76 ; CLAUDE.md, « Switchover of the test strategy ») ; remplace : rien ; retrait : permanent, tant que la condition B tient
 PREFIXE_FORME = "/bin/bash --noprofile --norc -p "
 SOUS_DOSSIER_FIGE = "/.pmzilla-lab/outils-figes/"   # après le dossier personnel (R-20261111-48 : jamais `~`)
 LISTE_BLANCHE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-:,")   # liste blanche de D13 (retouche 1) ; `=` et `~` ont leurs règles
@@ -658,6 +908,7 @@ class Collecte:
         self.allexport = False   # `set -a`, `bash -a`… vu dans la commande (R-20261111-23)
         self.fonction_definie = False   # une définition de fonction vue dans la commande (R-20261111-23)
         self.pile = []   # pile de pushd / popd
+        self.interprete_sur_l_entree = False   # une commande simple lit son programme d'interprète sur l'entrée standard (D3) : ses here-documents sont lus dans decider
         self.incertain = False   # posé par l'analyseur avant chaque commande : vrai sous xargs et find -exec (arguments ajoutés à l'exécution)
         self.variables_connues = frozenset({"HOME"})   # lu par l'analyseur : seule HOME vaut le dossier personnel, PWD et les autres sont inconnues
 
@@ -683,7 +934,7 @@ class Collecte:
                 v = v or "A6-variable"   # GIT_EDITOR=true ne précède que `git rebase --continue`
             if v:
                 self._garder(v)
-        except Exception:
+        except BaseException:   # R-20261128-40 : SystemExit comprise, l'erreur refuse
             self.erreur = True
 
     def _regle_path(self, nets: list):
@@ -723,7 +974,7 @@ class Collecte:
             v = regle_affectation(nom)
             if v:
                 self._garder(v)
-        except Exception:
+        except BaseException:   # R-20261128-40 : SystemExit comprise, l'erreur refuse
             self.erreur = True
 
     def jetons(self, jetons: list):
@@ -737,7 +988,7 @@ class Collecte:
             v = regle_redirections(jetons, self)
             if v:
                 self._garder(v)
-        except Exception:
+        except BaseException:   # R-20261128-40 : SystemExit comprise, l'erreur refuse
             self.erreur = True
 
 
@@ -763,15 +1014,11 @@ def est_rebase_continue(mots: list) -> bool:
     return sous == "rebase" and "--continue" in suite
 
 
-def _ecrit_vers_protege(cibles: list, c: Collecte) -> bool:
-    return any(cible_protegee(cible, c.cwd, c.ctx) for cible in cibles)
-
-
 ECRITURES_REDIRECTION = (">", ">>", ">|", "&>", "<>")   # `<>` ouvre en lecture et en écriture et crée le fichier ; `&>>` arrive en deux jetons : `&>` puis `>`
 
 
 def regle_redirections(jetons: list, c: Collecte):
-    """Classe C : `>`, `>>`, `>|`, `&>`, `&>>`, `<>` et `>&fichier` (cible non numérique) vers un chemin protégé. Les variables du mot brut sont remplacées
+    """Classe C : `>`, `>>`, `>|`, `&>`, `&>>`, `<>` et `>&fichier` (cible non numérique) vers un chemin protégé (clé C) ou une liste de noms ou un fichier local (clé C-local). Les variables du mot brut sont remplacées
     avant la résolution (HOME seulement, le reste inconnu ; une cible inconnue est lue par sa fin). Un `cd`, `pushd` ou `popd` d'une commande précédente de
     la même liste déplace le dossier courant. C3 : `python` qui lit son programme sur l'entrée standard depuis gh_issue.py (`< gh_issue.py`, ou après un
     tube dont la commande nomme gh_issue.py). Remplace : la lecture des seuls `>`, `>>`, `>|` et `&>` sans variables. Retrait : permanent."""
@@ -798,9 +1045,9 @@ def regle_redirections(jetons: list, c: Collecte):
                 mots.append(mot)
             mode = None
         else:   # séparateur : la commande est complète
-            for cible in cibles:
-                if cible_protegee(cible, cwd, c.ctx):
-                    return "C"
+            cle = cle_des_cibles(cibles, cwd, c)
+            if cle:
+                return cle   # "C" (fragment 41) ou "C-local" (D2)
             if python_lit_stdin(mots) and (any(base(e) == "gh_issue.py" for e in entrees) or (tube_avant and mention_avant)):
                 return "C3"
             mention_avant = (mention_avant and tube_avant) or any(base(m) == "gh_issue.py" for m in mots)
@@ -978,7 +1225,7 @@ def _regles_commande(mots: list, c: Collecte):
         return "E"
     if prog == "env" and _env_retire_reglage(args):
         return "E"
-    return regle_ecritures(prog, args, c)
+    return regle_interprete(prog, args, c) or regle_ecritures(prog, args, c)
 
 
 # --- A4/A5 : scripts et launchctl ---------------------------------------------------------------------------------------------------------
@@ -1045,23 +1292,27 @@ def regle_gh_issue(prog: str, mots: list, c: Collecte):
 # --- C : écritures du shell ---------------------------------------------------------------------------------------------------------------
 
 def regle_ecritures(prog: str, args: list, c: Collecte):
-    """Classe C (Q10) : tee, cp, mv, rm, ln, sed -i, touch, chmod et dd of= vers un chemin protégé. Remplace : rien. Retrait : quand le niveau 2 pose
+    """Classe C (Q10) : tee, cp, mv, rm, ln, sed -i, touch, chmod et dd of= vers un chemin protégé (clé C), ou vers une liste de noms ou un fichier local
+    (clé C-local, D2 de names-lists-write-guard : sens 1 à 6, dossiers et jokers). Remplace : rien. Retrait : quand le niveau 2 pose
     `denyWrite` sur les mêmes chemins et que sa sonde est verte deux semaines."""
     avec_valeur = {"cp": {"-t", "--target-directory", "-S", "--suffix"}, "mv": {"-t", "--target-directory", "-S", "--suffix"},
                    "install": {"-t", "--target-directory", "-m", "-o", "-g"}, "ln": {"-t", "--target-directory", "-S", "--suffix"},
                    "touch": {"-r", "-t", "-d", "-A"}, "sed": {"-e", "-f", "--expression", "--file"}, "truncate": {"-s", "-r"}}
     pos = positionnels(args, frozenset(avec_valeur.get(prog, ())))
-    cibles = []
+    cibles, en_dossier = [], []   # en_dossier : les cibles que le point 4 de D2 juge aussi comme dossier qui contient une place
     if prog == "tee":
         cibles = pos
     elif prog in ("cp", "install", "ln"):
         cibles = valeur_option(args, ("-t", "--target-directory")) or pos[-1:]
     elif prog == "mv":
         cibles = valeur_option(args, ("-t", "--target-directory")) + pos
-    elif prog in ("rm", "rmdir", "unlink", "touch", "truncate"):
+        en_dossier = cibles
+    elif prog in ("rm", "rmdir", "unlink"):
+        cibles = en_dossier = pos
+    elif prog in ("touch", "truncate"):
         cibles = pos
     elif prog in ("chmod", "chown", "chgrp"):
-        cibles = pos[1:]
+        cibles = en_dossier = pos[1:]
     elif prog == "sed":
         en_place = any(a == "--in-place" or a.startswith("--in-place=") or (a.startswith("-") and not a.startswith("--") and "i" in a)
                        for a in args)
@@ -1069,7 +1320,36 @@ def regle_ecritures(prog: str, args: list, c: Collecte):
             cibles = pos if any(a in ("-e", "-f") for a in args) else pos[1:]
     elif prog == "dd":
         cibles = [a[3:] for a in args if a.startswith("of=")]
-    return "C" if cibles and _ecrit_vers_protege(cibles, c) else None
+    if prog in ("cp", "install", "ln", "mv"):
+        cibles = cibles + _sources_vers_dossier(args, pos, c)   # D2, sens 6
+    if prog == "cp" and _copie_recursive(args):
+        en_dossier = en_dossier + (valeur_option(args, ("-t", "--target-directory")) or pos[-1:])
+    return cle_des_cibles(cibles, c.cwd, c, en_dossier) if cibles else None
+
+
+# --- C-interprete : code en ligne d'un interprète qui nomme une liste de noms ou un fichier local (design D3) ----------------------------------------------
+
+def regle_interprete(prog: str, args: list, c: Collecte):
+    """D3 : un interprète de INTERPRETES_EN_LIGNE lancé avec du code en ligne (python -c ou programme lu sur l'entrée standard, perl et ruby avec e ou E, php -r,
+    awk et variantes dans tous les cas) dont un mot nomme, casse pliée, le dernier composant d'une place : refusé, lecture seule comprise (décidé le 2026-11-29,
+    R-20261129-09 : une marque d'écriture se cache trop facilement ; la session lit avec Read et Grep). Les lanceurs (env, uv run, xargs, sh -c) sont lus par
+    l'analyseur, qui rappelle cette règle pour la commande lancée. Le corps d'un here-document ou d'une here-string que lit python est jugé dans decider (l'analyseur
+    le saute). Un script lancé par un interprète est une limite déclarée (D9). Remplace : rien. Retrait : comme C-local."""
+    if re.fullmatch(r"python[0-9.]*", prog):
+        module, chaine, script = analyser_python(args)
+        sur_l_entree = module is None and chaine is None and script in (None, "-")
+        if sur_l_entree:
+            c.interprete_sur_l_entree = True
+        en_ligne = chaine is not None or sur_l_entree
+    elif prog in ("perl", "ruby"):
+        en_ligne = any(a.startswith("-") and not a.startswith("--") and ("e" in a[1:] or "E" in a[1:]) for a in args)
+    elif prog == "php":
+        en_ligne = any(a.startswith("-") and not a.startswith("--") and "r" in a[1:] for a in args)
+    else:
+        en_ligne = prog in INTERPRETES_EN_LIGNE   # awk, gawk, mawk, nawk
+    if en_ligne and any(nom in mot.lower() for mot in args for nom in noms_locaux()):
+        return "C-interprete"
+    return None
 
 
 # --- G : docker -----------------------------------------------------------------------------------------------------------------------------
@@ -1176,6 +1456,56 @@ def _regle_compose(args: list, c: Collecte):
 def _reglage_admis(cle: str) -> bool:
     cle = cle.lower()
     return cle in REGLAGES_ADMIS or cle.startswith(PREFIXES_REGLAGES_ADMIS)
+
+
+def etat_du_rebase(dossier):
+    """Un rebase est-il en cours dans le dépôt de ce dossier de travail ? True (le dossier Git tient rebase-merge ou rebase-apply), False, ou None quand l'état est
+    illisible (dossier inconnu, aucun dépôt, renvoi .git illisible). Lu sans lancer git : `.git` cherché en remontant ; un fichier `.git` (worktree lié) renvoie au dossier Git."""
+    if not isinstance(dossier, str) or not os.path.isdir(dossier):
+        return None
+    courant = os.path.realpath(dossier)
+    while True:
+        marque = os.path.join(courant, ".git")
+        if os.path.isdir(marque):
+            gitdir = marque
+            break
+        if os.path.isfile(marque):
+            try:
+                with open(marque, encoding="utf-8") as f:
+                    ligne = f.readline().strip()
+            except (OSError, UnicodeError):
+                return None
+            if not ligne.startswith("gitdir:"):
+                return None
+            gitdir = ligne[len("gitdir:"):].strip()
+            if not os.path.isabs(gitdir):
+                gitdir = os.path.join(courant, gitdir)
+            if not os.path.isdir(gitdir):
+                return None
+            break
+        parent = os.path.dirname(courant)
+        if parent == courant:
+            return None
+        courant = parent
+    return os.path.isdir(os.path.join(gitdir, "rebase-merge")) or os.path.isdir(os.path.join(gitdir, "rebase-apply"))
+
+
+def editeur_admis(args: list, etat_rebase) -> bool:
+    """`-c core.editor=true` est-il admis pour cette commande git (arguments après `git`) ? Seulement `git [-C <dossier>] -c core.editor=true rebase --continue` et, quand
+    `etat_rebase` est vrai (un rebase est en cours dans le dépôt visé), `git [-C <dossier>] -c core.editor=true commit --no-edit`, rien après : une autre valeur
+    (exactement « true »), une autre sous-commande, un autre argument, un second -c core.editor, --git-dir ou --work-tree, ou un état faux ou illisible : non
+    (change reduire-gestes-auteur-session, D10). Fonction pure ; l'état se lit à part (etat_du_rebase). Remplace : le refus de toute valeur de core.editor. Retrait : permanent."""
+    globales, sous, mots = decouper_git(args)
+    editeurs = [r for r in globales["c"] if r.partition("=")[0].lower() == "core.editor"]
+    if len(editeurs) != 1 or editeurs[0].partition("=")[2] != "true" or "=" not in editeurs[0]:
+        return False
+    if globales["git-dir"] or globales["work-tree"] or globales["config-env"]:
+        return False
+    if sous == "rebase":
+        return mots == ["--continue"]
+    if sous == "commit":
+        return mots == ["--no-edit"] and etat_rebase is True
+    return False
 
 
 def decouper_git(args: list):
@@ -1374,15 +1704,21 @@ def _prefixe_long(nom: str, complet: str, mini: int) -> bool:
 def _option_qui_lance(sous: str, args: list, mots: list) -> bool:
     """Option de git qui lance une commande donnée par le texte : `rebase --exec` et `-x`, `grep -O` et `--open-files-in-pager`, `--upload-pack`,
     `--receive-pack`, `--exec` (fetch, push, ls-remote, archive, clone), et `--exec-path=<dossier>` (git lance ses programmes depuis ce dossier). Formes
-    collée et séparée, abréviations sans ambiguïté comprises (revue Opus, constat 4). Remplace : rien (`-c core.sshCommand=…` est déjà refusé par la liste
-    blanche des réglages). Retrait : permanent."""
+    collée et séparée, abréviations sans ambiguïté comprises (revue Opus, constat 4). La valeur séparée d'une lettre à valeur obligatoire en fin d'amas
+    (`-e --open`) est sautée : ce n'est pas une option ; `-S` de rebase a une valeur facultative, collée seulement, et ne saute rien. Remplace : rien (`-c core.sshCommand=…` est déjà refusé par la liste blanche des réglages). Retrait :
+    permanent."""
     for a in args:
         if a == "--":
             break
         if a.startswith("--exec-path="):
             return True
     lettres_a_valeur = {"rebase": "sXCS", "grep": "efmABC"}.get(sous, "")
+    valeur_obligatoire = {"rebase": "sXC", "grep": "efmABC"}.get(sous, "")
+    saute = False
     for a in mots:
+        if saute:
+            saute = False
+            continue
         if a == "--":
             break
         if a.startswith("--"):
@@ -1394,10 +1730,11 @@ def _option_qui_lance(sous: str, args: list, mots: list) -> bool:
             if sous == "grep" and _prefixe_long(nom, "--open-files-in-pager", 4):
                 return True
         elif a.startswith("-") and a != "-":
-            for lettre in a[1:]:
+            for rang, lettre in enumerate(a[1:], 1):
                 if (sous == "rebase" and lettre == "x") or (sous == "grep" and lettre == "O"):
                     return True
                 if lettre in lettres_a_valeur:
+                    saute = lettre in valeur_obligatoire and rang == len(a) - 1
                     break
     return False
 
@@ -1430,7 +1767,7 @@ def _destination_main(refspec: str) -> bool:
     return destination == "main" or destination == "*"
 
 
-def _sortie_vers_chemin_protege(mots: list, globales: dict, c: Collecte) -> bool:
+def _sortie_vers_chemin_protege(mots: list, globales: dict, c: Collecte):
     """Une valeur de `--output` (collée `--output=x`, séparée `--output x`, abrégée dès `--outp`) est un chemin protégé. Vaut pour toute sous-commande git.
     Remplace : rien. Retrait : permanent."""
     sorties = []
@@ -1444,11 +1781,11 @@ def _sortie_vers_chemin_protege(mots: list, globales: dict, c: Collecte) -> bool
             elif i + 1 < len(mots):
                 sorties.append(mots[i + 1])
     if not sorties:
-        return False
+        return None
     if any(INCONNU in s for s in sorties):
-        return True   # valeur illisible (variable, substitution) : elle peut nommer un chemin protégé (R-20261108-06, 4). Remplace : rien. Retrait : permanent.
+        return "C"   # valeur illisible (variable, substitution) : elle peut nommer un chemin protégé (R-20261108-06, 4). Remplace : rien. Retrait : permanent.
     arbre = _arbre_vise(globales, c)
-    return any(cible_protegee(s, arbre, c.ctx) for s in sorties)
+    return cle_des_cibles(sorties, arbre, c)   # "C", "C-local" ou None
 
 
 def _clean_en_essai(mots: list) -> bool:
@@ -1562,8 +1899,9 @@ def _regle_destructive(sous: str, mots: list, globales: dict, c: Collecte):
     vers un chemin protégé (classe C), et `fetch` dont un refspec écrit main (avec ou sans +, -u ou --update-head-ok). Les options longues sont lues
     abrégées, comme Git. `git reset --hard` est refusé par le refus A3 de la garde dans l'espace de travail principal, et par le crochet reference-transaction quand il déplacerait main. Remplace : rien (git stash reste aux règles deny). Retrait : permanent (voir FORMES_REPRISES)."""
     lettres, longues = _options_avant_tiret(mots)
-    if _sortie_vers_chemin_protege(mots, globales, c):   # --output écrit un fichier : valable pour toute sous-commande (décision R-20261108-04, 3 a)
-        return "C"
+    cle_sortie = _sortie_vers_chemin_protege(mots, globales, c)   # --output écrit un fichier : valable pour toute sous-commande (décision R-20261108-04, 3 a)
+    if cle_sortie:
+        return cle_sortie
     if sous == "clean":
         return None if _clean_en_essai(mots) else "A6-destructif"
     if sous in ("checkout", "switch"):
@@ -1604,8 +1942,13 @@ def regle_git(args: list, c: Collecte):
     if globales["config-env"]:
         return "A6-reglage"
     for reglage in globales["c"]:
-        if not _reglage_admis(reglage.partition("=")[0]):
-            return "A6-reglage"
+        cle = reglage.partition("=")[0]
+        if _reglage_admis(cle):
+            continue
+        # D10 de reduire-gestes-auteur-session : core.editor=true pour finir un rebase résolu, et rien d'autre. L'état du rebase n'est lu que pour `commit`.
+        if cle.lower() == "core.editor" and editeur_admis(args, etat_du_rebase(_arbre_vise(globales, c)) if sous == "commit" else None):
+            continue
+        return "A6-reglage"
     if _option_qui_lance(sous, args, mots):
         return "A6-commande"
     for a in args:
@@ -1663,6 +2006,8 @@ def decider(commande: str, contexte=None):
         return verdict("erreur-interne")
     if collecte.verdict:
         return collecte.verdict
+    if collecte.interprete_sur_l_entree and _documents_ici_nomment_une_place(commande):   # D3 : le corps d'un here-document ou d'une here-string
+        return verdict("C-interprete")
     if collecte.editeur_en_attente:   # GIT_EDITOR=true posé sans commande derrière (`export`) : seule la commande qui suit l'admet
         return verdict("A6-variable")
     echec = any(m.startswith(ECHECS_D_ANALYSE) for m in refus_npm)
@@ -1677,8 +2022,36 @@ def decider(commande: str, contexte=None):
     return None
 
 
+PROFONDEUR_JSON_MAX = 64   # R-20261128-40 : l'entrée d'un hook Bash a 2 ou 3 niveaux. Remplace : la RecursionError du lecteur JSON de CPython 3.13 ou
+                           # antérieur, seule borne jusqu'ici (3.14 lit 100 000 niveaux sans erreur). Retrait : permanent.
+
+
+def _trop_profond(texte: str, limite: int = PROFONDEUR_JSON_MAX) -> bool:
+    """Vrai si l'imbrication des [ et des { hors des chaînes dépasse la limite : même verdict quelle que soit la version de Python."""
+    profondeur, dans_chaine, echappe = 0, False, False
+    for c in texte:
+        if dans_chaine:
+            if echappe:
+                echappe = False
+            elif c == "\\":
+                echappe = True
+            elif c == '"':
+                dans_chaine = False
+        elif c == '"':
+            dans_chaine = True
+        elif c in "[{":
+            profondeur += 1
+            if profondeur > limite:
+                return True
+        elif c in "]}":
+            profondeur -= 1
+    return False
+
+
 def _lire_commande(texte: str):
     """(commande, lisible) : lisible faux si l'entrée n'est pas celle d'un appel Bash ; commande None pour un autre outil."""
+    if _trop_profond(texte):
+        return None, False
     try:
         donnees = json.loads(texte)
     except ValueError:
@@ -1707,7 +2080,8 @@ def _cwd_du_hook(texte: str):
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
 
 
-def main(argv: list, entree: str, contexte=None) -> int:
+def main(argv: list, entree: str, contexte=None, journaliser=None) -> int:
+    """`journaliser(cause)` : l'écrivain du journal des refus, passé par le bloc `__main__` seulement ; None (tous les appels en processus) n'écrit rien."""
     try:
         commande, lisible = _lire_commande(entree)
         if not lisible:
@@ -1716,11 +2090,17 @@ def main(argv: list, entree: str, contexte=None) -> int:
             return 0
         else:
             v = decider(commande, contexte or contexte_par_defaut(_cwd_du_hook(entree)))
-    except Exception:   # RecursionError et MemoryError comprises : dans le doute, refusé
+    except BaseException:   # RecursionError, MemoryError, SystemExit et KeyboardInterrupt comprises (R-20261128-40) : dans le doute, refusé
         v = verdict("erreur-interne")
     if v is None:
         return 0
-    return refuser(v)
+    code = refuser(v)
+    if journaliser is not None:
+        try:
+            journaliser(v.cle)
+        except BaseException:   # le journal ne change jamais le verdict, SystemExit et KeyboardInterrupt comprises (R-20261128-40)
+            pass
+    return code
 
 
 def refuser(v: Verdict) -> int:
@@ -1728,7 +2108,7 @@ def refuser(v: Verdict) -> int:
     commande (revue Opus, constat 14)."""
     try:
         print(message(v), file=sys.stderr)
-    except Exception:
+    except BaseException:   # R-20261128-40 : le code 2 est rendu quoi qu'il arrive
         pass
     return 2
 
@@ -1737,8 +2117,29 @@ def lire_entree(flux):
     """Le texte de l'entrée standard, ou None quand la lecture échoue (octets illisibles, flux fermé)."""
     try:
         return flux.read()
-    except Exception:
+    except BaseException:   # R-20261128-40 : une lecture qui sort ou s'interrompt donne « entrée illisible », donc refus
         return None
+
+
+def entrees_marquees() -> list:
+    """Les entrées des listes fermées de la garde, chacune avec sa marque (change test-strategy-old-removal, design D6 et D4c) : `donnees-reelles` quand l'entrée
+    protège la base réelle, une commande que l'auteur seul lance, un chemin fermé ou un secret ; `gardes` quand elle est une garde bloquante de la session. Lecture
+    seule : aucune constante n'est changée, aucune liste n'est ajoutée à la garde. Fermé par défaut : un script réservé que la table ne connaît pas est de données
+    réelles. Remplace : rien. Retrait : permanent tant que la liste de retrait lit ces marques."""
+    sans_donnees_reelles = frozenset()   # plus aucun script réservé qui soit une garde seule : le script de fin du train est retiré
+    sortie = []
+    for entree in sorted(SCRIPTS_RESERVES):
+        sortie.append({"liste": "SCRIPTS_RESERVES", "entree": entree, "marques": ["gardes"] if entree in sans_donnees_reelles else ["donnees-reelles"]})
+    for entree in ENVELOPPES_FIGEES:
+        sortie.append({"liste": "ENVELOPPES_FIGEES", "entree": entree, "marques": ["gardes"]})
+    for entree in ETIQUETTES_LAUNCHCTL:
+        sortie.append({"liste": "ETIQUETTES_LAUNCHCTL", "entree": entree, "marques": ["donnees-reelles"]})
+    for entree in FICHIERS_LOCAUX_PROTEGES:
+        sortie.append({"liste": "FICHIERS_LOCAUX_PROTEGES", "entree": entree, "marques": ["donnees-reelles"]})
+    for liste, valeurs in (("DOSSIERS_PROTEGES", DOSSIERS_PROTEGES), ("FICHIERS_PROTEGES", FICHIERS_PROTEGES), ("CROCHETS", CROCHETS)):
+        for entree in valeurs:
+            sortie.append({"liste": liste, "entree": entree, "marques": ["gardes"]})
+    return sortie
 
 
 USAGE = ("usage: python3 -I tools/garde_session.py < appel.json\n"
@@ -1750,4 +2151,10 @@ if __name__ == "__main__":
         print(USAGE)
         sys.exit(0)
     _texte = lire_entree(sys.stdin)
-    sys.exit(refuser(verdict("entree-illisible")) if _texte is None else main(sys.argv[1:], _texte))
+    def _journaliser(cause):
+        """L'écrivain du journal n'est importé qu'ici, après le verdict et la ligne de refus, par `main` sous `except BaseException` (R-20261128-40) : aucun code
+        d'un module voisin ne tourne avant le verdict (design D4). Une entrée sans événement ni session n'écrit rien."""
+        import journal_refus
+        if journal_refus.entree_de_session(_texte):
+            journal_refus.consigner("session", "refus", cause)
+    sys.exit(refuser(verdict("entree-illisible")) if _texte is None else main(sys.argv[1:], _texte, journaliser=_journaliser))

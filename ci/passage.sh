@@ -28,6 +28,7 @@
 #   ci_passage : phase e2e : non lancée (étapes de bout en bout absentes du script intérieur)
 #   ci_passage : navigateur absent de l'image (rebaser sur main ou reconstruire l'image)
 #   ci_passage : rejeu : verte · <durée> s   ou   ci_passage : rejeu : rouge · <durée> s : <suites en échec>
+#   ci_passage : phase base : rouge · <durée> s : mesure du masquage hors de la prédiction (<vue> : <cause>)   (branche de masquage seulement, tâche 8.3 : alerte, jamais une preuve)
 #   ci_passage : base du conteneur injoignable au bout de 120 s
 #   ci_passage : suites propres au Mac non lancées en phase base : <n> (<noms>)
 #   ci_passage : couverture serveur : lignes <X>, branches <Y>, sautés <N>   (phase base, npm run test:coverage de mothra/server ; R-20261102-74)
@@ -40,6 +41,10 @@ fi
 set -e
 mkdir -p "$HOME/depot"; cd "$HOME/depot"
 tar -xf -
+# Branche de masquage (tâche 8.3, D9) : tools/ci_local.sh joint à l'archive celle d'origin/main (ci-origin-main.tar) ; elle est extraite à part, hors de l'arbre commité.
+if [ -f ci-origin-main.tar ]; then
+  mkdir -p "$HOME/main-tree"; tar -xf ci-origin-main.tar -C "$HOME/main-tree"; rm -f ci-origin-main.tar
+fi
 git init -q
 git add -A -f
 git -c user.name=ci-local -c user.email=ci-local@exemple.invalid commit -q -m "ci locale"
@@ -61,8 +66,25 @@ BASE_ENV=(DBTEST_PORT=55432 PMZILLA_LAB_DB_PORT=55432 PMZILLA_LAB_DB_SECURITY_BI
 
 # Rejeu (Q220, R-20261101-113) : les suites nommées en arguments (déjà vérifiées par tools/ci_local.sh), sans base ni phase base ou e2e. Une suite
 # rouge en phase portable l'est sans base ; la rejouer ici est le même passage, seulement filtré. Remplace : rien. Retrait : avec ci_local.sh run --rejeu.
+# Rejeu avec phases (train-proof-time-base-e2e-phases, D4) : « --rejeu [--base <s1,s2,…|toutes>] [--e2e] [<suite> …] ». Avec --base ou --e2e, la phase portable ne lance que les suites nommées (aucune, si aucune n'est
+# nommée), puis les phases base et e2e ci-dessous suivent, chacune seulement après la précédente verte : la base nommée (ou toute la liste par défaut avec « toutes », ou aucune suite : la ligne le dit),
+# la couverture du serveur seulement avec la suite mothra ou « toutes », la phase e2e seulement avec --e2e. Sans l'une ni l'autre option, le rejeu est celui d'avant. Remplace : rien. Retrait : avec les options.
+PHASES_DEMANDEES=""; BASE_DEMANDEE=""; E2E_DEMANDE=""; REJEU_DEMANDE=""
 if [ "${1:-}" = "--rejeu" ]; then
+  REJEU_DEMANDE=1
   shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base) [ $# -ge 2 ] || { echo "ci_passage : --base sans valeur" >&2; exit 2; }
+              PHASES_DEMANDEES=1; BASE_DEMANDEE=$2; shift 2 ;;
+      --e2e) PHASES_DEMANDEES=1; E2E_DEMANDE=1; shift ;;
+      *) break ;;
+    esac
+  done
+fi
+if [ -n "$REJEU_DEMANDE" ]; then
+  code=0
+  if [ -z "$PHASES_DEMANDEES" ] || [ $# -gt 0 ]; then
   sortie=$(mktemp)
   debut=$(date +%s)
   env -u PMZILLA_LAB_DB_PASSWORD RUN_ALL_JOBS=$cpus bash tests/run_all.sh "$@" | tee "$sortie"
@@ -79,11 +101,13 @@ if [ "${1:-}" = "--rejeu" ]; then
     echo "ci_passage : rejeu : rouge · $duree s : $echecs"
   fi
   rm -f "$sortie"
-  exit "$code"
+  fi
+  [ -n "$PHASES_DEMANDEES" ] || exit "$code"
 fi
 
 # Phase 1 : portable. Les suites avec base sautent : le mot de passe de la base est retiré de cet environnement, et le repère des suites
 # avec base n'y est pas posé.
+if [ -z "$PHASES_DEMANDEES" ]; then
 sortie=$(mktemp)
 debut=$(date +%s)
 env -u PMZILLA_LAB_DB_PASSWORD RUN_ALL_JOBS=$cpus bash tests/run_all.sh --portable | tee "$sortie"
@@ -102,6 +126,7 @@ else
   echo "ci_passage : phase portable : rouge · $duree s : $echecs"
 fi
 rm -f "$sortie"
+fi
 
 # Phase 2 : base. Le port et le repère DBTEST_PORT sont ceux de la base du conteneur voisin (boucle locale partagée) ; le mot de passe est
 # celui que ci_local a posé pour elle. Une base qui ne répond pas au bout de 120 s, ou une liste introuvable, est un rouge bruyant.
@@ -123,6 +148,16 @@ except Exception as e:
         sys.exit(10)
     print(type(e).__name__ + (" " + str(etat) if etat else ""))
     sys.exit(11)'
+# Marque de la base jetable (change test-strategy-test-database-mark, D4) : posée après la garde de la base en trust et avant la première suite de la phase base, par le même client
+# (superutilisateur, mot de passe de la base lu dans l'environnement). L'instruction SQL est donnée au client dans CI_SQL_MARQUE (jamais le mot de passe). CI_CMD_MARQUE remplace le
+# client pour les tests (code non nul = échec) ; aucune n'est posée dans le conteneur de la CI. Remplace : rien. Retrait : permanent tant qu'une garde lit la marque.
+MARQUE_PY='import os, psycopg
+psycopg.connect(host="127.0.0.1", port=55432, user="postgres", dbname="pmzilla", password=os.environ["PMZILLA_LAB_DB_PASSWORD"], connect_timeout=5, autocommit=True).execute(os.environ["CI_SQL_MARQUE"]).connection.close()'
+SQL_MARQUE="ALTER DATABASE pmzilla SET pmzilla_lab.base_jetable = 'oui'"
+poser_marque() {
+  if [ -n "${CI_CMD_MARQUE:-}" ]; then CI_SQL_MARQUE="$SQL_MARQUE" "$CI_CMD_MARQUE" >/dev/null 2>&1
+  else CI_SQL_MARQUE="$SQL_MARQUE" uv run --no-project --with "psycopg[binary]" python -I -c "$MARQUE_PY" >/dev/null 2>&1; fi
+}
 GARDE_CAUSE=""
 garde_authentification() { # rend 0 : connexion acceptée (trust) ; 1 : refus d'authentification ; 2 : garde inopérante (GARDE_CAUSE)
   local faux rc sortie
@@ -144,6 +179,15 @@ else
   liste=$(sed -n 's/^SUITES_PAR_DEFAUT=(\(.*\))[[:space:]]*$/\1/p' tools/dbtest.sh 2>/dev/null | head -1)
   mac=$(sed -n 's/^\([A-Za-z0-9_.-][A-Za-z0-9_.-]*\):[a-z][a-z]*.*$/\1/p' tests/suites_mac.txt 2>/dev/null | tr '\n' ' ')
   rouges=""; mac_sautees=""; nmac=0
+  # Suites de la phase base : la liste par défaut, ou, avec les phases demandées, la base nommée, toute la liste (« toutes ») ou aucune.
+  a_lancer=$liste
+  if [ -n "$PHASES_DEMANDEES" ]; then
+    case "$BASE_DEMANDEE" in
+      "") a_lancer="" ;;
+      toutes) ;;
+      *) a_lancer=$(printf '%s' "$BASE_DEMANDEE" | tr ',' ' ') ;;
+    esac
+  fi
   if [ -z "$liste" ]; then
     rouges="liste par défaut introuvable (tools/dbtest.sh)"
   else
@@ -165,14 +209,22 @@ else
         echo "ci_passage : garde de l'authentification inopérante : $GARDE_CAUSE"
         rouges="garde de l'authentification inopérante : $GARDE_CAUSE"
       fi
+      if [ -z "$rouges" ] && ! poser_marque; then
+        echo "ci_passage : marque de la base jetable non posée"
+        rouges="marque de la base jetable non posée"
+      fi
     fi
     if [ "$pret" -eq 1 ] && [ -z "$rouges" ]; then
-      for s in $liste; do
+      for s in $a_lancer; do
+        case " $liste " in
+          *" $s "*) ;;
+          *) rouges="${rouges:+$rouges, }$s (suite de base inconnue)"; continue ;;
+        esac
         case " $mac " in
           *" $s "*) nmac=$((nmac + 1)); mac_sautees="${mac_sautees:+$mac_sautees }$s"; continue ;;
         esac
         sortie_s=$(mktemp)
-        env -u PMZILLA_LAB_DB_URL RUN_ALL_JOBS=$cpus "${BASE_ENV[@]}" bash tests/run_all.sh "$s" | tee "$sortie_s"
+        env -u PMZILLA_LAB_DB_URL RUN_ALL_JOBS=$cpus "${BASE_ENV[@]}" PMZILLA_LAB_FLOW_CONFIG="$PWD/tests/mothra_donnees/reglages_fictifs.yaml" bash tests/run_all.sh "$s" | tee "$sortie_s"   # liste fictive (SUPX) du verrou du projet interdit, comme tools/dbtest.sh
         c=${PIPESTATUS[0]}
         if [ "$c" -ne 0 ] || ! grep -aq '^TOTAL : .*· tous réussis ·' "$sortie_s"; then rouges="${rouges:+$rouges, }$s"; fi
         rm -f "$sortie_s"
@@ -187,7 +239,19 @@ else
       # Doublon assumé : la couverture relance les tests du serveur déjà lancés par la suite mothra de la boucle (la suite mothra fait foi pour les échecs).
       # Environnement du relais npm de tests/run_all.sh (hors ligne, sans mise à jour ni audit, sans couleur, entrée fermée). Délai : CI_COUVERTURE_DELAI
       # (1200 s) quand timeout existe (image Linux).
-      if [ -f mothra/outils/planchers-couverture.json ] && grep -q '"server"' mothra/outils/planchers-couverture.json; then
+      # MOTHRA_PYTHON (R-20261116-01, tâche 16.4) : le serveur de Mothra exige l'interpréteur du producteur des noms jugés ; le lanceur des suites
+      # (tests/run_all.sh) le pose pour la suite npm de la boucle seulement, pas pour ce relais. Posé ici sur l'interpréteur de l'image, le même
+      # chemin que ce lanceur sur Linux (ci/Dockerfile, « ln -s … /usr/local/bin/python3 »), jamais repris de l'environnement du passage.
+      # Source : ci/Dockerfile (ligne « ln -s … /usr/local/bin/python3 »), comme tests/run_all.sh et tools/e2e_steps.sh. Écart détecté : couverture
+      # serveur rouge (NAMES_INTERPRETER_MISSING) au premier passage sur une image dont le lien change.
+      # Remplace : rien. Retrait : avec la décision qui retire le réglage MOTHRA_PYTHON du serveur, ou quand la couverture cesse d'être lancée ici.
+      couverture_demandee=1
+      if [ -n "$PHASES_DEMANDEES" ] && [ "$BASE_DEMANDEE" != toutes ]; then
+        case " $a_lancer " in *" mothra "*) ;; *) couverture_demandee=0 ;; esac
+      fi
+      if [ "$couverture_demandee" -eq 0 ]; then
+        echo "ci_passage : couverture serveur : non lancée (suite mothra non demandée)"
+      elif [ -f mothra/outils/planchers-couverture.json ] && grep -q '"server"' mothra/outils/planchers-couverture.json; then
         if [ ! -d mothra/server ]; then
           echo "ci_passage : couverture serveur : plancher déclaré, mothra/server absent"
           rouges="${rouges:+$rouges, }couverture serveur (plancher déclaré, mothra/server absent)"
@@ -195,7 +259,7 @@ else
           sortie_c=$(mktemp)
           delai=()
           if type -P timeout >/dev/null 2>&1; then delai=(timeout -k 5 "${CI_COUVERTURE_DELAI:-1200}"); fi
-          (cd mothra/server && env -u PMZILLA_LAB_DB_URL "${BASE_ENV[@]}" npm_config_offline=true npm_config_update_notifier=false npm_config_audit=false \
+          (cd mothra/server && env -u PMZILLA_LAB_DB_URL -u MOTHRA_PYTHON "${BASE_ENV[@]}" MOTHRA_PYTHON=/usr/local/bin/python3 npm_config_offline=true npm_config_update_notifier=false npm_config_audit=false \
              npm_config_fund=false NO_COLOR=1 "${delai[@]}" npm run test:coverage </dev/null) 2>&1 | tee "$sortie_c"
           c=${PIPESTATUS[0]}
           mesure=$(grep -a 'all files *|' "$sortie_c" | tail -1 | sed -n 's/.*all files *| *\([0-9][0-9.]*\) *| *\([0-9][0-9.]*\) *|.*/lignes \1, branches \2/p')
@@ -216,10 +280,21 @@ else
       fi
     fi
   fi
+  # Alerte précoce du masquage (tâche 8.3, D9, R-20261128-36) : pour une branche de masquage (CI_MASQUAGE_CHANGE posée par tools/ci_local.sh, qui joint l'arbre d'origin/main), après
+  # les suites, la mesure des deux arbres est comparée à la prédiction de leur change (fonctions ms_* du texte intérieur). Un écart rend la phase base rouge ; ce n'est pas une preuve :
+  # aucune porte ne lit ce résultat. Remplace : rien. Retrait : avec la porte du masquage.
+  if [ -z "$rouges" ] && [ -n "${CI_MASQUAGE_CHANGE:-}" ] && declare -F ms_alerte >/dev/null 2>&1; then
+    # Seul un écart hors de la prédiction (ou une mesure impossible) rend la phase rouge (code 1) ; une alerte non lancée ou un compte inconnu s'écrit sur une ligne, sans changer la couleur.
+    rc_alerte=0
+    alerte=$(ms_alerte) || rc_alerte=$?
+    if [ "$rc_alerte" -ne 0 ]; then rouges="$alerte"; elif [ -n "$alerte" ]; then echo "ci_passage : $alerte"; fi
+  fi
   fin=$(date +%s)
   duree=$((fin - debut))
   [ "$nmac" -eq 0 ] || echo "ci_passage : suites propres au Mac non lancées en phase base : $nmac ($mac_sautees)"
-  if [ -z "$rouges" ]; then
+  if [ -z "$rouges" ] && [ -n "$PHASES_DEMANDEES" ] && [ -z "$BASE_DEMANDEE" ]; then
+    echo "ci_passage : phase base : aucune suite demandée"
+  elif [ -z "$rouges" ]; then
     echo "ci_passage : phase base : verte · $duree s"
   else
     code=1
@@ -241,7 +316,9 @@ e2e_sql() {
 navigateur_present() { # Chromium de Playwright dans l'image : PLAYWRIGHT_BROWSERS_PATH (posé par ci/Dockerfile) contient un dossier chromium*
   [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -n "$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 1 -name 'chromium*' 2>/dev/null | head -1)" ]
 }
-if [ "$code" -ne 0 ]; then
+if [ -n "$PHASES_DEMANDEES" ] && [ -z "$E2E_DEMANDE" ]; then
+  : # phases demandées sans --e2e : aucune ligne de la phase e2e (la preuve garde e2e:non)
+elif [ "$code" -ne 0 ]; then
   echo "ci_passage : phase e2e : sautée (phase précédente rouge)"
 elif ! declare -F e2e_enchainer >/dev/null 2>&1; then
   echo "ci_passage : phase e2e : non lancée (étapes de bout en bout absentes du script intérieur)"

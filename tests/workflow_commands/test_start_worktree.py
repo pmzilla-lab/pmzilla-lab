@@ -41,7 +41,8 @@ class StartEnWorktree(unittest.TestCase):
 
     def test_passation_donne_toujours_la_fin_en_worktree(self):
         passation = self.corps.split("## 5. Hand over", 1)[1].split("##", 1)[0]
-        self.assertIn("`bash ~/PMZilla-Lab/run/tools/finish_train.sh <branch>`", passation)   # le train d'une branche remplace la fin en worktree (B9)
+        self.assertIn("pousser_main.sh", passation)   # Assertion modifiée sous feat/ts-retrait-ancien (change test-strategy-old-removal, geste .claude/ du retrait) : avant la commande de fin de train d'une branche (B9, retirée) ; la branche est remise à Janus
+        self.assertIn("the review of Argus first for a sensitive path", passation)   # R2 de la bascule (16/12) : la voie protégée n'existe plus, la revue d'Argus précède la poussée
         self.assertIn("for every job", passation)
         self.assertNotIn("`bash tools/finish_branch.sh`", passation)
 

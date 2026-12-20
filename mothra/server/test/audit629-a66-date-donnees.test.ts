@@ -12,7 +12,7 @@ import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
-import { AccesFictif, SENTINELLE, contrat, journalCapture } from "./aide.ts";
+import { AccesFictif, SENTINELLE, contrat, journalCapture, refusSynthetique } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
@@ -240,9 +240,9 @@ class AccesParVue implements AccesVues {
 
 async function monterAvecVues(debuts: string[], jour: string, journal: false | { level: string; stream: { write(message: string): void } } = false) {
   const depot = new DepotMemoire();
-  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-02-01", setBy: "author-1" });
+  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-02-01", setBy: "author-1", setByRole: "author" });
   const acces = new AccesParVue(debuts);
-  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode: { jeu: "synthetic", comptesAutorises: false } });
+  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
   const { app } = construireServeur({
     contrat,
     acces,
@@ -322,7 +322,7 @@ function monterPanneaux(debuts: string[]) {
         : [];
     },
   };
-  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT_PANNEAUX, seuil: 5, identifiantEquipe });
+  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT_PANNEAUX, seuil: 5, identifiantEquipe, refus: refusSynthetique() });
   const { app } = construireServeur({
     contrat: CONTRAT_PANNEAUX,
     acces,

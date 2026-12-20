@@ -28,7 +28,7 @@ fi
 . "$FIGES/enveloppe.sh"
 
 fige_verifier flow_views.sh enveloppe.sh dossiers.conf copie/tools/flow_views.py copie/tools/db.py copie/tools/messages.py \
-  copie/tools/flow_views_messages.py copie/tools/lab_paths.py
+  copie/tools/flow_views_messages.py copie/tools/lab_paths.py copie/contrats/vues-refusees.json
 fige_conf_controle
 
 sous=${1-}

@@ -7,6 +7,9 @@ import { createRoot } from "react-dom/client";
 import { IntlProvider } from "react-intl";
 
 import { Application } from "./Application.ts";
+import { sourceBigRoomHttp } from "./api/bigRoom.ts";
+import { lireMoiHttp, sourceComptesHttp } from "./api/comptes.ts";
+import { sourceOrganisationHttp } from "./api/organisation.ts";
 import { choisirSource, lireFicheHttp, sourceCycleFicheHttp, sourcePanneauxHttp } from "./api/http.ts";
 import { ecrireIdentifiant, lireIdentifiant } from "./api/identifiant.ts";
 import { catalogues, LANGUE_PAR_DEFAUT } from "./i18n/langue.ts";
@@ -21,6 +24,9 @@ import "@fontsource/ibm-plex-sans/latin-600.css";
 import "@fontsource/ibm-plex-sans/latin-700.css";
 import "@fontsource/ibm-plex-serif/latin-500.css";
 import "@fontsource/ibm-plex-serif/latin-600.css";
+// Outfit (display family of the identity, design I3), licence OFL-1.1, weights 700 and 800, latin subset, served from the bundle likewise.
+import "@fontsource/outfit/latin-700.css";
+import "@fontsource/outfit/latin-800.css";
 import "./styles/tokens.css";
 import "./styles/styles.css";
 
@@ -44,6 +50,13 @@ if (racine !== null) {
           cycle: source.simulee ? undefined : sourceCycleFicheHttp(() => lireIdentifiant()),
           panneaux: source.simulee ? SOURCE_PANNEAUX_SIMULEE : sourcePanneauxHttp(),
           identifiant,
+          // The roles of the caller and the accounts page exist with the real server only (the simulated source has no account).
+          lireMoi: source.simulee ? undefined : () => lireMoiHttp(() => lireIdentifiant()),
+          comptes: source.simulee ? undefined : sourceComptesHttp(() => lireIdentifiant()),
+          // The release calendar of the big room planning has no simulated source: offered with the real server only.
+          bigRoom: source.simulee ? undefined : sourceBigRoomHttp(() => lireIdentifiant()),
+          // The organisation page of the administrator (need 1b): the real server only.
+          organisation: source.simulee ? undefined : sourceOrganisationHttp(() => lireIdentifiant()),
         }),
       ),
   });

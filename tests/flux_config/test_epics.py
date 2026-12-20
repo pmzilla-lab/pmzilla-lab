@@ -1,5 +1,5 @@
 """tools/flux_config.py : réglages du change epic-flow-report (R-89) : colonne Ready et colonnes actives du Discovery Workflow
-(conception D4), rôles d'étiquettes pilot_domain, ready et confirmation, clé de cycle d'une étiquette de cycle (D4b).
+(conception D4), rôles d'étiquettes pilot_domain, ready et confirmation.
 
 Chaque test d'erreur vérifie : ErreurConfig (arrêt, code 1), chemin de clé et ligne dans le message, valeur absente.
 Données inventées ; aucun accès à Flux-Lab/ ni à Jira."""
@@ -13,12 +13,6 @@ RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "tools"))
 import flux_config  # noqa: E402
 from yaml_strict import ErreurConfig, charger  # noqa: E402
-
-CYCLES = """cycles:
-  2026-C1: {fix_version: vA-1, start: 2026-01-05, end: 2026-02-27}
-  2026-C2: {fix_version: vA-2, start: 2026-03-02, end: 2026-04-24}
-"""
-
 
 def lire(texte: str) -> dict:
     return flux_config.to_internal(charger(texte))
@@ -108,29 +102,19 @@ class TestColonnesReadyEtActives(Base):
 
 class TestRolesEtiquettes(Base):
     BLOC = """declared_labels:
-  cycle: {prefix: "cy-", labels: ["cy-a", "cy-b"], cycle_keys: {cy-a: 2026-C1, cy-b: 2026-C2}}
+  epic_review: {prefix: "cy-", labels: ["cy-a", "cy-b"]}
   pilot_domain: {prefix: "pd-", labels: ["pd-x"]}
   ready: {prefix: "rd-", labels: ["rd-x"]}
   confirmation: {prefix: "cf-", labels: ["cf-in", "cf-out"], meanings: {cf-in: taken_in, cf-out: not_taken_in}}
-""" + CYCLES
+"""
 
     def test_roles_lus(self):
         d = flux_config.declared_labels(self.lu_sans_message(self.BLOC))
         self.assertEqual(d["pilot_domain"]["labels"], ["pd-x"])
         self.assertEqual(d["ready"]["labels"], ["rd-x"])
         self.assertEqual(d["confirmation"]["meanings"], {"cf-in": "taken_in", "cf-out": "not_taken_in"})
-        self.assertEqual(d["cycle"]["cycle_keys"], {"cy-a": "2026-C1", "cy-b": "2026-C2"})
-        self.assertEqual(d["cycle"]["labels"], ["cy-a", "cy-b"])
+        self.assertEqual(d["epic_review"]["labels"], ["cy-a", "cy-b"])
 
-    def test_etiquette_de_cycle_sans_cle_de_cycle(self):
-        d = flux_config.declared_labels(lire(self.BLOC.replace(
-            ', cycle_keys: {cy-a: 2026-C1, cy-b: 2026-C2}', "")))
-        self.assertEqual(d["cycle"]["labels"], ["cy-a", "cy-b"])
-        self.assertEqual(d["cycle"].get("cycle_keys", {}), {})
-
-    def test_cle_de_cycle_partielle(self):
-        d = flux_config.declared_labels(lire(self.BLOC.replace(", cy-b: 2026-C2", "")))
-        self.assertEqual(d["cycle"]["cycle_keys"], {"cy-a": "2026-C1"})
 
     def test_ready_vide_lu_sans_message(self):
         for ready in ('{prefix: "rd-", labels: []}', '{prefix: "rd-"}', '{prefix: "rd-", labels: }', '{labels: []}'):
@@ -170,17 +154,6 @@ class TestRolesEtiquettes(Base):
         self.refus(self.BLOC.replace("meanings: {", "meanings: {cf-zz: taken_in, "), "declared_labels.confirmation", "L5",
                    interdits=("cf-zz",))
 
-    def test_cle_de_cycle_absente_du_bloc_cycles(self):
-        self.refus(self.BLOC.replace("cy-b: 2026-C2", "cy-b: 2026-C9"), "declared_labels.cycle", "L2",
-                   interdits=("2026-C9", "cy-b"))
-
-    def test_cle_de_cycle_sans_bloc_cycles(self):
-        texte = self.BLOC.replace(CYCLES, "")
-        self.refus(texte, "declared_labels.cycle", "L2", interdits=("2026-C1",))
-
-    def test_cle_de_cycle_pour_une_etiquette_non_declaree(self):
-        self.refus(self.BLOC.replace("cycle_keys: {", "cycle_keys: {cy-zz: 2026-C1, "), "declared_labels.cycle", "L2",
-                   interdits=("cy-zz",))
 
     def test_etiquette_hors_du_prefixe_de_son_role(self):
         self.refus(self.BLOC.replace('"pd-x"', '"ZZdistinct"'), "declared_labels.pilot_domain", "L3",

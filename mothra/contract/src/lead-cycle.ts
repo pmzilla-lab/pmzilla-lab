@@ -3,13 +3,13 @@
 // A median or a P85 is a measure with three states: a value, a masked cell (under the confidentiality threshold, D22) or an
 // insufficient sample (under the reliability threshold, D22). A masked or insufficient measure carries no value at all.
 import Type from "typebox";
-import type { Static } from "typebox";
+import type { Static, TSchema, TUnsafe } from "typebox";
 
 import { SchemaCellule } from "./cellule.ts";
 import { MOTIF_IDENTIFIANT_EQUIPE } from "./equipe.ts";
 import { celluleDe, celluleOuMasquee, mesureDeStatistique, texteDe } from "./lecture-vue.ts";
 import type { ReponseVue } from "./reponse.ts";
-import { etiquetteTrimestre } from "./trimestres.ts";
+import { etiquetteTrimestre, fenetreTroisTrimestres } from "./trimestres.ts";
 import type { ConfigEchantillon } from "./verdict.ts";
 
 export const SchemaMesure = Type.Union([
@@ -32,10 +32,26 @@ export const SchemaLigneTrimestre = Type.Object(
 );
 export type LigneTrimestre = Static<typeof SchemaLigneTrimestre>;
 
+// A quarter of the window for which the view gave no row for the team (design D1, D2): the quarter and the reason, nothing else. It is derived
+// only from the absence of a row in the masked answer; it carries no measure, no count and no bound. The closed list of reasons for a quarter
+// without a line value is: `masked`, `insufficient_sample` (states of the measures) and `no_data` (this point).
+export const SchemaPointSansDonnees = Type.Object({ quarter: Type.String(), state: Type.Literal("no_data") }, { additionalProperties: false });
+export type PointSansDonnees = Static<typeof SchemaPointSansDonnees>;
+
+// A point of a team series on the wire: the quarter point or the gap point. The static type stays the one of the quarter point: the answer types
+// of the dashboard keep their shape for every reader that is not told about the gap (declared limit, to be lifted when those readers are aligned);
+// a reader that draws or lists the points of a series tells the gap point apart with `estPointSansDonnees`.
+function PointsDeSerie<T extends TSchema>(schemaPoint: T): TUnsafe<Static<T>> {
+  return Type.Unsafe<Static<T>>(Type.Union([schemaPoint, SchemaPointSansDonnees]));
+}
+export function estPointSansDonnees(point: { quarter: string }): point is PointSansDonnees {
+  return (point as { state?: unknown }).state === "no_data";
+}
+
 export const SchemaSerieEquipe = Type.Object(
   // `teamId`: the opaque identifier derived from the name (`identifiantEquipe`), the one the filters and the sheet scope use.
   // `team` is optional (D35, R-20261104-36 N1 (a)): the service layer leaves it out unless the server's setting MOTHRA_SHOW_TEAM_NAMES is on.
-  { team: Type.Optional(Type.String()), teamId: Type.String({ pattern: MOTIF_IDENTIFIANT_EQUIPE.source }), points: Type.Array(SchemaLigneTrimestre) },
+  { team: Type.Optional(Type.String()), teamId: Type.String({ pattern: MOTIF_IDENTIFIANT_EQUIPE.source }), points: Type.Array(PointsDeSerie(SchemaLigneTrimestre)) },
   { additionalProperties: false },
 );
 export type SerieEquipe = Static<typeof SchemaSerieEquipe>;
@@ -55,8 +71,19 @@ export type ReponseLeadCycle = Static<typeof SchemaReponseLeadCycle>;
 
 // The reduced answer of the dashboard on real data (D34 point 7, task 19.6): medians with their states, no count field at all, so that a
 // count the service hands over is omitted by the serializer (task 6.4 rule). Chosen at the registration of the route, never at formatting.
+// A reduced team point is the quarter point or the gap point, chosen by if/then/else on `state` (not by anyOf): the serializer reads the `if`
+// without a closed shape, then writes the chosen variant, so a count a point carries is omitted and the answer stays 200 (review P1); the
+// validation (Value.Check) applies the closed variant, so the point that holds a count is still refused as a schema.
+function PointsDeSerieReduite(): TUnsafe<PointTrimestre> {
+  return Type.Unsafe<PointTrimestre>({
+    if: { type: "object", properties: { state: { const: "no_data" } }, required: ["state"] },
+    then: SchemaPointSansDonnees,
+    else: SchemaPointTrimestre,
+  });
+}
+
 export const SchemaSerieEquipeReduite = Type.Object(
-  { team: Type.Optional(Type.String()), teamId: Type.String({ pattern: MOTIF_IDENTIFIANT_EQUIPE.source }), points: Type.Array(SchemaPointTrimestre) },
+  { team: Type.Optional(Type.String()), teamId: Type.String({ pattern: MOTIF_IDENTIFIANT_EQUIPE.source }), points: Type.Array(PointsDeSerieReduite()) },
   { additionalProperties: false },
 );
 export const SchemaReponseLeadCycleReduite = Type.Object(
@@ -129,6 +156,28 @@ export function tableauLeadCycle(
       points: (parEquipe.get(team) ?? []).sort((a, b) => (a.ordre < b.ordre ? -1 : a.ordre > b.ordre ? 1 : 0)).map((p) => p.point),
     }));
   return { threshold: reponse.threshold, dataDate, product: [], teams };
+}
+
+// The window completed (design D2): every team series holds, in this order, one point per quarter of the window of the data date, from the oldest
+// to the most recent, then the pooled-year point when the series had one. A quarter of the window already in the series keeps its point; a
+// quarter missing becomes the gap point. A point outside the window is left as it is. It reads only the answer received and the data date: no
+// cell, no other source of teams or accounts, no pooled-year point created, no team created. Pure; the argument is left untouched.
+export function completerFenetre(reponse: ReponseLeadCycle, dataDate: string): ReponseLeadCycle {
+  const fenetre = fenetreTroisTrimestres(dataDate)
+    .map(etiquetteTrimestre)
+    .sort();
+  return {
+    ...reponse,
+    teams: reponse.teams.map((serie) => {
+      const trimestres = serie.points.filter((p) => p.quarter !== ETIQUETTE_ANNEE_GROUPEE);
+      const annee = serie.points.filter((p) => p.quarter === ETIQUETTE_ANNEE_GROUPEE);
+      const presents = new Set(trimestres.map((p) => p.quarter));
+      // The gap point goes in the series under the type of the quarter point (see `PointsDeSerie`).
+      const trous = fenetre.filter((q) => !presents.has(q)).map((quarter) => ({ quarter, state: "no_data" }) as unknown as LigneTrimestre);
+      const ordonnes = [...trimestres, ...trous].sort((a, b) => (a.quarter < b.quarter ? -1 : a.quarter > b.quarter ? 1 : 0));
+      return { ...serie, points: [...ordonnes, ...annee] };
+    }),
+  };
 }
 
 // The request of POST /api/sheets from a chart: the chart, the scope and the data date. It declares no verdict field.

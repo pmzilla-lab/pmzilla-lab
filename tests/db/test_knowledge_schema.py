@@ -154,6 +154,36 @@ class SchemaKnowledge(unittest.TestCase):
             c.execute("CREATE TABLE knowledge.pirate (x int)")
         c.rollback()
 
+    def test_le_role_de_lecture_appelle_la_fonction_sans_accent_en_plein_texte(self):
+        """Migration 0043 : EXECUTE retiré à PUBLIC, accordé aux deux rôles de knowledge ; la recherche plein texte du rôle de lecture passe."""
+        c = self.conn()
+        self.inserer_jeu(c)
+        c.execute("SET ROLE pmzilla_knowledge_ro")
+        trouves = c.execute("SELECT book_id FROM knowledge.chunks WHERE search_vector @@ "
+                            "to_tsquery('simple', knowledge.immutable_unaccent('ÉQUIPE'))").fetchall()
+        self.assertEqual(trouves, [(1,)])
+        c.rollback()
+
+    def test_un_role_sans_droit_sur_la_fonction_est_refuse(self):
+        """Témoin : rôle hors du préfixe pmzilla_ (un reste n'atteint jamais la matrice des droits), USAGE sur knowledge, aucun droit sur la fonction."""
+        temoin = "temoin_" + secrets.token_hex(4)
+        c = self.conn()
+        self.addCleanup(self._retirer_temoin, temoin)
+        self.admin.execute(f'CREATE ROLE "{temoin}" NOLOGIN')
+        c.execute(f'GRANT USAGE ON SCHEMA knowledge TO "{temoin}"')
+        c.commit()
+        c.execute(f'SET ROLE "{temoin}"')
+        with self.assertRaises(db.psycopg.errors.InsufficientPrivilege):
+            c.execute("SELECT knowledge.immutable_unaccent('ÉQUIPE')")
+        c.rollback()
+
+    def _retirer_temoin(self, temoin):
+        """La base d'abord (elle porte le droit du rôle), puis le rôle, même si le test a échoué."""
+        with contextlib.suppress(Exception):
+            self.admin.execute(f'DROP DATABASE IF EXISTS "{self.nom_base}" WITH (FORCE)')
+        with db.connect(base.URL_BASE, password=base.MOT_DE_PASSE, autocommit=True) as nettoyage:
+            nettoyage.execute(f'DROP ROLE IF EXISTS "{temoin}"')
+
     def test_migration_rejouee_sans_effet(self):
         c = self.conn()
         etat = db.migrer(c, db.lister_migrations(db.DOSSIER_MIGRATIONS))

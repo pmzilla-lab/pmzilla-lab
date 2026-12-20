@@ -52,7 +52,7 @@
 # Retrait des constantes jumelles : tombent avec D1 (morning_busy), permanentes tant que la veille et la sauvegarde tournent sur le Mac des fins.
 # Écart entre un jumeau et sa source : détecté par les tests statiques de tests/morning_state, qui nomment la constante.
 
-MORNING_EXPECTED_DUMPS=4
+MORNING_EXPECTED_DUMPS=5
 MORNING_WATCH_LOCK="veille.verrou"
 MORNING_WATCH_LOCK_MAX_AGE=21600
 MORNING_MARKER_MAX_AGE=21600

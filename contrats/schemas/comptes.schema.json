@@ -1,0 +1,194 @@
+{
+  "changementRoles": {
+    "additionalProperties": false,
+    "properties": {
+      "roles": {
+        "items": {
+          "anyOf": [
+            {
+              "const": "agile_lead",
+              "type": "string"
+            },
+            {
+              "const": "management",
+              "type": "string"
+            },
+            {
+              "const": "author",
+              "type": "string"
+            },
+            {
+              "const": "reviewer",
+              "type": "string"
+            }
+          ]
+        },
+        "maxItems": 4,
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "roles"
+    ],
+    "type": "object"
+  },
+  "compte": {
+    "additionalProperties": false,
+    "properties": {
+      "admin": {
+        "type": "boolean"
+      },
+      "id": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "roles": {
+        "items": {
+          "anyOf": [
+            {
+              "const": "agile_lead",
+              "type": "string"
+            },
+            {
+              "const": "management",
+              "type": "string"
+            },
+            {
+              "const": "author",
+              "type": "string"
+            },
+            {
+              "const": "reviewer",
+              "type": "string"
+            },
+            {
+              "const": "admin",
+              "type": "string"
+            }
+          ]
+        },
+        "maxItems": 5,
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "id",
+      "roles",
+      "admin"
+    ],
+    "type": "object"
+  },
+  "compteSupprime": {
+    "additionalProperties": false,
+    "properties": {
+      "deleted": {
+        "const": true,
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "deleted"
+    ],
+    "type": "object"
+  },
+  "creationCompte": {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "roles": {
+        "items": {
+          "anyOf": [
+            {
+              "const": "agile_lead",
+              "type": "string"
+            },
+            {
+              "const": "management",
+              "type": "string"
+            },
+            {
+              "const": "author",
+              "type": "string"
+            },
+            {
+              "const": "reviewer",
+              "type": "string"
+            }
+          ]
+        },
+        "maxItems": 4,
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "id",
+      "roles"
+    ],
+    "type": "object"
+  },
+  "listeComptes": {
+    "additionalProperties": false,
+    "properties": {
+      "accounts": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "admin": {
+              "type": "boolean"
+            },
+            "id": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "roles": {
+              "items": {
+                "anyOf": [
+                  {
+                    "const": "agile_lead",
+                    "type": "string"
+                  },
+                  {
+                    "const": "management",
+                    "type": "string"
+                  },
+                  {
+                    "const": "author",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reviewer",
+                    "type": "string"
+                  },
+                  {
+                    "const": "admin",
+                    "type": "string"
+                  }
+                ]
+              },
+              "maxItems": 5,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "id",
+            "roles",
+            "admin"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "accounts"
+    ],
+    "type": "object"
+  }
+}

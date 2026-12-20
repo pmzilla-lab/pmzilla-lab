@@ -20,8 +20,8 @@ import pg from "pg";
 
 import { ROLE_DES_VUES, ROLE_DE_STOCKAGE, VARIABLES, chargerConfiguration } from "../../src/config/index.ts";
 import type { Configuration, Environnement } from "../../src/config/index.ts";
-import { LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE } from "../aide.ts";
-import { VARIABLE_MOT_DE_PASSE_SUPER, VARIABLE_PORT_LAB, verifierServeurJetable } from "../garde-base-jetable.ts";
+import { LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, interpreteDesSuites } from "../aide.ts";
+import { RefusBaseJetable, VARIABLE_MOT_DE_PASSE_SUPER, VARIABLE_PORT_LAB, verifierServeurJetable } from "../garde-base-jetable.ts";
 
 export { RefusBaseJetable } from "../garde-base-jetable.ts";
 
@@ -29,6 +29,9 @@ const RACINE = fileURLToPath(new URL("../../../../", import.meta.url));
 const BASE_ADMIN = "pmzilla";   // POSTGRES_DB of the container of tools/dbtest.sh
 const UTILISATEUR_SUPER = "postgres";
 const DELAI_ETAPE_MS = 180000;
+// Mark of the server's own database, read before anything is created (same catalog question as tools/db.py, REQUETE_MARQUE_JETABLE, written here: no call to tools/db.py).
+const REQUETE_MARQUE_SERVEUR = "SELECT 1 FROM pg_catalog.pg_db_role_setting s JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase "
+  + "WHERE d.datname = pg_catalog.current_database() AND s.setrole = 0 AND 'pmzilla_lab.base_jetable=oui' = ANY (s.setconfig)";
 const VARIABLES_TRANSMISES = ["PATH", "HOME", "TMPDIR", "LANG", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE", "XDG_CACHE_HOME"] as const;
 
 export interface BaseJetable {
@@ -85,6 +88,8 @@ export interface OptionsBaseJetable {
   // Loads the dataset of slice 1 (tests/mothra_donnees/tranche1.py, which adds to slice 0's) instead of slice 0's alone (task 18.4).
   // Default false: the existing tests keep the slice 0 dataset.
   tranche1?: boolean;
+  // Loads the demo profile alone (jeu_synthetique.py --profil demo; mothra-public-demo-complete-dataset, DD3): no witness team. Default false.
+  demo?: boolean;
 }
 
 export async function creerBaseJetable(
@@ -111,7 +116,30 @@ export async function creerBaseJetable(
     }
   };
 
+  // The mark of the server's database is read first (read-only transaction, one catalog query): absent or unreadable, nothing is created or marked.
+  // The driver's message is never echoed.
+  let marqueLue = false;
+  try {
+    marqueLue = await admin(async (c) => {
+      await c.query("BEGIN READ ONLY");
+      try {
+        const lu = await c.query(REQUETE_MARQUE_SERVEUR);
+        await c.query("COMMIT");
+        return lu.rows.length === 1;
+      } catch (erreur) {
+        await c.query("ROLLBACK").catch(() => undefined);
+        throw erreur;
+      }
+    });
+  } catch {
+    marqueLue = false;
+  }
+  if (!marqueLue) {
+    throw new RefusBaseJetable("marque de la base du serveur");
+  }
   await admin((c) => c.query(`CREATE DATABASE "${nom}"`));
+  // Same mark as tools/dbtest.sh puts on its database (CREATE DATABASE does not copy the setting).
+  await admin((c) => c.query(`ALTER DATABASE "${nom}" SET pmzilla_lab.base_jetable = 'oui'`));
   try {
     const enfant: Record<string, string> = {};
     for (const variable of VARIABLES_TRANSMISES) {
@@ -128,7 +156,7 @@ export async function creerBaseJetable(
       PMZILLA_LAB_DB_SECURITY_BIN: "false",   // the real keychain is never asked (the command fails, the password variable is used)
     });
     etape("migrations", ["tools/db.py", "migrate"], enfant, motDePasseSuper);
-    etape("jeu synthétique", ["-I", options.tranche1 === true ? "tests/mothra_donnees/tranche1.py" : "tests/mothra_donnees/jeu_synthetique.py"], enfant, motDePasseSuper);
+    etape("jeu synthétique", options.demo === true ? ["-I", "tests/mothra_donnees/jeu_synthetique.py", "--profil", "demo"] : ["-I", options.tranche1 === true ? "tests/mothra_donnees/tranche1.py" : "tests/mothra_donnees/jeu_synthetique.py"], enfant, motDePasseSuper);
     // Hex only: safe in a literal. The password of the view role is set just before use, on this throwaway server only. It goes in clear in
     // ALTER ROLE (random value, container destroyed), whereas tools/db.py computes the SCRAM fingerprint client side: acceptable here.
     await admin((c) => c.query(`ALTER ROLE "${ROLE_DES_VUES}" LOGIN PASSWORD '${secret}'`));
@@ -148,6 +176,8 @@ export async function creerBaseJetable(
     // The two lists of names (task 18.3): the fake lists of invented names, the same files as tools/dbtest.sh gives the e2e server.
     [VARIABLES.nomsSensibles]: LISTE_SENSIBLE_FICTIVE,
     [VARIABLES.nomsEquipes]: LISTE_EQUIPES_FICTIVE,
+    // The interpreter of the suites (task 16.2a, R-20261124-44), for the start that runs the producer of the judged names; absent, none.
+    ...interpreteDesSuites(),
   };
   if (env[VARIABLE_PORT_LAB] !== undefined) {
     reglages[VARIABLE_PORT_LAB] = env[VARIABLE_PORT_LAB];

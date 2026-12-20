@@ -45,7 +45,7 @@ CATALOGS = {
         "collect_read_team": "Tickets lus : {read} ; écartés (types de portefeuille, projets exclus) : {discarded}"
                              " ; hors équipe demandée : {off_team}.",
         "collect_refresh": "Tout est réinterrogé (--refresh) : à interroger : {todo}.",
-        "collect_already": "Déjà collectés et terminés (non réinterrogés) : {done} ; à interroger : {todo}.",
+        "collect_already": "Déjà collectés, non mis à jour (non réinterrogés) : {done} ; à interroger : {todo}.",
         "collect_updated": "Tickets terminés réinterrogés (mis à jour depuis la dernière collecte) : {count}.",
         "mode_bulk": "groupé",
         "mode_single": "ticket par ticket",
@@ -154,7 +154,7 @@ CATALOGS = {
         "collect_read_team": "Tickets read: {read}; discarded (portfolio types, excluded projects): {discarded}"
                              "; outside the requested team: {off_team}.",
         "collect_refresh": "Everything is queried again (--refresh): to query: {todo}.",
-        "collect_already": "Already collected and finished (not queried again): {done}; to query: {todo}.",
+        "collect_already": "Already collected, not updated (not queried again): {done}; to query: {todo}.",
         "collect_updated": "Finished tickets queried again (updated since the last collection): {count}.",
         "mode_bulk": "bulk",
         "mode_single": "ticket by ticket",

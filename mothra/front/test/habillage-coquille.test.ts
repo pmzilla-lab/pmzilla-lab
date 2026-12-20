@@ -42,6 +42,8 @@ const LANGUES = ["en", "fr"] as const;
 const DEUX_CONVICTIONS: readonly GraphiqueDeFiche[] = ["lead_cycle_h1", "lead_cycle_h5"];
 // The order of the navigation and of the cards is the contract's (no order is written in a component, spec "side navigation"): the test reads it there.
 const ORDRE_DU_CONTRAT: readonly GraphiqueDeFiche[] = [...GRAPHIQUES_DE_FICHE];
+// The two kinds the test hands over, in the contract's order (R-20261116-09, #695, task 4.1: the contract's list holds a third kind).
+const DEUX_DANS_L_ORDRE: readonly GraphiqueDeFiche[] = ORDRE_DU_CONTRAT.filter((g) => DEUX_CONVICTIONS.includes(g));
 
 function propre(html: string): string {
   return html.replaceAll("&#x27;", "'");
@@ -428,7 +430,7 @@ test("the navigation lists no conviction before lot 3b (R-20261101-31: neither h
     const html = await application({ convictionsLivrees: [] }, jeu);
     assert.doesNotMatch(html, /href="#\/conviction\//);
     assert.match(html, /href="#\/tableau"/);
-    assert.match(html, /<a href="#\/"[^>]*>Home<\/a>/);
+    assert.match(html, /<a href="#\/"[^>]*><svg(?:(?!<\/svg>)[\s\S])*<\/svg><span class="nav-etiquette">Home<\/span><\/a>/);
     assert.match(html, /<nav[^>]*aria-label="Main navigation"/);
     assert.doesNotMatch(html, /class="navigation"/);
   }
@@ -500,22 +502,24 @@ test("the shipped list holds hypotheses 1 and 5 after lot 3c and the served kind
   // synthetic dataset, hypothesis 1 alone on the real one (the contract's list removes hypothesis 5 there).
   // R-20261103-24 Q4 (b): `CONVICTIONS_LIVREES` is removed; the kinds served by the application are the contract's list filtered by the dataset,
   // exact by dataset and as strict as before.
-  assert.deepEqual([...ORDRE_DU_CONTRAT].sort(), ["lead_cycle_h1", "lead_cycle_h5"]);
+  // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1); the assertions that gave the two kinds the test hands over now
+  // compare with that list (`DEUX_CONVICTIONS`, in the contract's order), the intent is unchanged.
+  assert.deepEqual([...ORDRE_DU_CONTRAT].sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"]);
   assert.deepEqual([...convictionsServies(false)], [...ORDRE_DU_CONTRAT]);
   assert.deepEqual(convictionsServies(false), ORDRE_DU_CONTRAT);
   assert.deepEqual([...convictionsServies(true)], ["lead_cycle_h1"]);
   assert.deepEqual(convictionsServies(false, []), []);
-  assert.deepEqual(convictionsServies(false, DEUX_CONVICTIONS), ORDRE_DU_CONTRAT);
+  assert.deepEqual(convictionsServies(false, DEUX_CONVICTIONS), DEUX_DANS_L_ORDRE);
   assert.deepEqual(convictionsServies(true, DEUX_CONVICTIONS), ["lead_cycle_h1"]);
   assert.deepEqual(convictionsServies(false, ["lead_cycle_h5"]), ["lead_cycle_h5"]);
   assert.deepEqual(convictionsServies(true, ["lead_cycle_h5"]), []);
   assert.deepEqual(convictionsServies(false, []), []);
-  assert.deepEqual(convictionsServies(false, [...DEUX_CONVICTIONS].reverse()), ORDRE_DU_CONTRAT, "the contract's order, one entry per kind");
+  assert.deepEqual(convictionsServies(false, [...DEUX_CONVICTIONS].reverse()), DEUX_DANS_L_ORDRE, "the contract's order, one entry per kind");
 });
 
 test("the navigation and the home hold one entry and one card per served kind, hypothesis 5 absent on real data, none for the kinds left out", async () => {
   const cas: ReadonlyArray<readonly ["synthetic" | "real", readonly GraphiqueDeFiche[]]> = [
-    ["synthetic", ORDRE_DU_CONTRAT],
+    ["synthetic", DEUX_DANS_L_ORDRE],
     ["real", ["lead_cycle_h1"]],
   ];
   for (const [jeu, attendus] of cas) {
@@ -560,7 +564,7 @@ test("the navigation reads no memory, whatever the memory holds: not even the wi
     assert.equal(m.ecritures, 0);
     assert.equal(m.valeur, contenu, "the memory is left untouched, a malformed value included");
     assert.match(resultat, /<nav[^>]*aria-label="Main navigation"/);
-    assert.deepEqual(genresDe(/<nav[\s\S]*?<\/nav>/.exec(resultat)?.[0] ?? "", DANS_NAV), ORDRE_DU_CONTRAT);
+    assert.deepEqual(genresDe(/<nav[\s\S]*?<\/nav>/.exec(resultat)?.[0] ?? "", DANS_NAV), DEUX_DANS_L_ORDRE);
   }
 });
 

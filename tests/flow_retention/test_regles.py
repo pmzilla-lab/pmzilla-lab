@@ -131,7 +131,7 @@ class DureeAuDelaDUnAn(Espace):
         self.assertFalse(base.fermee)
 
     def test_controle_avant_la_validation_du_reste_du_fichier(self):
-        sorties, base, _ = self.lancer_avec_duree(9999, "cycles:\n  zzinvalide: {}\n")
+        sorties, base, _ = self.lancer_avec_duree(9999, "patches:\n  zzinvalide: [a]\n")
         for commande, (code, sortie, _, _) in sorties.items():
             self.assertEqual(code, 3)
             self.assertIn("above one year", sortie)

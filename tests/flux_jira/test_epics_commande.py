@@ -22,19 +22,15 @@ from aide_epics import epic, periode  # noqa: E402
 from aide_espace import AvecEspace, faux_store, fj  # noqa: E402
 
 EQUIPE = "Equipe Distinctive"
-ETIQUETTES_DISTINCTIVES = ("zz-dom", "zc-un", "zc-deux", "zr-pret", "ze-revue", "zf-pris", "zf-non")
+ETIQUETTES_DISTINCTIVES = ("zz-dom", "zr-pret", "ze-revue", "zf-pris", "zf-non")
 REGLAGES = """export_timezone: Etc/GMT+5
 epic_types: [Epic]
 excluded_resolutions: [Won't Do]
 declared_labels:
   pilot_domain: {prefix: "zz-", labels: ["zz-dom"]}
-  cycle: {prefix: "zc-", labels: ["zc-un", "zc-deux"], cycle_keys: {zc-un: 2026-C1, zc-deux: 2026-C2}}
   ready: {prefix: "zr-", labels: ["zr-pret"]}
   epic_review: {prefix: "ze-", labels: ["ze-revue"]}
   confirmation: {prefix: "zf-", labels: ["zf-pris", "zf-non"], meanings: {zf-pris: taken_in, zf-non: not_taken_in}}
-cycles:
-  2026-C1: {fix_version: ZZVERSION-alpha, start: 2026-01-05, end: 2026-02-27}
-  2026-C2: {fix_version: ZZVERSION-beta, start: 2026-03-02, end: 2026-04-24}
 discovery_workflow:
   columns:
     Idee: [s-idee]
@@ -54,8 +50,7 @@ def epics_du_jeu(n: int = 6, historique: bool = True, domaine: bool = True) -> l
     for _ in range(n):
         e = epic("2026-01-12", etat="s-pret", equipes=(EQUIPE,), a_historique=historique,
                  transitions=[("2026-02-01", "s-idee", "s-pret")],
-                 periodes=[periode("cycle", "2026-01-02", cycle="2026-C1"), periode("epic_review", "2026-01-20", "2026-01-25"),
-                           periode("ready", "2026-02-01")])
+                 periodes=[periode("epic_review", "2026-01-20", "2026-01-25"), periode("ready", "2026-02-01")])
         if not domaine:
             e["periodes"] = e["periodes"][1:]
         liste.append(e)
@@ -113,7 +108,7 @@ class Rapport(Base):
     def test_sections_et_lignes_du_json(self):
         self.epics_cmd()
         r = self.json()
-        self.assertEqual(set(r["sections"]), {"idea_to_ready", "epic_review_passages", "planned_cycle", "epics_per_column", "age"})
+        self.assertEqual(set(r["sections"]), {"idea_to_ready", "epic_review_passages", "epics_per_column", "age"})
         ligne = r["sections"]["idea_to_ready"]["rows"][0]
         self.assertEqual(ligne["row"], "pilot_domain")
         self.assertEqual(ligne["cells"]["total.atteints"], {"value": 6, "state": "ok"})
@@ -199,12 +194,6 @@ class ErreursEtRefus(Base):
         self.assertFalse(self.rapports.exists())
         self.assertFalse((self.flux / "flux.yaml").exists())      # aucun fichier de réglages créé non plus
 
-    def test_sans_cycle_arret_avant_la_base(self):
-        self.ecrire("flux.yaml", "export_timezone: Etc/GMT+5\ndeclared_labels:\n  pilot_domain: {prefix: \"zz-\", labels: [\"zz-dom\"]}\n")
-        code, _, _ = self.epics_cmd(store=faux_store(lire_epics=mock.Mock(side_effect=AssertionError("base"))))
-        self.assertIsInstance(code, str)
-        self.assertIn("Aucun cycle", code)
-        self.assertFalse(self.rapports.exists())
 
     def test_reglages_invalides_cle_et_ligne_sans_valeur(self):
         self.ecrire("flux.yaml", REGLAGES.replace("active_columns: [Idee, Revue]", "active_columns: [Idee, ZZInconnue]"))
@@ -271,7 +260,7 @@ class RapportReduit(Base):
         for sortie in (md, console):
             self.assertIn(self.PHRASE_EN, sortie)
         self.assertIn("## Passages in Epic Review", md)
-        self.assertIn("## Planned cycle and carry-over", md)
+        self.assertNotIn("## Planned cycle and carry-over", md)   # section retirée (R-20261205-07 ; liste fermée alignée, cas de R-20261116-09)
         self.assertIn("## Epics per status", md)
         for titre in ("## Idea to Ready", "## Epics per board column", "## Age of epics in progress"):
             self.assertNotIn(titre, md)
@@ -281,7 +270,7 @@ class RapportReduit(Base):
             cellules = [c for ligne in r["sections"][section]["rows"] for c in ligne["cells"].values()]
             self.assertTrue(cellules and all(c == {"value": None, "state": "not_computed"} for c in cellules), section)
         self.assertEqual(r["sections"]["epics_per_status"]["status"], "ok")
-        self.assertEqual(r["sections"]["planned_cycle"]["status"], "ok")
+        self.assertNotIn("planned_cycle", r["sections"])   # la section du cycle planifié est retirée (R-20261205-07 ; liste fermée alignée, cas de R-20261116-09)
         self.epics_cmd()
         self.assertIn(self.PHRASE_FR, self.md())
 
@@ -319,15 +308,6 @@ class SectionsAbsentes(Base):
         self.epics_cmd()
         self.assertIn("aucune étiquette Epic Review déclarée", self.md())
 
-    def test_aucune_etiquette_de_cycle_liee_a_un_cycle(self):
-        self.ecrire("flux.yaml", REGLAGES.replace(", cycle_keys: {zc-un: 2026-C1, zc-deux: 2026-C2}", ""))
-        code, _, _ = self.epics_cmd("--language", "en")
-        self.assertIsNone(code)
-        self.assertIn("no cycle label linked to a cycle", self.md())
-        self.assertEqual(self.json()["sections"]["planned_cycle"]["status"], "no_cycle_label")
-        self.epics_cmd()
-        self.assertIn("aucune étiquette de cycle liée à un cycle", self.md())
-
 
 class SortiesSansValeurDistinctive(Base):
     def test_ni_cle_ni_etiquette_ni_version_en_sortie(self):
@@ -364,7 +344,7 @@ class Aide(unittest.TestCase):
         with contextlib.redirect_stdout(sortie), mock.patch.object(fj, "config", store), self.assertRaises(SystemExit) as arret:
             fj.main(["--help"])
         self.assertEqual(arret.exception.code, 0)
-        for nom in ("statuses", "compute", "compare", "config", "cycles", "epics"):
+        for nom in ("statuses", "compute", "compare", "config", "epics"):
             self.assertIn(nom, sortie.getvalue())
         store.assert_not_called()
 

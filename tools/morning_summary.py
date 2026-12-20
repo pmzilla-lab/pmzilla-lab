@@ -8,8 +8,10 @@ PMZilla Lab : résumé du matin (change morning-summary, R-50).
     uv run tools/morning_summary.py [--language fr|en] [--json] [--notify] [--failed-steps "<étapes>"]
 
 Imprime un titre, puis la ligne de l'arrêt du train automatique (en tête, s'il y a lieu), puis une ligne par partie, dans cet ordre : la veille
-du jour, les bilans dus, les travaux prêts de la file, le dernier contrôle du doctor, puis les copies figées en retard (s'il y a lieu). Des nombres et des dates seulement : jamais un titre d'article, un texte de problème, un titre de travail, un chemin,
-un nom ni un secret. Sans `--notify`, le script n'écrit rien : la session peut le lancer pour lire le résumé dans le Terminal.
+du jour, les bilans dus, les travaux prêts de la file, le dernier contrôle du doctor, les quatre parties de mesure (fusions de la nuit, délai spec -> production sur 14 jours, gestes de l'auteur de la veille, bloc à coller),
+les sources en erreur et les rappels dus, puis les copies figées en retard (s'il y a lieu). Des nombres et des dates seulement : jamais un titre d'article, un texte de problème, un titre de travail, un chemin,
+un nom ni un secret ; seules exceptions, dans le Terminal et le JSON et jamais dans la notification : les noms des branches fusionnées et la commande du bloc à coller, comme la commande des copies figées
+(change reduire-gestes-auteur-mesure, D4, R-20261205-47 Q1). Sans `--notify`, le script n'écrit rien : la session peut le lancer pour lire le résumé dans le Terminal.
 
 Sources (chacune lue en lecture seule, jamais le réseau) :
   - la veille : le repère du passage du jour `veille-du-jour.json` (état « termine » ou « echoue », déclencheur « rattrapage ») et le
@@ -22,9 +24,15 @@ Sources (chacune lue en lecture seule, jamais le réseau) :
   - les copies figées : la note `outils-figes-en-retard` (écrite par la fin d'un train quand les copies ne sont pas rafraîchies), signalée
     avec la commande exacte de rafraîchissement qu'elle contient dans la sortie texte et dans --json, seule exception à « jamais un chemin »
     (la notification, elle, porte une phrase sans chemin) ; rien quand la note est absente.
-  - l'arrêt du train automatique (change train-auto-launchd-env, D8) : une ligne juste après le titre, la même dans la notification, et la clé
-    JSON `train_stop`, tant que le fichier d'arrêt existe, lues par `train_auto.stop_info()` seul ; rien sans arrêt. Aucun chemin, aucun nom ;
-    les codes de sortie ne changent pas. Remplace : rien. Retrait : avec le passage automatique (R-166).
+  - les trois parties de mesure (change reduire-gestes-auteur-mesure, D4) : lues par `mesures_auteur.bilan_matin` seul, pour la nuit qui suit la veille du jour, sans rattrapage ni écriture ;
+    clés JSON `merges`, `delay`, `gestures` ; une source illisible dit `inconnu` sans changer le code de sortie ; la notification porte les trois lignes de comptes.
+    Remplace : le comptage à la main de ces mesures. Retrait : avec le résumé du matin.
+  - les rappels de cadence (retrait du tableau de bord, R-147, D4) : synthèse de veille, suivi des flux, miroir de Critic, une ligne chacun, seulement
+    quand elle est due, après la ligne du doctor et avant celle des copies figées ; lus dans les NOMS et les dates de modification des fichiers
+    seulement, jamais un contenu ni la série d'un rapport ; la clé JSON `reminders` n'existe que si un rappel est dû ;
+  - les sources de veille en erreur (D5) : le compte `veille-sources-en-erreur.json` écrit par la collecte, lu seulement s'il porte la date du jour
+    et un compte d'au moins un ; clé JSON `source_errors`. Aucun nom de source.
+    Remplace : les blocs « À faire : cadence » et « sources en erreur » de la page retirée. Retrait : avec le résumé du matin.
 Les dossiers viennent des réglages (PMZILLA_LAB_DATA, PMZILLA_LAB_WORKSPACE), jamais de l'emplacement du script ; PMZILLA_LAB_TODAY
 (AAAA-MM-JJ) fixe le jour dans les tests, sinon c'est le jour d'Europe/Paris.
 
@@ -53,8 +61,12 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lab_paths  # noqa: E402
+import mesures_auteur  # noqa: E402
 from messages import Messages, add_language_option  # noqa: E402
-from morning_summary_messages import CATALOGS  # noqa: E402
+from mesures_auteur_messages import CATALOGS as CATALOGS_MESURES  # noqa: E402
+from morning_summary_messages import CATALOGS as CATALOGS_RESUME  # noqa: E402
+
+CATALOGS = {langue: {**CATALOGS_RESUME[langue], **CATALOGS_MESURES[langue]} for langue in CATALOGS_RESUME}   # les phrases des quatre parties de mesure sont celles de mesures_auteur_messages
 
 FUSEAU = "Europe/Paris"
 DELAI_BASE = 2            # secondes : le délai court du crochet de début de séance
@@ -179,6 +191,17 @@ def partie_file(jour: dt.date) -> dict:
     return {"state": "ok", "ready": pretes, "cache_date": date if date != jour.isoformat() else None}
 
 
+def parties_mesures(jour: dt.date, mesures) -> dict:
+    """reduire-gestes-auteur-mesure (D4) : les trois parties (merges, delay, gestures) lues par `mesures_auteur.bilan_matin` seul, pour la nuit qui suit la veille de `jour`,
+    sans rattrapage ni écriture. Une erreur inattendue rend les trois parties `unknown`, jamais un arrêt. Remplace : rien. Retrait : avec le résumé du matin."""
+    veille = jour - dt.timedelta(days=1)
+    try:
+        bilan = (mesures or (lambda j: mesures_auteur.bilan_matin(j, rattraper=False)))(veille)
+        return {k: bilan[k] for k in ("merges", "delay", "gestures")}
+    except (Exception, SystemExit):
+        return {"merges": {"state": "unknown"}, "delay": {"state": "unknown"}, "gestures": {"state": "unknown", "day": veille.isoformat()}}
+
+
 def partie_doctor() -> dict:
     chemin = dossier_donnees() / "doctor-etat.json"
     if not chemin.exists():
@@ -194,29 +217,82 @@ def partie_doctor() -> dict:
     return {"state": "problems" if problemes else "ok", "date": date, "problems": problemes}
 
 
-RAISON_PERMISE = r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}"   # R-20261110-31 : seule forme de raison imprimée ; remplace : rien ; retrait : avec le passage automatique (R-166)
+# --- les rappels de cadence et le compte des sources en erreur (retrait du tableau de bord, R-147, design D4 et D5) -------------
+
+SEUIL_ANCIENNETE_JOURS = 31
+FICHIER_SOURCES_EN_ERREUR = "veille-sources-en-erreur.json"
 
 
-def partie_arret() -> dict:
-    """Change train-auto-launchd-env, D8 : l'arrêt du train automatique, lu par `train_auto.stop_info()` seul (jamais le fichier d'arrêt ni le journal).
-    États : `stopped` (date, raison éventuellement nulle), `unreadable`, `unknown` (état `inconnu`, import impossible ou erreur) et `absent` (rien à dire).
-    Remplace : rien. Retrait : avec le passage automatique (R-166)."""
+def dates_des_noms(dossier: Path, motif: str, regex: str) -> list[dt.date]:
+    """Dates écrites dans les NOMS des fichiers du dossier (jamais un contenu, jamais la partie série d'un nom)."""
+    trouvees = []
     try:
-        import train_auto
-        info = train_auto.stop_info()
-        etat = info.get("state")
-    except (Exception, SystemExit):
-        return {"state": "unknown"}
-    if etat == "absent":
-        return {"state": "absent"}
-    if etat == "arrete" and isinstance(info.get("date"), str):
-        raison = info.get("raison")
-        if isinstance(raison, str) and not re.fullmatch(RAISON_PERMISE, raison):   # une raison hors forme (chemin, saut de ligne) n'est jamais imprimée
-            return {"state": "unreadable", "date": None, "reason": None}
-        return {"state": "stopped", "date": info["date"], "reason": raison if isinstance(raison, str) else None}
-    if etat == "illisible":
-        return {"state": "unreadable", "date": None, "reason": None}
-    return {"state": "unknown"}
+        chemins = list(dossier.glob(motif)) if dossier.is_dir() else []
+    except OSError:
+        return []
+    for chemin in chemins:
+        m = re.search(regex, chemin.name)
+        if m:
+            try:
+                trouvees.append(dt.date.fromisoformat(m.group(1)))
+            except ValueError:
+                pass
+    return sorted(trouvees)
+
+
+def rappel_synthese(jour: dt.date, contenu: Path) -> dict:
+    """Synthèse de veille due : aucune ; ou le lundi avec une synthèse plus ancienne que le jour ; ou la dernière a plus de sept jours."""
+    dates = dates_des_noms(contenu / "_bmad-output" / "pmzilla" / "veille", "synthese-*.md", r"synthese-(\d{4}-\d{2}-\d{2})")
+    derniere = dates[-1] if dates else None
+    due = derniere is None or (jour.weekday() == 0 and derniere < jour) or (jour - derniere).days > 7
+    return {"kind": "digest", "due": due, "last": derniere.isoformat() if derniere else None}
+
+
+def rappel_flux(jour: dt.date, contenu: Path) -> dict:
+    """Suivi des flux dû : le dernier rapport (flux ou évolution) a plus de 31 jours ; aucun rapport : pas dû."""
+    rapports = contenu / "Flux-Lab" / "rapports"
+    dates = (dates_des_noms(rapports, "evolution-*.md", r"(\d{4}-\d{2}-\d{2})\.md$")
+             + dates_des_noms(rapports, "flux-*.md", r"(\d{4}-\d{2}-\d{2})\.md$"))
+    derniere = max(dates) if dates else None
+    due = derniere is not None and (jour - derniere).days > SEUIL_ANCIENNETE_JOURS
+    return {"kind": "flow", "due": due, "last": derniere.isoformat() if derniere else None}
+
+
+def rappel_miroir(jour: dt.date, contenu: Path) -> dict:
+    """Miroir de Critic dû : aucun miroir ; ou, dans les sept premiers jours du mois, le dernier (date de modification) a plus de 31 jours."""
+    dossier = contenu / "_bmad-output" / "pmzilla" / "miroir"
+    dates = []
+    try:
+        for chemin in (dossier.glob("miroir-*.md") if dossier.is_dir() else []):
+            dates.append(dt.date.fromtimestamp(chemin.stat().st_mtime))
+    except OSError:
+        pass
+    derniere = max(dates) if dates else None
+    due = derniere is None or (jour.day <= 7 and (jour - derniere).days > SEUIL_ANCIENNETE_JOURS)
+    return {"kind": "mirror", "due": due, "last": derniere.isoformat() if derniere else None}
+
+
+def partie_rappels(jour: dt.date) -> list[dict]:
+    """Les rappels dus, dans l'ordre veille, flux, miroir : une liste d'objets {kind, last}. Dossier de contenu introuvable : aucun rappel, sans arrêt.
+    Remplace : le bloc « À faire : cadence » de la page retirée. Retrait : quand l'auteur abandonne une cadence (sa ligne part), ou avec le résumé."""
+    contenu = dossier_contenu()
+    if contenu is None:
+        return []
+    return [{"kind": r["kind"], "last": r["last"]} for r in (rappel_synthese(jour, contenu), rappel_flux(jour, contenu),
+                                                              rappel_miroir(jour, contenu)) if r["due"]]
+
+
+def partie_sources_en_erreur(jour: dt.date) -> dict:
+    """Le compte écrit par la collecte (`veille-sources-en-erreur.json`), lu seulement s'il porte la date du jour et un compte d'au moins un.
+    États : `errors` (count) ou `none`. Remplace : le tableau des sources en erreur de la page retirée. Retrait : avec le résumé du matin."""
+    repere = lire_objet(dossier_donnees() / "veille-du-jour.json")      # D5 : la date du repère du passage du jour, comme le décompte des retenus
+    objet = lire_objet(dossier_donnees() / FICHIER_SOURCES_EN_ERREUR)
+    if repere is None or repere.get("date") != jour.isoformat() or objet is None or objet.get("date") != repere["date"]:
+        return {"state": "none"}
+    n = objet.get("count")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        return {"state": "none"}
+    return {"state": "errors", "count": n}
 
 
 NOTE_FIGEES = "outils-figes-en-retard"
@@ -243,11 +319,6 @@ def lignes(parties: dict, t: Messages, notification: bool = False) -> list[str]:
     """Les lignes du résumé. `notification` (R-20261110-04) : la ligne des copies figées en retard porte alors une phrase sans chemin (la commande exacte reste
     dans la sortie texte et dans --json). Remplace : rien. Retrait : avec le bac à sable."""
     sortie = []
-    a = parties.get("train_stop", {"state": "absent"})      # D8 : la ligne de l'arrêt vient en tête, la même dans la notification
-    if a["state"] == "stopped":
-        sortie.append(t("stop_since", date=a["date"], code=a["reason"] if a["reason"] is not None else t("stop_reason_none")))
-    elif a["state"] == "unreadable":
-        sortie.append(t("stop_unreadable"))
     v = parties["watch"]
     if v["state"] == "done":
         base = t("watch_done", n=v["retained"]) if v["retained"] is not None else t("watch_done_no_triage")
@@ -285,6 +356,14 @@ def lignes(parties: dict, t: Messages, notification: bool = False) -> list[str]:
         sortie.append(t("doctor_unreadable"))
     else:
         sortie.append(t("doctor_absent"))
+    if "merges" in parties:       # reduire-gestes-auteur-mesure (D4) : les trois parties de mesure, après le doctor et avant les sources en erreur
+        sortie += mesures_auteur.lignes_bilan(parties, t, notification=notification)
+    e = parties.get("source_errors", {"state": "none"})       # retrait de la page (R-147) : après le doctor, avant les rappels
+    if e["state"] == "errors":
+        sortie.append(t("source_errors", n=e["count"]))
+    for rappel in parties.get("reminders", []):
+        cle = {"digest": "digest_due", "flow": "flow_due", "mirror": "mirror_due"}[rappel["kind"]]
+        sortie.append(t(cle, date=rappel["last"]) if rappel["last"] else t(cle + "_none"))
     g = parties.get("frozen", {"state": "absent"})
     if g["state"] == "late":
         sortie.append(t("frozen_late_notify") if notification else t("frozen_late", command=g["command"]))
@@ -322,8 +401,8 @@ def ecrire_memoire(jour: dt.date) -> bool:
         return False
 
 
-def main(argv=None, reviews=None) -> int:
-    """`reviews(auteur, jour)` remplace la lecture de la base (tests)."""
+def main(argv=None, reviews=None, mesures=None) -> int:
+    """`reviews(auteur, jour)` remplace la lecture de la base, `mesures(jour)` celle de `mesures_auteur.bilan_matin` (tests)."""
     parser = argparse.ArgumentParser(prog="morning_summary.py", description="Résumé du matin de PMZilla Lab.")
     add_language_option(parser)
     parser.add_argument("--json", action="store_true", help="affiche les parties au format JSON")
@@ -335,13 +414,17 @@ def main(argv=None, reviews=None) -> int:
     etapes = [e.strip() for e in args.failed_steps.split(",") if e.strip()]
     parties = {"watch": partie_veille(jour, etapes), "reviews": partie_bilans(jour, reviews or bilans_de_la_base),
                "queue": partie_file(jour), "doctor": partie_doctor(), "frozen": partie_figees(),
-               "train_stop": partie_arret()}
+               "reminders": partie_rappels(jour), "source_errors": partie_sources_en_erreur(jour), **parties_mesures(jour, mesures)}
     texte = lignes(parties, t)
     if args.json:
         if parties["frozen"]["state"] == "absent":   # R-20261110-04 : la clé n'existe que tant que la note existe
             parties = {k: v for k, v in parties.items() if k != "frozen"}
-        if parties["train_stop"]["state"] == "absent":   # D8 : la clé n'existe que pendant l'arrêt
-            parties = {k: v for k, v in parties.items() if k != "train_stop"}
+        if not parties["reminders"]:   # retrait de la page (R-147) : la clé n'existe que si un rappel est dû
+            parties = {k: v for k, v in parties.items() if k != "reminders"}
+        if parties["source_errors"]["state"] != "errors":   # idem : seulement avec un compte d'au moins un
+            parties = {k: v for k, v in parties.items() if k != "source_errors"}
+        else:
+            parties = {**parties, "source_errors": {"count": parties["source_errors"]["count"]}}
         print(json.dumps(parties, ensure_ascii=False, indent=2))
     else:
         print(t("title"))

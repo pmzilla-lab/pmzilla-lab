@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import dataclasses
 import io
 import os
 import sys
@@ -31,43 +32,11 @@ import aide_base  # noqa: E402
 SOURCE = DOSSIER / "referentiel_synthetique.py"
 JOUR = date(2026, 1, 15)
 JOURS = [JOUR + timedelta(days=i) for i in range(0, 400, 1)]       # chaque jour de la semaine, plusieurs années
-ROLES = ("up_merge", "cycle", "epic_review", "pilot_domain", "ready", "confirmation")
+ROLES = ("up_merge", "epic_review", "pilot_domain", "ready", "confirmation")
 
 
-def contenant(ref: fr.Referentiel, jour: date):
-    return [c for c in ref.cycles if c.debut <= jour <= c.fin]
+class Determinisme(unittest.TestCase):
 
-
-class CyclesAutourDuJour(unittest.TestCase):
-    def test_quatre_cycles_dont_un_termine_un_en_cours_et_deux_a_venir_pour_chaque_jour(self):
-        for jour in JOURS:
-            ref = rs.construire(jour)
-            self.assertEqual(len(ref.cycles), 4, jour)
-            self.assertEqual(len(contenant(ref, jour)), 1, jour)
-            self.assertEqual(sum(1 for c in ref.cycles if c.fin < jour), 1, jour)
-            self.assertEqual(sum(1 for c in ref.cycles if c.debut > jour), 2, jour)
-
-    def test_lundi_au_vendredi_huit_semaines_contigus(self):
-        for jour in JOURS[:60]:
-            cycles = rs.construire(jour).cycles
-            for c in cycles:
-                self.assertEqual(c.debut.weekday(), 0, (jour, c))          # lundi
-                self.assertEqual(c.fin.weekday(), 4, (jour, c))            # vendredi
-                self.assertEqual((c.fin - c.debut).days, 53, (jour, c))    # huit semaines, du lundi au vendredi
-            for avant, apres in zip(cycles, cycles[1:]):
-                self.assertEqual(apres.debut, avant.fin + timedelta(days=3), jour)   # le lundi suivant
-
-    def test_cles_de_la_forme_annee_cn_dans_l_ordre(self):
-        for jour in JOURS[:60]:
-            cles = [c.cle for c in rs.construire(jour).cycles]
-            self.assertEqual(len(set(cles)), 4)
-            for cle in cles:
-                self.assertRegex(cle, r"^[0-9]{4}-C[1-6]$")
-            self.assertEqual(cles, sorted(cles))
-
-    def test_le_dernier_cycle_a_venir_est_le_dernier(self):
-        ref = rs.construire(JOUR)
-        self.assertEqual(max(ref.cycles, key=lambda c: c.debut), ref.cycles[-1])
 
     def test_deterministe_pour_un_jour(self):
         self.assertEqual(rs.construire(JOUR), rs.construire(JOUR))
@@ -78,9 +47,6 @@ class CyclesAutourDuJour(unittest.TestCase):
         avant = rs.construire(JOUR)
         with mock.patch.dict(os.environ, {"TZ": "Pacific/Kiritimati"}):
             self.assertEqual(rs.construire(JOUR), avant)
-
-    def test_un_autre_jour_decale_les_dates(self):
-        self.assertNotEqual(rs.construire(JOUR).cycles, rs.construire(JOUR + timedelta(days=60)).cycles)
 
 
 class Variantes(unittest.TestCase):
@@ -101,7 +67,7 @@ class Variantes(unittest.TestCase):
 
 
 def dataclass_sans_date(ref: fr.Referentiel):
-    return (ref.cycles, ref.etiquettes, ref.colonnes, ref.statuts)
+    return (ref.etiquettes, ref.colonnes, ref.statuts)
 
 
 class ValideEtInvente(unittest.TestCase):
@@ -121,8 +87,8 @@ class ValideEtInvente(unittest.TestCase):
             self.assertIn(e.etiquette, declarees)
 
     def test_l_ensemble_declare_refuse_une_etiquette_etrangere(self):
-        etrangere = fr.Etiquette("etiquette-hors-jeu", "up_merge", None, None)
-        ref = fr.Referentiel(self.ref.cycles, (*self.ref.etiquettes, etrangere), self.ref.colonnes, self.ref.statuts, None)
+        etrangere = dataclasses.replace(self.ref.etiquettes[0], etiquette="etiquette-hors-jeu")
+        ref = dataclasses.replace(self.ref, etiquettes=(*self.ref.etiquettes, etrangere), valide_le=None)
         self.assertEqual(list(fr.valider(ref, rs.etiquettes_declarees(JOUR))), ["label_undeclared"])
 
     def test_etiquettes_colonnes_et_statuts_portent_le_prefixe_du_jeu(self):
@@ -149,10 +115,7 @@ class ValideEtInvente(unittest.TestCase):
         self.assertEqual(roles.count("epic_review"), 1)
         self.assertEqual(roles.count("confirmation"), 2)
         self.assertEqual(sorted(e.sens for e in self.ref.etiquettes if e.role == "confirmation"), ["not_taken_in", "taken_in"])
-        etiquettes_de_cycle = [e for e in self.ref.etiquettes if e.role == "cycle"]
-        self.assertEqual(sorted(e.cycle_cle for e in etiquettes_de_cycle), sorted(c.cle for c in self.ref.cycles))
-        for e in etiquettes_de_cycle:
-            self.assertIn(e.cycle_cle, e.etiquette)                 # l'étiquette de cycle nomme sa clé
+        self.assertNotIn("cycle", roles)                            # le rôle d'étiquette de cycle est retiré (R-20261205-02)
 
     def test_composition_des_colonnes_et_statuts(self):
         colonnes = self.ref.colonnes
@@ -172,6 +135,47 @@ class ValideEtInvente(unittest.TestCase):
         # chaînes inventées : jamais une clé de version, un nom de projet ou d'équipe : le préfixe du jeu et rien d'autre
         for e in self.ref.etiquettes:
             self.assertRegex(e.etiquette, r"^SYN-[A-Za-z0-9_.-]+$")
+
+
+class RolesEtDrapeaux(unittest.TestCase):
+    """Change referential-column-roles, tâche 4.1, conception R7 : rôles et drapeaux du référentiel synthétique, purs, sans base."""
+
+    def setUp(self):
+        self.ref = rs.construire(JOUR)
+
+    def colonne(self, ref, **drapeaux):
+        trouvees = [c for c in ref.colonnes if all(getattr(c, k) == v for k, v in drapeaux.items())]
+        self.assertEqual(len(trouvees), 1, drapeaux)
+        return trouvees[0]
+
+
+    def test_engagement_epic_sur_la_colonne_sans_aucun_des_trois_drapeaux(self):
+        for variante in rs.VARIANTES:
+            ref = rs.construire(JOUR, variante)
+            engagees = [c for c in ref.colonnes if c.engagement_epic]
+            self.assertEqual(len(engagees), 1)
+            self.assertFalse(engagees[0].depart or engagees[0].pret or engagees[0].revue_passee)
+
+    def test_deux_statuts_de_gouvernance_de_part_et_d_autre_de_la_colonne_d_engagement(self):
+        for variante in rs.VARIANTES:
+            ref = rs.construire(JOUR, variante)
+            position = {c.nom: c.position for c in ref.colonnes}
+            engagement = position[self.colonne(ref, engagement_epic=True).nom]
+            gouvernance = [s for s in ref.statuts if s.gouvernance]
+            self.assertGreaterEqual(len(gouvernance), 2)
+            self.assertTrue(any(position[s.colonne] < engagement for s in gouvernance))
+            self.assertTrue(any(position[s.colonne] >= engagement for s in gouvernance))
+
+    def test_identiques_dans_les_deux_variantes_valides_et_deterministes(self):
+        for jour in JOURS[:30]:
+            sans, avec = rs.construire(jour), rs.construire(jour, "validated")
+            self.assertEqual((sans.colonnes, sans.statuts), (avec.colonnes, avec.statuts))
+            self.assertEqual(sans, rs.construire(jour))
+            for ref in (sans, avec):
+                self.assertEqual(list(fr.valider(ref, rs.etiquettes_declarees(jour))), [], jour)
+
+    def test_la_forme_de_quatre_colonnes_est_gardee(self):
+        self.assertEqual(len(self.ref.colonnes), 4)
 
 
 class AucunFichierDeFlux(unittest.TestCase):
@@ -330,9 +334,9 @@ class ChargementSansBase(unittest.TestCase):
         ecritures = [s for s in conn.instructions if s.startswith(("INSERT", "DELETE", "UPDATE"))]
         self.assertTrue(ecritures)
         for sql in ecritures:
-            self.assertRegex(sql, r"flow\.ref_(cycles|labels|dw_columns|dw_statuses|state|flow_statuses|unplanned_types|blocking_link_types)\b", sql)   # R-20261028-106
+            self.assertRegex(sql, r"flow\.ref_(labels|dw_columns|dw_statuses|state|flow_statuses|unplanned_types|blocking_link_types|not_done_resolutions)\b", sql)   # R-20261028-106
             self.assertFalse(sql.startswith("UPDATE"), sql)
-        self.assertEqual(sum(1 for s in conn.instructions if s.startswith("INSERT INTO flow.ref_cycles")), 4)
+        self.assertEqual(sum(1 for s in conn.instructions if "ref_cycles" in s), 0)
 
     def test_variante_choisie_par_argument(self):
         for variante in rs.VARIANTES:
@@ -349,8 +353,8 @@ class ChargementSansBase(unittest.TestCase):
     def test_etiquette_hors_de_la_liste_declaree_du_jeu_refusee_sans_ecriture(self):
         # décision R-20261028-108 : le chargeur passe à `ecrire` la liste déclarée du jeu (jamais vide, jamais les étiquettes du référentiel)
         normal = rs.construire(JOUR)
-        etrangere = fr.Etiquette("SENTINELLE-ETIQUETTE", "up_merge", None, None)
-        piege = fr.Referentiel(normal.cycles, (*normal.etiquettes, etrangere), normal.colonnes, normal.statuts, None)
+        etrangere = dataclasses.replace(normal.etiquettes[0], etiquette="SENTINELLE-ETIQUETTE")
+        piege = dataclasses.replace(normal, etiquettes=(*normal.etiquettes, etrangere), valide_le=None)
         conn = FausseConnexion()
         with mock.patch.object(rs, "construire", return_value=piege):
             with self.assertRaises(fr.ReferentielInvalide) as refus:
@@ -369,9 +373,8 @@ class ChargementAvecBase(aide_base.AvecBase):
         rs.charger(self.conn, jeu.INSTANT_FIXE.date(), variante)
         self.conn.commit()
 
-    def test_les_quatre_cycles_et_la_ligne_d_etat_sont_ecrits(self):
+    def test_la_ligne_d_etat_et_les_etiquettes_sont_ecrites_sans_aucun_cycle(self):
         self.charger()
-        self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_cycles").fetchone()[0], 4)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_state").fetchone()[0], 1)
         self.assertIsNone(self.conn.execute("SELECT mapping_validated_on FROM flow.ref_state").fetchone()[0])
         attendu = len(rs.construire(jeu.INSTANT_FIXE.date()).etiquettes)
@@ -384,7 +387,6 @@ class ChargementAvecBase(aide_base.AvecBase):
     def test_deux_chargements_laissent_un_seul_referentiel(self):
         self.charger()
         self.charger("validated")
-        self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_cycles").fetchone()[0], 4)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_state").fetchone()[0], 1)
 
     def test_les_definitions_sont_chargees_avec_le_jeu(self):
@@ -393,6 +395,24 @@ class ChargementAvecBase(aide_base.AvecBase):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_flow_statuses").fetchone()[0], len(ref.statuts_flux))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_unplanned_types").fetchone()[0], 1)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flow.ref_blocking_link_types").fetchone()[0], 2)
+
+    def test_les_drapeaux_de_r7_sont_ecrits_sans_aucun_role_de_colonne(self):
+        self.charger()
+        ref = rs.construire(jeu.INSTANT_FIXE.date())
+        colonnes = self.conn.execute("SELECT name, is_epic_commitment FROM flow.ref_dw_columns ORDER BY position").fetchall()
+        self.assertEqual(colonnes, [(c.nom, c.engagement_epic) for c in sorted(ref.colonnes, key=lambda c: c.position)])
+        self.assertEqual(sum(1 for _, e in colonnes if e), 1)
+        gouvernance = self.conn.execute("SELECT status FROM flow.ref_dw_statuses WHERE is_governance ORDER BY status").fetchall()
+        self.assertEqual([s for (s,) in gouvernance], sorted(s.statut for s in ref.statuts if s.gouvernance))
+        self.assertGreaterEqual(len(gouvernance), 2)
+
+    def test_le_role_des_vues_ne_lit_pas_les_roles_et_drapeaux(self):
+        self.charger()
+        for colonne, table in (("is_epic_commitment", "ref_dw_columns"), ("is_governance", "ref_dw_statuses")):
+            with self.assertRaises(aide_base.db.psycopg.errors.InsufficientPrivilege):
+                with self.conn.transaction():
+                    self.conn.execute("SET LOCAL ROLE pmzilla_flow_views")
+                    self.conn.execute(f"SELECT {colonne} FROM flow.{table}")
 
     def test_le_role_des_vues_ne_lit_aucune_table_des_definitions(self):
         self.charger()
@@ -404,7 +424,7 @@ class ChargementAvecBase(aide_base.AvecBase):
 
     def test_le_role_des_vues_ne_lit_aucune_table_du_referentiel(self):
         self.charger()
-        for table in ("ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state"):
+        for table in ("ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state"):
             with self.assertRaises(aide_base.db.psycopg.errors.InsufficientPrivilege):
                 with self.conn.transaction():
                     self.conn.execute("SET LOCAL ROLE pmzilla_flow_views")

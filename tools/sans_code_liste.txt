@@ -1,0 +1,6 @@
+# Liste fermée des chemins « sans code » (change test-strategy-merge-judge, design D8, décision Q-N6).
+# Un préfixe de dossier par ligne (il finit par /), ou un chemin exact. Tout chemin qui ne correspond à aucune ligne, tests compris, est du code.
+# Lue au sommet de main local par tools/sans_code.py, jamais au sommet d'une branche : une branche ne peut pas l'élargir.
+docs/
+openspec/
+_bmad-output/initiative-pmzilla-lab/

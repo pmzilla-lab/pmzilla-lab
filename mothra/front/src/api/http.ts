@@ -7,14 +7,14 @@ import type { CodePanneau, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mo
 
 import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
 
-import type { EtatEnCours, ResumeFiche, SourceCycleFiche } from "./cycleFiche.ts";
+import type { ResumeFiche, SourceCycleFiche } from "./cycleFiche.ts";
 import { ETATS_FICHE, RefusFiche } from "./fiche.ts";
-import type { ModificationFiche, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion } from "./fiche.ts";
+import type { EtatFiche, ModificationFiche, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion } from "./fiche.ts";
 import type { FiltresEcran } from "./filtres.ts";
 import type { CreerFiche, SourceLeadCycle } from "./leadCycle.ts";
 import { estRefusFiltres, RefusPanneau } from "./panneaux.ts";
 import type { ReponsePanneau, SourcePanneaux } from "./panneaux.ts";
-import { ErreurApi, estCodeErreur } from "./vue.ts";
+import { codeDeReponse, ErreurApi } from "./vue.ts";
 import type { CodeErreur } from "./vue.ts";
 
 export const ROUTE_TABLEAU = "/api/dashboards/lead_cycle";
@@ -26,11 +26,11 @@ export const EN_TETE_UTILISATEUR = "x-mothra-user";
 // The identifier of the caller, read when a request is made; none: the header is not sent and the service answers its own refusal.
 export type Utilisateur = () => string | undefined;
 
-function objet(valeur: unknown): Record<string, unknown> | undefined {
+export function objet(valeur: unknown): Record<string, unknown> | undefined {
   return typeof valeur === "object" && valeur !== null && !Array.isArray(valeur) ? (valeur as Record<string, unknown>) : undefined;
 }
 
-async function corpsJson(reponse: Response): Promise<unknown> {
+export async function corpsJson(reponse: Response): Promise<unknown> {
   try {
     return await reponse.json();
   } catch {
@@ -39,7 +39,7 @@ async function corpsJson(reponse: Response): Promise<unknown> {
 }
 
 function codeConnu(code: unknown): CodeErreur {
-  return estCodeErreur(code) ? code : "INTERNAL";
+  return codeDeReponse(code);
 }
 
 const CHAMPS_TEXTE = ["effect", "cause"] as const;
@@ -57,7 +57,7 @@ function texteRefuse(corps: Record<string, unknown>): RefusTexte | undefined {
 }
 
 // What a refused request says: the code of its body (an unknown or absent one is the internal error), and the detail of a refused text.
-async function refusDe(reponse: Response): Promise<{ code: CodeErreur | "TEXT_REFUSED"; texte?: RefusTexte }> {
+export async function refusDe(reponse: Response): Promise<{ code: CodeErreur | "TEXT_REFUSED"; texte?: RefusTexte }> {
   const corps = objet(await corpsJson(reponse));
   if (corps === undefined) return { code: "INTERNAL" };
   const texte = texteRefuse(corps);
@@ -65,7 +65,7 @@ async function refusDe(reponse: Response): Promise<{ code: CodeErreur | "TEXT_RE
   return { code: codeConnu(corps.error) };
 }
 
-async function envoyer(appeler: typeof fetch, url: string, options: RequestInit): Promise<Response | undefined> {
+export async function envoyer(appeler: typeof fetch, url: string, options: RequestInit): Promise<Response | undefined> {
   try {
     return await appeler(url, options);
   } catch {
@@ -89,7 +89,7 @@ function formeTableau(corps: unknown): corps is ReponseLeadCycle | ReponseLeadCy
 // The reader of the dashboard. A refusal is raised as an `ErreurApi` carrying its code.
 export async function lireLeadCycleHttp(appeler: typeof fetch = fetch): Promise<ReponseLeadCycle | ReponseLeadCycleReduite> {
   const reponse = await envoyer(appeler, ROUTE_TABLEAU, { method: "GET", headers: { accept: "application/json" } });
-  if (reponse === undefined) throw new ErreurApi("INTERNAL");
+  if (reponse === undefined) throw new ErreurApi("SERVER_UNREACHABLE");
   if (!reponse.ok) {
     const refus = await refusDe(reponse);
     throw new ErreurApi(refus.code === "TEXT_REFUSED" ? "INTERNAL" : refus.code);
@@ -103,7 +103,7 @@ export async function lireLeadCycleHttp(appeler: typeof fetch = fetch): Promise<
 export function creerFicheHttp(utilisateur: Utilisateur, appeler: typeof fetch = fetch): CreerFiche {
   return async (demande) => {
     const reponse = await envoyer(appeler, ROUTE_FICHES, { method: "POST", headers: entetesEcriture(utilisateur), body: JSON.stringify(demande) });
-    if (reponse === undefined) throw new RefusFiche("INTERNAL");
+    if (reponse === undefined) throw new RefusFiche("SERVER_UNREACHABLE");
     if (!reponse.ok) {
       const refus = await refusDe(reponse);
       throw new RefusFiche(refus.code, refus.texte);
@@ -117,7 +117,7 @@ export function creerFicheHttp(utilisateur: Utilisateur, appeler: typeof fetch =
 // The reading of a sheet. The answer is the contract's (complete or reduced), passed on as received once its identity is checked.
 export async function lireFicheHttp(id: string, appeler: typeof fetch = fetch): Promise<ReponseFiche> {
   const reponse = await envoyer(appeler, `${ROUTE_FICHES}/${encodeURIComponent(id)}`, { method: "GET", headers: { accept: "application/json" } });
-  if (reponse === undefined) throw new ErreurApi("INTERNAL");
+  if (reponse === undefined) throw new ErreurApi("SERVER_UNREACHABLE");
   if (!reponse.ok) {
     const refus = await refusDe(reponse);
     throw new ErreurApi(refus.code === "TEXT_REFUSED" ? "INTERNAL" : refus.code);
@@ -142,7 +142,7 @@ export async function completerFicheHttp(
     headers: entetesEcriture(utilisateur),
     body: JSON.stringify(modification),
   });
-  if (reponse === undefined) return { ok: false, code: "INTERNAL" };
+  if (reponse === undefined) return { ok: false, code: "SERVER_UNREACHABLE" };
   if (reponse.ok) return { ok: true };
   const refus = await refusDe(reponse);
   return refus.texte === undefined ? { ok: false, code: refus.code } : { ok: false, code: refus.code, texte: refus.texte };
@@ -163,9 +163,9 @@ function resumeDe(entree: unknown): ResumeFiche | undefined {
 }
 
 // The sheets of a state, newest first as the service gives them: `GET /api/sheets?state=…`. A refusal is raised as an `ErreurApi` carrying its code.
-export async function listerFichesHttp(etat: EtatEnCours, appeler: typeof fetch = fetch): Promise<ResumeFiche[]> {
+export async function listerFichesHttp(etat: EtatFiche, appeler: typeof fetch = fetch): Promise<ResumeFiche[]> {
   const reponse = await envoyer(appeler, `${ROUTE_FICHES}?state=${etat}`, { method: "GET", headers: { accept: "application/json" } });
-  if (reponse === undefined) throw new ErreurApi("INTERNAL");
+  if (reponse === undefined) throw new ErreurApi("SERVER_UNREACHABLE");
   if (!reponse.ok) {
     const refus = await refusDe(reponse);
     throw new ErreurApi(refus.code === "TEXT_REFUSED" ? "INTERNAL" : refus.code);
@@ -182,7 +182,7 @@ async function actionFicheHttp(id: string, action: "review" | "publish", utilisa
   const identifiant = utilisateur();
   if (identifiant !== undefined && identifiant !== "") entetes[EN_TETE_UTILISATEUR] = identifiant;
   const reponse = await envoyer(appeler, `${ROUTE_FICHES}/${encodeURIComponent(id)}/${action}`, { method: "POST", headers: entetes });
-  if (reponse === undefined) return { ok: false, code: "INTERNAL" };
+  if (reponse === undefined) return { ok: false, code: "SERVER_UNREACHABLE" };
   if (reponse.ok) return { ok: true };
   const refus = await refusDe(reponse);
   return { ok: false, code: refus.code === "TEXT_REFUSED" ? "INTERNAL" : refus.code };
@@ -222,7 +222,7 @@ export async function lirePanneauHttp(code: CodePanneau, filtres: FiltresEcran, 
   const chemin = `${ROUTE_PANNEAUX}${code}`;
   const adresse = requete === "" ? chemin : `${chemin}?${requete}`;
   const reponse = await envoyer(appeler, adresse, { method: "GET", headers: { accept: "application/json" } });
-  if (reponse === undefined) throw new RefusPanneau("INTERNAL");
+  if (reponse === undefined) throw new RefusPanneau("SERVER_UNREACHABLE");
   if (!reponse.ok) {
     const refus = objet(await corpsJson(reponse))?.error;
     throw new RefusPanneau(estRefusFiltres(refus) ? refus : codeConnu(refus));

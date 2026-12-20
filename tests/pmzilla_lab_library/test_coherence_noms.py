@@ -17,9 +17,8 @@ import pmzilla_lab_library as library  # noqa: E402
 import identifiants_personnels  # noqa: E402
 from watch_paths import OWN_COLLECTION  # noqa: E402
 
-FICHIERS = ("CLAUDE.md", ".claude/commands/watch-digest.md", ".claude/commands/update-readme.md")
-SANS_IDENTIFIANT = ("CLAUDE.md", ".claude/agents/pmzilla-critic.md", ".claude/commands/watch-digest.md",
-                    ".claude/commands/update-readme.md")
+FICHIERS = ("CLAUDE.md", ".claude/commands/watch-digest.md")
+SANS_IDENTIFIANT = ("CLAUDE.md", ".claude/agents/pmzilla-critic.md", ".claude/commands/watch-digest.md")
 ANCIEN = re.compile(r"collections\s*\[\s*[\"']?veille[\"']?\s*\]")
 
 

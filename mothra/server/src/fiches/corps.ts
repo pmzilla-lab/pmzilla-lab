@@ -2,8 +2,8 @@
 // It reads the five views of the slice through the one masked path of the service (`lireVueMasquee`, the same as the route of the views),
 // the threshold history from the storage, and hands both to `corpsDepuisVues` of the contract, which alone calls the verdict functions.
 // Nothing is computed here: no verdict, no state, no share. The fingerprint of what was read is the only value made here.
-import { corpsDepuisVues, verifierCreation as verifierCreationDuContrat } from "@mothra/contract";
-import type { Contrat, Vue } from "@mothra/contract";
+import { RefusVueFermee, corpsDepuisVues, estGraphiqueDeFiche, refuserSiFermee, verifierCreation as verifierCreationDuContrat } from "@mothra/contract";
+import type { ContexteRefus, Contrat, Vue } from "@mothra/contract";
 
 import type { AccesVues } from "../db/acces.ts";
 import { avecPartsDAttente, lireVueMasquee, servirCorps } from "../service.ts";
@@ -38,6 +38,9 @@ export interface DependancesCorps {
   // service layer. Mandatory (task 19.8, R-20261031-24 Q55): a call without it is refused, never served in the complete form.
   // Replaces: the default "absent, the body stays the contract's" of task 19.5. Removal: permanent (a default to the complete form is a leak).
   mode: ModeDonnees;
+  // The list of the closed views, fixed at the start (design V2, task 15.4a); the dataset is the one of `mode`. Absent, every view is refused
+  // (fail closed). Replaces: nothing. Removal: with the entries of the list (V1).
+  refus?: ContexteRefus;
 }
 
 function vueDuContrat(contrat: Contrat, nom: string): Vue {
@@ -53,6 +56,8 @@ export function creerCalculCorps(dep: DependancesCorps): {
   verifierCreation(entree: { chart: string; scope: string }): Promise<void>;
   // The bars of the share of waiting (D3b), added at each reading by the routes; spread with the others into the options of the sheet routes.
   completer<T extends CorpsCalcule>(corps: T): T;
+  // Whether a stored sheet of this chart may be served (design V6, R-20261123-29 G4): throws the refusal when the chart reads a closed view.
+  verifierLecture(entree: { chart: string }): void;
 } {
   // Refusal by default: no mode, no computed body (the runtime check holds where the types do not, a caller from a script or a double).
   // A mode whose dataset is neither "real" nor "synthetic", or whose constant is not a boolean, is refused as well.
@@ -61,11 +66,20 @@ export function creerCalculCorps(dep: DependancesCorps): {
     throw new Error("mode obligatoire : le corps d'une fiche n'est jamais construit sans le jeu de données explicite");
   }
   const mode = dep.mode;
+  // The context of the refusal: the list given, the dataset of the mode (read as real unless `synthetic`).
+  const refus: ContexteRefus = { liste: dep.refus?.liste, jeu: mode.jeu };
+  // V6: the views a chart reads are those of the table of the body builder, never a new list; a chart with no entry is refused on real data.
+  function refuserGraphique(chart: string): void {
+    if (refus.liste === undefined) throw new RefusVueFermee();
+    if (mode.jeu === "synthetic") return;
+    if (!estGraphiqueDeFiche(chart)) throw new RefusVueFermee();
+    for (const nom of Object.values(VUES_DE_LA_FICHE)) refuserSiFermee(refus, vueDuContrat(dep.contrat, nom));
+  }
   return {
     async calculerCorps(contexte) {
       const historique = await dep.depot.seuils();
       const premiereLecture = await dep.depot.creeeLe(contexte.id);
-      const lire = (nom: string) => lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, nom), dep.seuil);
+      const lire = (nom: string) => lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, nom), dep.seuil, refus);
       const [leadCycle, sansEquipe, nonPlanifie, fileEnAttente, bloque] = await Promise.all([
         lire(VUES_DE_LA_FICHE.leadCycle),
         lire(VUES_DE_LA_FICHE.sansEquipe),
@@ -91,6 +105,9 @@ export function creerCalculCorps(dep: DependancesCorps): {
     },
     // Not part of `calculerCorps`, so that the freeze never stores `waitShares` (Q151, R-20261101-32): the routes call it when they answer.
     completer: avecPartsDAttente,
+    verifierLecture(entree) {
+      refuserGraphique(entree.chart);
+    },
     // Before a sheet is created: a chart outside the closed list (GraphiqueInconnu) or a threshold not fixed (SeuilsNonFixes) is refused.
     async verifierCreation(entree) {
       // Q48 (a) of R-20261031-19: the sheet of hypothesis 5 is not validated by the oracle (R-20261031-07, Q17 (a)); on real data it is not
@@ -99,7 +116,9 @@ export function creerCalculCorps(dep: DependancesCorps): {
       if (mode.jeu === "real" && entree.chart === "lead_cycle_h5") {
         throw new FicheNonServie();
       }
-      verifierCreationDuContrat(entree.chart, await dep.depot.seuils(), entree.scope);
+      // A closed view refuses the creation before the storage writes anything (V2); an unknown chart keeps its own refusal below.
+      if (estGraphiqueDeFiche(entree.chart)) refuserGraphique(entree.chart);
+      verifierCreationDuContrat(entree.chart,await dep.depot.seuils(), entree.scope);
     },
   };
 }

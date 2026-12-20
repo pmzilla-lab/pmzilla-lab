@@ -15,9 +15,9 @@ import {
   SchemaFiltres,
   identifiantEquipe,
   scopeFiche,
-  totalDePlage,
   verifierFiltres,
 } from "../src/filtres.ts";
+import { totalDePlage } from "../src/masquage-totaux.ts";
 
 // Reading date: 2026-11-19, so the running quarter is 2026-Q4 and the last closed one is 2026-Q3.
 const OPT = { today: "2026-11-19" };

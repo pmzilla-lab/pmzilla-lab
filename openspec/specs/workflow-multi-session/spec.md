@@ -55,7 +55,19 @@ The system SHALL name worktrees by their folder relative to the lab folder, dirt
 - **THEN** it holds neither the temporary folder's absolute path nor the home folder nor the name of any dirty file
 
 ### Requirement: The freeze check tells an agent whether a finish is running
-The system SHALL give the pilot tool a freeze check that exits 0 when no live finish lock is held, when the caller carries the lock's token, or when the lock's readable list (`freeze_scope()`, change autonomous-trains-merge, design D18) does not hold the caller's worktree (with the phrase `pilot : fin en cours : <n> worktree(s) gelé(s), main, dossier d'exécution et liste prête` of design D19 when a live lock is held but does not list the caller's worktree, R-20261106-13 Q2), and 4 with the phrase of design D3 naming the branch and the start time when a live lock without the caller's token lists the caller's worktree or holds no readable list, and a wait form that repeats the check until it is free or the minutes given are spent (exit 4 with its phrase). A stale lock SHALL count as free and be reported. Minutes outside the range of D3 SHALL exit 2. It SHALL NOT create, remove or change the lock, run tests, nor keep a freeze rule of its own beside `freeze_scope()`.
+The system SHALL give the pilot tool a freeze check that exits 0 when no live finish lock is held, when the caller carries the lock's token, or when the lock's readable list does not hold the caller's worktree, and 4 when a live lock without the caller's token lists the caller's worktree or holds no readable list. It SHALL NOT create, remove or change the lock, run tests, nor keep a freeze rule of its own beside `freeze_scope()`.
+
+#### Scenario: List and phrases of the check
+- **WHEN** the check reads the lock
+- **THEN** it reads the lock's list through `freeze_scope()` (change autonomous-trains-merge, design D18), prints `pilot : fin en cours : <n> worktree(s) gelé(s), main, dossier d'exécution et liste prête` of design D19 when a live lock is held but does not list the caller's worktree (R-20261106-13 Q2), and gives with exit 4 the phrase of design D3 naming the branch and the start time
+
+#### Scenario: Wait form and its limits
+- **WHEN** the wait form of the check runs
+- **THEN** it repeats the check until it is free or the minutes given are spent (exit 4 with its phrase), and minutes outside the range of D3 exit 2
+
+#### Scenario: Stale lock counted as free
+- **WHEN** the lock is stale
+- **THEN** it counts as free and is reported
 
 #### Scenario: Finish running
 - **WHEN** a lock of a live process names a branch, lists the caller's worktree, and the caller has no token
@@ -172,52 +184,119 @@ The system SHALL make the agent preamble tell an agent whose change touches deny
 - **WHEN** the framing agent's definition is read
 - **THEN** its "Done" checklist holds the deny-rule point
 
-### Requirement: The pilot status shows the ready list and the train job
-The system SHALL add to the pilot status the two items of design D9 of autonomous-trains-observe: the ready flag on each listed worktree's line, and the `train automatique` line after the finish lock line, which names the mode (`observation`, `fusion automatique` or `activation invalide`, from `activation_valid()`) and the series (`série <k>/5`, from `activation_status()`) (change autonomous-trains-merge, design D20). Each item is computed by a service function of the autonomous-train tools and only formatted by the status. The status SHALL stay offline and read-only. When no train file exists, its output SHALL be unchanged. It SHALL NOT create, remove or change the activation file, nor compute the mode or the series in its formatting.
+### Requirement: The gestures given to the session go through their way only
+The system SHALL state, in `docs/pmzilla/orchestration.md` section 17, the six gestures given to the session by R-20261118-03, each with its way (design D1 to D6) and register line, and the gestures that stay with the author, only after the merge of the code that makes each possible. The text SHALL NOT give a gesture to an agent, allow a gesture by a direct command, or lift anything beyond R-20261118-03 and R-20261118-05.
 
-#### Scenario: Listed branch with a stale tip
-- **WHEN** a worktree's branch is listed and has a commit after its line
-- **THEN** its status line holds `prête (écartée : sommet changé depuis l'inscription)`
+#### Scenario: Gestures listed
+- **WHEN** the pilot suite reads section 17 of the orchestration document
+- **THEN** it finds the bullet of the given gestures with its register lines and the list of the gestures that stay with the author
 
-#### Scenario: Stop active
-- **WHEN** the stop file exists
-- **THEN** the status holds a `train automatique` line with `arrêt actif`
+#### Scenario: Agents unchanged
+- **WHEN** the agent preamble is read after the merge of the text slice
+- **THEN** it still says that no agent removes a worktree or runs a finishing script
 
-#### Scenario: Merge mode shown
-- **WHEN** a valid activation file exists and a pass ran
-- **THEN** the line reads `train automatique : fusion automatique ; dernier passage …`
+#### Scenario: Gesture before its code
+- **WHEN** the code of a gesture is not merged on `main`
+- **THEN** section 17 does not list that gesture as given
 
-#### Scenario: No train files
-- **WHEN** the data folder holds no ready list, no state, no stop file and no activation file
-- **THEN** the status output is the same as before this change, and nothing is written
+### Requirement: Progressive autonomy of a given gesture
+The system SHALL apply progressive autonomy to each given gesture (design D8, R-20261118-03, R-20261102-69): ten passes without incident allow a proposal for its next step, at a release framing only; an incident gives it back to the author at once until the next release. The session SHALL NOT propose a step earlier, keep using a gesture after an incident, or change the list outside a release framing except for that return.
 
-### Requirement: The finish lock freezes only the train's references and worktrees
-While a train holds the finish lock, the readers of the freeze SHALL refuse, to a caller without the lock's token, only the actions that write `main`, the run tree or the ready list, and the commits, suites and container passes started in a worktree that the lock lists (each train branch's worktree and the integration worktree), as `freeze_scope()` of `tools/finish_lock.py` returns them (change autonomous-trains-merge, design D18). The readers of the freeze, the pre-commit hook, the runner, `ci_local.sh run`, `pilot.py freeze --check` and `train_ready.py add`, `drop` and `prune`, SHALL all decide through that one function (R-20261106-71 Q1 (a)); a worktree whose current branch is a listed branch SHALL count as listed; the workspace on `main` (head on `main` or detached) and the run folder SHALL count as writing `main` (R-20261106-71 Q2 (a)); and a held lock without a readable list SHALL count as freezing everything. `ci_local.sh run` from another worktree SHALL wait in the queue behind the train's pass instead of exiting 7. The npm guard, the `pre-merge-commit` hook, `ci_local.sh build` and `up` SHALL keep the general freeze, and dbtest SHALL keep its refusal 3. The system SHALL NOT refuse, in a worktree that the lock does not list, a commit, a suite or a `ci_local.sh run` that writes neither `main`, the run tree nor the ready list, nor keep a second freeze rule in any of its readers.
+#### Scenario: Incident
+- **WHEN** a pass of a given gesture ends with a code that design D8 counts as an incident
+- **THEN** the session stops using its way, the gesture is listed with the author's gestures, and it stays there until the next release framing
 
-#### Scenario: Session in another worktree
-- **WHEN** a train holds the lock and a session commits in a worktree that the lock does not list
-- **THEN** the commit is not refused by the freeze
+#### Scenario: Ten passes without incident
+- **WHEN** a given gesture reaches ten passes without incident
+- **THEN** it may be proposed for its next step at the next release framing, and not before
 
-#### Scenario: Train branch worktree
-- **WHEN** a train holds the lock and a session runs a suite in the worktree of a branch of the train
-- **THEN** the runner refuses it as frozen
+#### Scenario: Key phrases of the rule
+- **WHEN** the pilot suite reads the bullet of section 17
+- **THEN** it holds `ten passes without incident` and `given back to the author until the next release`
 
-#### Scenario: Ready list during a train
-- **WHEN** a train holds the lock and a session runs `train_ready.py add`
-- **THEN** the addition is refused as frozen and the list is unchanged, whatever the worktree; `train_ready.py drop` and `prune` are refused the same way, and `list` stays allowed
+### Requirement: The simulation prints four checks of the causes of the 14/12 failures
+The system SHALL make `tools/simulation_geste.py`, once its static check has passed, print after the dry run four check lines in the order `agents`, `revue`, `mot de passe`, `requête`, each `vert`, `rouge` or `sans objet` (design D1 of workflow-gesture-simulation-checks), and exit 1 when one is red. The checks SHALL NOT write outside a temporary folder nor print a password.
 
-#### Scenario: Train branch checked out in a new worktree
-- **WHEN** a train holds the lock and a branch of its list, without a worktree at the start, is checked out in a new worktree during the train
-- **THEN** a commit or a suite in that worktree is refused as frozen
+#### Scenario: Four lines in a fixed order
+- **WHEN** a script built from the template, with no `BR`, `TIP`, `db_rehearsal.sh up` or `REQ_` assignment, is simulated while no `run_all.sh` process and no proof or test-database container runs
+- **THEN** the output holds, in this order, `contrôle agents : vert`, `contrôle revue : sans objet (aucune branche déclarée)`, `contrôle mot de passe : sans objet (aucune copie de répétition)`, `contrôle requête : sans objet (aucune requête déclarée)`, then `simulation : verte`, and the exit code is 0
 
-#### Scenario: Workspace on main during a train
-- **WHEN** a train holds the lock and a session commits or runs a suite in the workspace on `main` (or on a detached head), outside the list
-- **THEN** it is refused as frozen, since it counts as writing `main`
+#### Scenario: A red check makes the simulation red
+- **WHEN** the dry run is green and exactly two checks are red
+- **THEN** the last line is `simulation : rouge (2 contrôle(s) rouge(s))` and the exit code is 1
 
-#### Scenario: Lock without a list
-- **WHEN** the lock is held and its list of branches and worktrees cannot be read
-- **THEN** every reader treats every worktree as frozen
+#### Scenario: Refusal before the run prints no check
+- **WHEN** the static check refuses the script with code 3
+- **THEN** no `contrôle` line is printed and the exit code is 3
 
-#### Scenario: npm ci during a train
-- **WHEN** a train holds the lock and `npm ci` is started in a worktree that the lock does not list
-- **THEN** the npm guard refuses it, as before this change
+### Requirement: The agents check reads the runs in progress
+The system SHALL make the `agents` check red when a process whose command line holds `tests/run_all.sh` runs, or a proof or test-database container runs, or Docker is unreachable, and green otherwise (design D2).
+
+#### Scenario: A run_all of an agent is running
+- **WHEN** `pgrep -f` finds a `tests/run_all.sh` process at the time of the simulation
+- **THEN** the line is `contrôle agents : rouge (run_all en cours)`
+
+#### Scenario: A proof container is running
+- **WHEN** no `run_all.sh` process runs and `docker ps` lists a container named like a proof or the test database
+- **THEN** the line is `contrôle agents : rouge (conteneur de preuve ou de dbtest en cours)`
+
+#### Scenario: Docker unreachable
+- **WHEN** `docker ps` fails
+- **THEN** the line is `contrôle agents : rouge (Docker injoignable)`
+
+### Requirement: The review check reads the masking clearance in the register
+The system SHALL, for a body that declares `BR` and `TIP` as literal assignments, read the masking range `main...<TIP>` and, when it holds masking paths, the masking clearance of `<BR>` at `<TIP>` through `tools/clearance_masquage.py`, read-only, and print the line of design D3 for each case.
+
+#### Scenario: Review missing from the register
+- **WHEN** the range holds a masking path and the register holds no admitted clearance line for that branch at that tip
+- **THEN** the line is `contrôle revue : rouge (clearance non admise : revue d'Argus absente du registre)`
+
+#### Scenario: Review present in the register
+- **WHEN** the range holds a masking path and the register admits the clearance for that branch at that tip
+- **THEN** the line is `contrôle revue : vert (clearance admise)`
+
+#### Scenario: No masking path
+- **WHEN** the range holds no masking path
+- **THEN** the line is `contrôle revue : sans objet (aucun chemin de masquage)` and the clearance is not read
+
+#### Scenario: Branch or tip not literal
+- **WHEN** the body assigns `TIP` from a command substitution, or assigns only one of `BR` and `TIP`
+- **THEN** the line is `contrôle revue : rouge (BR et TIP littéraux attendus)`
+
+### Requirement: The password check reads the call of the rehearsal copy
+The system SHALL check, on each logical body line that runs `db_rehearsal.sh up` inside `faire`, that every password variable `tools/db_rehearsal.sh up` requires is assigned in prefix on that line with a non-empty value text, and print the line of design D4; the tool's list of these variables SHALL equal the list `tools/db_rehearsal.sh` requires.
+
+#### Scenario: Password variables missing on the rehearsal copy
+- **WHEN** line 12 of the script runs `faire bash "$PIN/tools/db_rehearsal.sh" up` with no prefix assignment
+- **THEN** the line is `contrôle mot de passe : rouge (ligne 12 : <first required variable> absente)`
+
+#### Scenario: Every variable passed
+- **WHEN** every `db_rehearsal.sh up` line assigns each required variable to `"$MDP_REP"` in prefix
+- **THEN** the line is `contrôle mot de passe : vert`
+
+#### Scenario: Empty assignment
+- **WHEN** a required variable is assigned `""` in prefix
+- **THEN** the check is red and names that variable
+
+### Requirement: The query check plans every declared query on a throwaway server
+The system SHALL plan with `EXPLAIN` the literal value of every `REQ_` assignment of the body on an empty throwaway PostgreSQL server that has no published port and no volume and is removed at every exit of the tool, and print the line of design D5. It SHALL NOT reach the real database nor the rehearsal copy.
+
+#### Scenario: Mistyped query
+- **WHEN** a `REQ_` query is refused by PostgreSQL with an `ERROR` line
+- **THEN** the line is `contrôle requête : rouge (<NOM> : <that ERROR line>)`
+
+#### Scenario: Valid queries
+- **WHEN** two `REQ_` queries are planned without error
+- **THEN** the line is `contrôle requête : vert (2 requête(s))`
+
+#### Scenario: Query not literal
+- **WHEN** a `REQ_` value holds `$` or a backquote
+- **THEN** the line is `contrôle requête : rouge (<NOM> non littérale)` and no server is started
+
+#### Scenario: Server unavailable
+- **WHEN** Docker is unreachable or the throwaway server is not ready within its limit
+- **THEN** the line is `contrôle requête : rouge (serveur jetable indisponible)`
+
+#### Scenario: Throwaway server removed after an interruption
+- **WHEN** the tool is interrupted while the throwaway server runs
+- **THEN** no container with the tool's label remains

@@ -7,7 +7,7 @@ import { GraphiqueInconnu, PorteeNonServie, SeuilsNonFixes } from "@mothra/contr
 
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { OptionsFiches } from "../src/routes/fiches.ts";
-import { AccesFictif, contrat } from "./aide.ts";
+import { AccesFictif, contrat, refusSynthetique } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
@@ -20,6 +20,7 @@ function monter(surcharge: Partial<OptionsFiches> = {}) {
     acces: new AccesFictif([]),
     reglageSeuil: null,
     journal: false,
+    refus: refusSynthetique(),
     fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12", ...surcharge },
   });
   return { app, depot };

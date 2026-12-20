@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { identifiantEquipe } from "@mothra/contract";
 
 import { construireServeur } from "../src/routes/serveur.ts";
-import { AccesFictif, contrat } from "./aide.ts";
+import { AccesFictif, contrat, refusSynthetique } from "./aide.ts";
 
 const VUE = "v_team_ready_queue";
 
@@ -21,7 +21,7 @@ function equipes(): [string, string] {
 
 async function lire(rows: Array<Record<string, string | number>>, afficherNoms: boolean) {
   const acces = new AccesFictif(rows);
-  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, afficherNoms, vuesServies: [VUE] });
+  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, afficherNoms, vuesServies: [VUE], refus: refusSynthetique() });
   const reponse = await app.inject({ method: "GET", url: `/api/views/${VUE}` });
   await app.close();
   assert.equal(reponse.statusCode, 200);

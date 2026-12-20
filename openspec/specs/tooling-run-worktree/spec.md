@@ -126,7 +126,7 @@ The system SHALL make every scheduler template launch its script through a lab-f
 - **THEN** the output holds the library-server reminder of design D3
 
 ### Requirement: Content is read and written in the content root
-The system SHALL make each scheduled entry point set the content root, by default the development checkout, and SHALL make the tools it runs read and write the content folders, the local settings and the outputs the dashboard reads in the content root, and tracked code and settings in the code root. A tool SHALL NOT derive a content path from its own location. Untested until implemented.
+The system SHALL make each scheduled entry point set the content root, by default the development checkout, and SHALL make the tools it runs read and write the content folders, the local settings and the outputs of the scheduled jobs in the content root, and tracked code and settings in the code root. A tool SHALL NOT derive a content path from its own location. Untested until implemented.
 
 #### Scenario: Run from the run tree
 - **WHEN** a scheduled watch run starts from the run tree with the development checkout as content root

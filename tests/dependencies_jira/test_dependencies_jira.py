@@ -6,15 +6,19 @@ Lancement : uv run --with pyyaml --with requests python -m unittest discover -s 
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime as dt
+import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 SCRIPT = TOOLS.parent / "tests" / "flux_jira" / "lancer_dependencies_jira.py"     # database-only D11 : chargeur de test des fixtures CSV
@@ -23,6 +27,46 @@ sys.path.insert(0, str(TOOLS))
 AUJOURDHUI = dt.date.today()
 MOIS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 CHAMP = "customfield_10001"
+
+
+def lire_date() -> dt.date:
+    """La lecture de l'horloge du test : seule `encadrer` (et `Base.lancer`) l'appelle, ce qui permet de simuler minuit (#775)."""
+    return dt.date.today()
+
+
+def encadrer(lancement) -> set[dt.date]:
+    """Lance `lancement()` et rend les dates lues juste avant et juste après : l'outil date son rapport d'une lecture de
+    l'horloge faite entre les deux, donc d'un de ces jours, minuit compris (#775)."""
+    avant = lire_date()
+    lancement()
+    return {avant, lire_date()}
+
+
+@contextlib.contextmanager
+def minuit_simule():
+    """Les lectures du test alternent la veille puis le jour : chaque lancement encadré voit minuit passer pendant qu'il tourne."""
+    veille = dt.date.today() - dt.timedelta(days=1)
+    lectures = itertools.cycle([veille, dt.date.today()])
+    with contextlib.ExitStack() as pile:
+        pile.enter_context(mock.patch.object(sys.modules[__name__], "lire_date", lambda: next(lectures)))
+        for module in list(sys.modules.values()):               # la date lue à l'import n'est plus celle de l'outil : un nom recalculé échoue
+            if getattr(module, "__file__", "") and "AUJOURDHUI" in vars(module) and Path(module.__file__).parent == Path(__file__).parent:
+                pile.enter_context(mock.patch.object(module, "AUJOURDHUI", veille))
+        yield veille
+
+
+def retrouver_rapport(dossier: Path, racine: str, extension: str, jours: set[dt.date] | None = None) -> Path:
+    """Le rapport `dependances-<racine>-AAAA-MM-JJ.<extension>` écrit par l'outil (#775).
+
+    L'outil date son rapport de sa propre lecture de l'horloge, dans un sous-processus : le test ne recalcule pas la date,
+    il garde les fichiers datés de l'un des `jours` lus juste avant et juste après le lancement (`encadrer`), minuit compris.
+    La valeur de la date reste donc contrôlée. Un seul fichier doit correspondre."""
+    prefixe = f"dependances-{racine}-"
+    trouves = [p for p in dossier.glob(f"{prefixe}*.{extension}")
+               if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.stem[len(prefixe):])
+               and (jours is None or dt.date.fromisoformat(p.stem[len(prefixe):]) in jours)]
+    assert len(trouves) == 1, f"rapport {prefixe}<date>.{extension} pour {sorted(map(str, jours or []))} : {[p.name for p in trouves]}"
+    return trouves[0]
 
 
 def jour(n: int | None) -> dt.date | None:
@@ -70,7 +114,10 @@ class Base(unittest.TestCase):
     def lancer(self, *args: str, attendu: int = 0) -> str:
         env = {**os.environ, "PMZILLA_LAB_WORKSPACE": str(self.ws)}
         script = getattr(self, "script", SCRIPT)
-        r = subprocess.run(["uv", "run", "--with", "pyyaml", str(script), *args], env=env, capture_output=True, text=True)
+        sortie = {}
+        self._jours = encadrer(lambda: sortie.update(r=subprocess.run(
+            ["uv", "run", "--with", "pyyaml", str(script), *args], env=env, capture_output=True, text=True)))
+        r = sortie["r"]
         self.assertEqual(r.returncode, attendu, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
@@ -79,10 +126,13 @@ class Base(unittest.TestCase):
         ecrire_manuel(chemin, tickets, **kw)
         return str(chemin)
 
+    def rapport_ecrit(self, racine: str, extension: str) -> Path:
+        """Le rapport `dependances-<racine>-AAAA-MM-JJ.<extension>` que l'outil vient d'écrire (#775)."""
+        return retrouver_rapport(self.ws / "Flux-Lab" / "rapports", racine, extension, getattr(self, "_jours", None))
+
     def calcul(self, *exports: str, extra=(), nom="t") -> dict:
         self.lancer("compute", *exports, "--name", nom, *extra)
-        fichier = self.ws / "Flux-Lab" / "rapports" / f"dependances-{nom}-{AUJOURDHUI.isoformat()}.json"
-        return json.loads(fichier.read_text(encoding="utf-8"))
+        return json.loads(self.rapport_ecrit(nom, "json").read_text(encoding="utf-8"))
 
 
 class Sens(Base):
@@ -135,7 +185,7 @@ class Sens(Base):
 
 
 class AretesDuGraphe(Base):
-    """Données pour le graphe interactif du tableau de bord : une arête par paire d'équipes, et les tickets par équipe."""
+    """Données pour le graphe interactif de la carte des dépendances : une arête par paire d'équipes, et les tickets par équipe."""
 
     def test_aretes_par_paire_avec_age_des_blocages(self):
         r = self.calcul(self.csv(Sens.TICKETS))
@@ -186,7 +236,7 @@ class ManuelEtApi(Base):
 
     def test_aucune_cle_ni_nom_de_ticket_dans_le_rapport(self):
         self.calcul(self.csv(Sens.TICKETS))
-        md = (self.ws / "Flux-Lab" / "rapports" / f"dependances-t-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        md = self.rapport_ecrit("t", "md").read_text(encoding="utf-8")
         for cle in ("AAA-1", "BBB-1", "CCC-1", "DDD-1"):
             self.assertNotIn(cle, md)
         self.assertIn("Alpha", md)                                                     # les équipes, elles, y sont
@@ -211,7 +261,7 @@ class ManuelEtApi(Base):
         self.assertNotIn("nombre rond", sortie)
         r = self.calcul(self.csv(beaucoup), nom="r")
         self.assertNotIn("tronques", r)
-        md = (self.ws / "Flux-Lab" / "rapports" / f"dependances-r-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        md = self.rapport_ecrit("r", "md").read_text(encoding="utf-8")
         self.assertNotIn("tronqué", md)
 
 
@@ -278,8 +328,7 @@ class Exclusions(Base):
 
     def test_agregation_par_projet(self):
         self.lancer("compute", self.csv(Sens.TICKETS), "--name", "p", "--by", "project")
-        fichier = self.ws / "Flux-Lab" / "rapports" / f"dependances-p-projets-{AUJOURDHUI.isoformat()}.json"
-        r = json.loads(fichier.read_text(encoding="utf-8"))
+        r = json.loads(self.rapport_ecrit("p-projets", "json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(r["matrice_ouverte"]), [["BBB", "AAA", 1], ["BBB", "CCC", 1]])
 
 
@@ -356,7 +405,7 @@ class AnciensNoms(Base):
 
     def rapport(self, nom, projets=False):
         suffixe = "-projets" if projets else ""
-        return (self.ws / "Flux-Lab" / "rapports" / f"dependances-{nom}{suffixe}-{AUJOURDHUI.isoformat()}.json").read_text(encoding="utf-8")
+        return self.rapport_ecrit(f"{nom}{suffixe}", "json").read_text(encoding="utf-8")
 
     def test_anciennes_options_et_valeur_refusees_avec_le_nom_actuel(self):
         csv = self.csv(Sens.TICKETS)
@@ -379,6 +428,41 @@ class AnciensNoms(Base):
         self.reglages("excluded_projects: [CCC]\nexcluded_resolutions: [Rejected]\n")
         nouveau = self.lancer("compute", csv, "--name", "k")
         self.assertNotIn("n'existe plus", nouveau)
+
+    def test_rapport_retrouve_a_minuit(self):
+        with minuit_simule():
+            self.lancer("compute", self.csv(Sens.TICKETS), "--name", "mn")
+            texte = self.rapport("mn")
+        self.assertEqual(json.loads(texte)["mode"], "orienté")
+
+
+class Minuit(Base):
+    """#775 : minuit passe pendant un lancement ; le test garde les fichiers datés de la veille ou du jour lus autour du lancement."""
+
+    def test_calcul_retrouve_son_rapport_a_minuit(self):
+        with minuit_simule() as veille:
+            r = self.calcul(self.csv(Sens.TICKETS))
+        self.assertEqual(r["dependances"], 3)
+        self.assertEqual(self._jours, {veille, dt.date.today()})
+
+    def test_deux_rapports_dont_les_dates_sont_dans_les_jours_encadres_sont_refuses(self):
+        self.calcul(self.csv(Sens.TICKETS))
+        dossier = self.ws / "Flux-Lab" / "rapports"
+        ecrit = next(dossier.glob("dependances-t-*.json"))
+        demain = dt.date.today() + dt.timedelta(days=1)
+        (dossier / f"dependances-t-{demain.isoformat()}.json").write_text(ecrit.read_text(encoding="utf-8"), encoding="utf-8")
+        self._jours = {dt.date.today(), demain}                 # le lancement a vu minuit passer : les deux dates sont admises
+        with self.assertRaises(AssertionError):
+            self.rapport_ecrit("t", "json")
+
+    def test_la_date_du_nom_est_controlee(self):
+        self.calcul(self.csv(Sens.TICKETS))
+        dossier = self.ws / "Flux-Lab" / "rapports"
+        ecrit = next(dossier.glob("dependances-t-*.json"))
+        (dossier / "dependances-t-2000-01-01.json").write_text(ecrit.read_text(encoding="utf-8"), encoding="utf-8")
+        ecrit.unlink()                                          # ne reste qu'un rapport, mais d'un jour que le lancement n'a pas vu
+        with self.assertRaises(AssertionError):
+            self.rapport_ecrit("t", "json")
 
 
 if __name__ == "__main__":

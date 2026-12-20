@@ -197,14 +197,16 @@ class AvecBase(unittest.TestCase):
         masque = [l for l in lignes if l[0] == "quarter" and l[1] == self.quarter(c, -9)][0]
         self.assertEqual(masque[2:], (None, None, None))
 
-    def test_annee_groupee_montree_quand_deux_trimestres_masques_font_au_moins_cinq(self):
+    def test_annee_groupee_masquee_quand_deux_trimestres_masques_font_au_moins_cinq(self):
+        # R-20261126-111 (Q1) et R-20261027-02 : un trimestre masqué masque l'année de sa série, quelle que soit la somme des masqués (avant : année montrée à 12). Remplace :
+        # fuite_serie dans l'année groupée. Retrait : avec la ligne « pooled_year ».
         c = self.conn()
         self.equipes(c)
         self.remplir(c, 1, 6, -3, "A")
         self.remplir(c, 1, 3, -6, "A")
         self.remplir(c, 1, 3, -9, "A")
         annee = [l for l in self.lignes(c, VUE_LT, "period, throughput") if l[0] == "pooled_year"][0]
-        self.assertEqual(annee[1], 12)                                # 6 + 3 + 3 = 12 (calcul à la main ; avant : 6 + 6 + 3 + 3 = 18) : les deux masqués font 6, au moins cinq
+        self.assertIsNone(annee[1])                                   # 6 + 3 + 3 = 12 (calcul à la main) : les deux masqués font 6, au moins cinq, mais l'année de la série est masquée
 
     def test_annee_groupee_masquee_quand_deux_trimestres_masques_font_moins_de_cinq(self):
         c = self.conn()

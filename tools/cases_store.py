@@ -531,7 +531,7 @@ def search_experiments(conn, embed, query, author, limit=DEFAULT_LIMIT) -> list:
     return _search(conn, embed, query, limit, EXPERIMENTS_SPEC, sql, [f"e.{c}" for c in EXPERIMENT_COLUMNS], shape)
 
 
-# Une revue est due quand review_due <= aujourd'hui (le jour même compris) : règle unique du lecteur MCP, du journal et du tableau de bord.
+# Une revue est due quand review_due <= aujourd'hui (le jour même compris) : règle unique du lecteur MCP, du journal et du résumé du matin.
 DUE_CONDITION = "review_due <= %s"
 
 

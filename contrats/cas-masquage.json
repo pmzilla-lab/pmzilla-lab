@@ -64,7 +64,7 @@
     {
       "id": "X2",
       "kind": "masquer_vue",
-      "title": "Team names and identifiers: two identifiers of 4 tickets, both masked, the name shows 8",
+      "title": "Team names and identifiers: two identifiers of 4 tickets, both masked, the name shows 8. Corrected D2 (D19, R-20261122-32): the check of A1 fails (the sum of the masked terms, 8, is twice the upper bound 4) and masks every published term, here none besides the two; D2 never masks the total, and A1e leaves it published (8 - 2 x 1 = 6, not under the threshold). The 7 worlds of the image (a + b = 8, a and b at least 1) leave each identifier in [1, 7]",
       "regression": false,
       "view": "v_teams",
       "threshold": 5,
@@ -82,7 +82,7 @@
           ]
         }
       },
-      "masked": [[0, "tickets"]]
+      "masked": []
     },
     {
       "id": "X2b",
@@ -177,7 +177,7 @@
     {
       "id": "X2f",
       "kind": "masquer_vue",
-      "title": "Identifiers of 3 (masked) and 5 for a name of 8: the masked one is pinned, the smallest visible identifier is masked, then the sum 8 equals twice the upper bound 4 and the name is masked",
+      "title": "Identifiers of 3 (masked) and 5 for a name of 8. Corrected D2 (D19, R-20261122-32): one masked term, so the check of A1 fails (k < 2) and the published 5 is masked too, never chosen by its value; D2 never masks the total, and A1e leaves it published (8 - 2 x 1 = 6). The image is that of X2: 7 worlds, each identifier in [1, 7]",
       "regression": false,
       "view": "v_teams",
       "threshold": 5,
@@ -195,7 +195,7 @@
           ]
         }
       },
-      "masked": [[0, "tickets"]]
+      "masked": []
     },
     {
       "id": "X3",
@@ -573,7 +573,7 @@
     {
       "id": "X19",
       "kind": "masquer_vue",
-      "title": "Lag, product row: teams A = (4, 4, 5, 5, 6) and B = (6, 6, 5, 5, 7), part visible; the product (10, 10, 10, 10, 13) has b1 and b2 hidden by D3, and the complementary rule runs until nothing changes: b3 then b4 are masked (a single step would mask b3 only)",
+      "title": "Lag, product row: teams A = (4, 4, 5, 5, 6) and B = (6, 6, 5, 5, 7), part visible. Corrected D2 (D19, R-20261122-32): in team A the two masked buckets sum to 8, the sum of the public upper bounds, so the check of A1 fails and all five buckets of A are masked (items 24 stays published); D3 then masks the five columns of the product, whose own check passes on the public intervals (S = 53); team B is published. The image leaves each bucket of A in [0, 24] (9 665 worlds, no leak)",
       "regression": false,
       "view": "v_team_fix_version_lag",
       "threshold": 5,
@@ -595,8 +595,8 @@
         }
       },
       "masked": [
-        [0, "before_or_at_resolution"], [0, "within_7_days"],
-        [2, "before_or_at_resolution"], [2, "within_7_days"], [2, "within_30_days"], [2, "later"]
+        [0, "before_or_at_resolution"], [0, "within_7_days"], [0, "within_30_days"], [0, "later"], [0, "no_history"],
+        [2, "before_or_at_resolution"], [2, "within_7_days"], [2, "within_30_days"], [2, "later"], [2, "no_history"]
       ]
     },
     {
@@ -888,7 +888,7 @@
     {
       "id": "X23",
       "kind": "masquer_vue",
-      "title": "Photo, row and chain crossed (design D15, fourth review): team A, two retained weeks. Week one: created 20, without affects 10, found 10 and 6, everything published (excess 6). Week two: created 24, without affects 10, found 14 and 5; the chain masks the created of week two (24 - 20 = 4) and nothing else, yet the row gives created >= 10 + 14 = 24 and the chain gives created <= 24, so the value is 24. The propagation pins it: the neighbour rule masks the found cell of 5 (smallest cell tied to the created through the row), then, the created being pinned again, the without affects cell of 10; the three product cells and the two shares follow (D3, parts). Every other cell stays published",
+      "title": "Photo, row and chain crossed (design D15, fourth review): team A, two retained weeks. Week one: created 20, without affects 10, found 10 and 6, everything published (excess 6). Week two: created 24, without affects 10, found 14 and 5; the chain masks the created of week two (24 - 20 = 4) and nothing else, yet the row gives created >= 10 + 14 = 24 and the chain gives created <= 24, so the value is 24. The propagation pins it. Corrected D2 (D19, Q3 bis, R-20261122-32): the neighbour is the first candidate in key order, never chosen by its value, with no recorded upper bound, so the created and the without affects cells of both weeks are masked, for the team and for the product, with the shares that follow (D3, parts); the four found cells stay published, the 14 and the 5 of week two included. The image leaves the created of week one in [10, 29] on the domain 0 to 29 and in [10, 59] on 0 to 59: no upper bound, no leak",
       "regression": false,
       "view": "v_version_quality_photo",
       "threshold": 5,
@@ -909,8 +909,10 @@
         { "week_start": "2026-03-09", "n_adopted": true, "team": "(produit)", "version_no": 4, "found": 5 }
       ],
       "masked": [
-        [6, "defects_created"], [6, "defects_without_affects"], [6, "without_affects_share_percent"], [8, "found"],
-        [9, "defects_created"], [9, "defects_without_affects"], [9, "without_affects_share_percent"], [11, "found"]
+        [0, "defects_created"], [0, "defects_without_affects"], [0, "without_affects_share_percent"],
+        [3, "defects_created"], [3, "defects_without_affects"], [3, "without_affects_share_percent"],
+        [6, "defects_created"], [6, "defects_without_affects"], [6, "without_affects_share_percent"],
+        [9, "defects_created"], [9, "defects_without_affects"], [9, "without_affects_share_percent"]
       ]
     },
     {
@@ -1098,6 +1100,95 @@
       ],
       "masked": [[0, "items_old"], [0, "lead_median_days_excl_old"], [0, "lead_p85_days_excl_old"], [0, "cycle_median_days_excl_old"], [0, "cycle_p85_days_excl_old"]],
       "sampleSize": { "row": 0, "lead": null, "cycle": null }
+    },
+    {
+      "id": "X43",
+      "kind": "masquer_vue",
+      "title": "Correction of D2, variant a1n (D19, R-20261122-08), lag row: items 21 and buckets 4, 4, 4, 4 and 5. The four buckets under the threshold are masked, the sum of the masked terms is 16 = 4 x 4, the sum of the public upper bounds (T - 1 each), so A1 fails and every published term, the 5, is masked too; items stays published (D2 never masks the total). The rule of main published the 5 and read the four masked buckets as 4",
+      "regression": false,
+      "view": "v_team_fix_version_lag",
+      "threshold": 5,
+      "cells": ["items", "before_or_at_resolution", "within_7_days", "within_30_days", "later", "no_history"],
+      "columns": ["team", "quarter_start", "items", "before_or_at_resolution", "within_7_days", "within_30_days", "later", "no_history"],
+      "rows": [
+        { "team": "A", "quarter_start": "2026-04-01", "items": 21, "before_or_at_resolution": 4, "within_7_days": 4, "within_30_days": 4, "later": 4, "no_history": 5 }
+      ],
+      "masked": [[0, "before_or_at_resolution"], [0, "within_7_days"], [0, "within_30_days"], [0, "later"], [0, "no_history"]]
+    },
+    {
+      "id": "X44",
+      "kind": "masquer_vue",
+      "title": "Correction of D2 (D19), identifiers: name count 13, identifiers 5, 4 and 4. The two identifiers under the threshold are masked, the sum of the masked terms is 8 = 2 x 4, the sum of the public upper bounds, so A1 fails and the published 5 is masked too (the rule of main published it and read the two masked identifiers as 4); the count of the name is not masked by D2",
+      "regression": false,
+      "view": "v_team_jira_ids",
+      "threshold": 5,
+      "cells": ["tickets"],
+      "columns": ["team", "jira_team_id", "tickets"],
+      "rows": [
+        { "team": "N", "jira_team_id": "id1", "tickets": 5 },
+        { "team": "N", "jira_team_id": "id2", "tickets": 4 },
+        { "team": "N", "jira_team_id": "id3", "tickets": 4 }
+      ],
+      "related": {
+        "v_teams": { "columns": ["team", "team_type", "tickets"], "rows": [{ "team": "N", "team_type": null, "tickets": 13 }] }
+      },
+      "masked": [[0, "tickets"], [1, "tickets"], [2, "tickets"]]
+    },
+    {
+      "id": "X45a",
+      "kind": "masquer_vue",
+      "title": "Correction of D2 (D19), A1e: five identifiers of 1 and name count 5. The count minus the sum of the lower bounds (5 x 1) is 0, under the threshold: the published count is masked. A guard of the rule: the rule of main already masks this count, by its own loop",
+      "regression": true,
+      "view": "v_teams",
+      "threshold": 5,
+      "cells": ["tickets"],
+      "columns": ["team", "team_type", "tickets"],
+      "rows": [{ "team": "N", "team_type": null, "tickets": 5 }],
+      "related": {
+        "v_team_jira_ids": {
+          "columns": ["team", "jira_team_id", "tickets"],
+          "rows": [
+            { "team": "N", "jira_team_id": "id1", "tickets": 1 },
+            { "team": "N", "jira_team_id": "id2", "tickets": 1 },
+            { "team": "N", "jira_team_id": "id3", "tickets": 1 },
+            { "team": "N", "jira_team_id": "id4", "tickets": 1 },
+            { "team": "N", "jira_team_id": "id5", "tickets": 1 }
+          ]
+        }
+      },
+      "masked": [[0, "tickets"]]
+    },
+    {
+      "id": "X45b",
+      "kind": "masquer_vue",
+      "title": "Correction of D2 (D19), A1e: four identifiers of 1 and name count 4, under the threshold: the count is masked by the primary rule, and so are the four identifiers (a guard, green on main too)",
+      "regression": true,
+      "view": "v_team_jira_ids",
+      "threshold": 5,
+      "cells": ["tickets"],
+      "columns": ["team", "jira_team_id", "tickets"],
+      "rows": [
+        { "team": "N", "jira_team_id": "id1", "tickets": 1 },
+        { "team": "N", "jira_team_id": "id2", "tickets": 1 },
+        { "team": "N", "jira_team_id": "id3", "tickets": 1 },
+        { "team": "N", "jira_team_id": "id4", "tickets": 1 }
+      ],
+      "related": {
+        "v_teams": { "columns": ["team", "team_type", "tickets"], "rows": [{ "team": "N", "team_type": null, "tickets": 4 }] }
+      },
+      "masked": [[0, "tickets"], [1, "tickets"], [2, "tickets"], [3, "tickets"]]
+    },
+    {
+      "id": "X46",
+      "kind": "masquer_vue",
+      "title": "Correction of D2 (D19), quality row: audited 17 and verdicts 4, 4, 4 and 5. The three verdicts under the threshold are masked, the sum of the masked terms is 12 = 3 x 4, the sum of the public upper bounds, so A1 fails and the published 5 is masked too; audited stays published (D2 never masks the total). The rule of main published the 5 and read the three masked verdicts as 4",
+      "regression": false,
+      "view": "quality_by_team",
+      "threshold": 5,
+      "cells": ["audited", "met", "not_met", "not_applicable", "undetermined"],
+      "columns": ["team", "item_kind", "criterion_code", "audited", "met", "not_met", "not_applicable", "undetermined"],
+      "rows": [{ "team": "A", "item_kind": "story", "criterion_code": "c1", "audited": 17, "met": 4, "not_met": 4, "not_applicable": 4, "undetermined": 5 }],
+      "masked": [[0, "met"], [0, "not_met"], [0, "not_applicable"], [0, "undetermined"]]
     }
   ]
 }

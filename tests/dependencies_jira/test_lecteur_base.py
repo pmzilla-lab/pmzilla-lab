@@ -23,7 +23,7 @@ import chargeur_csv as chargeur  # noqa: E402
 import dependencies_jira as dj  # noqa: E402
 from dependencies_jira_messages import CATALOGS  # noqa: E402
 from messages import Messages  # noqa: E402
-from test_dependencies_jira import AUJOURDHUI, Base, t  # noqa: E402
+from test_dependencies_jira import Base, encadrer, minuit_simule, retrouver_rapport, t  # noqa: E402
 
 
 class ErreurBase(Exception):            # le script reconnaît l'erreur de la base à son nom de classe
@@ -144,8 +144,8 @@ class ExclusionAvecLaBase(Base):
                 mock.patch.object(dj, "FLUX_DIR", racine), mock.patch.object(dj, "CONFIG_FILE", racine / "flux.yaml"), \
                 mock.patch.object(dj, "REPORT_DIR", racine / "rapports"), contextlib.redirect_stdout(io.StringIO()):
             os.environ.pop("CLAUDECODE", None)
-            dj.main(["compute", "--name", "db", *extra])
-        fichier = racine / "rapports" / f"dependances-db-{AUJOURDHUI.isoformat()}.json"
+            jours = encadrer(lambda: dj.main(["compute", "--name", "db", *extra]))
+        fichier = retrouver_rapport(racine / "rapports", "db", "json", jours)
         return json.loads(fichier.read_text(encoding="utf-8"))
 
     def test_sources_de_la_liste_exclue(self):
@@ -159,6 +159,12 @@ class ExclusionAvecLaBase(Base):
                 r_db = self.rapport_db(*option)
                 self.assertEqual(r_db["exclus_source"], source)
                 self.assertNotIn("tronques", r_db)
+
+    def test_rapport_retrouve_a_minuit(self):
+        self.reglages("excluded_projects: [XXA]\n")
+        with minuit_simule():
+            r_db = self.rapport_db()
+        self.assertEqual(r_db["exclus_source"], "reglage_commun")
 
 
 if __name__ == "__main__":

@@ -19,11 +19,11 @@ The system SHALL launch each suite of the throwaway-database script without any 
 Source: untested until implemented (tests/db_scripts/test_dbtest.sh, task 1.3)
 
 ### Requirement: The default list covers every suite that uses a database
-The system SHALL run by default every suite whose tests use a database, the book usage, dashboard, flow retention and posture evaluation suites included (test-speed-2 design D8), and SHALL include a static test, run without a database, that fails naming the suite or file when such a suite is missing from the default list, a database test file is outside the finishing script's database list, or a listed name or path matches nothing (D9).
+The system SHALL run by default every suite whose tests use a database, the book usage, flow retention and posture evaluation suites included (test-speed-2 design D8), and SHALL include a static test, run without a database, that fails naming the suite or file when such a suite is missing from the default list, a database test file is outside the finishing script's database list, or a listed name or path matches nothing (D9).
 
 #### Scenario: Default run
 - **WHEN** the script runs without suite names, with fake Docker and a fake suite launcher
-- **THEN** the fourteen suites run in the declared order and the summary names them all
+- **THEN** the eighteen suites of the default list run in the declared order and the summary names them all
 
 #### Scenario: Suite missing from the list
 - **WHEN** a suite holds a test file that uses the database guard and is not in the default list
@@ -33,7 +33,7 @@ The system SHALL run by default every suite whose tests use a database, the book
 - **WHEN** a database test file is not covered by the finishing script's database paths
 - **THEN** the static test fails and names that file
 
-Source: untested until implemented (tests/db, tests/db_scripts/test_dbtest.sh, tasks 2.2 and 2.3)
+Source: untested until implemented (tests/db, tests/db_scripts/test_dbtest.sh; change remove-dashboard, task 3.7)
 
 ### Requirement: A green run on a clean tree is recorded for that tree
 The system SHALL, after a green run of the default list on a checkout clean at start and end with an unchanged `HEAD`, append the tree of `HEAD` to the record of test-speed-2 design D5 in the common Git folder, owner-only, and print the record line of D29, having removed that tree's line at the start. Otherwise it SHALL write nothing and print the reason of D29. It SHALL NOT write a path, a date or a password, nor change its exit codes.

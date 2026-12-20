@@ -1,0 +1,81 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "migrationGuard": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "schema": {
+            "pattern": "^(flow|quality)$",
+            "type": "string"
+          },
+          "view": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "schema"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "refused": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "pattern": "^(d2|t3|t13)$",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signature": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "signatureExclusions": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "view": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "cause",
+          "decisions",
+          "signature"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "version": {
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "refused",
+    "migrationGuard"
+  ],
+  "type": "object"
+}

@@ -7,7 +7,8 @@ import { test } from "node:test";
 
 import { cellule } from "../src/cellule.ts";
 import { verifierFiltres } from "../src/filtres.ts";
-import { partDeDebitEnCorrection, panneauStoriesInout } from "../src/panneaux.ts";
+import { partDeDebitEnCorrection } from "../src/masquage-totaux-pur.ts";
+import { panneauStoriesInout } from "../src/panneaux.ts";
 import type { EntreeFlux } from "../src/panneaux.ts";
 
 const OPT = { today: "2026-11-19" };

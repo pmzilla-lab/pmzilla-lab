@@ -385,7 +385,7 @@ SQL_NUMERO = "SELECT version_no FROM flow.version_photo_versions WHERE name = %s
 SQL_NOUVELLE_VERSION = "INSERT INTO flow.version_photo_versions (name) VALUES (%s) RETURNING version_no"
 # Garde d'adopt-n (change masking-sums, D9) : le marqueur flow.masking_version() de la migration de R-144 (masquage des croisements équipes x
 # versions). Les versions du marqueur sont croissantes : adoption acceptée à partir de la version attendue, refusée en dessous ou sans marqueur.
-VERSION_MASQUAGE_ATTENDUE = 3    # R-20261104-45 (1) : adopt-n attend 3 dès le groupe 6 ; la migration 0035 pose 2 (D15), la 3 viendra des groupes 7 et 8 : N reste bloqué jusque-là (échec fermé)
+VERSION_MASQUAGE_ATTENDUE = 4    # correction de D2 (D19, « Marker », tâche 27.1) : la migration 0044 pose 3, adopt-n attend 4, que poseront les groupes 7 et 8 (tâche 7.0b) : N reste bloqué jusque-là (échec fermé). Remplace : 3 (R-20261104-45 (1)). Retrait : aucun, les versions sont croissantes
 SQL_VERSION_MASQUAGE = "SELECT flow.masking_version()"
 SQL_COMPTE_ADOPTIONS = "SELECT count(*) FROM flow.version_photo_n"
 SQL_ADOPTION = "INSERT INTO flow.version_photo_n (weeks, adopted_on, reason) VALUES (%s, %s, %s)"

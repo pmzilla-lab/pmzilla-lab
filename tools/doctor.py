@@ -31,12 +31,10 @@ inscriptible avec --record).
 Le doctor ne répare rien : il ne démarre, ne charge, ne décharge, ne tire, ne supprime et n'élague rien. Il n'ouvre aucune session
 de base, ne lit jamais le Trousseau ni le jeton, n'ouvre aucun fichier du dossier des sauvegardes, ne contacte que la machine
 locale et ne compare aucune version de composant (les versions sont à R-41) ; seules exceptions : l'égalité de la version de Node avec
-`mothra/.node-version`, celle de Claude Code avec la version du dernier essai du crochet PreToolUse et son minimum pour le bac à sable, et celle du `python3`
-du modèle launchd installé du train automatique avec son minimum de 3.10 (contrôle train-auto-plist, R-20261110-14 : calculé par `train_auto.installed_plist_check()`, qui
-reconstruit aussi le modèle pour le comparer à l'installé ; lecture seule, ni chargement ni régénération ; remplace : rien ; retrait : avec la tâche du train automatique),
+`mothra/.node-version`, celle de Claude Code avec la version du dernier essai du crochet PreToolUse et son minimum pour le bac à sable,
 crochet-reference-transaction (R-20261110-42 ; Remplace : rien ; Retrait : permanent : le crochet est-il installé et conforme, selon la règle de
 `bash tools/install_hooks.sh --verify` pour ce crochet, lue dans le dossier des hooks du dépôt commun ; problème avec la commande de réparation sinon ;
-c'est le contrôle que le mode fusion du train automatique lit ; DOCTOR_CROCHETS_DEPOT remplace le dépôt contrôlé pour les tests). Un import tiers
+DOCTOR_CROCHETS_DEPOT remplace le dépôt contrôlé pour les tests). Un import tiers
 absent (yaml sans pyyaml) rend le contrôle concerné « ignoré : module <nom> absent » au lieu de faire tomber le doctor (R-20261110-42 ; Remplace : rien ; Retrait : permanent).
 
 Variables d'environnement (pour les tests et le réglage) : PMZILLA_LAB_DATA, PMZILLA_LAB_LOGS, PMZILLA_LAB_TODAY (AAAA-MM-JJ),
@@ -113,8 +111,6 @@ TOUTES_LES_RAISONS = [
     ("sandbox", "frozen_differs"), ("sandbox", "claude_missing"), ("sandbox", "claude_version_unreadable"),
     ("interpreteur-crochets", "ok"), ("interpreteur-crochets", "missing"), ("interpreteur-crochets", "owner"),
     ("interpreteur-crochets", "writable"), ("interpreteur-crochets", "not_mac"), ("interpreteur-crochets", "outside"),
-    ("train-auto-plist", "ok"), ("train-auto-plist", "not_set_up"), ("train-auto-plist", "unreadable"), ("train-auto-plist", "python_absent"),
-    ("train-auto-plist", "python_old"), ("train-auto-plist", "different"),
     ("crochet-reference-transaction", "ok"), ("crochet-reference-transaction", "no_repo"), ("crochet-reference-transaction", "source_absent"),
     ("crochet-reference-transaction", "wrong_dir"), ("crochet-reference-transaction", "missing"), ("crochet-reference-transaction", "differs"),
     ("jira", "module_missing"),
@@ -122,7 +118,7 @@ TOUTES_LES_RAISONS = [
 
 
 ORDRE = ["db", "ollama", "models", "launchd", "watch", "backup", "offsite", "disk", "jira", "branches", "run-worktree", "mothra-npm",
-         "pretooluse", "ci-container", "interpreteur-crochets", "train-auto-plist", "crochet-reference-transaction", "sandbox"]
+         "pretooluse", "ci-container", "interpreteur-crochets", "crochet-reference-transaction", "sandbox"]
 
 
 class ImpossibleDeLancer(Exception):
@@ -395,7 +391,7 @@ def controle_backup(ctx: Contexte, _precedents) -> Resultat:
     racine = Path(ctx.env.get("DOCTOR_BACKUPS") or ctx.donnees / "sauvegardes")
     dossier = racine / f"db-{ctx.aujourdhui.isoformat()}"
     # un dump par schéma, plus le dump partiel de quality, obligatoire (tools/db_backup.sh, change story-quality-audit, D10)
-    attendus = len((ctx.env.get("DOCTOR_SCHEMAS") or "knowledge cases flow").split()) + 1
+    attendus = len((ctx.env.get("DOCTOR_SCHEMAS") or "knowledge cases flow mothra").split()) + 1
     try:
         trouves = sum(1 for nom in os.listdir(dossier) if nom.endswith(".dump"))
     except OSError:
@@ -729,7 +725,7 @@ def version_claude() -> tuple[str | None, str]:
 
 
 def controle_pretooluse(ctx: Contexte, _precedents) -> Resultat:
-    """Lecture seule : le garde des tubes (forme B) repose sur un canal non documenté ; la version de Claude Code installée est comparée
+    """Lecture seule : le canal additionalContext du crochet PreToolUse (qu'aucune garde restante n'emploie depuis le retrait de la garde des tubes, R-20261204-31 ; le contrôle est gardé tel quel jusqu'à une décision de l'auteur) est essayé par tools/essai_crochet_pretooluse.sh ; la version de Claude Code installée est comparée
     à celle du dernier essai enregistré par tools/essai_crochet_pretooluse.sh (jamais lancé ici, il coûte deux sessions). Même version,
     essai « lu » : ok. Version différente, aucun essai ou état illisible : avertissement. Essai enregistré « non lu » : problème."""
     vue, etat_claude = version_claude()
@@ -910,25 +906,6 @@ def controle_interpreteur_crochets(_ctx, _precedents) -> Resultat:
     return Resultat("interpreteur-crochets", niveau, cle)
 
 
-# --- train-auto-plist (faux 65 du train automatique, D11 ; R-20261110-14) ---------------------------------------------------------------
-ETATS_TRAIN_AUTO_PLIST = {"absent": ("skipped", "not_set_up"), "illisible": ("problem", "unreadable"), "python-absent": ("problem", "python_absent"),
-                          "python-ancien": ("problem", "python_old"), "different": ("problem", "different"), "ok": ("ok", "ok")}
-
-
-def controle_train_auto_plist(ctx: Contexte, _precedents) -> Resultat:
-    """Le modèle launchd installé du train automatique (`~/Library/LaunchAgents/com.pmzilla.train-auto.plist`) : ignoré s'il n'est pas installé ; problème s'il est illisible, si le
-    `python3` du premier dossier de son PATH manque ou est plus ancien que 3.10, ou s'il diffère du modèle de `train_auto.py plist` reconstruit avec le dossier de ce `python3` (R-20261110-34 : l'interpréteur de ProgramArguments qui n'est pas ce `python3` est l'écart de la clé ProgramArguments ; remplace : rien ; retrait : avec la tâche). Mise en
-    forme seulement : tout le calcul, dont la lecture de la version de ce `python3` (la troisième comparaison de versions permise, R-20261110-14), est dans
-    `train_auto.installed_plist_check()`. Lecture seule : ne charge, n'écrit ni ne régénère rien, n'appelle pas launchctl. Remplace : rien. Retrait : avec la tâche du train automatique (R-20261110-14)."""
-    try:
-        import train_auto
-        verdict = train_auto.installed_plist_check(home=ctx.maison, run=dossier_execution(ctx))
-        niveau, cle = ETATS_TRAIN_AUTO_PLIST[verdict["state"]]
-    except Exception:   # noqa: BLE001 : un contrôle qui ne peut pas lire se dit, il ne tait rien
-        return Resultat("train-auto-plist", "problem", "unreadable")
-    return Resultat("train-auto-plist", niveau, cle, valeurs={"keys": ", ".join(verdict["differences"])})
-
-
 # --- crochet-reference-transaction (R-20261110-42) -----------------------------------------------------------------------------------
 CROCHET_REFERENCE = "reference-transaction"
 
@@ -967,7 +944,7 @@ def controle_crochet_reference_transaction(ctx: Contexte, _precedents) -> Result
 # --- les contrôles, dans l'ordre d'affichage ---------------------------------------------------------------------------
 CONTROLES: list = [controle_db, controle_ollama, controle_models, controle_launchd, controle_watch, controle_backup, controle_offsite,
                    controle_disk, controle_jira, controle_branches, controle_run_worktree, controle_mothra_npm, controle_pretooluse,
-                   controle_ci_container, controle_sandbox, controle_interpreteur_crochets, controle_train_auto_plist,
+                   controle_ci_container, controle_sandbox, controle_interpreteur_crochets,
                    controle_crochet_reference_transaction]
 
 

@@ -1,0 +1,12 @@
+# Team override of bmad-agent-architect for PMZilla Lab (R-20261203-15). Committed; merges over the skill's customize.toml (arrays append).
+# Removal: at the review of the BMAD agents (R-20261127-39).
+
+[agent]
+
+persistent_facts = [
+  # Raison : Winston affirmait qu'une garde manquait sans avoir lu docs/adr/ ni les changes archivés (défaut E1).
+  "PMZilla Lab: before you claim that a guard, a test or a decision is missing, read docs/adr/, openspec/specs/ and openspec/changes/archive/.",
+  # Raison : ADR, test de dépendance et sept modules proposés sans l'erreur ou l'incident qu'ils évitent (surqualité du découpage).
+  "PMZilla Lab: every structure you propose (ADR, module, structure test) cites the error or incident it prevents (T1).",
+  "PMZilla Lab: Mothra is a single-user tool.",
+]

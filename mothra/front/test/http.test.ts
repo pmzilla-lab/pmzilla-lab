@@ -6,8 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
-import type { ReponseLeadCycle } from "@mothra/contract";
-import { reduceToStatistics } from "@mothra/contract";
+import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
 
 import { RefusFiche } from "../src/api/fiche.ts";
 import { choisirSource, completerFicheHttp, creerFicheHttp, EN_TETE_UTILISATEUR, lireFicheHttp, lireLeadCycleHttp, serveurPresent, sourceHttp } from "../src/api/http.ts";
@@ -21,6 +20,8 @@ import { VueDemarrage } from "../src/pages/PageDemarrage.ts";
 import { ContenuTableau, ouvrirBrouillon } from "../src/pages/PageTableau.ts";
 import { SOURCE_SIMULEE } from "../src/simule/leadCycle.ts";
 import { choixRadio, rendre } from "./rendu.ts";
+import { MODE_REEL_NOMS, reponseCompleteDesEquipes, reponseDesEquipes } from "./reponses-contrat.ts";
+import type { SpecEquipe } from "./reponses-contrat.ts";
 
 const en = catalogues.en;
 const S = 7919; // sentinel count
@@ -52,22 +53,18 @@ function faux(...reponses: Array<Response | Error>): { appeler: typeof fetch; ap
 const json = (corps: unknown, statut = 200): Response =>
   new Response(JSON.stringify(corps), { status: statut, headers: { "content-type": "application/json" } });
 
-const point = { quarter: "2026-Q3", lead: { state: "value" as const, value: 15 }, cycle: { state: "value" as const, value: 10 }, items: { state: "value" as const, value: S } };
-const complete: ReponseLeadCycle = {
-  threshold: 5,
-  dataDate: "2026-10-05",
-  dataset: "synthetic",
-  product: [],
-  teams: [{ team: "Team A", teamId: identifiantEquipe("Team A"), points: [point] }],
-};
-const reduite = reduceToStatistics({ ...complete, dataset: "real" });
+// The answers are those of the contract (19.9, R-20261105-29): one team whose three closed quarters hold the sentinel count, served by the
+// contract on the synthetic dataset (complete) and on real data (reduced). The pooled year holds 3 * S = 23757.
+const equipeSentinelle: SpecEquipe = { nom: "team-a", effectifs: [S, S, S], statistiques: { lm: 15, lp: 30, cm: 10, cp: 20 } };
+const complete: ReponseLeadCycle = reponseCompleteDesEquipes([equipeSentinelle], true);
+const reduite = reponseDesEquipes([equipeSentinelle], MODE_REEL_NOMS) as ReponseLeadCycleReduite;
 const DATE = "2026-10-05";
-const PORTEE = scopeFiche({ kind: "team", team: identifiantEquipe("Team A") });
+const PORTEE = scopeFiche({ kind: "team", team: identifiantEquipe("team-a") });
 const UTILISATEUR = () => "agile-lead-1";
 
 function afficher(reponse: ReponseLeadCycle | typeof reduite, fiche: Parameters<typeof ContenuTableau>[0]["fiche"] = { genre: "aucune" }): string {
   return rendre(
-    h(ContenuTableau, { reponse, portee: "Team A", surPortee: () => undefined, fiche, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
+    h(ContenuTableau, { reponse, portee: "team-a", surPortee: () => undefined, fiche, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
     "en",
   ).replaceAll("&#x27;", "'");
 }
@@ -86,10 +83,12 @@ test("the dashboard is read by GET on the real route, by a relative path, and bo
 test("the two forms of the answer are rendered: the complete one with its Items column, the reduced one without", async () => {
   const lue = await lireLeadCycleHttp(faux(json(complete)).appeler);
   assert.ok(afficher(lue).includes(en["tableau.column.items"]));
+  assert.match(afficher(lue), /7,919/); // the sentinel count is shown by the complete form (grouped digits in English): the absence below means something
   const lueReduite = await lireLeadCycleHttp(faux(json(reduite)).appeler);
   const html = afficher(lueReduite);
   assert.ok(!html.includes(en["tableau.column.items"]));
-  assert.doesNotMatch(html, /7919/);
+  assert.doesNotMatch(html, /7919|23757/);
+  assert.doesNotMatch(html, /7,919|23,757/);
   // On real data hypothesis 5 is not offered (Q48): it is shown disabled with its reason (D18, R-20261101-40, lot 3d), never enabled; hypothesis 1 is.
   const formulaire = afficher(lueReduite, { genre: "formulaire" });
   assert.deepEqual(choixRadio(formulaire).filter((c) => !c.desactive).map((c) => c.valeur), ["lead_cycle_h1"]);
@@ -99,7 +98,7 @@ test("the two forms of the answer are rendered: the complete one with its Items 
   assert.ok(!html.includes("Simulated data"));
 });
 
-test("a refusal of the dashboard route is raised with its code, an unknown code or a network failure as the internal error", async () => {
+test("a refusal of the dashboard route is raised with its code, an unknown code or a network failure as SERVER_UNREACHABLE", async () => {
   const code = async (reponse: Response | Error): Promise<string> => {
     try {
       await lireLeadCycleHttp(faux(reponse).appeler);
@@ -113,7 +112,7 @@ test("a refusal of the dashboard route is raised with its code, an unknown code 
   assert.equal(await code(json({ error: "INTERNAL" }, 500)), "INTERNAL");
   assert.equal(await code(json({ error: "SOMETHING_NEW" }, 500)), "INTERNAL");
   assert.equal(await code(new Response("<html>nope</html>", { status: 404 })), "INTERNAL");
-  assert.equal(await code(new Error("network down")), "INTERNAL");
+  assert.equal(await code(new Error("network down")), "SERVER_UNREACHABLE");
   assert.equal(await code(json({ not: "an answer" })), "INTERNAL");
 });
 
@@ -138,23 +137,23 @@ test("a draft made through the real source is shown without the notice of simula
   const { appeler } = faux(json({ id: "sheet-3", state: "draft" }));
   const source = sourceHttp(UTILISATEUR, appeler);
   assert.equal(source.simulee, false);
-  const etat = await ouvrirBrouillon(source.creer, "Team A", DATE, "lead_cycle_h1");
+  const etat = await ouvrirBrouillon(source.creer, "team-a", DATE, "lead_cycle_h1");
   assert.deepEqual(etat, { genre: "brouillon", id: "sheet-3" });
 });
 
 test("the refusals of the creation are shown by their code through the catalogue, never as the text of the server", async () => {
   for (const code of ["UNKNOWN_USER", "DATABASE_UNAVAILABLE", "NOT_FOUND", "THRESHOLDS_NOT_SET", "INVALID_REQUEST"]) {
     const { appeler } = faux(json({ error: code, message: "RAW SERVER TEXT" }, 400));
-    const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, appeler), "Team A", DATE, "lead_cycle_h1");
+    const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, appeler), "team-a", DATE, "lead_cycle_h1");
     assert.deepEqual(etat, { genre: "erreur", code });
     const html = afficher(reduite, etat);
     assert.ok(html.includes(en[`error.${code}` as keyof typeof en]), code);
     assert.doesNotMatch(html, /RAW SERVER TEXT|UNKNOWN_USER|DATABASE_UNAVAILABLE|NOT_FOUND|THRESHOLDS_NOT_SET|INVALID_REQUEST/);
   }
-  // A code the front does not translate, and a failure of the network, are the internal error.
-  for (const reponse of [json({ error: "SOMETHING_NEW" }, 500), new Error("network down")]) {
-    const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, faux(reponse).appeler), "Team A", DATE, "lead_cycle_h1");
-    assert.deepEqual(etat, { genre: "erreur", code: "INTERNAL" });
+  // A code the front does not translate is the internal error; a failure of the network is SERVER_UNREACHABLE.
+  for (const [reponse, attendu] of [[json({ error: "SOMETHING_NEW" }, 500), "INTERNAL"], [new Error("network down"), "SERVER_UNREACHABLE"]] as const) {
+    const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, faux(reponse).appeler), "team-a", DATE, "lead_cycle_h1");
+    assert.deepEqual(etat, { genre: "erreur", code: attendu });
   }
 });
 
@@ -173,7 +172,7 @@ test("a refused text keeps the field and the reason, the count and the maximum w
   assert.deepEqual(email.texte, { field: "effect", reason: "email" });
   const long = await refus({ error: "TEXT_REFUSED", field: "cause", reason: "too_long", count: 501, max: 500 });
   assert.deepEqual(long.texte, { field: "cause", reason: "too_long", count: 501, max: 500 });
-  const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, faux(json({ error: "TEXT_REFUSED", field: "effect", reason: "email" }, 422)).appeler), "Team A", DATE, "lead_cycle_h1");
+  const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, faux(json({ error: "TEXT_REFUSED", field: "effect", reason: "email" }, 422)).appeler), "team-a", DATE, "lead_cycle_h1");
   assert.deepEqual(etat, { genre: "texte_refuse", refus: { field: "effect", reason: "email" } });
   // A malformed refusal of a text is not a refusal of a text.
   const mal = await refus({ error: "TEXT_REFUSED", field: "other", reason: "email" });
@@ -209,7 +208,7 @@ test("the refusals of the completion are returned by their code, with the detail
   assert.deepEqual(await resultat(json({ error: "NOT_DRAFT" }, 409)), { ok: false, code: "NOT_DRAFT" });
   assert.deepEqual(await resultat(json({ error: "UNKNOWN_SHEET" }, 404)), { ok: false, code: "UNKNOWN_SHEET" });
   assert.deepEqual(await resultat(json({ error: "INVALID_REQUEST" }, 400)), { ok: false, code: "INVALID_REQUEST" });
-  assert.deepEqual(await resultat(new Error("network down")), { ok: false, code: "INTERNAL" });
+  assert.deepEqual(await resultat(new Error("network down")), { ok: false, code: "SERVER_UNREACHABLE" });
   assert.deepEqual(await resultat(json({ error: "TEXT_REFUSED", field: "effect", reason: "ticket_key" }, 422)), {
     ok: false,
     code: "TEXT_REFUSED",
@@ -333,7 +332,7 @@ test("the simulated source is declared synthetic: its dashboard carries the noti
 test("hypothesis 5 is offered only on the declared synthetic dataset: an answer without a dataset code does not offer it", () => {
   const sansJeu: ReponseLeadCycle = { ...complete, dataset: undefined };
   const html = rendre(
-    h(ContenuTableau, { reponse: sansJeu, portee: "Team A", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
+    h(ContenuTableau, { reponse: sansJeu, portee: "team-a", surPortee: () => undefined, fiche: { genre: "formulaire" }, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
     "en",
   ).replaceAll("&#x27;", "'");
   // R-20261101-40 (lot 3d): no enabled hypothesis 5 choice, as strict as before; it is shown disabled with its reason (D18).

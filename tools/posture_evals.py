@@ -35,6 +35,9 @@ Sorties :
 
 Prérequis : Ollama lancé (la bibliothèque calcule ses vecteurs avec bge-m3). Les prérequis d'un cas (`prerequisites`) se lisent
 dans la base de la bibliothèque, sous le rôle de lecture seule ; --prerequisites-only les vérifie seuls, sans séance ni rapport.
+--budget <usd> (change posture-evals-night-job) additionne au même total courant le coût estimé de chaque séance de cas, de chaque jugement et de chaque rejeu ;
+avant chaque appel payant, quand le total a atteint le budget, le passage s'arrête : enregistrement avec `arret_plafond` vrai, `complet` et `validant` faux
+et `cout_total`, ligne BILAN « arrêt plafond », code de sortie 4. Sans l'option, rien ne change (le total n'est pas écrit).
 Coût : une séance Claude Code par cas, plus un jugement par cas. À lancer après une modification,
 pas tous les jours.
 """
@@ -1063,6 +1066,11 @@ def check_auto(rule: dict, trace: dict, files: dict[str, str]) -> dict:
 
 
 EXIT_NOT_VALIDATING = 3      # passage avec des cas non évaluables : rien n'est validé
+EXIT_BUDGET = 4              # passage arrêté sur son budget (--budget) : ni complet ni validant
+
+
+class BudgetReached(Exception):
+    """Le total courant a atteint le budget : levée avant un appel payant, jamais dans le bloc qui rattrape une séance en erreur."""
 
 
 def blocking_count(case: dict) -> int:
@@ -1202,8 +1210,10 @@ def judged_answer(trace: dict, language: str = DEFAULT_LANGUAGE) -> str:
 JUDGE_NONE = {"fr": ("- aucun", "- aucune", "(aucune réponse)"), "en": ("- none", "- none", "(no answer)")}
 
 
-def judge(case: dict, trace: dict, model: str | None, folder: Path, language: str = DEFAULT_LANGUAGE) -> list[dict]:
-    """Un critère jugé est un texte, ou `{text: …, non_blocking: true}` : alors un indicateur, rapporté à part."""
+def judge(case: dict, trace: dict, model: str | None, folder: Path, language: str = DEFAULT_LANGUAGE,
+          cost_sink: list | None = None) -> list[dict]:
+    """Un critère jugé est un texte, ou `{text: …, non_blocking: true}` : alors un indicateur, rapporté à part.
+    `cost_sink` : liste où le coût estimé de l'appel du juge est ajouté quand il le rapporte (budget du passage)."""
     entries = case.get("judgements") or []
     if not entries:
         return []
@@ -1223,7 +1233,10 @@ def judge(case: dict, trace: dict, model: str | None, folder: Path, language: st
     neutral.mkdir(exist_ok=True)
     try:
         result = subprocess.run(command, cwd=neutral, capture_output=True, text=True, timeout=JUDGE_TIMEOUT)
-        text = json.loads(result.stdout).get("result", "") if result.stdout.strip().startswith("{") else result.stdout
+        parsed = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
+        if cost_sink is not None and isinstance(parsed, dict) and isinstance(parsed.get("total_cost_usd"), (int, float)):
+            cost_sink.append(float(parsed["total_cost_usd"]))
+        text = parsed.get("result", "") if parsed is not None else result.stdout
     except (subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         text = f"erreur : {exc}"
     match = re.search(r"\{.*\}", text, re.DOTALL)
@@ -1275,7 +1288,8 @@ def model_label(model: str | None) -> str:
 
 def write_report(stamp: str, results: list[dict], before: dict, base: str, memoire: str = "réelle",
                  language: str = DEFAULT_LANGUAGE, retry_cost: float = 0.0, retry_note: str = "",
-                 session_model: str | None = None, judge_model: str | None = None, tested_line: str | None = None) -> Path:
+                 session_model: str | None = None, judge_model: str | None = None, tested_line: str | None = None,
+                 budget_stop: str = "") -> Path:
     total = expected_total(results)
     passed = sum(v["ok"] for c in results for v in blocking(c["verifications"]))
     skipped = [c["id"] for c in results if c.get("non_evaluable")]
@@ -1292,6 +1306,8 @@ def write_report(stamp: str, results: list[dict], before: dict, base: str, memoi
     if session_model:
         lines += [f"**Passage non validant** : le modèle des séances ({session_model}) diffère du modèle habituel ; "
                   "ce passage ne sert pas de référence pour les régressions, l'instabilité répétée ni la règle d'acceptation.", ""]
+    if budget_stop:
+        lines += [f"**Passage arrêté sur son budget** : {budget_stop} ; ni complet ni validant, il ne sert pas de référence.", ""]
     if skipped:
         lines += [f"**Passage non validant** : {len(skipped)} cas non évaluable(s) ({', '.join(skipped)}) ; le total est calculé sur toutes les "
                   "vérifications bloquantes attendues, et ce passage ne sert pas de référence.", ""]
@@ -1478,6 +1494,9 @@ def main() -> None:
     parser.add_argument("--branch", metavar="BRANCHE",
                         help="tester le sommet commité de cette branche locale (extraite dans un worktree, dans le workspace ou nulle part), "
                              "jamais l'état du workspace ; refuse un worktree de la branche qui a des fichiers évalués non commités")
+    parser.add_argument("--budget", type=float, metavar="USD",
+                        help="budget du passage en dollars : le total courant (séances, jugements, rejeux) est vérifié avant chaque appel payant ; "
+                             "atteint, le passage s'arrête (enregistrement non complet et non validant, BILAN « arrêt plafond », code 4)")
     parser.add_argument("--with-bash", action="store_true",
                         help="autoriser Bash pendant les séances (si le rapport signale des refus de Bash)")
     parser.add_argument("--prerequisites-only", action="store_true",
@@ -1490,6 +1509,8 @@ def main() -> None:
                         help="langue des cas : fr (défaut, comportement d'avant) ou en (ne rejoue que les cas qui ont une variante `en:`)")
     refuse_backend_option(sys.argv[1:])
     args = parser.parse_args(check_options(sys.argv[1:]))
+    if args.budget is not None and args.budget <= 0:
+        refuse("--budget doit être un nombre de dollars positif")
 
     if args.tools:
         show_tools(DATA / args.tools)
@@ -1587,12 +1608,20 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
         validant = not args.model      # un autre modèle que l'habituel ne valide rien
     results = []
     sanctum_before = None if source else sanctum_digest()
+    total_cost = 0.0      # --budget : séances, jugements et rejeux, au même total courant
+
+    def check_budget() -> None:
+        """Avant chaque appel payant : le passage s'arrête quand le total a atteint le budget."""
+        if args.budget is not None and total_cost >= args.budget - 1e-9:
+            raise BudgetReached()
 
     def evaluate(case: dict, attempt: int = 0, library_mcp: Path | None = None) -> dict | None:
         """Une séance du cas (ou son rejeu numéro `attempt`) et ses vérifications ; None sans trace à rejuger. `library_mcp` :
         configuration de la bibliothèque jetable déjà indexée pour la première séance ; un rejeu la réindexe (un autre cas a pu
         remplir la base jetable entre-temps)."""
-        nonlocal sanctum_before
+        nonlocal sanctum_before, total_cost
+        if not source:
+            check_budget()
         label = case["id"] + (f".rejeu{attempt}" if attempt else "")
         vocabulary = None      # None : celui du dépôt de l'outil ; avec --branch, celui de la copie (lu après sa création)
         technical = False      # exception de préparation ou de séance : un incident, pas une variation du modèle
@@ -1630,6 +1659,8 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
                     drop_copy(copy)
             (folder / f"{label}.fichiers.json").write_text(
                 json.dumps(files, ensure_ascii=False, indent=2), encoding="utf-8")
+        if not source and isinstance(trace.get("cost"), (int, float)):
+            total_cost += trace["cost"]
         checks = [check_posture(case.get("posture"), trace, language, vocabulary)]
         if sanctum_before is not None and sanctum_digest() != sanctum_before:
             # une séance ne doit jamais écrire dans le sanctum réel : c'est un échec, et on repart de l'état modifié
@@ -1641,7 +1672,11 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
         checks.append(check_language_formulas(trace, language, vocabulary))
         checks.append(check_single_final(trace))
         checks.append(check_tag_placement(case.get("posture"), trace, language, vocabulary))
-        checks += judge(case, trace, args.judge_model, folder, language)
+        if case.get("judgements"):
+            check_budget()
+        judge_costs: list[float] = []
+        checks += judge(case, trace, args.judge_model, folder, language, judge_costs)
+        total_cost += sum(judge_costs)
         checks = [c for c in checks if c]
         found = posture_tags(trace["all_text"], language, vocabulary) or list(dict.fromkeys(m.strip() for m in POSTURE_TAG.findall(trace["all_text"])))
         return {"id": case["id"], "question": case["question"], "verifications": checks,
@@ -1649,39 +1684,43 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
                         "error": trace["error"] or not events, "fichiers_ecrits": sorted(files),
                         "refus": trace["denied"], "erreur_technique": technical}
 
-    for number, case in enumerate(cases, 1):
-        print(f"[{number}/{len(cases)}] {case['id']} …", flush=True)
-        started = time.time()
-        unmet, library_mcp = [], None
-        if not source and case.get("library"):     # la bibliothèque jetable d'abord : ses prérequis se lisent dans la base jetable
-            try:
-                library_mcp = case_library(case, folder, cases_env, cases_db)
-            except LibraryUnavailable as error:
-                unmet = [str(error)]
-        if not source and not unmet:
-            unmet = unmet_prerequisites(case.get("prerequisites"), dbname=cases_db if case.get("library") else None)
-        if not source and case.get("cases_fixture") and not cases_db:
-            unmet = [*unmet, CASES_UNAVAILABLE]
-        if unmet:
-            print(f"    non évaluable ici : {'; '.join(unmet)}")
-            results.append({"id": case["id"], "question": case["question"], "verifications": [], "posture": "",
-                            "cost": None, "turns": None, "error": False, "fichiers_ecrits": [], "refus": [],
-                            "non_evaluable": unmet, "bloquantes_attendues": blocking_count(case)})
-            continue
-        entry = evaluate(case, library_mcp=library_mcp)
-        if entry is None:
-            continue
-        results.append(entry)
-        checks = entry["verifications"]
-        ok = sum(c["ok"] for c in blocking(checks))
-        extra = indicators(checks)
-        print(f"    {ok}/{len(blocking(checks))}" + (f" (+ indicateurs {sum(c['ok'] for c in extra)}/{len(extra)})" if extra else "")
-              + f" · {time.time() - started:.0f} s", flush=True)
+    stopped = False      # --budget : le total courant a atteint le budget avant un appel payant
+    try:
+        for number, case in enumerate(cases, 1):
+            print(f"[{number}/{len(cases)}] {case['id']} …", flush=True)
+            started = time.time()
+            unmet, library_mcp = [], None
+            if not source and case.get("library"):     # la bibliothèque jetable d'abord : ses prérequis se lisent dans la base jetable
+                try:
+                    library_mcp = case_library(case, folder, cases_env, cases_db)
+                except LibraryUnavailable as error:
+                    unmet = [str(error)]
+            if not source and not unmet:
+                unmet = unmet_prerequisites(case.get("prerequisites"), dbname=cases_db if case.get("library") else None)
+            if not source and case.get("cases_fixture") and not cases_db:
+                unmet = [*unmet, CASES_UNAVAILABLE]
+            if unmet:
+                print(f"    non évaluable ici : {'; '.join(unmet)}")
+                results.append({"id": case["id"], "question": case["question"], "verifications": [], "posture": "",
+                                "cost": None, "turns": None, "error": False, "fichiers_ecrits": [], "refus": [],
+                                "non_evaluable": unmet, "bloquantes_attendues": blocking_count(case)})
+                continue
+            entry = evaluate(case, library_mcp=library_mcp)
+            if entry is None:
+                continue
+            results.append(entry)
+            checks = entry["verifications"]
+            ok = sum(c["ok"] for c in blocking(checks))
+            extra = indicators(checks)
+            print(f"    {ok}/{len(blocking(checks))}" + (f" (+ indicateurs {sum(c['ok'] for c in extra)}/{len(extra)})" if extra else "")
+                  + f" · {time.time() - started:.0f} s", flush=True)
+    except BudgetReached:
+        stopped = True
 
     retry_cost, retry_note = 0.0, ""
     for entry in results:
         entry["statut"] = "reussi"
-    if not source and args.retries > 0:
+    if not source and args.retries > 0 and not stopped:
         failing = [r for r in results if not r.get("non_evaluable") and not r.get("erreur_technique")
                    and any(not v["ok"] for v in blocking(r["verifications"]))
                    and not any(v["critere"] == SANCTUM_CRITERION and not v["ok"] for v in r["verifications"])]
@@ -1689,29 +1728,32 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
             retry_note = (f"Aucun rejeu : {len(failing)} cas en échec, plus que le plafond de {args.max_retried_cases} "
                           f"(--max-retried-cases) ; un échec massif n'est pas du bruit.")
             print(retry_note)
-        for entry in ([] if retry_note else failing):
-            case = next(c for c in cases if c["id"] == entry["id"])
-            replays, last_ok = [], None
-            for attempt in range(1, args.retries + 1):
-                print(f"[rejeu {attempt}/{args.retries}] {case['id']} …", flush=True)
-                again = evaluate(case, attempt)
-                passed_again = again is not None and not any(not v["ok"] for v in blocking(again["verifications"]))
-                cost = again["cost"] if again and isinstance(again.get("cost"), (int, float)) else 0.0
-                replays.append({"ok": passed_again, "cout": cost})
-                retry_cost += cost
-                if not passed_again:
-                    break                    # un rejeu en échec suffit : l'échec est confirmé, inutile de payer le suivant
-                last_ok = again
-            entry["rejeux"] = replays
-            if len(replays) == args.retries and all(r["ok"] for r in replays):
-                entry["statut"] = "instable"
-                entry["premier_echec"] = [{"critere": v["critere"], "justification": v["justification"]}
-                                          for v in blocking(entry["verifications"]) if not v["ok"]]
-                entry["verifications"] = last_ok["verifications"]      # compté comme réussi, avec la mention « instable »
-                entry["tours_rejeu"] = last_ok["turns"]
-            else:
-                entry["statut"] = "echec_confirme"
-            print(f"    {entry['statut']} : {sum(r['ok'] for r in replays)}/{len(replays)} rejeu(x) réussi(s)", flush=True)
+        try:
+            for entry in ([] if retry_note else failing):
+                case = next(c for c in cases if c["id"] == entry["id"])
+                replays, last_ok = [], None
+                for attempt in range(1, args.retries + 1):
+                    print(f"[rejeu {attempt}/{args.retries}] {case['id']} …", flush=True)
+                    again = evaluate(case, attempt)
+                    passed_again = again is not None and not any(not v["ok"] for v in blocking(again["verifications"]))
+                    cost = again["cost"] if again and isinstance(again.get("cost"), (int, float)) else 0.0
+                    replays.append({"ok": passed_again, "cout": cost})
+                    retry_cost += cost
+                    if not passed_again:
+                        break                    # un rejeu en échec suffit : l'échec est confirmé, inutile de payer le suivant
+                    last_ok = again
+                entry["rejeux"] = replays
+                if len(replays) == args.retries and all(r["ok"] for r in replays):
+                    entry["statut"] = "instable"
+                    entry["premier_echec"] = [{"critere": v["critere"], "justification": v["justification"]}
+                                              for v in blocking(entry["verifications"]) if not v["ok"]]
+                    entry["verifications"] = last_ok["verifications"]      # compté comme réussi, avec la mention « instable »
+                    entry["tours_rejeu"] = last_ok["turns"]
+                else:
+                    entry["statut"] = "echec_confirme"
+                print(f"    {entry['statut']} : {sum(r['ok'] for r in replays)}/{len(replays)} rejeu(x) réussi(s)", flush=True)
+        except BudgetReached:
+            stopped = True
     for entry in results:                  # échec non rejoué (rejeux désactivés, plafond, incident, sanctum touché)
         if entry["statut"] == "reussi" and any(not v["ok"] for v in blocking(entry["verifications"])):
             entry["statut"] = "echec"
@@ -1721,17 +1763,21 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
             entry["instable_repete"] = last_statuses.get(entry["id"]) == "instable"
     before = previous_results(folder, language)
     non_evaluables = [c["id"] for c in results if c.get("non_evaluable")]
+    if stopped:
+        validant = False         # un passage arrêté sur son budget ne valide rien
     if non_evaluables:
         validant = False         # un cas non évaluable ne valide rien : le total attendu n'a pas été joué en entier
     (folder / "resultats.json").write_text(
         json.dumps({"date": stamp, "base": base, "memoire": memoire, "langue": language, "cas": results,
-                    "complet": not args.cases and not args.cases_file, "rejuge": bool(source),
+                    "complet": not args.cases and not args.cases_file and not stopped, "rejuge": bool(source),
                     "modele_sessions": session_model, "modele_juge": args.judge_model, "validant": validant,
                     "non_evaluables": non_evaluables, "cout_rejeux": round(retry_cost, 4),
+                    **({"cout_total": round(total_cost, 4), "arret_plafond": stopped} if args.budget is not None else {}),
                     **({"evaluated_fingerprint": fingerprint} if fingerprint else {})},
                    ensure_ascii=False, indent=2), encoding="utf-8")
     report = write_report(stamp, results, before, base, memoire, language, retry_cost, retry_note,
-                          session_model, args.judge_model, args.tested_line)
+                          session_model, args.judge_model, args.tested_line,
+                          f"{total_cost:.2f} $ pour un budget de {args.budget:.2f} $" if stopped else "")
     def outside_reports(status: str) -> list[str]:
         return [line for line in status.splitlines() if "_bmad-output/essais" not in line]
     if outside_reports(git("status", "--porcelain", "--untracked-files=all")) != outside_reports(status_before):
@@ -1749,7 +1795,10 @@ def run(args, cases: list[dict], language: str, cases_db: str | None) -> None:
     extra = (f" · {unstable} instable(s)" if unstable else "") + (f" · {confirmed} échec(s) confirmé(s)" if confirmed else "") \
         + (f" · rejeux {retry_cost:.2f} $" if retry_cost else "")
     skipped_label = f" · {len(non_evaluables)} non évaluable(s) · passage non validant" if non_evaluables else ""
-    print(f"BILAN {passed}/{total}{skipped_label} · {regressions} régression(s){extra} · {report}")
+    print(f"BILAN {'arrêt plafond · ' if stopped else ''}{passed}/{total}{skipped_label} · {regressions} régression(s){extra} · {report}")
+    if stopped:
+        print(f"Arrêt plafond : {total_cost:.2f} $ pour un budget de {args.budget:.2f} $ (code de sortie {EXIT_BUDGET}).")
+        raise SystemExit(EXIT_BUDGET)
     if non_evaluables:
         print(f"Cas non évaluables : {', '.join(non_evaluables)} (code de sortie {EXIT_NOT_VALIDATING}).")
         raise SystemExit(EXIT_NOT_VALIDATING)

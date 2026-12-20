@@ -9,8 +9,9 @@
     "./reponse": "./src/reponse.ts",
     "./equipe": "./src/equipe.ts",
     "./listes-fiche": "./src/listes-fiche.ts",
-    "./cycle-preparation": "./src/cycle-preparation/pur.ts",
-    "./composition": "./src/composition.ts"
+    "./big-room": "./src/big-room/pur.ts",
+    "./composition": "./src/composition.ts",
+    "./roles": "./src/roles.ts"
   },
   "scripts": {
     "test": "node ../outils/couverture.mjs contract",

@@ -13,14 +13,14 @@ bloquants) ce que les outils de flux lisent déjà, pour que les vues agrégées
 
 Ce qu'il lit : les réglages de flux, UNE seule fois, par le lecteur strict de tous les outils de flux (yaml_strict, flux_config.to_internal) ;
 les lecteurs partagés des outils eux-mêmes (history_common.table_segments et point_engagement, flux_config.defect_types et types_liens) ;
-et, en base, au seul moment de l'écriture, les quatre tables du référentiel des cycles (garde ci-dessous). Jamais Jira, jamais un ticket.
+et, en base, au seul moment de l'écriture, les trois tables du référentiel des cycles (garde ci-dessous). Jamais Jira, jamais un ticket.
 Ce qu'il écrit : uniquement par flow_referential.ecrire, sous le rôle d'import, en remplaçant les définitions en entier ; elles sont
 datées par l'instant de chargement de la ligne d'état (horloge de la base), sans historique. Aucun nom de statut, de type, de lien
 ni de segment, aucune valeur des réglages et aucun mot de passe n'est affiché : la sortie ne compte que des éléments de configuration.
 
 Composition « définitions seules » (conception D4) : tant que le chargeur réel du référentiel des cycles n'existe pas, la partie des
 cycles est écrite vide et la sortie le dit (« référentiel des cycles : non chargé, ses tables restent vides »). Garde : dans la
-transaction du chargement et avant toute écriture, les quatre tables des cycles doivent être vides ; sinon refus (code 1, rien n'est
+transaction du chargement et avant toute écriture, les trois tables du référentiel doivent être vides ; sinon refus (code 1, rien n'est
 écrit) : un référentiel réel des cycles n'est jamais vidé par ce chargeur.
 
 Ce que ce module remplace : rien (nouvelle commande). Conditions de retrait : la composition et sa garde tombent avec le chargeur réel du
@@ -56,8 +56,8 @@ MESSAGE_CYCLES_PRESENTS = ("définitions de flux : référentiel des cycles déj
                            "rien n'est écrit")
 LIGNE_CYCLES = "référentiel des cycles : non chargé, ses tables restent vides"
 
-# Les quatre tables du référentiel des cycles, seules tables lues par la garde (conception D4).
-TABLES_CYCLES = ("ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses")
+# Les trois tables du référentiel des cycles, seules tables lues par la garde (conception D4 ; la table des cycles est retirée, mothra-cycle-preparation-removal).
+TABLES_CYCLES = ("ref_labels", "ref_dw_columns", "ref_dw_statuses")
 REQUETE_VERROU = "LOCK TABLE " + ", ".join(f"flow.{table}" for table in TABLES_CYCLES) + " IN SHARE ROW EXCLUSIVE MODE"
 REQUETE_GARDE = "SELECT " + " OR ".join(f"EXISTS (SELECT 1 FROM flow.{table})" for table in TABLES_CYCLES)
 
@@ -85,11 +85,19 @@ def construire_definitions(interne: dict) -> tuple[tuple[fr.StatutFlux, ...], tu
     return statuts, non_planifies, liens
 
 
+def construire_resolutions(interne: dict) -> tuple[fr.ResolutionNonFaite, ...]:
+    """Les résolutions « non faites » des réglages (`excluded_resolutions`), une par nom, dans l'ordre du fichier. Pure. Aucun repli en dur : sans
+    réglage, aucune résolution (R-20261126-15 (2))."""
+    return tuple(fr.ResolutionNonFaite(nom) for nom in cfg.excluded_resolutions(interne))
+
+
 def referentiel_des_definitions(interne: dict) -> fr.Referentiel:
-    """Référentiel dont la partie des cycles est vide (conception D4) et dont les définitions sont celles de `construire_definitions`."""
+    """Référentiel dont la partie des cycles est vide (conception D4), dont les définitions sont celles de `construire_definitions` et dont les
+    résolutions « non faites » sont celles de `construire_resolutions`."""
     statuts, non_planifies, liens = construire_definitions(interne)
-    return fr.Referentiel(cycles=(), etiquettes=(), colonnes=(), statuts=(), valide_le=None, statuts_flux=statuts,
-                          types_non_planifies=non_planifies, types_liens_bloquants=liens)
+    return fr.Referentiel(etiquettes=(), colonnes=(), statuts=(), valide_le=None, statuts_flux=statuts,
+                          types_non_planifies=non_planifies, types_liens_bloquants=liens,
+                          resolutions_non_faites=construire_resolutions(interne))
 
 
 def verifier(referentiel: fr.Referentiel) -> None:
@@ -105,7 +113,7 @@ def comptes(referentiel: fr.Referentiel) -> tuple[int, int, int]:
 
 def charger_definitions(connexion, interne: dict) -> tuple[int, int, int]:
     """Écrit les définitions par `flow_referential.ecrire`, sur la connexion de l'appelant, en une seule transaction (conception D1, D4).
-    Dans cette transaction et avant toute écriture, vérifie que les quatre tables des cycles sont vides, sinon lève CyclesDejaCharges. Ne
+    Dans cette transaction et avant toute écriture, vérifie que les trois tables du référentiel sont vides, sinon lève CyclesDejaCharges. Ne
     lit aucune autre table que ces quatre (et le rôle, que lit `ecrire`) ; ouvre aucune connexion. Rend les trois comptes."""
     referentiel = referentiel_des_definitions(interne)
     verifier(referentiel)                                       # refus avant la moindre instruction

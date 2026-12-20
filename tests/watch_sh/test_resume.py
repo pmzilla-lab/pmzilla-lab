@@ -54,9 +54,9 @@ class Resume(base.Base):
         self.assertIn("--notify --failed-steps  | NOTIFY=1", lignes[0])                        # étapes vides, variable du planificateur
         repere = json.loads((self.home / "repere-a-l-appel.json").read_text(encoding="utf-8"))
         self.assertEqual((repere["etat"], repere["code"], repere["fin"] != ""), ("termine", 0, True))
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
         self.assertEqual(self.notifications_propres(), [])
-        self.assertEqual(len(self.notifications_du_resume()), 1)             # la seule notification du passage est celle du résumé
+        self.assertEqual(len(self.notifications_du_resume()), 1)           # la seule notification du passage est celle du résumé
 
     def test_passage_de_rattrapage_meme_appel(self):
         resultat, _ = self.planifie(option="--catch-up")
@@ -82,10 +82,12 @@ class Resume(base.Base):
         repere = json.loads((self.home / "repere-a-l-appel.json").read_text(encoding="utf-8"))
         self.assertEqual((repere["etat"], repere["code"]), ("echoue", 1))
 
-    def test_le_tableau_de_bord_en_echec_n_empeche_pas_le_resume(self):
-        resultat, _ = self.planifie(echec="dashboard.py")
+    def test_le_passage_planifie_n_appelle_aucun_outil_de_la_page_et_le_resume_part(self):
+        # remplace test_le_tableau_de_bord_en_echec_n_empeche_pas_le_resume : code deleted (retrait du tableau de bord, R-147, tâche 3.4)
+        resultat, appels = self.planifie()
         self.assertEqual(resultat.returncode, 0)
-        self.assertIn("Tableau de bord non généré", resultat.stdout)
+        self.assertFalse([a for a in appels if "dashboard.py" in a or "dashboard_messages" in a])
+        self.assertNotIn("Tableau de bord", resultat.stdout)
         self.assertEqual(len(self.appels_du_resume()), 1)
         self.assertEqual(self.notifications_propres(), [])
 

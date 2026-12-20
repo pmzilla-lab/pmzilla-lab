@@ -111,7 +111,7 @@ class Base(unittest.TestCase):
         # lui-même par `environnement` (ex. UV_OFFLINE="1"), les autres le voient absent. Remplace : l'héritage de UV_OFFLINE depuis
         # la session. Retrait : permanent (R-20261112-48, point 1).
         env = {k: v for k, v in os.environ.items()
-               if k not in ("PMZILLA_LAB_DATA", "PMZILLA_INDEXATION_MAX_JOURS", "PMZILLA_LAB_WORKSPACE", "PMZILLA_LAB_RUN", "PMZILLA_LAB_OLLAMA", "UV_OFFLINE")
+               if k not in ("PMZILLA_LAB_DATA", "PMZILLA_INDEXATION_MAX_JOURS", "PMZILLA_LAB_WORKSPACE", "PMZILLA_LAB_RUN", "PMZILLA_LAB_OLLAMA", "PMZILLA_LAB_CONTEXT", "PMZILLA_LAB_WORKTREES", "UV_OFFLINE")
                and not k.startswith("PMZILLA_WATCH_")}
         env = {**env, "PMZILLA_LAB_WORKSPACE": str(self.home / "PMZilla-Lab" / "workspace"), **environnement, "HOME": str(self.home), "APPELS": str(self.appels),
                "APPELS_COMPLETS": str(self.complets), "APPELS_RESUME": str(self.appels_resume), "APPELS_GEL": str(self.home / "appels-gel.txt"),
@@ -134,7 +134,7 @@ class BaseDeDonnees(Base):
         return self.lancer(echec="watch_lab.py check-db", ECHEC_CODE=str(code), **environnement)
 
     def verifier_jour_saute(self, resultat, appels):
-        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", "mutation_masking.py run", "dashboard.py"])   # composants, mutation, tableau de bord
+        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", "mutation_masking.py run"])   # composants, mutation (retrait de la page, R-147)
         for sautee in self.SAUTEES:
             self.assertNotIn(sautee, appels)
         self.assertIn("=== Veille terminée avec 1 étape(s) en échec : base de données ===", resultat.stdout)
@@ -259,7 +259,7 @@ class Rattrapage(Base):
 
     def verifier_jour_complet(self, appels):
         self.assertIn("watch_lab.py collect", appels)
-        self.assertIn("dashboard.py", appels)
+        self.assertIn("mutation_masking.py run", appels)
 
     def verrou_vivant(self, debut=None):
         """Verrou tenu par un processus vivant (un sleep lancé par le test)."""
@@ -681,7 +681,7 @@ exec /bin/mkdir "$@"
         self.assertIn(self.CLE_REPORT, resultat.stdout)
         self.assertLess(resultat.stdout.index("Base de données injoignable"), resultat.stdout.index(self.CLE_REPORT))
         self.assertIn("=== Veille terminée avec 1 étape(s) en échec : base de données ===", resultat.stdout)
-        self.assertEqual(appels, ["watch_lab.py check-network", "watch_lab.py check-db", "composants.py check", "mutation_masking.py run", "dashboard.py"])
+        self.assertEqual(appels, ["watch_lab.py check-network", "watch_lab.py check-db", "composants.py check", "mutation_masking.py run"])
         self.assertEqual(len(self.notifications), 1)
         repere = self.lire()
         self.assertEqual((repere["etat"], repere["code"], repere["notifie"], repere["essais"]), ("reporte", 1, True, 1))
@@ -742,7 +742,7 @@ exec /bin/mkdir "$@"
 
     def test_reseau_absent_reporte_sans_collecte_et_avec_tableau_de_bord(self):
         resultat, appels = self.planifie(echec="watch_lab.py check-network", ECHEC_CODE="6")
-        self.assertEqual(appels, ["watch_lab.py check-network", "composants.py check", "mutation_masking.py run", "dashboard.py"])
+        self.assertEqual(appels, ["watch_lab.py check-network", "composants.py check", "mutation_masking.py run"])
         self.assertRegex(resultat.stdout, r"Réseau absent à \d\d:\d\d : collecte, pré-tri, listes à lire et indexation du jour reportés\.")
         self.assertIn(self.CLE_REPORT, resultat.stdout)
         self.assertIn("=== Veille terminée avec 1 étape(s) en échec : réseau ===", resultat.stdout)
@@ -817,8 +817,7 @@ class WatchSh(Base):
         resultat, appels = self.lancer()
         self.assertEqual(appels, [
             "watch_lab.py check-db", "watch_lab.py collect", "watch_triage.py score", "watch_triage.py apply", "watch_triage.py shares",
-            "watch_triage.py digest", "pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run",
-            "dashboard.py"])
+            "watch_triage.py digest", "pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run"])
         self.assertEqual(resultat.returncode, 0)
         self.assertNotIn("erreur", resultat.stdout.lower().replace("sans erreur", ""))
         self.assertTrue(resultat.stdout.rstrip().endswith("=== Veille terminée sans erreur ==="))
@@ -831,8 +830,7 @@ class WatchSh(Base):
 
     def test_passage_complet_sans_fichier_sqlite_dans_le_dossier_de_donnees(self):
         resultat, appels = self.lancer()
-        self.assertEqual(appels[-5:], ["pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run",
-                                       "dashboard.py"])
+        self.assertEqual(appels[-4:], ["pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run"])
         self.assertEqual(resultat.returncode, 0)
         self.assertTrue(resultat.stdout.rstrip().endswith("=== Veille terminée sans erreur ==="))
         self.assertEqual(self.notifications, [])
@@ -843,8 +841,7 @@ class WatchSh(Base):
         resultat, appels = self.lancer()
         self.assertEqual(appels, [
             "watch_lab.py check-db", "watch_lab.py collect", "watch_triage.py score", "watch_triage.py apply", "watch_triage.py shares",
-            "watch_triage.py digest", "pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run",
-            "dashboard.py"])
+            "watch_triage.py digest", "pmzilla_lab_library.py index", "pmzilla_lab_library.py probe", "composants.py check", "mutation_masking.py run"])
         self.assertFalse(any(a.startswith("ancien") or "knowledge_import" in a for a in appels))
         self.assertEqual(resultat.returncode, 0)
         self.assertEqual(self.notifications, [])
@@ -860,7 +857,7 @@ class WatchSh(Base):
         self.assertIn("indexation (base injoignable)", self.notifications[0])
         self.assertEqual(repere.read_text(), "1000")              # repère inchangé
         self.assertIn("watch_triage.py digest", appels)          # liste à lire construite avant
-        self.assertIn("dashboard.py", appels)
+        self.assertIn("mutation_masking.py run", appels)
         self.assertNotIn("pmzilla_lab_library.py probe", appels)
         self.assertEqual(resultat.returncode, 1)
 
@@ -883,7 +880,7 @@ class WatchSh(Base):
     def test_sonde_index_bm25_illisible_journalise_et_notifie_sans_bloquer(self):
         resultat, appels = self.lancer(echec="pmzilla_lab_library.py probe", ECHEC_CODE="3")
         self.assertEqual(resultat.returncode, 0)
-        self.assertIn("dashboard.py", appels)
+        self.assertIn("mutation_masking.py run", appels)
         self.assertIn("Index BM25 illisible", resultat.stdout)
         self.assertIn("Damaged BM25 index", resultat.stdout)
         self.assertTrue(resultat.stdout.rstrip().endswith("=== Veille terminée sans erreur ==="))
@@ -894,7 +891,7 @@ class WatchSh(Base):
     def test_sonde_en_echec_autre_code_journalise_et_notifie_sans_bloquer(self):
         resultat, appels = self.lancer(echec="pmzilla_lab_library.py probe", ECHEC_CODE="2")
         self.assertEqual(resultat.returncode, 0)
-        self.assertIn("dashboard.py", appels)
+        self.assertIn("mutation_masking.py run", appels)
         self.assertIn("Sonde de l'index BM25 en échec (code 2) : voir ci-dessus", resultat.stdout)
         self.assertNotIn("Index BM25 illisible", resultat.stdout)
         self.assertEqual(len(self.notifications), 1)
@@ -950,8 +947,7 @@ class WatchSh(Base):
     def test_ollama_absent_liste_simple_sans_pre_tri_ni_index(self):
         self.repere(jours=1)
         resultat, appels = self.lancer(curl=7)
-        self.assertEqual(appels, ["watch_lab.py check-db", "watch_lab.py collect", "watch_lab.py digest", "composants.py check", "mutation_masking.py run",
-                                  "dashboard.py"])
+        self.assertEqual(appels, ["watch_lab.py check-db", "watch_lab.py collect", "watch_lab.py digest", "composants.py check", "mutation_masking.py run"])
         self.assertIn("Ollama ne répond pas : pré-tri et indexation reportés au prochain passage", resultat.stdout)
         self.assertEqual(resultat.returncode, 0)   # report prévu, pas un échec
         self.assertEqual(self.notifications, [])
@@ -1057,10 +1053,15 @@ class WatchSh(Base):
                 self.assertEqual(len(self.notifications), 1)
                 self.assertIn("pré-tri", self.notifications[0])
 
-    def test_echec_du_dashboard_ne_fait_pas_echouer_la_veille(self):
-        resultat, appels = self.lancer(echec="dashboard.py")
-        self.assertIn("Tableau de bord non généré", resultat.stdout)
-        self.assertEqual(resultat.returncode, 0)   # choix documenté dans le script : jamais bloquant
+    def test_le_script_de_la_veille_ne_nomme_aucun_outil_de_la_page(self):
+        # remplace test_echec_du_dashboard_ne_fait_pas_echouer_la_veille : code deleted (retrait du tableau de bord, R-147, tâche 3.4)
+        texte = SCRIPT.read_text(encoding="utf-8")
+        for mot in ("dashboard", "tableau de bord", "Tableau de bord"):
+            self.assertNotIn(mot, texte)
+        resultat, appels = self.lancer()
+        self.assertFalse([a for a in appels if "dashboard.py" in a or "dashboard_messages" in a])
+        self.assertNotIn("Tableau de bord", resultat.stdout)
+        self.assertEqual(resultat.returncode, 0)
         self.assertEqual(self.notifications, [])
 
     def test_echec_de_l_indexation_est_dit_et_notifie(self):
@@ -1162,7 +1163,7 @@ class CacheUv(Base):
         self.assertEqual((self.home / ".pmzilla-lab" / "uv-version").read_text().strip(), "uv 0.13.0")
         self.assertEqual(resultat.returncode, 0)
         self.assertIn("watch_lab.py collect", appels)
-        self.assertIn("dashboard.py", appels)
+        self.assertIn("mutation_masking.py run", appels)
 
     def test_echec_avec_reseau_n_essaie_pas_le_hors_ligne(self):
         resultat, appels = self.lancer(echec="controle_cache.py", FAUX_UV_VERSION="0.14.0")
@@ -1250,7 +1251,7 @@ class DossiersDeCodeEtDeContenu(Base):
 
     CLE_REFUS = "=== Veille arrêtée : le dossier de contenu est le dossier d'exécution ==="
     NOTIF_REFUS = "Veille arrêtée : le dossier de contenu est le dossier d'exécution. Voir installation.md, « Run worktree »."
-    OUTILS = ("watch_lab.py check-db", "watch_lab.py collect", "composants.py check", "dashboard.py", "pmzilla_lab_library.py index")
+    OUTILS = ("watch_lab.py check-db", "watch_lab.py collect", "composants.py check", "mutation_masking.py run", "pmzilla_lab_library.py index")
 
     def setUp(self):
         super().setUp()
@@ -1461,15 +1462,15 @@ class Plist(unittest.TestCase):
 
 
 class VeilleDesComposants(Base):
-    """Étape « veille des composants » (R-41, design.md D4) : `composants.py check --if-due` juste avant le tableau de bord, jamais
+    """Étape « veille des composants » (R-41, design.md D4) : `composants.py check --if-due` juste avant les tests de mutation, jamais
     bloquante, jamais dans les étapes en échec. Le faux `composants.py check` rend le code que le test fixe (ECHEC, ECHEC_CODE)."""
 
-    TEXTE_NOUVEAUTES = "Composants : nouveautés à examiner. Voir le tableau de bord."
+    TEXTE_NOUVEAUTES = "Composants : nouveautés à examiner. Voir uv run tools/composants.py status."    # D7, R-20261124-01 (question 4)
     TEXTE_IMPOSSIBLE = "Veille des composants impossible. Voir le journal de la veille."
 
     def test_rien_de_nouveau_appel_avec_l_option_d_echeance_juste_avant_le_tableau_de_bord(self):
         resultat, appels = self.lancer()
-        self.assertEqual(appels[-3:], ["composants.py check", "mutation_masking.py run", "dashboard.py"])
+        self.assertEqual(appels[-2:], ["composants.py check", "mutation_masking.py run"])
         self.assertIn("composants.py check --if-due", self.complets.read_text())
         self.assertEqual(self.notifications, [])
         self.assertTrue(resultat.stdout.rstrip().endswith("=== Veille terminée sans erreur ==="))
@@ -1477,7 +1478,7 @@ class VeilleDesComposants(Base):
 
     def test_nouveautes_une_notification_et_code_inchange(self):
         resultat, appels = self.lancer(echec="composants.py check", ECHEC_CODE="1")
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
         self.assertEqual(len(self.notifications), 1)
         self.assertIn(self.TEXTE_NOUVEAUTES, self.notifications[0])
         self.assertEqual(resultat.returncode, 0)
@@ -1488,13 +1489,13 @@ class VeilleDesComposants(Base):
         self.assertIn("Veille des composants impossible (code 2)", resultat.stdout)
         self.assertEqual(len(self.notifications), 1)
         self.assertIn(self.TEXTE_IMPOSSIBLE, self.notifications[0])
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
         self.assertEqual(resultat.returncode, 0)
         self.assertNotIn("en échec", resultat.stdout)
 
     def test_base_injoignable_la_verification_tourne_quand_meme(self):
         resultat, appels = self.lancer(echec="watch_lab.py check-db", ECHEC_CODE="4")
-        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", "mutation_masking.py run", "dashboard.py"])
+        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", "mutation_masking.py run"])
         self.assertIn("=== Veille terminée avec 1 étape(s) en échec : base de données ===", resultat.stdout)
         self.assertEqual(resultat.returncode, 1)
 
@@ -1513,19 +1514,19 @@ class VeilleDesComposants(Base):
     def test_ollama_absent_la_verification_tourne(self):
         resultat, appels = self.lancer(curl=7)
         self.assertIn("composants.py check", appels)
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
 
 
 class TestsDeMutation(Base):
     """Étape « tests de mutation » (masking-mutation-tests, design.md D7) : `uv run --offline tools/mutation_masking.py run --due`
-    juste après la veille des composants et avant le tableau de bord, jamais dans les étapes en échec, sans changer le code de sortie ;
+    juste après la veille des composants, dernière étape avant la ligne de fin, jamais dans les étapes en échec, sans changer le code de sortie ;
     un code 2 ou 3 est nommé dans le journal. Le faux `mutation_masking.py run` rend le code que le test fixe (ECHEC, ECHEC_CODE)."""
 
     APPEL = "mutation_masking.py run"
 
     def test_appel_hors_ligne_avec_l_option_d_echeance_apres_les_composants_et_avant_le_tableau_de_bord(self):
         resultat, appels = self.lancer()
-        self.assertEqual(appels[-3:], ["composants.py check", self.APPEL, "dashboard.py"])
+        self.assertEqual(appels[-2:], ["composants.py check", self.APPEL])
         complets = self.complets.read_text()
         self.assertRegex(complets, r"run --offline \S*/tools/mutation_masking\.py run --due")
         self.assertEqual(self.notifications, [])
@@ -1536,7 +1537,7 @@ class TestsDeMutation(Base):
     def test_lancement_impossible_code_2_nomme_dans_le_journal_sans_compter_comme_echec(self):
         resultat, appels = self.lancer(echec=self.APPEL, ECHEC_CODE="2")
         self.assertIn("Tests de mutation en échec : lancement impossible (code 2)", resultat.stdout)
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
         self.assertNotIn("étape(s) en échec", resultat.stdout)
         self.assertTrue(resultat.stdout.rstrip().endswith("=== Veille terminée sans erreur ==="))
         self.assertEqual(resultat.returncode, 0)
@@ -1544,7 +1545,7 @@ class TestsDeMutation(Base):
     def test_score_sous_le_seuil_code_3_nomme_dans_le_journal_sans_compter_comme_echec(self):
         resultat, appels = self.lancer(echec=self.APPEL, ECHEC_CODE="3")
         self.assertIn("Tests de mutation en échec : score sous le seuil (code 3)", resultat.stdout)
-        self.assertEqual(appels[-1], "dashboard.py")
+        self.assertEqual(appels[-1], "mutation_masking.py run")
         self.assertNotIn("étape(s) en échec", resultat.stdout)
         self.assertEqual(resultat.returncode, 0)
 
@@ -1555,14 +1556,14 @@ class TestsDeMutation(Base):
 
     def test_base_injoignable_l_etape_tourne_et_le_resume_ne_nomme_que_la_base(self):
         resultat, appels = self.lancer(echec="watch_lab.py check-db," + self.APPEL, ECHEC_CODE="4")
-        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", self.APPEL, "dashboard.py"])
+        self.assertEqual(appels, ["watch_lab.py check-db", "composants.py check", self.APPEL])
         self.assertIn("Tests de mutation en échec (code 4)", resultat.stdout)
         self.assertIn("=== Veille terminée avec 1 étape(s) en échec : base de données ===", resultat.stdout)
         self.assertEqual(resultat.returncode, 1)
 
     def test_composants_en_echec_l_etape_tourne_quand_meme(self):
         resultat, appels = self.lancer(echec="composants.py check", ECHEC_CODE="2")
-        self.assertEqual(appels[-3:], ["composants.py check", self.APPEL, "dashboard.py"])
+        self.assertEqual(appels[-2:], ["composants.py check", self.APPEL])
         self.assertEqual(resultat.returncode, 0)
 
     def test_aucune_notification_pour_l_etape(self):

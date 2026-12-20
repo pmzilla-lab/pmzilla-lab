@@ -26,7 +26,8 @@ PHRASES_DE_D7 = {
 }
 LIGNE_DE_D7 = ("garde npm : npm ci refusé : <phrases>. Une session lance npm ci seulement sous la forme « npm ci » ou « cd <dossier> && npm ci », "
                "dans le dossier mothra d'un worktree propre, sans fin en cours, avec les package.json, package-lock.json et .npmrc de mothra/ "
-               "identiques à origin/main. Un verrou modifié, avec son npm install et son audit, reste à l'auteur.")
+               "identiques à origin/main. Un verrou modifié passe par tools/npm_verrou_session.py (bornes, sources, audit) ; hors de ses bornes, "
+               "il reste à l'auteur.")
 ORDRE_DE_D7 = ("forme", "worktree", "fin", "origine", "non-commite", "verrou", "paquet", "npmrc", "impossible")
 PREFIXE = "garde npm : npm ci refusé : "
 

@@ -3,7 +3,7 @@
 # Lancement à la main : sh tests/hooks/test_pre_commit.sh
 set -u
 unset PMZILLA_NOMS PMZILLA_LAB_SENSITIVE_NAMES   # la séance (worktree) peut les porter : le test vise sa liste factice
-export PMZILLA_SKIP_GREEN_CHECK=1   # ce test vise le garde-fou des noms ; celui du lancement vert a son test (test_pre_commit_green.sh)
+export PMZILLA_SKIP_GREEN_CHECK=1   # sans effet depuis le retrait du garde-fou du lancement vert (test_pre_commit_green.sh) ; gardée pour montrer qu'aucune variable ne lève les refus ci-dessous
 hook="$(cd "$(dirname "$0")/../../tools/hooks" && pwd)/pre-commit"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/workspace"; mkdir -p "$repo"
 export PMZILLA_LAB_WORKSPACE="$repo"; unset PMZILLA_LAB_RUN
 cd "$repo" || exit 1
-git init -q . && git config user.email t@example.org && git config user.name test
+git init -q -b main . && git config user.email t@example.org && git config user.name test
 mkdir Flux-Lab
 printf 'EquipeTest\nA&B\nABC\nZETA\n' > Flux-Lab/noms-sensibles.txt
 ok=0; ko=0
@@ -90,13 +90,11 @@ verifie_dans() { # description attendu dossier motif [absent] : lance le hook da
   if [ -n "$absent" ] && printf '%s' "$sortie" | grep -q -- "$absent"; then echo "ECHEC : $desc (sortie avec « $absent »)"; ko=$((ko+1)); return; fi
   echo "ok : $desc"; ok=$((ok+1))
 }
-empreinte() { (cd "$1" && git write-tree > "$(git rev-parse --git-path pmzilla-run-all-ok)"); }   # ce que fait run_all.sh
 echo propre > "$tmp/run/r.md"; git -C "$tmp/run" add r.md
-empreinte "$tmp/run"
 export PMZILLA_LAB_RUN="$tmp/run"
 export PMZILLA_NOMS="$repo/Flux-Lab/noms-sensibles.txt"   # les worktrees n'ont pas Flux-Lab/ (hors Git) : la liste du dépôt principal
 unset PMZILLA_SKIP_GREEN_CHECK
-verifie_dans "dossier d'exécution, empreinte complète valide : refusé" 1 "$tmp/run" "$CLE"
+verifie_dans "dossier d'exécution : refusé" 1 "$tmp/run" "$CLE"
 export PMZILLA_SKIP_GREEN_CHECK=1
 verifie_dans "dossier d'exécution, contournement du propriétaire : refusé aussi" 1 "$tmp/run" "$CLE"
 echo "une EquipeTest ici" > "$tmp/run/r.md"; git -C "$tmp/run" add r.md

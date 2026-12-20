@@ -27,6 +27,16 @@
       "paquet": "lightningcss-linux-arm64-gnu",
       "licence": "MPL-2.0",
       "raison": "dépendance de construction de Vite 8, non modifiée, copyleft limité aux fichiers, rien dans le CSS produit"
+    },
+    {
+      "paquet": "@axe-core/playwright",
+      "licence": "MPL-2.0",
+      "raison": "outil de test seulement (passe de bout en bout, mothra-identity-navigation N4), non modifié, copyleft limité aux fichiers, rien dans le produit livré ; licence lue dans le paquet le 2026-12-14, MPL-2.0 comme attendu"
+    },
+    {
+      "paquet": "axe-core",
+      "licence": "MPL-2.0",
+      "raison": "moteur d'axe, outil de test seulement (passe de bout en bout, mothra-identity-navigation N4), non modifié, copyleft limité aux fichiers, rien dans le produit livré ; licence lue dans le paquet le 2026-12-14, MPL-2.0 comme attendu"
     }
   ]
 }

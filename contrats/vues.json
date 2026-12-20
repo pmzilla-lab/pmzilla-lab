@@ -112,6 +112,25 @@
         "quarter_start",
         "type_group"
       ]
+    },
+    {
+      "name": "v_epic_governance_wait",
+      "schema": "flow",
+      "roleKind": "flow",
+      "countColumns": [
+        "epics_n",
+        "skipped_governance_n",
+        "truncated_history_n"
+      ],
+      "plainColumns": [
+        "period"
+      ],
+      "maskableColumns": [
+        "median_days",
+        "p85_days",
+        "median_share_pct",
+        "p85_share_pct"
+      ]
     }
   ]
 }

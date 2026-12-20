@@ -286,7 +286,7 @@ test("without waitShares the sheet draws no bar, no band and no composition, on 
       const { waitShares, ...sans } = ficheH1(cas, { jeu });
       assert.ok(waitShares !== undefined, "the helper serves waitShares");
       const html = fiche(sans as ReponseFiche);
-      assert.doesNotMatch(html, /<svg(?![^>]*data-icone="lock")|role="img"|barre-parts|class="composition|Composition of the median lead time/, `${cas} ${jeu}`);
+      assert.doesNotMatch(html, /<svg(?![^>]*(?:data-icone="lock"|class="silhouette |class="motif-barres"))|role="img"|barre-parts|class="composition|Composition of the median lead time/, `${cas} ${jeu}`);
     }
   }
   const { waitShares: _, ...sans } = ficheH1("confirmed", { jeu: "real" });

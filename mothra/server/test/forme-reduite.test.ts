@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { corpsDepuisVues } from "@mothra/contract";
+import { RefusVueFermee, corpsDepuisVues } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 import type { Vue } from "@mothra/contract";
 
@@ -12,7 +12,7 @@ import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { contrat } from "./aide.ts";
+import { contrat, refusReel, refusSynthetique } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 const S1 = 7919;
@@ -78,7 +78,7 @@ const SEUILS: Array<[string, number]> = [
 
 async function depotAvecSeuils(): Promise<DepotMemoire> {
   const depot = new DepotMemoire();
-  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1" });
+  for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   return depot;
 }
 
@@ -88,12 +88,15 @@ const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
 async function monter(mode: ModeDonnees, reduite: boolean) {
   const a = acces();
   const depot = await depotAvecSeuils();
-  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe, mode });
+  // R-20261124-20 block 1: the real list of the closed views, with the dataset of the mode, the one parameter added.
+  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
+  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe, mode, refus });
   const { app } = construireServeur({
     contrat,
     acces: a,
     reglageSeuil: null,
     journal: false,
+    refus,
     fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], reduite, aujourdhui: () => "2026-11-12" },
   });
   return { app, depot, calcul };
@@ -111,46 +114,38 @@ test("on the synthetic dataset the body is complete, counts included, with the c
   assert.notEqual(corps.method.coverage, undefined);
 });
 
+// R-20261124-20 block 2 (model R-20261116-47): the next three tests are switched to the refusal of the lead time view on real data; their original
+// assertions are listed by name in docs/pmzilla/mothra-tests-bascules-refus.md and are restored before the lifting of that view.
 test("on real data with counts not allowed the service layer hands a reduced body: no sentinel, the code dataset real, a coverage state", async () => {
   const { calcul, depot } = await monter(REEL, true);
   for (const chart of ["lead_cycle_h5", "lead_cycle_h1"]) {
     const id = await depot.creer({ chart, scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
-    const corps = await calcul.calculerCorps({ id, chart, scope: SCOPE, dataDate: DATE });
-    assert.deepEqual(sentinelles(corps), [], chart);
-    assert.equal(corps.dataset, "real");
-    assert.equal(corps.method.coverage, undefined);
-    assert.equal(corps.method.coverageState, "coverage_sufficient");
-    assert.ok(corps.method.limits.includes("reduced_form"));
+    await assert.rejects(() => calcul.calculerCorps({ id, chart, scope: SCOPE, dataDate: DATE }), RefusVueFermee, chart);
   }
 });
 
 test("the day the constant allows counts, a real answer is complete again (the switch reads the constant, nothing else)", async () => {
   const { calcul, depot } = await monter({ jeu: "real", comptesAutorises: true }, false);
   const id = await depot.creer({ chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
-  const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE });
-  assert.ok(sentinelles(corps).length > 0);
-  assert.equal(corps.dataset, "real");
+  await assert.rejects(() => calcul.calculerCorps({ id, chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE }), RefusVueFermee);
 });
 
 test("a reduced answer over HTTP holds no count, whatever the sheet kind, and reads the same verdict as the complete one", async () => {
   const reel = await monter(REEL, true);
   const synthetique = await monter(SYNTHETIQUE, false);
   for (const chart of ["lead_cycle_h5", "lead_cycle_h1"]) {
-    const verdicts: string[] = [];
     for (const { app, depot } of [reel, synthetique]) {
       const id = await depot.creer({ chart, scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
       const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
-      assert.equal(r.statusCode, 200);
-      const corps = r.json() as { verdict: string; dataset: string };
-      verdicts.push(corps.verdict);
       if (app === reel.app) {
+        assert.equal(r.statusCode, 500, chart);
+        assert.deepEqual(r.json(), { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" }, chart);
         assert.deepEqual(sentinelles(r.json()), [], chart);
-        assert.equal(corps.dataset, "real");
       } else {
-        assert.equal(corps.dataset, "synthetic");
+        assert.equal(r.statusCode, 200);
+        assert.equal((r.json() as { dataset: string }).dataset, "synthetic");
       }
     }
-    assert.equal(verdicts[0], verdicts[1], chart);
   }
   await reel.app.close();
   await synthetique.app.close();
@@ -236,20 +231,13 @@ test("publication on real data freezes the reduced body and its fingerprint only
     headers: auteur,
     payload: { chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE, managementQuestion: "predictability", effect: { text: "Effect.", lang: "en" }, cause: { text: "Cause.", lang: "en" } },
   });
-  assert.equal(cree.statusCode, 200);
-  const id = (cree.json() as { id: string }).id;
-  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur })).statusCode, 200);
-  const publiee = await app.inject({ method: "POST", url: `/api/sheets/${id}/publish`, headers: auteur });
-  assert.equal(publiee.statusCode, 200);
-  assert.deepEqual(sentinelles(publiee.json()), []);
-  const figee = depot.fiches.get(id)?.published;
-  assert.ok(figee !== undefined);
-  assert.deepEqual(sentinelles(figee.content), []);
-  assert.match(figee.fingerprint, /^[0-9a-f]{64}$/);
-  const relue = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
-  assert.deepEqual(sentinelles(relue.json()), []);
-  // "Make it a sheet" from a reduced chart gives a draft in the reduced form (task 19.6, B4): the draft read back is reduced.
-  assert.equal((relue.json() as { dataset: string }).dataset, "real");
+  // R-20261124-20 block 2: the creation of a sheet of the lead time chart is refused on real data, nothing stored (original assertions in
+  // docs/pmzilla/mothra-tests-bascules-refus.md, restored before the lifting of the lead time view). `relecteur` is kept for that restoration.
+  void relecteur;
+  assert.equal(cree.statusCode, 500);
+  assert.deepEqual(cree.json(), { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" });
+  assert.equal(depot.fiches.size, 0);
+  assert.deepEqual(sentinelles(cree.json()), []);
   await app.close();
 });
 
@@ -263,7 +251,10 @@ test("creating a sheet of hypothesis 5 is refused 404 NOT_FOUND on real data, no
   assert.equal(refus.statusCode, 404);
   assert.deepEqual(refus.json(), { error: "NOT_FOUND" });
   assert.equal(reel.depot.fiches.size, 0);
-  assert.equal((await reel.app.inject(demande("lead_cycle_h1"))).statusCode, 200);
+  // R-20261124-20 block 2: hypothesis 1 reads the lead time view, closed on real data (original assertion: status 200, listed in
+  // docs/pmzilla/mothra-tests-bascules-refus.md).
+  assert.equal((await reel.app.inject(demande("lead_cycle_h1"))).statusCode, 500);
+  assert.equal(reel.depot.fiches.size, 0);
   const synthetique = await monter(SYNTHETIQUE, false);
   assert.equal((await synthetique.app.inject(demande("lead_cycle_h5"))).statusCode, 200);
   await reel.app.close();

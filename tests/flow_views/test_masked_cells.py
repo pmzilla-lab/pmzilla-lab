@@ -45,6 +45,8 @@ COLONNES = {
     "v_team_blocked_share": ["team", "quarter_start", "blocked_n", "blocked", "share_percent"],
     "v_unplanned_share": ["quarter_start", "unplanned_n", "unplanned", "share_percent"],
     "v_team_flow_inout": ["team", "quarter_start", "type_group", "created", "done"],
+    # conviction 2, tranche 0 (tâche 3.1, D6) : colonnes de l'attente de gouvernance des epics, refusée dès sa création (D19)
+    "v_epic_governance_wait": ["period", "epics_n", "skipped_governance_n", "truncated_history_n", "median_days", "p85_days", "median_share_pct", "p85_share_pct"],
     # jira-delivery-fields, R-20261102-16 à -36 : colonnes de la vue de couverture, dans l'ordre de la migration 0033
     "v_team_delivery_fields_coverage": ["team", "quarter_start", "item_kind", "items", "with_sprint", "with_target_version",
                                         "with_resolution_version", "with_epic_version_a", "with_epic_version_b", "with_category_nature",
@@ -92,19 +94,26 @@ class MaskedCells(unittest.TestCase):
     LIGNE_CHAINE = {"fr": re.compile(r"^vue (\w+) : (\d+) cellules de créés masquées seules par la chaîne des semaines, dont (\d+) à une unité de large$"),
                     "en": re.compile(r"^view (\w+): (\d+) created-defects cells masked alone by the week chain, (\d+) of them one unit wide$")}
 
+    # R-20261116-47 : phrases de refus de masked-cells (huit vues refusées, R-20261116-35, -40, -41), jusqu'à la levée du refus.
+    LIGNE_REFUS = {"fr": re.compile(r"^(\w+) : refusée, masquage non garanti$"), "en": re.compile(r"^(\w+): refused, masking not guaranteed$")}
+
     def lignes(self, langue: str, *options, lire=None):
         code, sortie, erreur = lancer(["--language", langue, "masked-cells", *options], lire=lire)
-        self.assertEqual((code, erreur), (0, ""))
+        # R-20261116-47 : bascule vers le refus. Assertion d'origine : self.assertEqual((code, erreur), (0, "")). À rétablir à la levée du refus
+        # (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md). Pendant le refus, masked-cells sort au code 5 après avoir imprimé toutes les lignes.
+        self.assertEqual((code, erreur), (5, ""))
         return sortie.splitlines()
 
     def test_chaque_ligne_suit_la_phrase_cle_de_sa_langue(self):
+        # R-20261116-47 : bascule vers le refus ; la ligne de refus d'une vue refusée est une ligne permise. Assertion d'origine : seulement
+        # LIGNE_COLONNE, LIGNE_VUE ou LIGNE_CHAINE (sans LIGNE_REFUS), à rétablir à la levée du refus.
         for langue in ("fr", "en"):
             with self.subTest(langue=langue):
                 lignes = self.lignes(langue)
                 self.assertTrue(lignes)
                 for ligne in lignes:
                     self.assertTrue(self.LIGNE_COLONNE[langue].match(ligne) or self.LIGNE_VUE[langue].match(ligne)
-                                    or self.LIGNE_CHAINE[langue].match(ligne), ligne)
+                                    or self.LIGNE_CHAINE[langue].match(ligne) or self.LIGNE_REFUS[langue].match(ligne), ligne)
 
     @staticmethod
     def photo_avec_chaine():
@@ -128,14 +137,14 @@ class MaskedCells(unittest.TestCase):
         return lire
 
     def test_compte_des_intervalles_de_creees_masques_seuls_par_la_chaine(self):
-        attendu = {"fr": "vue v_version_quality_photo : 1 cellules de créés masquées seules par la chaîne des semaines, dont 1 à une unité de large",
-                   "en": "view v_version_quality_photo: 1 created-defects cells masked alone by the week chain, 1 of them one unit wide"}
+        # R-20261116-47 : bascule vers le refus (v_version_quality_photo est refusée). Assertions d'origine (ligne de chaîne attendue, puis ligne de vue
+        # dont le quatrième groupe vaut au moins 1) à rétablir à la levée du refus : liste dans brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md.
+        refus = {"fr": "v_version_quality_photo : refusée, masquage non garanti", "en": "v_version_quality_photo: refused, masking not guaranteed"}
         for langue in ("fr", "en"):
             with self.subTest(langue=langue):
                 lignes = self.lignes(langue, lire=self.lecture_photo(self.photo_avec_chaine()))
-                self.assertIn(attendu[langue], lignes)
-                vue = next(l for l in lignes if self.LIGNE_VUE[langue].match(l) and self.LIGNE_VUE[langue].match(l).group(1) == "v_version_quality_photo")
-                self.assertGreaterEqual(int(self.LIGNE_VUE[langue].match(vue).group(4)), 1)   # la cellule étroite entre aussi dans le compteur de la vue
+                self.assertIn(refus[langue], lignes)
+                self.assertFalse([l for l in lignes if "v_version_quality_photo" in l and l != refus[langue]])      # aucune cellule, aucun compte
 
     def test_les_intervalles_du_produit_sont_comptes_avec_ses_lignes_de_version(self):
         """Revue 4, m2 : la ligne (produit) et ses lignes de version entrent dans le compte, comme celles d'une équipe."""
@@ -150,30 +159,41 @@ class MaskedCells(unittest.TestCase):
                   ligne(week_start="2026-03-09", team="(produit)", version_no=3, found=38),
                   ligne(week_start="2026-03-09", team="(produit)", version_no=4, found=10)]      # M4, M7 (a) : deuxième trouvé, comme ci-dessus
         lignes_en = self.lignes("en", lire=self.lecture_photo(lignes))
-        self.assertIn("view v_version_quality_photo: 1 created-defects cells masked alone by the week chain, 1 of them one unit wide", lignes_en)
+        # R-20261116-47 : bascule vers le refus. Assertion d'origine : assertIn("view v_version_quality_photo: 1 created-defects cells masked alone by the
+        # week chain, 1 of them one unit wide", lignes_en), à rétablir à la levée du refus (liste : tests-bascules-refus.md).
+        self.assertIn("v_version_quality_photo: refused, masking not guaranteed", lignes_en)
+        self.assertFalse([l for l in lignes_en if "v_version_quality_photo" in l and "refused" not in l])
 
     def test_sans_intervalle_le_compte_est_nul_et_la_ligne_est_la_meme(self):
         lignes = self.lignes("en", lire=self.lecture_photo([]))
-        self.assertIn("view v_version_quality_photo: 0 created-defects cells masked alone by the week chain, 0 of them one unit wide", lignes)
+        # R-20261116-47 : bascule vers le refus. Assertion d'origine : assertIn("view v_version_quality_photo: 0 created-defects cells masked alone by the
+        # week chain, 0 of them one unit wide", lignes), à rétablir à la levée du refus (liste : tests-bascules-refus.md).
+        self.assertIn("v_version_quality_photo: refused, masking not guaranteed", lignes)
+        self.assertFalse([l for l in lignes if "v_version_quality_photo" in l and "refused" not in l])
 
     def test_la_ligne_de_chaine_n_imprime_ni_nom_ni_valeur(self):
+        # R-20261116-47 : bascule vers le refus ; seul l'attendu du code change, dans lignes() (assertions du test inchangées, à rétablir avec lignes() à la levée).
         for langue in ("fr", "en"):
             texte = "\n".join(self.lignes(langue, lire=self.lecture_photo(self.photo_avec_chaine())))
             self.assertNotRegex(texte, r"\bA\b.*\b38\b")
             self.assertNotIn("38", texte)
 
     def test_une_ligne_par_colonne_de_compte_et_une_ligne_par_vue(self):
+        # R-20261116-47 : bascule vers le refus. Assertions d'origine : sorted(vues) == sorted(fv.VUES) sans les lignes de refus, et
+        # assertIn(("v_team_fix_version_lag", "no_history"), colonnes) ; à rétablir à la levée du refus (liste : tests-bascules-refus.md).
         for langue in ("fr", "en"):
             with self.subTest(langue=langue):
                 lignes = self.lignes(langue)
                 vues = [m.group(1) for m in map(self.LIGNE_VUE[langue].match, lignes) if m]
-                self.assertEqual(sorted(vues), sorted(fv.VUES))
+                refusees = [m.group(1) for m in map(self.LIGNE_REFUS[langue].match, lignes) if m]
+                self.assertEqual(sorted(vues + refusees), sorted(fv.VUES))      # une ligne par vue : de vue pour les servies, de refus pour les autres
                 colonnes = {(m.group(1), m.group(2)) for m in map(self.LIGNE_COLONNE[langue].match, lignes) if m}
                 self.assertIn(("v_team_status", "tickets"), colonnes)
                 self.assertIn(("v_team_fix_version_share", "items"), colonnes)
-                self.assertIn(("v_team_fix_version_lag", "no_history"), colonnes)
+                self.assertNotIn(("v_team_fix_version_lag", "no_history"), colonnes)      # vue refusée : aucune colonne comptée
 
     def test_compte_des_cellules_masquees_sur_une_vue_simple(self):
+        # R-20261116-47 : bascule vers le refus ; seul l'attendu du code change, dans lignes() (assertions du test inchangées, à rétablir avec lignes() à la levée).
         attendu = {"fr": ("vue v_team_status, colonne tickets : 1 cellules masquées sur 2",),
                    "en": ("view v_team_status, column tickets: 1 masked cells out of 2",)}
         for langue in ("fr", "en"):
@@ -186,6 +206,7 @@ class MaskedCells(unittest.TestCase):
                 self.assertEqual(vue.group(2, 3), ("1", "2"))
 
     def test_aucun_nom_aucun_identifiant_aucune_valeur_dans_la_sortie(self):
+        # R-20261116-47 : bascule vers le refus ; seul l'attendu du code change, dans lignes() (assertions du test inchangées, à rétablir avec lignes() à la levée).
         for langue in ("fr", "en"):
             with self.subTest(langue=langue):
                 texte = "\n".join(self.lignes(langue))
@@ -198,19 +219,20 @@ class MaskedCells(unittest.TestCase):
         lire = lecture(gros=GROS, petit=8)
         for options, masquees in (((), "0"), (("--min-cell", "10"), "1")):
             code, sortie, _ = lancer(["--language", "en", "masked-cells", *options], lire=lire)
-            self.assertEqual(code, 0)
+            self.assertEqual(code, 5)       # R-20261116-47 : bascule vers le refus ; assertion d'origine : assertEqual(code, 0), à rétablir à la levée du refus
             self.assertIn(f"view v_team_status, column tickets: {masquees} masked cells out of 2", sortie.splitlines())
 
     def test_le_francais_est_la_langue_par_defaut(self):
         code, sortie, _ = lancer(["masked-cells"])
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 5)           # R-20261116-47 : bascule vers le refus ; assertion d'origine : assertEqual(code, 0), à rétablir à la levée du refus
         self.assertIn("vue v_team_status, colonne tickets : 1 cellules masquées sur 2", sortie.splitlines())
 
     def test_ecrit_rien_et_ne_lit_que_la_liste_fermee(self):
         lire = mock.Mock(side_effect=lecture())
         with mock.patch.object(fv, "seuil_configure", return_value=fv.PLANCHER), mock.patch.object(fv, "lire", lire), \
                 contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fv.main(["masked-cells"]), 0)
+            # R-20261116-47 : bascule vers le refus ; assertion d'origine : assertEqual(fv.main(["masked-cells"]), 0), à rétablir à la levée du refus
+            self.assertEqual(fv.main(["masked-cells"]), 5)
         self.assertEqual(sorted(c.args[0] for c in lire.call_args_list), sorted(fv.VUES))
 
     def test_erreur_de_base_ligne_d_erreur_et_code_1(self):

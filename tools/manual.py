@@ -40,12 +40,12 @@ COMMANDE_ECRITURE = "uv run tools/manual.py --write"
 VALEUR_CALCULEE = manual_python.VALEUR_CALCULEE
 NON_CLASSEES = "Non classées"
 MARQUEURS = ("<", ">", "...", "XXX", "chemin/vers")
-LANCEURS_EXEMPLE = r"(?:uv run(?: --with \S+)*(?: python3?)?|python3?|bash|zsh)"
+LANCEURS_EXEMPLE = r"(?:uv run(?: --with \S+)*(?: python3?)?|python3?(?: -I)?|bash|zsh)"
 NOTE_PLANIFIEE = "lancée aussi par une tâche planifiée"
 
 SECTIONS = [
     "Installation", "Flux et Jira", "Base", "Bibliothèque", "Veille", "Journal et cas", "File de travail GitHub",
-    "Branches et worktrees", "Sauvegardes", "Diagnostic (doctor)", "Édition", "Évaluation des postures et tableau de bord",
+    "Branches et worktrees", "Sauvegardes", "Diagnostic (doctor)", "Édition", "Évaluation des postures",
     "Tests et contrôles",
 ]
 
@@ -75,6 +75,8 @@ TABLE: dict[str, str] = {
     "/monthly-flow": "Flux et Jira",
     # Base
     "tools/db.py": "Base",
+    "tools/mothra_accounts.py": "Base",
+    "tools/judged_names_feed.py": "Base",
     "tools/db_up.sh": "Base",
     "tools/flow_import.py": "Base",
     "tools/flow_definitions.py": "Base",
@@ -107,33 +109,44 @@ TABLE: dict[str, str] = {
     # File de travail GitHub
     "tools/gh_issue.py": "File de travail GitHub",
     "tools/roadmap.py": "File de travail GitHub",
+    "tools/backlog.py": "File de travail GitHub",
     "/next": "File de travail GitHub",
     "/start": "File de travail GitHub",
     "/batch": "File de travail GitHub",
     "/close": "File de travail GitHub",
     "/implement": "File de travail GitHub",
     # Branches et worktrees
-    "tools/finish_train.sh": "Branches et worktrees",
     "tools/finish_checks.py": "Branches et worktrees",
-    "tools/finish_env.sh": "Branches et worktrees",
     "tools/finish_lock.sh": "Branches et worktrees",
-    "tools/finish_merge.sh": "Branches et worktrees",
-    "tools/finish_stability.sh": "Branches et worktrees",
-    "tools/finish_admission.sh": "Branches et worktrees",
-    "tools/branch_sync.sh": "Branches et worktrees",
     "tools/worktree.sh": "Branches et worktrees",
     "tools/run_worktree.sh": "Branches et worktrees",
+    "tools/route_r2.py": "Branches et worktrees",   # test-strategy-trunk-push (D2) : les causes de retour à la route R2 d'une plage
+    "tools/voie_protegee.py": "Branches et worktrees",   # test-strategy-trunk-push (D4) : les chemins d'une différence dans la voie protégée
+    "tools/clearance_masquage.py": "Branches et worktrees",   # test-strategy-protected-merge (D5) : la plage de masquage et la clearance, module autonome de la copie figée
+    "tools/tri_gardes.py": "Branches et worktrees",   # test-strategy-protected-merge (D5) : le tri des gardes d'une branche, module autonome de la copie figée
+    "tools/copie_epinglee.sh": "Branches et worktrees",   # test-strategy-pinned-copy (D1) : la copie épinglée au dernier vert
+    "tools/copie_epinglee.py": "Branches et worktrees",   # test-strategy-pinned-copy (D2) : « dernier vert », fonction de service
     "tools/morning_state.sh": "Branches et worktrees",
     "tools/pilot.py": "Branches et worktrees",
     "tools/finish_lock.py": "Branches et worktrees",
-    "tools/train_auto.py": "Branches et worktrees",
-    "tools/train_ready.py": "Branches et worktrees",
-    "tools/train_record.py": "Branches et worktrees",
+    "tools/mesures_auteur.py": "Branches et worktrees",   # reduire-gestes-auteur-mesure (D1 à D3, D7) : le délai spec -> production et les gestes de l'auteur
+    "tools/dossier_nuit.py": "Branches et worktrees",
+    "tools/nuit_trunk.py": "Tests et contrôles",
+    "tools/echappements.py": "Tests et contrôles",
+    "tools/dossier_revue.py": "Branches et worktrees",   # review-dossier (tâche 3.2) : le dossier de revue, trois objets
+    "tools/registre.py": "Branches et worktrees",   # reduire-gestes-auteur-registre : le registre des décisions en deux fichiers et l'archive mensuelle
+    "tools/relais_session.py": "Branches et worktrees",   # reduire-gestes-auteur-session (D3 à D5) : le relais de session
+    "tools/simulation_geste.py": "Branches et worktrees",   # reduire-gestes-auteur-session (D7) : la simulation des fichiers d'étape de l'auteur
     "tools/preuve_arbre.py": "Branches et worktrees",
+    "tools/famille_outillage.py": "Branches et worktrees",   # train-proof-time-tooling-family (D1, D2) : les lectures d'une suite de l'outillage
+    "tools/preuve_mecanique.py": "Branches et worktrees",
     "/pilot": "Branches et worktrees",
-    "tools/pipe_guard.py": "Branches et worktrees",
     "tools/npm_guard.py": "Branches et worktrees",
     "tools/garde_session.py": "Branches et worktrees",
+    "tools/refus_gardes.py": "Branches et worktrees",
+    "tools/refus_tronc.py": "Branches et worktrees",
+    "tools/revues_entetes.py": "Branches et worktrees",
+    "tools/porte_masquage.py": "Branches et worktrees",   # trains-sans-auteur (tranche 2, D14) : la porte du masquage, une commande (verifier)
     "tools/range_scan.py": "Branches et worktrees",
     # Sauvegardes
     "tools/db_backup.sh": "Sauvegardes",
@@ -152,22 +165,25 @@ TABLE: dict[str, str] = {
     # Édition
     "tools/build_edition.py": "Édition",
     "tools/publish_edition.py": "Édition",
-    "/update-readme": "Édition",
-    # Évaluation des postures et tableau de bord
-    "tools/posture_evals.py": "Évaluation des postures et tableau de bord",
-    "tools/posture_eval_fingerprint.py": "Évaluation des postures et tableau de bord",
-    "tools/evals_auto.sh": "Évaluation des postures et tableau de bord",
-    "tools/dashboard.py": "Évaluation des postures et tableau de bord",
-    "tools/final_messages_check.py": "Évaluation des postures et tableau de bord",
-    "/roundtable": "Évaluation des postures et tableau de bord",
-    "/adapt-message": "Évaluation des postures et tableau de bord",
+    # Évaluation des postures
+    "tools/posture_evals.py": "Évaluation des postures",
+    "tools/posture_eval_fingerprint.py": "Évaluation des postures",
+    "tools/evals_auto.sh": "Évaluation des postures",
+    "tools/final_messages_check.py": "Évaluation des postures",
+    "/roundtable": "Évaluation des postures",
+    "/adapt-message": "Évaluation des postures",
     # Tests et contrôles
     "tests/run_all.sh": "Tests et contrôles",
+    "tools/portables_mac.sh": "Tests et contrôles",
     "tools/identifiants_personnels.py": "Tests et contrôles",
     "tools/secret_scan.py": "Tests et contrôles",
     "tools/commit_names_scan.py": "Tests et contrôles",
     "tools/select_suites.py": "Tests et contrôles",
+    "tools/revue_vers_json.py": "Tests et contrôles",
+    "tools/sans_code.py": "Tests et contrôles",
+    "tools/spec_drift.py": "Tests et contrôles",
     "tools/npm_lock_check.py": "Tests et contrôles",
+    "tools/npm_verrou_session.py": "Tests et contrôles",
     "tools/suite_order.py": "Tests et contrôles",
     "tools/settings_assemble.py": "Tests et contrôles",
     "tools/ci_local.sh": "Tests et contrôles",
@@ -190,7 +206,9 @@ DEROGATIONS: dict[tuple[str, str | None], str] = {
     ("export_jira_api.py", None): "vraie API Jira, lancée par l'utilisateur seul",
     ("history_jira.py", None): "vraie API Jira et historique des statuts, lancés par l'utilisateur seul",
     ("db.py", None): "scripts de base de données, réservés à l'utilisateur",
+    ("mothra_accounts.py", None): "écrit l'administrateur de Mothra dans la base ; refusé en session sans base jetable (code 4)",
     ("pmzilla_lab_library.py", None): "l'indexeur écrit dans la base et lit les livres ; réservé à l'utilisateur",
+    ("copie_epinglee.sh", None): "create, update, verrouiller et deverrouiller déplacent la copie : refusés en session (code 3) ; seul status se lit partout",
     ("db_rehearsal.sh", None): "copie de répétition de la base, lancée par l'utilisateur seul (règle deny à poser, tâche 8.0)",
     ("offsite_backup.sh", None): "disque externe chiffré des sauvegardes, réservé à l'utilisateur",
     ("convert_books.py", None): "conversion des livres, réservée à l'utilisateur",
@@ -202,6 +220,7 @@ DEROGATIONS: dict[tuple[str, str | None], str] = {
     ("composants.py", "check"): "interroge le réseau (sources des versions) ; lancé par la veille ou par l'utilisateur (fiche C18 de R-41)",
     ("segment_sample.py", None): "lit les tickets et l'historique dans la base (schéma flow), réservée à l'utilisateur",
     ("secret_scan.py", None): "declare écrit la liste des exemples déclarés, réservée à l'auteur ; refusé en session (code 3)",
+    ("preuve_mecanique.py", None): "run crée des worktrees et écrit l'attestation des trains ; refusé en session (code 3)",
     ("essai_crochet_pretooluse.sh", None): "lance deux sessions Claude Code payantes (claude -p) ; refusé en session (code 3), à lancer dans le Terminal",
     ("commit_names_scan.py", None): "lit la vraie liste des noms sensibles ; le passage sur les commits non poussés est lancé par l'auteur "
                                     "(les crochets commit-msg et pre-push l'appellent d'eux-mêmes)",

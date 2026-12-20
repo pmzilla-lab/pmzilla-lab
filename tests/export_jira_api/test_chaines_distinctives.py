@@ -44,7 +44,7 @@ class ChainesDistinctives(Base):
 
     def test_etiquette_declaree_non_demandee_non_plus(self):
         self.ecrire_reglages(f"jql_export: project = ABC\nexport_team_field: {CHAMP}\n"
-                             f"declared_labels:\n  cycle:\n    prefix: ZZDISTINCT-\n    labels: [{ETIQUETTE}]\n")
+                             f"declared_labels:\n  epic_review:\n    prefix: ZZDISTINCT-\n    labels: [{ETIQUETTE}]\n")
         code, sortie = self.lancer("export")
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("labels", {f for r in self.faux.requetes for f in r["fields"]})

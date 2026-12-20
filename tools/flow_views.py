@@ -9,6 +9,7 @@ PMZilla Lab : lecture des vues agrégées du schéma flow (lot 6 de la base de d
     uv run tools/flow_views.py show <vue> [--min-cell N]  le contenu d'une vue
     uv run tools/flow_views.py version-share [--floor N]  homogénéité de la part de fix version (vue v_team_fix_version_share, plancher 80 %)
     uv run tools/flow_views.py masked-cells [--min-cell N]  nombre de cellules masquées par vue et par colonne, sans aucune valeur
+    uv run tools/flow_views.py masked-cell-keys           une ligne par cellule comptée (vue, colonne, empreinte, masquée ou publiée), base de test seulement (code 9 ailleurs)
     uv run tools/flow_views.py team-ids-check             noms d'équipe à plusieurs identifiants Jira (nombre seulement)
 
 C'est la seule porte de Claude Code vers les données Jira de la base : le script se connecte avec le rôle pmzilla_flow_views, qui n'a
@@ -29,6 +30,10 @@ Le nom d'une vue est comparé à une liste fermée avant toute requête. Le scri
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
+import re
 import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -57,7 +62,10 @@ COLONNES_COUVERTURE = ("with_sprint", "with_target_version", "with_resolution_ve
                        "with_category_nature", "with_workflow_option", "with_release_target", "with_verification_required",
                        "with_product_safety", "with_isp", "with_code_review_status", "with_portfolio_rank",
                        "with_customer_commitment", "with_source_commitment", "with_strategic_objective")
-VUES = VUES_FLOW + VUES_EQUIPES + (VUE_PART, VUE_PHOTO, VUE_RETARD) + VUES_QUALITE + VUES_TRANCHE_1 + (VUE_FLUX, VUE_COUVERTURE)  # liste fermée : dix-neuf vues, aucune table
+# Conviction 2 de la tranche 0 (tâche 3.1, D6 et D19) : l'attente de gouvernance des epics, une somme par epic, jamais un statut. Refusée dès sa création (contrats/vues-refusees.json)
+# jusqu'à la levée, qui demande l'oracle exhaustif sous la règle a1n. Élément ajouté à la liste fermée (R-20261116-09). Retrait : jamais, tant que la conviction 2 est servie.
+VUE_GOUVERNANCE = "v_epic_governance_wait"
+VUES = VUES_FLOW + VUES_EQUIPES + (VUE_PART, VUE_PHOTO, VUE_RETARD) + VUES_QUALITE + VUES_TRANCHE_1 + (VUE_FLUX, VUE_COUVERTURE, VUE_GOUVERNANCE)  # liste fermée : vingt vues, aucune table
 # Les neuf vues qui lisent une fenêtre de trois trimestres clos (flow.closed_quarter_starts) : `list` leur ajoute la limite déclarée de D3 (R-20261114-51).
 # Remplace : rien. Retrait : quand la recherche d'export et la durée de conservation couvrent 366 jours (la limite tombe, voir la conception D3).
 VUES_TRIMESTRIELLES = (VUE_PART, VUE_RETARD, "v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share",
@@ -89,7 +97,184 @@ class ReglagesIllisibles(RuntimeError):
 
 
 CODE_REGLAGES_ILLISIBLES = 78                              # EX_CONFIG, comme le refus de la racine de contenu (lab_paths)
-CODE_MASQUAGE_INSTABLE = 4                                 # les codes déjà pris sont 0, 1, 3 et 78
+CODE_MASQUAGE_INSTABLE = 4                                 # les codes déjà pris sont 0, 1, 3 et 78 (2 : l'analyseur d'arguments)
+CODE_MASQUAGE_NON_GARANTI = 5                              # refus fermé des vues de VUES_MASQUAGE_NON_GARANTI (R-20261116-35, -40, -41)
+# Remplace : rien (le code 5 était libre). Retrait : avec VUES_MASQUAGE_NON_GARANTI, quand la liste est vide (corrections de D2 et de T3).
+CODE_CLES_HORS_BASE_DE_TEST = 9                            # masked-cell-keys : la base visée n'est pas la base de test (garde des données réelles, masking-cross-measure D2)
+
+# Vues refusées par masquer_vue : leur masquage n'est pas garanti, aucune cellule n'en est servie à aucun seuil. Une seule liste, en un seul endroit : le fichier
+# `contrats/vues-refusees.json` (tâche 15.4a du refus des vues fermées, conception V1), lu aussi par Mothra. Retirer une vue = retirer son entrée du fichier, rien d'autre.
+# Les quatre noms ci-dessous gardent leur nom et leur forme (les appelants et les tests existants ne changent pas) ; ils sont remplis depuis le fichier à l'import.
+#   VUES_MASQUAGE_NON_GARANTI : les vues refusées, dans l'ordre du fichier. Six vues dont D2 fuit (cause `d2` ; Q8, R-20261116-35 et -40 ; verdicts :
+#     brouillons/plan-hydra-2026-11-15/diag-q8/verdicts.md ; retrait à la correction de D2, R-20261116-36) et deux vues dont T3 fuit sur deux trimestres voisins (cause `t3`,
+#     autre que D2 ; R-20261116-41 ; retrait à la correction de T3, change séparé).
+#   SIGNATURES_REFUSEES : les colonnes distinctives de chaque vue refusée : la vue est toujours déduite des colonnes aussi, jamais du seul nom reçu (R-20261116-43 : le
+#     contournement `masquer_vue(None, …)` avec les colonnes d'une vue refusée est fermé). Une vue dont les colonnes contiennent toutes celles d'une ligne est cette vue.
+#   EXCLUSIONS_SIGNATURE : les colonnes qui écartent une signature : la vue du produit de la qualité n'a pas de colonne d'équipe, et les colonnes de la vue des équipes contiennent
+#     les siennes ; sans cette exclusion, lever `quality_by_team` seule laisserait la signature de `quality_by_product` la refuser par ses colonnes (levée vue par vue, tâche 26.7).
+#   VUES_GARDE_D2 : les vues de la garde des migrations appliquées (plus bas), avec leur schéma.
+# Remplace : les quatre constantes littérales de ce fichier. Retrait : avec le fichier, quand les deux listes sont vides (conception V1).
+#
+# Échec fermé (conception V1) : fichier absent, illisible, pas du JSON ou invalide : toute vue de la liste fermée VUES est refusée par son nom, quelles que soient ses colonnes,
+# aussi quand la couche ne reçoit aucun nom ; la phrase `refusal_list_unreadable` est imprimée une fois sur la sortie d'erreur. Jamais un repli sur une liste intégrée, jamais une
+# liste vide. Le fichier se cherche depuis le dossier du lecteur (`<dossier du lecteur>/../contrats/vues-refusees.json`), jamais depuis le dossier courant : dans la copie figée
+# du bac à sable, c'est `copie/contrats/vues-refusees.json` (la liste fermée de tools/outils_figes le recopie avec le lecteur).
+FICHIER_VUES_REFUSEES = Path(__file__).resolve().parent.parent / "contrats" / "vues-refusees.json"
+CAUSES_DE_REFUS = ("d2", "t3", "t13")             # t13 : la fuite T13 de v_team_flow_inout (R-20261126-118) ; levée au groupe 7
+SCHEMAS_DE_GARDE = ("flow", "quality")
+_IDENTIFIANT = re.compile(r"^[a-z][a-z0-9_]*$")
+_DECISION = re.compile(r"^R-[0-9]{8}-[0-9]+$")
+LISTE_ILLISIBLE = False
+VUES_MASQUAGE_NON_GARANTI: tuple = tuple()         # remplis par appliquer_liste_refusee() ci-dessous, jamais par un littéral
+SIGNATURES_REFUSEES: dict = dict()
+EXCLUSIONS_SIGNATURE: dict = dict()
+VUES_GARDE_D2: dict = dict()
+
+
+class ListeRefuseeInvalide(ValueError):
+    """Le fichier des vues refusées ne respecte pas son format : la liste est illisible, toutes les vues sont refusées (échec fermé)."""
+
+
+def _colonnes_valides(valeur, vide_permis: bool) -> list:
+    if not isinstance(valeur, list) or (not valeur and not vide_permis) or not all(isinstance(x, str) and _IDENTIFIANT.match(x) for x in valeur):
+        raise ListeRefuseeInvalide()
+    return valeur
+
+
+def valider_liste_refusee(contenu) -> tuple:
+    """Les règles du fichier (V1), les mêmes que celles de Mothra, plus une : chaque vue du fichier est une vue de la liste fermée VUES. Rend les quatre valeurs."""
+    if not isinstance(contenu, dict) or set(contenu) != {"version", "refused", "migrationGuard"} or type(contenu["version"]) is not int or contenu["version"] != 1:
+        raise ListeRefuseeInvalide()
+    if not isinstance(contenu["refused"], list) or not isinstance(contenu["migrationGuard"], list):
+        raise ListeRefuseeInvalide()
+    vues, signatures, exclusions, garde = [], {}, {}, {}
+    for entree in contenu["refused"]:
+        if not isinstance(entree, dict) or not {"view", "cause", "decisions", "signature"} <= set(entree) <= {"view", "cause", "decisions", "signature", "signatureExclusions"}:
+            raise ListeRefuseeInvalide()
+        vue = entree["view"]
+        if not isinstance(vue, str) or not _IDENTIFIANT.match(vue) or vue in vues or vue not in VUES or entree["cause"] not in CAUSES_DE_REFUS:
+            raise ListeRefuseeInvalide()
+        if not isinstance(entree["decisions"], list) or not all(isinstance(d, str) and _DECISION.match(d) for d in entree["decisions"]):
+            raise ListeRefuseeInvalide()
+        vues.append(vue)
+        signatures[vue] = tuple(_colonnes_valides(entree["signature"], vide_permis=False))
+        if "signatureExclusions" in entree:
+            exclusions[vue] = tuple(_colonnes_valides(entree["signatureExclusions"], vide_permis=True))
+    for entree in contenu["migrationGuard"]:
+        if not isinstance(entree, dict) or set(entree) != {"view", "schema"}:
+            raise ListeRefuseeInvalide()
+        vue = entree["view"]
+        if not isinstance(vue, str) or not _IDENTIFIANT.match(vue) or vue in garde or vue not in VUES or entree["schema"] not in SCHEMAS_DE_GARDE:
+            raise ListeRefuseeInvalide()
+        garde[vue] = entree["schema"]
+    return tuple(vues), signatures, exclusions, garde
+
+
+def appliquer_liste_refusee(chemin=None) -> None:
+    """Remplit les quatre noms depuis le fichier (à l'import, et pour un test qui en change le chemin). Tout échec de lecture ou de validation : échec fermé."""
+    global VUES_MASQUAGE_NON_GARANTI, SIGNATURES_REFUSEES, EXCLUSIONS_SIGNATURE, VUES_GARDE_D2, LISTE_ILLISIBLE
+    try:
+        lues = valider_liste_refusee(json.loads(Path(FICHIER_VUES_REFUSEES if chemin is None else chemin).read_text(encoding="utf-8")))
+        illisible = False
+    except Exception:                                    # noqa: BLE001  (échec fermé : aucun repli, aucune trace, quelle que soit la cause)
+        lues, illisible = (tuple(VUES), {}, {}, {}), True
+    VUES_MASQUAGE_NON_GARANTI, SIGNATURES_REFUSEES, EXCLUSIONS_SIGNATURE, VUES_GARDE_D2 = lues
+    LISTE_ILLISIBLE = illisible
+
+
+appliquer_liste_refusee()
+
+
+class MasquageNonGaranti(RuntimeError):
+    """La vue est dans VUES_MASQUAGE_NON_GARANTI : rien n'en est publié. Levée par `refuser_si_non_garanti`, la couche qui sert les cellules, au-dessus de
+    masquer_vue (R-20261116-43 : masquer_vue et ses tests ne changent pas) ; `show` et `masked-cells` la traduisent en code 5 et en phrase.
+    Jumelle de MasquageInstable : échec fermé, aucune cellule. Remplace : rien. Retrait : avec la liste (D2, R-20261116-36 ; T3, R-20261116-41)."""
+
+    def __init__(self, vue: str):
+        super().__init__(vue)
+        self.vue = vue
+
+
+def vue_refusee(vue, noms=None) -> str | None:
+    """Le nom de la vue refusée que désignent le nom reçu ou les colonnes, sinon None. Le nom prime ; les colonnes ferment le contournement par `vue=None`.
+    Liste illisible (échec fermé, V1) : toute vue est refusée, aussi quand la couche ne reçoit aucun nom."""
+    if LISTE_ILLISIBLE:
+        return vue if isinstance(vue, str) and vue else "?"
+    if vue in VUES_MASQUAGE_NON_GARANTI:
+        return vue
+    if noms is not None:
+        for nom, signature in SIGNATURES_REFUSEES.items():
+            if nom in VUES_MASQUAGE_NON_GARANTI and all(c in noms for c in signature) and not any(c in noms for c in EXCLUSIONS_SIGNATURE.get(nom, ())):
+                return nom
+    return None
+
+
+# Garde des migrations appliquées (correction de D2, conception D19, « Refusals kept », condition 1 (b), tâche 26.9). Tant que les migrations de la correction ne sont
+# pas appliquées sur la base lue, les vues réelles suivent encore la première D2, qui fuit : une vue de la correction qui n'est plus dans les listes de refus n'est
+# servie que si le catalogue donne, pour la fonction d2_a1n de son schéma, l'empreinte md5 du corps que le lecteur garde ici (un test statique la tient égale au md5 du
+# corps de la dernière migration qui définit la fonction). Pas de ligne, NULL ou une autre empreinte : la vue est refusée comme une vue listée (échec fermé).
+# Remplace : rien. Retrait : avec les listes de refus, quand la dernière vue de la correction est levée et que l'auteur a confirmé les migrations appliquées sur
+# chaque base que le lecteur sert ; l'empreinte et le test statique tombent avec la garde.
+# Les vues de la garde (`VUES_GARDE_D2`, avec leur schéma) sont dans le fichier des vues refusées, clé `migrationGuard` (plus haut) : elles tombent avec la garde.
+EMPREINTES_D2_A1N = {"flow": "a696efdf07ce8bb9714d6f4c527b4846", "quality": "a696efdf07ce8bb9714d6f4c527b4846"}      # md5 du corps de d2_a1n de 0044 (flow) et de 0045 (quality) : le même corps
+_NON_LUE = object()            # « aucune lecture du catalogue » : la décision de la garde ne s'applique pas
+
+
+def requete_empreinte_d2_a1n(schema: str) -> str:
+    """La lecture du catalogue de la garde : le md5 du corps de la fonction d2_a1n du schéma (aucun droit de plus : pg_proc se lit sans EXECUTE)."""
+    return f"SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = to_regproc('{schema}.d2_a1n')"      # noqa: S608  (schéma pris dans VUES_GARDE_D2)
+
+
+# Garde d'unicité d'A1q (conception D19, « Uniqueness guard of A1q » ; décisions R-20261123-05 (1) et R-20261123-09 ; tâche 30.2). A1 travaille ligne par ligne et A1q colonne par
+# colonne dans un couple (origin, link) : quand un (genre d'élément, code de critère) porte deux couples dans les lignes lues, la relation « audité K1 + audité K2 = audité du
+# critère » les lie, par équipe et au produit, et aucune règle ne la lit. Le lecteur refuse alors la vue (`MasquageNonGaranti`, code 5, la phrase existante) ; les lignes lues
+# sont celles que la vue sert (paire de grille courante, échantillon et éléments hors collecte exclus), le lecteur ne lit rien d'autre. La condition est la même en SQL
+# (CTE `doublon` de la migration de la garde) ; cette copie Python et celle du SQL ont pour source le paragraphe de D19. Inerte tant que les deux vues sont dans les listes de
+# refus : le refus par le nom vient avant.
+# Replaces: nothing (the views served several pairs per criterion with no check). Removal: when a rule covers the relations between the pairs of one criterion (option (b) of
+# R-20261123-05 (1)), proved by an enumeration of the form of the replay of 2026-11-23 and reviewed by Opus; or when the schema itself forbids more than one pair per (grid pair,
+# item kind, criterion); on the author's decision.
+# Remplace : rien (les vues servaient plusieurs couples par critère sans contrôle). Retrait : voir la ligne ci-dessus.
+VUES_RESULTATS_QUALITE = ("quality_by_team", "quality_by_product")
+
+
+def couples_multiples(noms, lignes) -> bool:
+    """Vrai quand un (genre d'élément, code de critère) porte plus d'un couple (origin, link) distinct dans `lignes` (tuples dans l'ordre de `noms`). Pure : ne lit que ses
+    arguments. Sans les colonnes item_kind, criterion_code, origin et link (une autre vue), faux."""
+    try:
+        i_genre, i_code, i_origine, i_lien = (noms.index(c) for c in ("item_kind", "criterion_code", "origin", "link"))
+    except ValueError:
+        return False
+    couples: dict = {}
+    for ligne in lignes:
+        couples.setdefault((ligne[i_genre], ligne[i_code]), set()).add((ligne[i_origine], ligne[i_lien]))
+    return any(len(v) > 1 for v in couples.values())
+
+
+def refuser_si_non_garanti(vue, noms=None, empreinte=_NON_LUE, lignes=None) -> None:
+    """La couche qui sert les cellules (show, masked-cells, rapport de qualité) l'appelle avant toute cellule : la vue est refusée si son nom, ou ses colonnes,
+    est celui d'une vue de VUES_MASQUAGE_NON_GARANTI. Jamais une cellule servie d'une vue refusée, à aucun seuil. `empreinte` : la réponse du catalogue lue par `lire`
+    pour une vue de VUES_GARDE_D2 (None : aucune ligne ou NULL) ; différente de celle que le lecteur garde pour le schéma de la vue : refus. `lignes` : les lignes lues
+    d'une vue de résultats de la qualité (la vue, déduite des colonnes quand `vue` est None) ; plus d'un couple (origin, link) pour un critère : refus (garde d'unicité d'A1q).
+    Replaces: nothing (the views served several pairs per criterion with no check). Removal: see the comment of `couples_multiples`' guard above."""
+    refusee = vue_refusee(vue, noms)
+    if refusee is not None:
+        raise MasquageNonGaranti(refusee)
+    if empreinte is not _NON_LUE and vue in VUES_GARDE_D2 and empreinte != EMPREINTES_D2_A1N[VUES_GARDE_D2[vue]]:
+        raise MasquageNonGaranti(vue)
+    if lignes is not None and noms is not None:
+        resultats = _vue_de_qualite(vue, noms)
+        if resultats is not None and couples_multiples(noms, lignes):
+            raise MasquageNonGaranti(resultats)
+
+
+class LignesMasquees(list):
+    """Les lignes de masked-cells ; `refus` est vrai quand une vue refusée (VUES_MASQUAGE_NON_GARANTI, ou la garde des migrations) a donné sa ligne de refus : la
+    commande sort alors au code 5 après avoir imprimé toutes les lignes. Le code est choisi ici, dans la couche de service, jamais dans la mise en forme."""
+    refus = False
+
+    def code(self) -> int:
+        return CODE_MASQUAGE_NON_GARANTI if self.refus else 0
 
 
 # colonnes de comptage : seules soumises au masquage (le drapeau single_po d'une équipe n'en est pas une)
@@ -128,7 +313,9 @@ CLES_DE_TRI_QUALITE = ("team", "item_kind", "criterion_code")
 VUE_HEBDO = "v_team_weekly_resolved"
 VUE_DEBIT = "v_team_lead_time_throughput"
 VUES_LIEES = {"v_teams": ("v_team_status", "v_team_jira_ids"), "v_team_jira_ids": ("v_teams", "v_team_status"), VUE_RETARD: (VUE_PART,),
-              VUE_HEBDO: (VUE_DEBIT,), VUE_DEBIT: (VUE_HEBDO,)}      # les deux dernières : relation T3 de masking-sums D17 (tâche 13.3)
+              VUE_HEBDO: (VUE_DEBIT,), VUE_DEBIT: (VUE_HEBDO,),      # les deux dernières : relation T3 de masking-sums D17 (tâche 13.3)
+              "quality_by_product": ("quality_by_team",)}            # A1q (D19, relation R9 de D10) : la ligne du produit lit les cellules d'équipe de sa colonne
+# Remplace : rien (la règle secondaire de la ligne du produit n'était que dans la vue SQL de 0016). Retrait : avec A1q.
 
 LO_ANCIENS_SI_CT_MONTRE = 1      # borne basse d'un items_old masqué dont items_ct est montré (R-20261106-39, conception D2 et D16)
 
@@ -377,30 +564,35 @@ def _haut(vue: str, colonne: str, seuil: int, visibles) -> int:
     return max(seuil - 1, min(visibles)) if _borne(vue, colonne)[1] and visibles else seuil - 1
 
 
-def _regle_ligne(vue: str, total: int, termes: dict, visibles: dict, seuil: int) -> tuple[dict, bool]:
-    """D2, ligne à compléter (un total visible et ses termes ; les termes sont des colonnes de `vue`). Les termes masqués doivent être au moins
-    deux, de somme S d'au moins le seuil, et S différent de la somme des bornes basses et de la somme des bornes hautes, lues dans BORNES ; la borne
-    haute d'un terme masqué est seuil - 1, ou le plus grand de seuil - 1 et de la plus petite cellule visible quand le drapeau de complément le
-    dit. Sinon le plus petit terme visible (à égalité, le premier de la liste) est masqué à son tour et la vérification repart ; sans terme
-    visible, c'est le total qui est masqué. Un zéro masqué compte comme une cellule masquée. Renvoie (visibilité des termes, total masqué).
-    N'utilise que des cellules visibles."""
-    visibles = dict(visibles)
-    ordre = list(termes)
-    while True:
-        cachees = [c for c in ordre if not visibles[c]]
-        if not cachees:
-            return visibles, False
-        vus = [c for c in ordre if visibles[c]]
-        somme = total - sum(termes[c] for c in vus)
-        valeurs = [termes[c] for c in vus]
-        bas = sum(_borne(vue, c)[0] for c in cachees)
-        haut = sum(_haut(vue, c, seuil, valeurs) for c in cachees)
-        k = len(cachees)
-        if k >= 2 and somme >= seuil and somme != bas and somme != haut:
-            return visibles, False
-        if not vus:
-            return visibles, True
-        visibles[min(vus, key=lambda c: (termes[c], ordre.index(c)))] = False
+def _controle_a1(k: int, somme: int, bas: int, haut: int | None, seuil: int) -> bool:
+    """Le contrôle de A1 (D19) : k termes masqués, S leur somme lue sur le total publié, Σlo et Σhi les sommes des bornes publiques (`haut` None : au moins un terme
+    sans borne haute, donc S ne peut pas égaler Σhi). Réussi quand k >= 2, S >= seuil, S != Σlo et S != Σhi."""
+    return k >= 2 and somme >= seuil and somme != bas and (haut is None or somme != haut)
+
+
+def _a1(total: int, termes: dict, visibles: dict, bornes: dict, seuil: int) -> dict:
+    """A1 sur une relation « total publié = somme de ses termes » (D19, règle a1n, étape 2). `termes` : valeurs brutes (seules les publiées sont lues) ; `visibles` :
+    visibilité de chaque terme avant la règle (primaire, D3, règles entre vues) ; `bornes` : intervalle public (lo, hi) de chaque terme masqué, hi None sans borne
+    haute. Contrôle réussi (_controle_a1) : la visibilité est rendue telle quelle ; échec : tous les termes de la relation sont masqués, jamais le plus petit terme
+    visible, jamais le total (D2 ne masque pas le total). Aucune décision par la valeur d'une cellule masquée entre des cellules. N'utilise que des cellules visibles."""
+    cachees = [c for c in termes if not visibles[c]]
+    if not cachees:
+        return dict(visibles)
+    somme = total - sum(termes[c] for c in termes if visibles[c])
+    bas = sum(bornes[c][0] for c in cachees)
+    haut = None if any(bornes[c][1] is None for c in cachees) else sum(bornes[c][1] for c in cachees)
+    if _controle_a1(len(cachees), somme, bas, haut, seuil):
+        return dict(visibles)
+    return {c: False for c in termes}
+
+
+def _regle_ligne(vue: str, total: int, termes: dict, visibles: dict, seuil: int, bornes: dict | None = None) -> tuple[dict, bool]:
+    """D2, ligne à compléter, sous A1 (correction de D2, conception D19, tâche 26.1) : un total visible et ses termes (colonnes de `vue`). Un terme masqué par la
+    primaire a l'intervalle public [lo de BORNES, seuil - 1] (`bornes` donne l'intervalle d'un terme masqué par une autre règle, hi None sans borne haute) ; le
+    drapeau de complément de BORNES n'est plus lu. Renvoie (visibilité des termes, total masqué), le total n'étant jamais masqué ici (toujours False).
+    Remplace : le plus petit terme visible masqué à son tour, puis le total (D2 première version). Retrait : avec D19 (repli A0 si une preuve de D19 tombe)."""
+    par_defaut = {c: (_borne(vue, c)[0], seuil - 1) for c in termes}
+    return _a1(total, termes, visibles, {**par_defaut, **(bornes or {})}, seuil), False
 
 
 def _etat_plancher(items, avec, borne) -> tuple[bool, int | None]:
@@ -476,20 +668,37 @@ def _masque_couverture(rangees, seuil, applic, vis) -> None:
             vis[i][c] = items is not None and _visible(rempli, seuil) and _visible(items - rempli, seuil)
 
 
-def _ligne_retard(r: dict, seuil: int, permis: dict | None, cachee: bool) -> dict:
+def _ligne_retard(r: dict, seuil: int, permis: dict | None, cachee: bool, bornes: dict | None = None) -> dict:
+    """Une ligne du retard : primaire, D5-c (`cachee`), D3 (`permis`, pour le produit), puis A1 sur les cinq tranches (_regle_ligne) ; `bornes` : l'intervalle public
+    des tranches masquées par D3 de la ligne du produit. D2 ne masque jamais items : une ligne dont items est masqué l'est en entier, par la primaire ou D5-c."""
     colonnes = ("items",) + SEAUX_RETARD
     items = r.get("items")
     if cachee or not _visible(items, seuil) or (permis is not None and not permis["items"]):
         return {c: False for c in colonnes}
     v = {c: _visible(r.get(c), seuil) and (permis is None or permis[c]) for c in SEAUX_RETARD}
-    v, total = _regle_ligne(VUE_RETARD, items, {c: r.get(c) for c in SEAUX_RETARD}, v, seuil)
-    if total:
-        return {c: False for c in colonnes}
+    v, _ = _regle_ligne(VUE_RETARD, items, {c: r.get(c) for c in SEAUX_RETARD}, v, seuil, bornes)
     return {"items": True, **v}
 
 
+def _intervalle_equipe_retard(r: dict, v: dict, col: str, seuil: int, par_d5c: bool) -> tuple[int, int | None]:
+    """Intervalle public d'une cellule d'équipe du retard, lu sur l'image publiée et la règle publique seules (D19, « Scope », ligne F1 du produit ; hi None : sans
+    borne haute). (1) publiée : [v, v]. (2) items publié et au moins une tranche publiée : le contrôle a réussi, chaque tranche masquée est primaire, la projection de la
+    boîte [0, T - 1]^k de somme S = items moins les tranches publiées. (3) items publié, toutes les tranches masquées : [0, sans borne] (a1n ; A1 seul prenait [0, items]).
+    (4) items masqué : [0, T - 1] par la primaire, sans borne haute par D5-c ; jamais lu, un items d'équipe masqué masque toute la ligne du produit."""
+    if v[col]:
+        return r[col], r[col]
+    if v["items"]:
+        cachees = [c for c in SEAUX_RETARD if not v[c]]
+        if len(cachees) < len(SEAUX_RETARD):
+            somme = r["items"] - sum(r[c] for c in SEAUX_RETARD if v[c])
+            return max(0, somme - (seuil - 1) * (len(cachees) - 1)), min(seuil - 1, somme)
+        return 0, None
+    return (0, None) if par_d5c else (0, seuil - 1)
+
+
 def _masque_retard(noms, rangees, seuil, applic, vis, liees) -> None:
-    """Vue du retard : primaire, D5-c (la ligne suit la part au seuil), D2 sur les cinq tranches, D3 sur le produit."""
+    """Vue du retard : primaire, D5-c (la ligne suit la part au seuil), A1 sur les cinq tranches (D19), D3 sur le produit avec les intervalles publics des cellules
+    d'équipe (la somme de la colonne, bornée par les items du produit moins ses tranches publiées)."""
     colonnes = ("items",) + SEAUX_RETARD
     cachees_part: set = set()
     if VUE_PART in liees:
@@ -502,18 +711,35 @@ def _masque_retard(noms, rangees, seuil, applic, vis, liees) -> None:
             if "masked" not in c["items"] and "masked" not in c["with_fix_version"] and c["items"]["value"] - c["with_fix_version"]["value"] >= seuil:
                 visibles_p.add(cle)
         cachees_part = connues - visibles_p
-    produits, equipes = [], defaultdict(list)
+    produits, equipes, par_d5c = [], defaultdict(list), set()
     for i, r in enumerate(rangees):
         applic[i] = set(colonnes)
         if r.get("team") == PRODUIT:
             produits.append(i)
             continue
-        vis[i] = _ligne_retard(r, seuil, None, (r.get("team"), r.get("quarter_start")) in cachees_part)
+        if (r.get("team"), r.get("quarter_start")) in cachees_part:
+            par_d5c.add(i)
+        vis[i] = _ligne_retard(r, seuil, None, i in par_d5c)
         equipes[r.get("quarter_start")].append(i)
     for p in produits:
         r = rangees[p]
-        permis = {c: all(vis[t][c] for t in equipes[r.get("quarter_start")]) for c in colonnes}
-        vis[p] = _ligne_retard(r, seuil, permis, (PRODUIT, r.get("quarter_start")) in cachees_part)
+        groupe = equipes[r.get("quarter_start")]
+        permis = {c: all(vis[t][c] for t in groupe) for c in colonnes}
+        publiees = sum(r[c] for c in SEAUX_RETARD if _visible(r.get(c), seuil) and permis[c])
+        bornes = {}
+        for c in SEAUX_RETARD:
+            if _visible(r.get(c), seuil) and permis[c]:
+                continue
+            if permis[c]:
+                bornes[c] = (0, seuil - 1)          # colonne d'équipe toute publiée : seule la primaire a pu masquer (impossible avec une équipe au moins)
+                continue
+            lo, hi = 0, 0
+            for t in groupe:
+                a, b = _intervalle_equipe_retard(rangees[t], vis[t], c, seuil, t in par_d5c)
+                lo, hi = lo + a, None if hi is None or b is None else hi + b
+            reste = None if r.get("items") is None else r["items"] - publiees
+            bornes[c] = (lo, reste if hi is None else hi if reste is None else min(hi, reste))
+        vis[p] = _ligne_retard(r, seuil, permis, (PRODUIT, r.get("quarter_start")) in cachees_part, bornes)
 
 
 def _comptes_statut(liees: dict, seuil: int) -> dict:
@@ -538,8 +764,9 @@ def _identifiants(seuil: int, comptes: dict, ids: dict, par_statut: dict | None 
     propres (compte = somme des identifiants) : quand le compte d'un nom est masqué (sous le seuil, par D5-a ou par la famille), son plus petit
     identifiant visible l'est aussi (option A de l'auteur). Compte visible, tous les identifiants visibles : écart D = somme des identifiants
     moins compte, masqué de 1 à seuil - 1 en valeur absolue (zéro non protégé), avec le plus petit identifiant. Identifiants masqués : la
-    relation « compte = somme des identifiants » suit D2 avec les bornes de BORNES (lo, borne haute, la plus petite visible en complément),
-    la vérification repartant après chaque complément, à condition d'être possible."""
+    relation « compte = somme des identifiants » suit A1 (correction de D2, D19 ; lo de BORNES, hi = seuil - 1 : un identifiant masqué l'est par la primaire) : sur
+    échec, tous les identifiants publiés du nom sont masqués ; D2 ne masque jamais le compte, que A1e masque quand il moins Σlo est sous le seuil (A1e, D19).
+    Remplace : la vérification repartant après chaque complément par le plus petit identifiant, et le compte masqué faute d'identifiant visible. Retrait : avec D19."""
     lo, _ = _borne("v_team_jira_ids", "tickets")
     caches_avant = set()                                    # noms masqués avant la famille : sous le seuil, absents de la vue, D5-a
     for nom in set(comptes) | set(ids):
@@ -550,15 +777,12 @@ def _identifiants(seuil: int, comptes: dict, ids: dict, par_statut: dict | None 
             somme, k = par_statut[nom]
             if k >= 1 and c - somme <= k:
                 caches_avant.add(nom)
+        if nom not in caches_avant and nom in ids and c - len(ids[nom]) * lo < seuil:
+            caches_avant.add(nom)                           # A1e (D19) : un compte publié dont le compte moins Σlo (lignes d'identifiant du nom x lo, que l'image publie) est sous le seuil
     noms_caches, rangs = set(caches_avant), set()
     for nom, lignes in ids.items():
         c = comptes.get(nom)
         visibles = {rang: v for rang, v, _ in lignes if _visible(v, seuil)}
-        identifiant = {rang: ident for rang, _, ident in lignes}
-
-        def plus_petit() -> int:
-            # égalité départagée par l'identifiant Jira, comme le SQL (ORDER BY n, jira_team_id), jamais par la position de ligne (revue 2, M2)
-            return min(visibles, key=lambda x: (visibles[x], str(identifiant[x]), x))
         if nom in caches_avant:
             rangs.update(visibles)                          # 5.11, option A élargie : tous les identifiants visibles
             continue
@@ -568,20 +792,11 @@ def _identifiants(seuil: int, comptes: dict, ids: dict, par_statut: dict | None 
                 noms_caches.add(nom)
                 rangs.update(visibles)                      # 5.11 : nom masqué, tous ses identifiants visibles le sont
             continue
-        while True:
-            somme = c - sum(visibles.values())
-            haut = _haut("v_team_jira_ids", "tickets", seuil, visibles.values())
-            if not k * lo <= somme <= k * haut:
-                break
-            if k >= 2 and somme >= seuil and somme != k * lo and somme != k * haut:
-                break
-            if not visibles:
-                noms_caches.add(nom)
-                break
-            rang = plus_petit()
-            rangs.add(rang)
-            del visibles[rang]
-            k += 1
+        somme = c - sum(visibles.values())
+        if not k * lo <= somme <= k * (seuil - 1):
+            continue                                        # relation impossible (données sales) : rien de plus
+        if not _controle_a1(k, somme, k * lo, k * (seuil - 1), seuil):
+            rangs.update(visibles)                          # A1 : échec, tous les identifiants publiés du nom sont masqués ; jamais le compte (A1e le masque), jamais le plus petit
     return noms_caches, rangs
 
 
@@ -611,6 +826,74 @@ def _masque_equipes(vue, noms, rangees, seuil, vis, liees) -> None:
         _, rangs = _identifiants(seuil, comptes, ids, par_statut)
         for i in rangs:
             vis[i]["tickets"] = False
+
+
+VERDICTS_QUALITE = ("met", "not_met", "not_applicable", "undetermined")
+
+
+def _vue_de_qualite(vue, noms) -> str | None:
+    """`quality_by_team` ou `quality_by_product` quand la vue est l'une des deux, déduite des colonnes si `vue` est None, sinon None."""
+    if vue in ("quality_by_team", "quality_by_product"):
+        return vue
+    if vue is None and all(c in noms for c in ("item_kind", "criterion_code", "audited", "met", "not_met")):
+        return "quality_by_team" if "team" in noms else "quality_by_product"
+    return None
+
+
+def _visibilite_qualite(r: dict, colonnes: list, seuil: int) -> dict:
+    """Visibilité des comptes d'une ligne de qualité : la primaire, puis A1 sur les verdicts (D19) ; audité n'est jamais masqué par D2. Un nul de la vue est une cellule masquée."""
+    vis = {c: _visible(r.get(c), seuil) for c in colonnes}
+    verdicts = [c for c in VERDICTS_QUALITE if c in colonnes]
+    if verdicts and vis.get("audited"):
+        bornes = {c: (_borne("quality_by_team", c)[0], seuil - 1) for c in verdicts}
+        vis.update(_a1(r["audited"], {c: r.get(c) for c in verdicts}, {c: vis[c] for c in verdicts}, bornes, seuil))
+    return vis
+
+
+def _intervalle_qualite(r: dict, vis: dict, col: str, seuil: int) -> tuple[int, int]:
+    """Intervalle public d'une cellule d'équipe masquée de la qualité, lu sur l'image de sa ligne (`vis`, valeurs publiées seules ; D19, « Scope », A1q) : audité
+    masqué : [1, T - 1] (une ligne existe pour au moins un élément) et chaque verdict dans [0, T - 1] ; audité publié et au moins un verdict publié : la projection de
+    la boîte [0, T - 1]^k de somme S (les verdicts masqués le sont par la primaire, le contrôle de A1 a réussi) ; audité publié et tous les verdicts masqués : [0, audité]."""
+    if not vis["audited"]:
+        return (1, seuil - 1) if col == "audited" else (0, seuil - 1)
+    verdicts = [c for c in VERDICTS_QUALITE if c in vis]
+    cachees = [c for c in verdicts if not vis[c]]
+    if len(cachees) < len(verdicts):
+        somme = r["audited"] - sum(r[c] for c in verdicts if vis[c])
+        return max(0, somme - (seuil - 1) * (len(cachees) - 1)), min(seuil - 1, somme)
+    return 0, r["audited"]
+
+
+def _masque_qualite(vue: str, noms, rangees, seuil, vis, liees) -> None:
+    """Qualité (correction de D2, D19) : A1 sur « audité = quatre verdicts » (un verdict masqué l'est par la primaire, lo de BORNES, hi = T - 1 ; échec : les verdicts
+    publiés de la ligne sont masqués aussi ; audité n'est jamais masqué par D2) puis, sur la ligne du produit, A1q : pour chaque colonne dont la cellule du produit est
+    publiée et qui a des cellules d'équipe masquées (même genre d'élément, même critère, même origine et même maillon, comme la migration 0045), le contrôle de A1 sur les intervalles publics de ces cellules ; échec : toute la
+    ligne du produit est masquée. Parité avec quality.mask_verdicts et la vue du produit de la migration de la correction (quality.d2_a1n).
+    Remplace : la primaire seule en Python, et la règle secondaire de 0016 (D18). Retrait : avec D19."""
+    colonnes = [c for c in noms if c in COLONNES_COMPTE]
+    for i, r in enumerate(rangees):
+        vis[i].update(_visibilite_qualite(r, colonnes, seuil))
+    if vue != "quality_by_product" or "quality_by_team" not in liees:
+        return
+    noms_t, lignes_t = liees["quality_by_team"]
+    colonnes_t = [c for c in noms_t if c in COLONNES_COMPTE]
+    equipes = defaultdict(list)                           # (genre d'élément, critère, origine, maillon) -> [(ligne d'équipe, sa visibilité)]
+    for ligne in lignes_t:
+        t = dict(zip(noms_t, ligne))
+        equipes[(t.get("item_kind"), t.get("criterion_code"), t.get("origin"), t.get("link"))].append((t, _visibilite_qualite(t, colonnes_t, seuil)))
+    for i, r in enumerate(rangees):
+        groupe = equipes.get((r.get("item_kind"), r.get("criterion_code"), r.get("origin"), r.get("link")), [])
+        for col in colonnes:
+            if not vis[i].get(col):
+                continue
+            masquees = [(t, v) for t, v in groupe if col in v and not v[col]]
+            if not masquees:
+                continue
+            somme = r[col] - sum(t[col] for t, v in groupe if v.get(col))
+            intervalles = [_intervalle_qualite(t, v, col, seuil) for t, v in masquees]
+            if not _controle_a1(len(masquees), somme, sum(a for a, _ in intervalles), sum(b for _, b in intervalles), seuil):
+                vis[i] = {c: False for c in vis[i]}      # A1q : toute la ligne du produit est masquée
+                break
 
 
 def propagation_max(variables: int, borne: int) -> int:
@@ -687,6 +970,18 @@ def _propager(lo: list, hi: list, relations: list, borne_m: int, limite: int) ->
     raise MasquageInstable(f"propagation : pas de balayage stable en {limite} balayages")
 
 
+def _haut_depart_primaire(seuil: int, relations: list):
+    """Règle n de B15 (D19, étape 5 ; décision R-20261122-08, réponse Q3 bis) : borne haute de départ d'une cellule masquée par la primaire. `relations` : pour chaque
+    relation d'égalité dont la cellule est un terme, l'état publié (True) ou masqué (False) de ses autres termes. Une relation qui n'a plus aucun terme publié :
+    aucune borne haute (None), car l'attaquant ne distingue pas « tous les termes primaires » de « le contrôle a échoué, tous les termes sont masqués » ;
+    sinon seuil - 1. Fonction pure, offerte aux unités bâties sur D2 corrigé (le partage et le retard de 7.0b, les noms de 7.0c) ; l'unité de la
+    photo garde ses bornes jusqu'à sa propre correction (D19, « Scope »).
+    Remplace : seuil - 1 pour une telle cellule. Retrait : tombe avec D19."""
+    if any(not any(autres) for autres in relations):
+        return None
+    return seuil - 1
+
+
 class _UnitePhoto:
     """Unité de propagation de la photo (D15) : toute la vue `v_version_quality_photo` (chaque semaine retenue, équipe, ligne sans équipe et produit).
     Variables : chaque cellule de comptage, plus les termes latents D_r, m_r et U_r de chaque ligne sans version qui a des lignes de version (P2), et
@@ -748,7 +1043,7 @@ class _UnitePhoto:
                 tout = raison[1]
                 hi[v] = max(t - 1, rangees[i][tout]) if vis[i].get(tout) else None
             elif raison[0] == "d15":                      # voisine seule candidate (B15, R-20261104-49 Q2 a) : borne enregistrée None, pas de borne haute
-                hi[v] = None if raison[1] is None else max(t - 1, raison[1])
+                hi[v] = None if raison[1] is None else max(t - 1, raison[1])      # D19 : _voisine ne rend plus que None, une cellule masquée par D15 n'a jamais de borne haute
             # inconnue, D3, D5-d (P3), D2 et D5-e : pas de borne haute
         p1, p2, p3, p4, p5 = [], [], [], [], []
         avec_p2 = set()                                    # lignes dont D_r a la première équation de P2 (D_r = créés - sans affects)
@@ -839,11 +1134,12 @@ class _UnitePhoto:
 
     def _voisine(self, u: dict, x: int) -> tuple[int, int | None]:
         """Règle du voisin (« la cellule qui ferme le moins d'information ») : parmi les cellules publiées qui figurent dans une relation avec x,
-        la plus petite valeur, à égalité la première de l'ordre des clés ; sans candidate, les cellules publiées des relations des cellules masquées
+        la première de l'ordre des clés ; sans candidate, les cellules publiées des relations des cellules masquées
         qui partagent une relation avec x, anneau après anneau. Les termes latents sont transparents et la relation P5 des sommes n'est pas traversée
         (anneaux : P1 à P4 et créés - sans affects - D_t = 0 seulement ; R-20261104-49, revue 19.1 C2). Renvoie (voisine, borne haute de départ de la
-        cellule masquée : le plus grand de seuil - 1 et de la plus petite valeur des autres candidates ; None, sans borne haute, quand la voisine était
-        la seule candidate : B15, R-20261104-49 Q2 a)."""
+        cellule masquée : toujours None, sans borne haute enregistrée, B15 amendée le 2026-11-22). Amendé le 2026-11-22 (D15 et B15, D19, Q3 bis, R-20261122-08) :
+        le choix par la plus petite valeur publiait un ordre entre la voisine masquée et les candidates publiées, par où la photo de deux semaines fuyait.
+        Remplace : la plus petite valeur, et la borne max(seuil - 1, plus petite des autres candidates). Retrait : permanent tant que D15 a une règle du voisin."""
         hors_anneau = u.get("hors_anneau") or [False] * len(u["relations"])
         ensembles = [{v for v, _ in termes} for (_, _, termes), hors in zip(u["relations"], hors_anneau) if not hors]
         vus, front = {x}, {x}
@@ -861,9 +1157,7 @@ class _UnitePhoto:
             candidates = {w for w in anneau if u["cellule"][w] and u["publiee"][w]}
             suivant = anneau - candidates
             if candidates:
-                y = min(candidates, key=lambda w: (u["valeur"][w], w))
-                autres = [u["valeur"][w] for w in candidates if w != y]
-                return y, (max(self.seuil - 1, min(autres)) if autres else None)
+                return min(candidates), None                # D19, Q3 bis : la première de l'ordre des clés (les définitions sont triées par clé), jamais par valeur
             vus |= suivant
             front = suivant
         raise MasquageInstable(f"{VUE_PHOTO} : une cellule épinglée sans cellule publiée à masquer")
@@ -1271,6 +1565,8 @@ def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: di
             vis[i] = {c: _visible(r[c], seuil) for c in applic[i]}
         if vue in VUES_EQUIPES:
             _masque_equipes(vue, noms, rangees, seuil, vis, liees)
+        if _vue_de_qualite(vue, noms) is not None:          # D19 : A1 sur les verdicts, A1q sur la ligne du produit
+            _masque_qualite(_vue_de_qualite(vue, noms), noms, rangees, seuil, vis, liees)
         if vue == VUE_HEBDO:                                # T3, règle (a) : les cellules des lignes retirées sont masquées (sans effet si l'appelant les a retirées)
             for i in _lignes_retirees(vue, noms, lignes, seuil, liees):
                 vis[i] = {c: False for c in applic[i]}
@@ -1371,7 +1667,7 @@ def _largeurs(vue, noms, rangees, cellules, seuil) -> dict:
             cachees = [col for col in SEAUX_RETARD if "masked" in c[col]]
             vus = [r[col] for col in SEAUX_RETARD if "masked" not in c[col]]
             if cachees:
-                haut = _haut(vue, cachees[0], seuil, vus)
+                haut = seuil - 1                       # D19 : une tranche masquée l'est par la primaire (T - 1), le drapeau de complément n'est plus lu
                 k, somme = len(cachees), r["items"] - sum(vus)
                 for col in cachees:
                     largeurs[(i, col)] = max(0, min(haut, somme, k * haut - somme, (k - 1) * haut))
@@ -1396,9 +1692,18 @@ def lire(vue: str, role: str | None = None, **connexion) -> tuple[list[str], lis
     schema, role_de_la_vue = ("quality", ROLE_QUALITE) if vue in VUES_QUALITE else ("flow", ROLE)
     conn = db.connect(role=role or role_de_la_vue, **connexion)
     try:
-        curseur = conn.execute(f"SELECT * FROM {schema}.{vue}")      # noqa: S608  (schéma et nom vérifiés ci-dessus)
+        if vue in VUES_GARDE_D2 and vue not in VUES_MASQUAGE_NON_GARANTI:
+            # garde des migrations appliquées (D19, condition 1 (b)) : la lecture du catalogue passe sur cette connexion, sous le rôle des vues du schéma de la vue,
+            # avant le SELECT ; la décision est celle de refuser_si_non_garanti. Une vue encore listée est refusée par son nom, sans cette lecture.
+            ligne = conn.execute(requete_empreinte_d2_a1n(VUES_GARDE_D2[vue])).fetchone()
+            refuser_si_non_garanti(vue, empreinte=None if ligne is None else ligne[0])
+        curseur =conn.execute(f"SELECT * FROM {schema}.{vue}")      # noqa: S608  (schéma et nom vérifiés ci-dessus)
         noms = [c.name for c in curseur.description]
         lignes = curseur.fetchall()
+        if vue in VUES_RESULTATS_QUALITE and vue not in VUES_MASQUAGE_NON_GARANTI:
+            # garde d'unicité d'A1q (D19) : sur les lignes lues, juste après la lecture, pour les trois appelants (show, masked-cells, rapport) sans connexion de plus ; une vue
+            # encore listée est refusée par son nom avant, la garde est alors inerte. Replaces: nothing. Removal: see the comment of `couples_multiples`.
+            refuser_si_non_garanti(vue, noms, lignes=lignes)
     finally:
         conn.close()
     return noms, lignes
@@ -1412,8 +1717,19 @@ def rendre(noms: list[str], lignes: list[tuple], seuil: int, t: Messages, vue: s
     elif est_vue_retard(noms):
         cles = [noms.index(c) for c in ("team", "quarter_start")]
     if cles:                        # photo et retard : l'ordre des semaines, équipes et versions, jamais celui d'un compte
-        def cle_de_tri(ligne):
-            return tuple("" if ligne[i] is None else str(ligne[i]).zfill(8) if isinstance(ligne[i], int) else str(ligne[i]) for i in cles)
+        def partie(valeur):
+            return "" if valeur is None else str(valeur).zfill(8) if isinstance(valeur, int) else str(valeur)
+
+        if est_vue_photo(noms) and "team" in noms:
+            # D19, « Photo: tie-break by position » : une équipe nommée '' a la clé de la ligne de couverture (équipe absente) ; la clé devient (semaine, 0 pour la
+            # ligne sans équipe et 1 sinon, équipe, version), par position, jamais par un compte. Remplace : la clé sans ce rang. Retrait : permanent.
+            i_equipe = noms.index("team")
+
+            def cle_de_tri(ligne):
+                return tuple(("0" if ligne[i_equipe] is None else "1") + partie(ligne[i]) if i == i_equipe else partie(ligne[i]) for i in cles)
+        else:
+            def cle_de_tri(ligne):
+                return tuple(partie(ligne[i]) for i in cles)
     else:
         qualite = [i for colonne in CLES_DE_TRI_QUALITE for i, nom in enumerate(noms) if nom == colonne] if "item_kind" in noms else []
 
@@ -1450,17 +1766,41 @@ def lire_avec_liees(vue: str) -> tuple[list[str], list[tuple], dict]:
     return noms, lignes, {autre: lire(autre) for autre in VUES_LIEES.get(vue, ())}
 
 
-def cellules_masquees(seuil: int, t: Messages) -> list[str]:
-    """Lignes de masked-cells (D6) : par vue et par colonne de comptage, le nombre de cellules masquées sur le nombre de cellules ; par vue, le
+def cellules_masquees(seuil: int, t: Messages, cles: bool = False) -> list[str]:
+    """Avec `cles` (masked-cell-keys, masking-cross-measure D2) : à la place des comptes, une ligne `cle <vue> <colonne> <empreinte> masquee|publiee` par cellule comptée (forme
+    fixe, quelle que soit la langue), la lecture, la garde et masquer_vue étant les mêmes ; une vue refusée donne sa ligne de refus et aucune clé. L'empreinte est celle de `empreinte_groupement`.
+    Lignes de masked-cells (D6) : par vue et par colonne de comptage, le nombre de cellules masquées sur le nombre de cellules ; par vue, le
     total et le nombre de cellules d'au plus une unité de large. Chaque vue est lue une fois. Jamais un nom, un identifiant ni une valeur."""
-    lues = {vue: lire(vue) for vue in VUES}
-    sortie = []
+    lues, refusees_par_la_garde = {}, set()
     for vue in VUES:
+        try:
+            lues[vue] = lire(vue)
+        except MasquageNonGaranti:                          # garde des migrations appliquées (D19) : la vue n'est pas lue, sa ligne de refus vient plus bas
+            refusees_par_la_garde.add(vue)
+    sortie = LignesMasquees()
+    for vue in VUES:
+        if vue in refusees_par_la_garde:
+            sortie.append(t("masked_cells_not_guaranteed", view=vue))
+            sortie.refus = True
+            continue
         noms, lignes = lues[vue]
-        liees = {autre: lues[autre] for autre in VUES_LIEES.get(vue, ())}
+        liees = {autre: lues[autre] for autre in VUES_LIEES.get(vue, ()) if autre in lues}
         # T3 (D17, Q31) : les lignes que la règle (a) retirerait ne sont pas filtrées ici ; masquer_vue masque leurs cellules, qui comptent donc comme masquées
         rangees = [dict(zip(noms, ligne)) for ligne in lignes]
-        cellules = masquer_vue(vue, noms, lignes, seuil, liees)
+        try:
+            refuser_si_non_garanti(vue, noms)               # R-20261116-43 : la couche décide, masquer_vue reste pure
+            cellules = masquer_vue(vue, noms, lignes, seuil, liees)
+        except MasquageNonGaranti:
+            sortie.append(t("masked_cells_not_guaranteed", view=vue))
+            sortie.refus = True
+            continue
+        if cles:
+            empreintes = [empreinte_groupement([rangee[g] for g in COLONNES_GROUPEMENT[vue]]) for rangee in rangees]
+            for col in (c for c in noms if c in COLONNES_COMPTE):
+                for i, cell in enumerate(c[col] for c in cellules):
+                    if "masked" in cell or cell["value"] is not None:
+                        sortie.append(f"cle {vue} {col} {empreintes[i]} {'masquee' if 'masked' in cell else 'publiee'}")
+            continue
         largeurs = _largeurs(vue, noms, rangees, cellules, seuil)
         total = masquees = etroites = 0
         for col in (c for c in noms if c in COLONNES_COMPTE):
@@ -1477,6 +1817,42 @@ def cellules_masquees(seuil: int, t: Messages) -> list[str]:
     return sortie
 
 
+# Colonnes de regroupement par vue (masking-cross-measure D1) : une liste, jamais copiée ; la clé d'une cellule hache les valeurs de ces colonnes dans cet ordre, jamais un compte
+# ni une statistique. Pour une vue de contrats/vues.json, le tuple égale ses `plainColumns` (un test le vérifie) ; pour les autres, les colonnes qui identifient la ligne.
+COLONNES_GROUPEMENT = {
+    "v_team_status": ("team", "type", "status_category", "status"),
+    "v_team_weekly_resolved": ("team", "type", "week_start"),
+    "v_team_open_age": ("team", "status_category", "age_bucket"),
+    "v_team_dependencies": ("source_team", "target_team", "link_type"),
+    "v_teams": ("team", "team_type"),
+    "v_team_jira_ids": ("team", "jira_team_id"),
+    "v_team_fix_version_share": ("team", "quarter_start"),
+    "v_version_quality_photo": ("source", "week_start", "team", "version_no"),
+    "v_team_fix_version_lag": ("team", "quarter_start"),
+    "quality_by_team": ("team", "item_kind", "criterion_code", "origin", "link"),
+    "quality_coverage_by_team": ("team", "item_kind"),
+    "quality_by_product": ("item_kind", "criterion_code", "origin", "link"),
+    "v_team_lead_time_throughput": ("team", "period", "quarter_start"),
+    "v_task_without_team_share": ("quarter_start",),
+    "v_team_ready_queue": ("team", "quarter_start"),
+    "v_team_blocked_share": ("team", "quarter_start"),
+    "v_unplanned_share": ("quarter_start",),
+    "v_team_flow_inout": ("team", "quarter_start", "type_group"),
+    "v_team_delivery_fields_coverage": ("team", "quarter_start", "item_kind"),
+    "v_epic_governance_wait": ("period",),
+}
+
+
+def empreinte_groupement(valeurs) -> str:
+    """SHA-256 hexadécimal (minuscules) du tableau JSON des valeurs de regroupement, chacune écrite en texte, un null en null JSON (D1)."""
+    return hashlib.sha256(json.dumps([None if v is None else str(v) for v in valeurs], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def base_de_test_seulement() -> bool:
+    """Vrai quand la base visée est la jetable : la règle unique de tools/db.py (base_jetable_refusee, jugée comme la garde du lancement), dedans comme dehors d'une session (D2)."""
+    return not db.base_jetable_refusee(os.environ, role=ROLE)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Vues agrégées du schéma flow (lecture seule).",
                                      epilog=f"Vues trimestrielles : {CATALOGS['fr']['quarter_limit']}. / Quarter views: {CATALOGS['en']['quarter_limit']}.")
@@ -1491,9 +1867,14 @@ def main(argv: list[str] | None = None) -> int:
                       help=f"part minimale en pourcent, de 1 à 100 (défaut {PLANCHER_PART})")
     comptees = sous.add_parser("masked-cells", help="nombre de cellules masquées par vue et par colonne (aucune valeur, aucun nom)")
     comptees.add_argument("--min-cell", type=int, help=f"seuil de masquage (relève le réglage, jamais sous {PLANCHER})")
+    cles = sous.add_parser("masked-cell-keys", help="une ligne par cellule comptée : vue, colonne, empreinte, masquée ou publiée (base de test seulement, code 9 ailleurs)")
+    cles.add_argument("--min-cell", type=int, help=f"seuil de masquage (relève le réglage, jamais sous {PLANCHER})")
     sous.add_parser("team-ids-check", help="nombre de noms d'équipe à plusieurs identifiants Jira (aucun nom)")
     args = parser.parse_args(argv)
     t = Messages(CATALOGS, args.language)
+    if args.commande == "masked-cell-keys" and not base_de_test_seulement():      # port et adresse refusés avant toute connexion ; marque lue par une connexion en lecture seule, avant toute lecture de vue (D2)
+        print(t("cell_keys_refused"), file=sys.stderr)
+        return CODE_CLES_HORS_BASE_DE_TEST
     if args.commande == "version-share" and not 1 <= args.floor <= 100:
         print(t("share_floor_range", floor=args.floor), file=sys.stderr)
         return 1
@@ -1525,8 +1906,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.commande == "masked-cells":
             seuil = seuil_effectif(configure, args.min_cell)
             lignes = cellules_masquees(seuil, t)               # toutes les lectures avant la première ligne imprimée
+            if LISTE_ILLISIBLE:                                # échec fermé (V1) : la liste est dite illisible une fois, puis la ligne de refus de chaque vue
+                print(t("refusal_list_unreadable"), file=sys.stderr)
             print("\n".join(lignes))
-            return 0
+            return lignes.code()      # une vue refusée : sa ligne de refus, puis le code 5 (CP11 : il l'emporte) ou 6 après les autres vues
+        if args.commande == "masked-cell-keys":
+            lignes = cellules_masquees(seuil_effectif(configure, args.min_cell), t, cles=True)
+            if LISTE_ILLISIBLE:
+                print(t("refusal_list_unreadable"), file=sys.stderr)
+            print("\n".join(lignes))
+            return lignes.code()
         if args.commande == "team-ids-check":
             noms, lignes = lire("v_team_jira_ids")
             i_equipe = noms.index("team")
@@ -1542,18 +1931,26 @@ def main(argv: list[str] | None = None) -> int:
         if args.vue not in VUES:
             print(t("unknown_view", name=args.vue, views=", ".join(VUES)), file=sys.stderr)
             return 1
+        refuser_si_non_garanti(args.vue)                       # R-20261116-43 : avant toute lecture, par le nom ; après la lecture, par les colonnes
         seuil = seuil_effectif(configure, args.min_cell)
         if args.min_cell is not None and args.min_cell < PLANCHER:
             print(t("min_cell_floor", min_cell=seuil, floor=PLANCHER), file=sys.stderr)
         if seuil > PLANCHER:                                   # la cellule ne dit plus son seuil (idée #417) : un seuil relevé est rappelé
             print(t("min_cell_raised", min_cell=seuil, masked=t("masked")), file=sys.stderr)
         noms, lignes, liees = lire_avec_liees(args.vue)
+        refuser_si_non_garanti(args.vue, noms)
         lignes = lignes_publiees(args.vue, noms, lignes, seuil, liees)      # T3, règle (a) : les lignes retirées ne s'impriment pas (D17)
         print(rendre(noms, lignes, seuil, t, vue=args.vue, liees=liees))
         return 0
     except db.ErreurBase as erreur:
         print(t("error", message=erreur), file=sys.stderr)
         return 1
+    except MasquageNonGaranti as refus:
+        # R-20261116-35, -40, -41 : la phrase nomme la vue, jamais une valeur de cellule ; rien n'est publié.
+        if LISTE_ILLISIBLE:                                    # échec fermé (V1) : la liste est dite illisible une fois, puis la phrase de la vue
+            print(t("refusal_list_unreadable"), file=sys.stderr)
+        print(t("masking_not_guaranteed", view=refus.vue), file=sys.stderr)
+        return CODE_MASQUAGE_NON_GARANTI
     except MasquageInstable:
         # Remplace : la trace Python. Retrait : permanent, tant que MasquageInstable existe (R-20261109-19).
         # Échec fermé : rien n'est publié, ni le texte de l'exception ni trace.

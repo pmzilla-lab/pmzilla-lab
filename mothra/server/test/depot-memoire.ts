@@ -1,8 +1,19 @@
 // Test double of the sheet storage (task 18.1) and a synthetic body of a sheet: invented figures, no real data, no name.
 import { FicheDejaPubliee, LIMITE_LISTE_FICHES } from "../src/fiches/depot.ts";
-import type { ContenuFige, CorpsCalcule, DepotFiches, DepotSeuils, DepotUtilisateurs, FicheListee, FicheStockee, SeuilStocke } from "../src/fiches/depot.ts";
+import type {
+  CompteStocke,
+  ContenuFige,
+  CorpsCalcule,
+  DepotComptes,
+  DepotFiches,
+  DepotSeuils,
+  DepotUtilisateurs,
+  FicheListee,
+  FicheStockee,
+  SeuilStocke,
+} from "../src/fiches/depot.ts";
 
-export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs {
+export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs, DepotComptes {
   fiches = new Map<string, FicheStockee>();
   // The users of the application: invented pseudonymous identifiers.
   utilisateurs = new Set<string>(["agile-lead-1", "agile-lead-2", "agile-lead-3"]);
@@ -72,6 +83,65 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
   async utilisateurExiste(id: string): Promise<boolean> {
     this.verifier();
     return this.utilisateurs.has(id);
+  }
+
+  // The roles of the users, as the storage reads them (design L4): none given, none held; the administrator is the user holding `admin`.
+  // The three users of the double hold agile_lead, author and reviewer, so that the checks of the routes themselves (SELF_REVIEW_REFUSED, NOT_AUTHOR) stay reachable under the guard.
+  roles = new Map<string, string[]>([
+    ["agile-lead-1", ["agile_lead", "author", "reviewer"]],
+    ["agile-lead-2", ["agile_lead", "author", "reviewer"]],
+    ["agile-lead-3", ["agile_lead", "author", "reviewer"]],
+  ]);
+
+  async rolesDe(id: string): Promise<string[]> {
+    this.verifier();
+    return [...(this.roles.get(id) ?? [])].sort();
+  }
+
+  async estAdministrateur(id: string): Promise<boolean> {
+    this.verifier();
+    return (this.roles.get(id) ?? []).includes("admin");
+  }
+
+  // The accounts (task 9.1, design L8), as the storage keeps them: users and their roles, the administrator's `admin` row never touched by a role
+  // change, the identifier order the one of the code units (the neutral order of the storage under the collation "C").
+  private compte(id: string): CompteStocke {
+    const roles = [...(this.roles.get(id) ?? [])].sort();
+    return { id, roles, admin: roles.includes("admin") };
+  }
+
+  async listerComptes(): Promise<CompteStocke[]> {
+    this.verifier();
+    this.appels.push("listerComptes");
+    return [...this.utilisateurs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((id) => this.compte(id));
+  }
+
+  async creerCompte(id: string, roles: readonly string[]): Promise<CompteStocke | null> {
+    this.verifier();
+    this.appels.push("creerCompte");
+    if (this.utilisateurs.has(id)) return null;
+    this.utilisateurs.add(id);
+    this.roles.set(id, [...new Set(roles)].sort());
+    return this.compte(id);
+  }
+
+  async definirRoles(id: string, roles: readonly string[]): Promise<CompteStocke | null> {
+    this.verifier();
+    this.appels.push("definirRoles");
+    if (!this.utilisateurs.has(id)) return null;
+    const admin = (this.roles.get(id) ?? []).includes("admin") ? ["admin"] : [];
+    this.roles.set(id, [...new Set([...admin, ...roles])].sort());
+    return this.compte(id);
+  }
+
+  async supprimerCompte(id: string): Promise<"deleted" | "unknown" | "admin_protected"> {
+    this.verifier();
+    this.appels.push("supprimerCompte");
+    if (!this.utilisateurs.has(id)) return "unknown";
+    if ((this.roles.get(id) ?? []).includes("admin")) return "admin_protected";
+    this.utilisateurs.delete(id);
+    this.roles.delete(id);
+    return "deleted";
   }
 
   async relire(id: string, reviewer: string): Promise<void> {

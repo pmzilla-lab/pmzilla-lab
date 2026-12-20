@@ -28,7 +28,7 @@ Seul l'utilisateur lance cet outil, dans le Terminal : les transcriptions contie
 2 source inutilisable (dossier des transcriptions, registre ou base).
 
 Variables d'environnement (pour les tests) : PMZILLA_LAB_WORKSPACE, PMZILLA_LAB_DATA, PMZILLA_LAB_TRANSCRIPTS (dossiers de projet,
-séparés par « : » ; par défaut ~/.claude/projects/<workspace>), PMZILLA_LAB_KNOWLEDGE_DBNAME (comme le tableau de bord).
+séparés par « : » ; par défaut ~/.claude/projects/<workspace>), PMZILLA_LAB_KNOWLEDGE_DBNAME (comme le lecteur de la bibliothèque).
 """
 from __future__ import annotations
 

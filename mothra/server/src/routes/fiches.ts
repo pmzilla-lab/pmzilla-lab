@@ -20,7 +20,7 @@ import {
   seuilDansLesBornes,
   verifierTexteEcrit,
 } from "@mothra/contract";
-import { GraphiqueInconnu, PorteeNonServie, SeuilsNonFixes } from "@mothra/contract";
+import { GraphiqueInconnu, PorteeNonServie, RefusVueFermee, SeuilsNonFixes } from "@mothra/contract";
 import type { EtatDeLaFiche, QuestionDeDirection, ReponseFiche } from "@mothra/contract";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Type from "typebox";
@@ -30,6 +30,7 @@ import { FicheNonServie } from "../fiches/corps.ts";
 import { FicheDejaPubliee, empreinte } from "../fiches/depot.ts";
 import type { ContenuFige, CorpsCalcule, DepotFiches, DepotSeuils, DepotUtilisateurs, FicheStockee } from "../fiches/depot.ts";
 import { FenetreDeVuesDecalee, dataDateAcceptee, donneesPerimees } from "../fiches/fenetre.ts";
+import { Reponse500, repondreRefusMasquage } from "./refus-masquage.ts";
 import { nettoyer } from "./serveur.ts";
 
 export interface OptionsFiches {
@@ -40,6 +41,9 @@ export interface OptionsFiches {
   // Optional check before a sheet is created: the chart is in the closed list (GraphiqueInconnu, 400), the scope is a team one
   // (PorteeNonServie, 400) and the thresholds it reads are fixed (SeuilsNonFixes, 409). Absent with the test doubles.
   verifierCreation?(entree: { chart: string; scope: string }): Promise<void>;
+  // Optional check before the body of a sheet is read out or computed (design V6, R-20261123-29 G4): on real data a sheet whose chart reads a
+  // closed view is refused (RefusVueFermee, 500 MASKING_REFUSED) before its stored body is read out. Absent with the test doubles.
+  verifierLecture?(entree: { chart: string }): void;
   // The bars of the share of waiting (mothra-demo-habillage D3b, R-20261101-20), added to the body at each reading, a frozen version included
   // (never stored: the freeze takes `calculerCorps` alone, Q151). Absent with the test doubles: the answer then carries no `waitShares`.
   // The route computes nothing: the service layer does (service.ts). Replaces: nothing. Removal: permanent while the bar measures hypothesis 1.
@@ -62,7 +66,7 @@ export interface OptionsFiches {
 // send the identifier of a user, until the single sign-on exists (author's decision of 2026-10-29). A value that is not an identifier is
 // refused (400); a well-formed identifier that names no user is refused (403 UNKNOWN_USER), and the answer never echoes it.
 export const EN_TETE_UTILISATEUR = "x-mothra-user";
-const MOTIF_UTILISATEUR = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const MOTIF_UTILISATEUR = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MOTIF_CODE_SEUIL = /^[a-z0-9_.-]{1,64}$/;
 
@@ -88,6 +92,10 @@ function aujourdhuiISO(): string {
 // The error handler of the routes of the sheets and thresholds: any 4xx error of the framework (malformed JSON, unsupported media type, body too
 // large, empty body) is an invalid request (400, a code, no framework text); anything else is INTERNAL, as everywhere.
 const gererErreur = (erreur: FastifyError, requete: FastifyRequest, reponse: FastifyReply) => {
+  // A closed view on real data (design V2 and V6, task 15.4a): 500 MASKING_REFUSED, no body, nothing stored.
+  if (erreur instanceof RefusVueFermee) {
+    return repondreRefusMasquage(requete, reponse);
+  }
   // A threshold missing from the history: no verdict is computed (D21, R-20261030-58 Q5), a code of the application, nothing else said.
   if (erreur instanceof SeuilsNonFixes) {
     requete.log.error({ code: "THRESHOLDS_NOT_SET" }, "request refused");
@@ -141,11 +149,15 @@ function reponseFiche(fiche: FicheStockee, contenu: CorpsCalcule | ContenuFige):
 }
 
 export function enregistrerFiches(instance: FastifyInstance, options: OptionsFiches): void {
-  const { depot, calculerCorps, motifsNoms, verifierCreation, desactivees, completer } = options;
+  const { depot, calculerCorps, motifsNoms, verifierCreation, verifierLecture, desactivees, completer } = options;
   const aujourdhui = options.aujourdhui ?? aujourdhuiISO;
   // Refusal by default: the schema of the answers is never chosen by omission (the runtime check holds where the types do not).
   if (typeof (options as Partial<OptionsFiches>).reduite !== "boolean") {
     throw new Error("reduite obligatoire : les routes des fiches ne sont jamais enregistrées sans la forme (réduite ou complète) explicite");
+  }
+  // Refusal by default (task 5.3, D-W2-1): a storage without the roles function would leave the guard of the routes without its source.
+  if (typeof (depot as Partial<DepotUtilisateurs>).rolesDe !== "function") {
+    throw new Error("rolesDe obligatoire : les routes des fiches ne sont jamais enregistrées sur un stockage sans les rôles des utilisateurs");
   }
 
   // Routes switched off after the start check (two team names giving one identifier, R-20261030-61): the existing 404 of the application.
@@ -187,26 +199,13 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
         }),
       );
 
-  // The caller of a route that reads the header: the identifier when it names a user, otherwise the answer is sent (400, 403 or 503) and
-  // `null` is returned. The routes that read the header all call this, nothing else.
-  async function appelant(requete: FastifyRequest, reponse: FastifyReply): Promise<string | null> {
-    const utilisateur = utilisateurDe(requete);
+  // The caller of a route that reads the header: the identifier. The guard of the server (garderRoutes, task 5.3) has already answered 400,
+  // UNKNOWN_USER and ROLE_REQUIRED before the handler runs; the check of the header form stays here as a last resort.
+  async function appelant(_requete: FastifyRequest, reponse: FastifyReply): Promise<string | null> {
+    const utilisateur = utilisateurDe(_requete);
     if (utilisateur === null) {
       await invalide(reponse);
       return null;
-    }
-    try {
-      if (!(await depot.utilisateurExiste(utilisateur))) {
-        requete.log.error({ code: "UNKNOWN_USER" }, "request refused");
-        await reponse.code(403).send({ error: "UNKNOWN_USER" });
-        return null;
-      }
-    } catch (erreur) {
-      if (erreur instanceof BaseIndisponible) {
-        await indisponible(requete, reponse);
-        return null;
-      }
-      throw erreur;
     }
     return utilisateur;
   }
@@ -234,6 +233,8 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
   // The body an answer reads: the frozen content of a published sheet, otherwise the computed body; the bars of the share of waiting are added
   // at each reading when the option is given (D3b). The freeze below calls `calculerCorps` itself, so that they are never stored.
   async function corpsDe(fiche: FicheStockee): Promise<CorpsCalcule | ContenuFige> {
+    // V6: refused before the stored body is read out.
+    verifierLecture?.({ chart: fiche.chart });
     const corps = fiche.published !== undefined ? fiche.published.content : await calculerCorps({ id: fiche.id, chart: fiche.chart, scope: fiche.scope, dataDate: fiche.dataDate });
     return completer === undefined ? corps : completer(corps);
   }
@@ -242,8 +243,9 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
     200: options.reduite ? SchemaReponseFicheReduite : SchemaReponseFiche,
     400: Erreur("INVALID_REQUEST"),
     404: Erreur("UNKNOWN_SHEET"),
-    403: Type.Union([Erreur("SELF_REVIEW_REFUSED"), Erreur("NOT_AUTHOR"), Erreur("UNKNOWN_USER")]),
-    // 5xx other than 503 are INTERNAL (the handler of these routes), without schema.
+    403: Type.Union([Erreur("SELF_REVIEW_REFUSED"), Erreur("NOT_AUTHOR"), Erreur("UNKNOWN_USER"), Erreur("ROLE_REQUIRED")]),
+    // The other 5xx than 503 are INTERNAL (the handler of these routes); 500 also declares the refusal of a closed view (design V2, task 15.4a).
+    500: Reponse500,
     409: Type.Union([Erreur("NOT_REVIEWED"), Erreur("VERSION_FROZEN"), Erreur("NOT_DRAFT"), Erreur("THRESHOLDS_NOT_SET"), Erreur("DATA_DATE_STALE")]),
     422: Type.Union([Erreur("NO_MANAGEMENT_QUESTION"), Erreur("EFFECT_OR_CAUSE_MISSING"), SchemaTexteRefuse]),
     503: Erreur("DATABASE_UNAVAILABLE"),
@@ -260,10 +262,11 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
         response: {
           200: SchemaBrouillon,
           400: Erreur("INVALID_REQUEST"),
-          403: Erreur("UNKNOWN_USER"),
+          403: Type.Union([Erreur("UNKNOWN_USER"), Erreur("ROLE_REQUIRED")]),
           404: Erreur("NOT_FOUND"),
           409: Erreur("THRESHOLDS_NOT_SET"),
           422: Type.Union([SchemaTexteRefuse, Erreur("DATA_DATE_OUT_OF_RANGE")]),
+          500: Reponse500,
           503: Erreur("DATABASE_UNAVAILABLE"),
         },
       }),
@@ -377,6 +380,8 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
           return reponse.code(409).send({ error: "DATA_DATE_STALE" });
         }
         if (await texteRefuse(requete, reponse, changement)) return reponse;
+        // V6: a sheet whose chart reads a closed view is refused before the change is stored.
+        verifierLecture?.({ chart: fiche.chart });
         await depot.modifier(id, { managementQuestion: changement.managementQuestion, effect: rogne(changement.effect), cause: rogne(changement.cause) });
         const apres = await depot.lire(id);
         if (apres === null) return reponse.code(404).send({ error: "UNKNOWN_SHEET" });
@@ -496,7 +501,7 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
       schema: nettoyer({
         headers: SchemaEnTete,
         body: SchemaEntreeSeuil,
-        response: { 200: SchemaReponseSeuils, 400: Erreur("INVALID_REQUEST"), 403: Erreur("UNKNOWN_USER"), 422: Erreur("THRESHOLD_INCOMPLETE"), 503: Erreur("DATABASE_UNAVAILABLE") },
+        response: { 200: SchemaReponseSeuils, 400: Erreur("INVALID_REQUEST"), 403: Type.Union([Erreur("UNKNOWN_USER"), Erreur("ROLE_REQUIRED")]), 422: Erreur("THRESHOLD_INCOMPLETE"), 503: Erreur("DATABASE_UNAVAILABLE") },
       }),
     },
     async (requete, reponse) => {
@@ -528,7 +533,7 @@ export function enregistrerFiches(instance: FastifyInstance, options: OptionsFic
         // Replaces: the refusal on any inconsistent pair of the history, whatever the code written. Removal: permanent (A-63, bornes-seuils.ts).
         const apres = [...(await depot.seuils()), { code: entree.code, value: entree.value, setOn: entree.setOn }];
         if (couplesIncoherents(apres).includes(entree.code)) return invalide(reponse);
-        await depot.ajouterSeuil({ code: entree.code, value: entree.value, setOn: entree.setOn, setBy: utilisateur });
+        await depot.ajouterSeuil({ code: entree.code, value: entree.value, setOn: entree.setOn, setBy: utilisateur, setByRole: "author" });
         return { thresholds: await depot.seuils() };
       } catch (erreur) {
         if (erreur instanceof BaseIndisponible) return indisponible(requete, reponse);

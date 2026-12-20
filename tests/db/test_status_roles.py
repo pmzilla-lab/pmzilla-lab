@@ -161,6 +161,15 @@ class VersionAttendue(unittest.TestCase):
     def test_tag_sans_suffixe(self):
         self.assertEqual(db.version_attendue_pg_search(self.ecrire(COMPOSE.replace("0.26.2-pg18", "0.27.0"))), "0.27.0")
 
+    def test_tag_suivi_d_une_empreinte(self):
+        empreinte = "@sha256:" + "ab" * 32
+        self.assertEqual(db.version_attendue_pg_search(self.ecrire(COMPOSE.replace("-pg18", "-pg18" + empreinte))), "0.26.2")
+
+    def test_empreinte_sans_tag_illisible(self):
+        texte = COMPOSE.replace("paradedb/paradedb:0.26.2-pg18", "paradedb/paradedb@sha256:" + "ab" * 32)
+        with self.assertRaises(db.ErreurBase):
+            db.version_attendue_pg_search(self.ecrire(texte))
+
     def test_tag_illisible(self):
         for texte in (COMPOSE.replace("0.26.2-pg18", "latest"), COMPOSE.replace("paradedb/paradedb:0.26.2-pg18", "paradedb/paradedb"),
                       "services:\n  db:\n    restart: always\n"):

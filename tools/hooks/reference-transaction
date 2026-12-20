@@ -71,6 +71,8 @@ outils=$(dirname "$crochets")
 # Retrait : permanent (le bac à sable limite ce qu'un programme atteint, pas quel programme tourne).
 # R-20261108-09 point 3 (dans le programme) : aucun code compilé lu ni écrit dans tools/__pycache__. Le programme est entre
 # apostrophes droites : il ne contient aucune apostrophe droite.
+# R-20261128-40 : la décision du programme est sous try / except BaseException (échec fermé devant SystemExit et KeyboardInterrupt). Remplace : des sys.exit
+# en ligne, où une SystemExit(0) de finish_lock laissait passer la mise à jour de main. Retrait : permanent.
 exec /Library/Developer/CommandLineTools/usr/bin/python3 -IS -c '
 import atexit, os, shutil, sys, tempfile
 # R-20261108-09 point 3. Remplace : rien. Retrait : permanent.
@@ -78,27 +80,36 @@ sys.dont_write_bytecode = True
 sys.pycache_prefix = tempfile.mkdtemp()
 atexit.register(shutil.rmtree, sys.pycache_prefix, True)
 sys.path.insert(0, sys.argv[1])
-import finish_lock
-verrou = finish_lock.read_lock(sys.argv[2])
-if verrou is None:
-    sys.exit(0)
-if verrou["stale"]:
-    # A-42 : périmé ne vaut pas fini. Seule la preuve positive (processus du verrou mort) ou le jeton de la fin elle-même laisse passer.
-    # Remplace : « périmé, ignoré » sur toute péremption (âge dépassé, pid illisible). Retrait : permanent.
+# R-20261128-40. Remplace : des sys.exit(0) et sys.exit(1) en ligne, avec un import nu, où une SystemExit(0) levée par finish_lock sortait en code 0 et laissait
+# passer la mise à jour de main. La décision est une fonction qui rend 0 ou 1 ; tout ce qui la quitte autrement refuse. Retrait : permanent.
+def decide():
+    import finish_lock
+    verrou = finish_lock.read_lock(sys.argv[2])
+    if verrou is None:
+        return 0
+    if verrou["stale"]:
+        # A-42 : périmé ne vaut pas fini. Seule la preuve positive (processus du verrou mort) ou le jeton de la fin elle-même laisse passer.
+        # Remplace : « périmé, ignoré » sur toute péremption (âge dépassé, pid illisible). Retrait : permanent.
+        jeton = os.environ.get("FINISH_LOCK_TOKEN", "")
+        if finish_lock.owner_dead(sys.argv[2]):
+            print("reference-transaction : verrou de fin périmé, ignoré", file=sys.stderr)
+            return 0
+        if jeton and jeton == verrou["token"]:
+            return 0
+        print("reference-transaction : vérification impossible (verrou de fin périmé, son processus n’est pas prouvé mort), mise à jour de main refusée ; "
+              "l’auteur retire le verrou périmé dans son Terminal : " + finish_lock.UNLOCK_COMMAND, file=sys.stderr)   # apostrophes typographiques : le script est entre apostrophes droites
+        return 1
+    # Une seule lecture du verrou décide (pas de second appel à blocking(), qui relirait l âge : course où un verrou tenu devient périmé
+    # entre les deux lectures et passe sans preuve de mort). Remplace : blocking() rappelé après read_lock. Retrait : permanent.
     jeton = os.environ.get("FINISH_LOCK_TOKEN", "")
-    if finish_lock.owner_dead(sys.argv[2]):
-        print("reference-transaction : verrou de fin périmé, ignoré", file=sys.stderr)
-        sys.exit(0)
     if jeton and jeton == verrou["token"]:
-        sys.exit(0)
-    print("reference-transaction : vérification impossible (verrou de fin périmé, son processus n’est pas prouvé mort), mise à jour de main refusée ; "
-          "l’auteur retire le verrou périmé dans son Terminal : " + finish_lock.UNLOCK_COMMAND, file=sys.stderr)   # apostrophes typographiques : le script est entre apostrophes droites
-    sys.exit(1)
-# Une seule lecture du verrou décide (pas de second appel à blocking(), qui relirait l age : course où un verrou tenu devient périmé
-# entre les deux lectures et passe sans preuve de mort). Remplace : blocking() rappelé après read_lock. Retrait : permanent.
-jeton = os.environ.get("FINISH_LOCK_TOKEN", "")
-if jeton and jeton == verrou["token"]:
-    sys.exit(0)
-print("reference-transaction : fin de branche en cours (%s), mise à jour de main refusée" % verrou["branch"], file=sys.stderr)
-sys.exit(1)
+        return 0
+    print("reference-transaction : fin de branche en cours (%s), mise à jour de main refusée" % verrou["branch"], file=sys.stderr)
+    return 1
+try:
+    code = decide()
+except BaseException as erreur:
+    print("reference-transaction : vérification impossible (%s), mise à jour de main refusée" % type(erreur).__name__, file=sys.stderr)
+    code = 1
+sys.exit(code)
 ' "$outils" "$commun"

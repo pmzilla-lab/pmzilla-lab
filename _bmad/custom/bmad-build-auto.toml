@@ -1,0 +1,9 @@
+# Team override of bmad-build-auto for PMZilla Lab (R-20261128-12, decision D2).
+# Committed; merges over the skill's customize.toml (arrays append). Valid during Hydra: the lab's private end-of-Hydra list says what to do at its end.
+
+[workflow]
+
+# bmad-build-auto commits at finalisation and has no lab override: it is forbidden. The first activation step stops the run.
+activation_steps_prepend = [
+  "PMZilla Lab, R-20261128-12 (D2): bmad-build-auto is forbidden during Hydra, because it commits at finalisation and the session alone commits. Stop the run now, before loading the configuration, reading the ticket, planning or running any command, and without the HALT protocol of this workflow (it writes a result file and marks the ticket): do not continue, do not fall back to another route, write no file, mark no ticket, and report to the caller that bmad-build-auto is refused by R-20261128-12 and that bmad-build (with the lab override) is the permitted skill.",
+]

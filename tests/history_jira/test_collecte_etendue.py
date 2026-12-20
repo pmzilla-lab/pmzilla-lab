@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_history_jira as base  # noqa: E402
 
 AUJOURD_HUI = dt.date(2026, 10, 13)
-DECLAREES = "declared_labels:\n  cycle:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
+DECLAREES = "declared_labels:\n  epic_review:\n    prefix: cyc-\n    labels: [cyc-a, cyc-b]\n"
 NON_DECLAREE = "autre-secrete"
 VERSION_1, VERSION_2 = "V-ancienne", "V-nouvelle"
 

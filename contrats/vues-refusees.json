@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "refused": [
+    { "view": "v_team_fix_version_lag", "cause": "d2", "decisions": ["R-20261116-35", "R-20261116-40", "R-20261116-36"], "signature": ["no_history", "quarter_start", "items"] },
+    { "view": "v_team_jira_ids", "cause": "d2", "decisions": ["R-20261116-35", "R-20261116-40", "R-20261116-36"], "signature": ["team", "jira_team_id", "tickets"] },
+    { "view": "v_teams", "cause": "d2", "decisions": ["R-20261116-35", "R-20261116-40", "R-20261116-36"], "signature": ["team", "team_type", "tickets"] },
+    { "view": "quality_by_product", "cause": "d2", "decisions": ["R-20261116-35", "R-20261116-40", "R-20261116-36"], "signature": ["item_kind", "criterion_code", "audited", "met", "not_met"], "signatureExclusions": ["team"] },
+    { "view": "v_version_quality_photo", "cause": "d2", "decisions": ["R-20261116-35", "R-20261116-40", "R-20261116-36"], "signature": ["week_start", "n_adopted", "defects_created"] },
+    { "view": "v_team_lead_time_throughput", "cause": "t3", "decisions": ["R-20261116-41"], "signature": ["throughput", "items_lt", "items_ct"] },
+    { "view": "v_team_weekly_resolved", "cause": "t3", "decisions": ["R-20261116-41"], "signature": ["team", "type", "week_start", "tickets"] },
+    { "view": "v_team_flow_inout", "cause": "t13", "decisions": ["R-20261126-118"], "signature": ["type_group", "created", "done"] },
+    { "view": "v_epic_governance_wait", "cause": "d2", "decisions": ["R-20261122-09"], "signature": ["skipped_governance_n", "median_share_pct", "p85_share_pct"] }
+  ],
+  "migrationGuard": [
+    { "view": "v_team_fix_version_lag", "schema": "flow" },
+    { "view": "v_teams", "schema": "flow" },
+    { "view": "v_team_jira_ids", "schema": "flow" },
+    { "view": "quality_by_team", "schema": "quality" },
+    { "view": "quality_by_product", "schema": "quality" }
+  ]
+}

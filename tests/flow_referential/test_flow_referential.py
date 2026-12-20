@@ -20,31 +20,44 @@ sys.path.insert(0, str(RACINE / "tools"))
 import flow_referential as fr  # noqa: E402
 
 SOURCE = RACINE / "tools" / "flow_referential.py"
-CODES = ("cycle_key_form", "cycle_dates", "cycle_duplicate", "label_role", "label_duplicate", "label_undeclared",
-         "label_cycle_key", "confirmation_meaning", "single_label_role", "column_duplicate", "start_column", "ready_column",
+CODES = ("label_role", "label_duplicate", "label_undeclared",
+         "confirmation_meaning", "single_label_role", "column_duplicate", "start_column", "ready_column",
          "status_column",
          # ajout d'éléments nommés à une liste fermée (R-20261028-106) : les six codes du change flow-definitions-referential, conception D4
-         "flow_status_duplicate", "flow_status_segment", "commitment_flag", "ready_flag", "unplanned_type", "blocking_link_type")
+         "flow_status_duplicate", "flow_status_segment", "commitment_flag", "ready_flag", "unplanned_type", "blocking_link_type",
+         # R-20261205-02 : le code column_role et les cycles sont retirés, les codes qui restent gardent leur ordre
+         "epic_commitment_column")
 PREFIXE_MESSAGE = "référentiel des cycles invalide : "
 MESSAGE_ROLE = "référentiel des cycles : rôle d'écriture inattendu"
 SENTINELLES = ("SENTINELLE-CLE", "SENTINELLE-ETIQUETTE", "SENTINELLE-STATUT", "SENTINELLE-COLONNE", "2099-01-05", "2099-03-02")
 
 
+def etiq(etiquette: str, role: str, sens: str | None = None) -> fr.Etiquette:
+    """Une étiquette, construite par nom de champ : verte avant et après le retrait de la clé de cycle de la structure (D5)."""
+    donnees = {"etiquette": etiquette, "role": role, "sens": sens}
+    if "cycle_cle" in {f.name for f in dataclasses.fields(fr.Etiquette)}:
+        donnees["cycle_cle"] = None
+    return fr.Etiquette(**donnees)
+
+
+def referentiel(**champs) -> fr.Referentiel:
+    """Un référentiel construit par nom de champ ; la liste des cycles, tant que la structure en a une, est vide."""
+    if "cycles" in {f.name for f in dataclasses.fields(fr.Referentiel)}:
+        champs.setdefault("cycles", ())
+    return fr.Referentiel(**champs)
+
+
 def valide() -> fr.Referentiel:
-    """Un référentiel valide, de valeurs inventées : deux cycles, une étiquette par rôle (deux up_merge, une par cycle, deux confirmations),
+    """Un référentiel valide, de valeurs inventées : une étiquette par rôle (deux up_merge, une epic_review, un domaine, une ready, deux confirmations),
     quatre colonnes (départ actif, revue passée active, Ready non active, une colonne simple), des statuts dont un par colonne."""
-    return fr.Referentiel(
-        cycles=(fr.Cycle("2099-C1", date(2099, 1, 5), date(2099, 3, 2)),
-                fr.Cycle("2099-C2", date(2099, 3, 9), date(2099, 5, 4))),
-        etiquettes=(fr.Etiquette("t-up-1", "up_merge", None, None),
-                    fr.Etiquette("t-up-2", "up_merge", None, None),
-                    fr.Etiquette("t-cycle-1", "cycle", "2099-C1", None),
-                    fr.Etiquette("t-cycle-2", "cycle", "2099-C2", None),
-                    fr.Etiquette("t-revue", "epic_review", None, None),
-                    fr.Etiquette("t-domaine", "pilot_domain", None, None),
-                    fr.Etiquette("t-pret", "ready", None, None),
-                    fr.Etiquette("t-conf-oui", "confirmation", None, "taken_in"),
-                    fr.Etiquette("t-conf-non", "confirmation", None, "not_taken_in")),
+    return referentiel(
+        etiquettes=(etiq("t-up-1", "up_merge", None),
+                    etiq("t-up-2", "up_merge", None),
+                    etiq("t-revue", "epic_review", None),
+                    etiq("t-domaine", "pilot_domain", None),
+                    etiq("t-pret", "ready", None),
+                    etiq("t-conf-oui", "confirmation", "taken_in"),
+                    etiq("t-conf-non", "confirmation", "not_taken_in")),
         colonnes=(fr.Colonne("t-col-a", 1, True, False, False, True),
                   fr.Colonne("t-col-b", 2, False, True, False, True),
                   fr.Colonne("t-col-c", 3, False, False, True, False),
@@ -78,43 +91,13 @@ class Valider(unittest.TestCase):
     def test_referentiel_valide_ne_donne_rien(self):
         self.assertEqual(self.constats(valide()), [])
 
-    def test_referentiel_vide_de_cycles_n_est_pas_refuse_par_les_regles_de_cycle(self):
-        # sans cycle, rien de la table des cycles n'est cassé ; les étiquettes de cycle n'ont alors aucune clé à citer
-        ref = dataclasses.replace(valide(), cycles=(), etiquettes=tuple(e for e in valide().etiquettes if e.role != "cycle"))
-        self.assertEqual(self.constats(ref), [])
-
-    def test_cycle_key_form(self):
-        for cle in ("12.3", "2099-C7", "2099-C0", "99-C1", "2099-eoy", "2099-C10", "", "2099-C1 "):
-            with self.subTest(cle=cle):
-                ref = remplacer(valide(), "cycles", 0, cle=cle)
-                ref = remplacer(ref, "etiquettes", 2, cycle_cle=cle)
-                self.assertEqual(self.constats(ref), ["cycle_key_form"])
-
-    def test_cycle_key_form_acceptee(self):
-        for cle in ("2099-C1", "2099-C6", "2099-EOY"):
-            with self.subTest(cle=cle):
-                ref = remplacer(valide(), "cycles", 0, cle=cle)
-                ref = remplacer(ref, "etiquettes", 2, cycle_cle=cle)
-                self.assertEqual(self.constats(ref), [])
-
-    def test_cycle_dates(self):
-        ref = remplacer(valide(), "cycles", 0, fin=date(2098, 12, 31))
-        self.assertEqual(self.constats(ref), ["cycle_dates"])
-
-    def test_cycle_d_un_seul_jour_accepte(self):
-        ref = remplacer(valide(), "cycles", 0, fin=date(2099, 1, 5))
-        self.assertEqual(self.constats(ref), [])
-
-    def test_cycle_duplicate(self):
-        ref = ajouter(valide(), "cycles", fr.Cycle("2099-C1", date(2099, 6, 1), date(2099, 7, 1)))
-        self.assertEqual(self.constats(ref), ["cycle_duplicate"])
 
     def test_label_role(self):
-        ref = remplacer(valide(), "etiquettes", 4, role="inconnu")
+        ref = remplacer(valide(), "etiquettes", 2, role="inconnu")
         self.assertEqual(self.constats(ref), ["label_role"])
 
     def test_label_duplicate(self):
-        ref = ajouter(valide(), "etiquettes", fr.Etiquette("t-up-1", "up_merge", None, None))
+        ref = ajouter(valide(), "etiquettes", etiq("t-up-1", "up_merge", None))
         self.assertEqual(self.constats(ref), ["label_duplicate"])
 
     def test_label_undeclared(self):
@@ -125,32 +108,25 @@ class Valider(unittest.TestCase):
         ref = valide()
         self.assertEqual(self.constats(ref, declare=set()), ["label_undeclared"])
 
-    def test_label_cycle_key_sur_un_autre_role(self):
-        ref = remplacer(valide(), "etiquettes", 4, cycle_cle="2099-C1")
-        self.assertEqual(self.constats(ref), ["label_cycle_key"])
-
-    def test_label_cycle_key_absente_des_cycles(self):
-        ref = remplacer(valide(), "etiquettes", 2, cycle_cle="2099-C5")
-        self.assertEqual(self.constats(ref), ["label_cycle_key"])
 
     def test_confirmation_meaning_absent(self):
-        ref = remplacer(valide(), "etiquettes", 7, sens=None)
+        ref = remplacer(valide(), "etiquettes", 5, sens=None)
         self.assertEqual(self.constats(ref), ["confirmation_meaning"])
 
     def test_confirmation_meaning_invalide(self):
-        ref = remplacer(valide(), "etiquettes", 7, sens="autre")
+        ref = remplacer(valide(), "etiquettes", 5, sens="autre")
         self.assertEqual(self.constats(ref), ["confirmation_meaning"])
 
     def test_confirmation_meaning_sur_un_autre_role(self):
-        ref = remplacer(valide(), "etiquettes", 6, sens="taken_in")
+        ref = remplacer(valide(), "etiquettes", 4, sens="taken_in")
         self.assertEqual(self.constats(ref), ["confirmation_meaning"])
 
     def test_single_label_role_domaine(self):
-        ref = ajouter(valide(), "etiquettes", fr.Etiquette("t-domaine-bis", "pilot_domain", None, None))
+        ref = ajouter(valide(), "etiquettes", etiq("t-domaine-bis", "pilot_domain", None))
         self.assertEqual(self.constats(ref), ["single_label_role"])
 
     def test_single_label_role_ready(self):
-        ref = ajouter(valide(), "etiquettes", fr.Etiquette("t-pret-bis", "ready", None, None))
+        ref = ajouter(valide(), "etiquettes", etiq("t-pret-bis", "ready", None))
         self.assertEqual(self.constats(ref), ["single_label_role"])
 
     def test_column_duplicate_nom(self):
@@ -190,22 +166,21 @@ class Valider(unittest.TestCase):
         self.assertEqual(self.constats(ref), ["status_column"])
 
     def test_aucun_constat_ne_porte_une_valeur(self):
-        ref = remplacer(valide(), "cycles", 0, cle="SENTINELLE-CLE")
+        ref = ajouter(valide(), "etiquettes", etiq("SENTINELLE-ETIQUETTE", "up_merge", None))
         for constat in self.constats(ref, declare=set()):
             self.assertIn(constat, CODES)
 
     def test_plusieurs_constats_dans_l_ordre_de_la_table(self):
-        ref = remplacer(valide(), "cycles", 0, cle="12.3")
-        ref = remplacer(ref, "etiquettes", 2, cycle_cle="12.3")
-        ref = ajouter(ref, "etiquettes", fr.Etiquette("t-pret-bis", "ready", None, None))
+        ref = remplacer(valide(), "etiquettes", 2, role="inconnu")
+        ref = ajouter(ref, "etiquettes", etiq("t-pret-bis", "ready", None))
         ref = remplacer(ref, "colonnes", 0, depart=False)
         ref = ajouter(ref, "statuts", fr.Statut("t-st-a", "t-col-b"))
-        self.assertEqual(self.constats(ref), ["cycle_key_form", "single_label_role", "start_column", "status_column"])
+        self.assertEqual(self.constats(ref), ["label_role", "single_label_role", "start_column", "status_column"])
 
     def test_chaque_code_n_apparait_qu_une_fois(self):
-        ref = ajouter(valide(), "cycles", fr.Cycle("2099-C1", date(2099, 6, 1), date(2099, 7, 1)))
-        ref = ajouter(ref, "cycles", fr.Cycle("2099-C1", date(2099, 8, 1), date(2099, 9, 1)))
-        self.assertEqual(self.constats(ref), ["cycle_duplicate"])
+        ref = ajouter(valide(), "etiquettes", etiq("t-up-1", "up_merge", None))
+        ref = ajouter(ref, "etiquettes", etiq("t-up-1", "up_merge", None))
+        self.assertEqual(self.constats(ref), ["label_duplicate"])
 
 
 class FausseConnexion:
@@ -265,17 +240,16 @@ class Ecrire(unittest.TestCase):
 
     def test_referentiel_invalide_refuse_sans_aucune_instruction(self):
         conn = FausseConnexion()
-        ref = remplacer(valide(), "cycles", 0, cle="12.3")
-        ref = remplacer(ref, "etiquettes", 2, cycle_cle="12.3")
-        ref = ajouter(ref, "etiquettes", fr.Etiquette("t-pret-bis", "ready", None, None))
+        ref = remplacer(valide(), "etiquettes", 2, role="inconnu")
+        ref = ajouter(ref, "etiquettes", etiq("t-pret-bis", "ready", None))
         with self.assertRaises(fr.ReferentielInvalide) as refus:
             fr.ecrire(conn, ref, declarees(ref))
-        self.assertEqual(str(refus.exception), PREFIXE_MESSAGE + "cycle_key_form, single_label_role")
+        self.assertEqual(str(refus.exception), PREFIXE_MESSAGE + "label_role, single_label_role")
         self.assertEqual(conn.instructions, [])
         self.assertEqual(conn.evenements, [])
 
     def test_etiquette_hors_de_l_ensemble_declare_refusee_sans_instruction_et_sans_son_texte(self):
-        ref = ajouter(valide(), "etiquettes", fr.Etiquette("SENTINELLE-ETIQUETTE", "up_merge", None, None))
+        ref = ajouter(valide(), "etiquettes", etiq("SENTINELLE-ETIQUETTE", "up_merge", None))
         conn = FausseConnexion()
         with self.assertRaises(fr.ReferentielInvalide) as refus:
             fr.ecrire(conn, ref, declarees(valide()))
@@ -291,9 +265,8 @@ class Ecrire(unittest.TestCase):
         self.assertTrue(conn.ecritures())
 
     def test_refus_sans_aucune_valeur_dans_le_message(self):
-        ref = fr.Referentiel(
-            cycles=(fr.Cycle("SENTINELLE-CLE", date(2099, 3, 2), date(2099, 1, 5)),),
-            etiquettes=(fr.Etiquette("SENTINELLE-ETIQUETTE", "up_merge", None, None),),
+        ref = referentiel(
+            etiquettes=(etiq("SENTINELLE-ETIQUETTE", "up_merge", None),),
             colonnes=(fr.Colonne("SENTINELLE-COLONNE", 1, True, False, False, True),),
             statuts=(fr.Statut("SENTINELLE-STATUT", "SENTINELLE-COLONNE-ABSENTE"),),
             valide_le=date(2099, 3, 2))
@@ -321,17 +294,17 @@ class Ecrire(unittest.TestCase):
         self.assertLess(max(suppressions), min(insertions))               # toutes les suppressions avant la première insertion
         tables_supprimees = {re.search(r"flow\.(ref_\w+)", ecritures[i]).group(1) for i in suppressions}
         # ajout d'éléments nommés à une liste fermée (R-20261028-106) : les trois tables de flow-definitions-referential
-        self.assertEqual(tables_supprimees, {"ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
-                                             "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types"})
+        self.assertEqual(tables_supprimees, {"ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state",
+                                             "ref_flow_statuses", "ref_unplanned_types", "ref_blocking_link_types",
+                                             "ref_not_done_resolutions"})      # tâche 3.1 des convictions, R-20261126-15 (2)
         ordre_sup = [re.search(r"flow\.(ref_\w+)", ecritures[i]).group(1) for i in suppressions]
         self.assertLess(ordre_sup.index("ref_dw_statuses"), ordre_sup.index("ref_dw_columns"))       # les enfants d'abord
-        self.assertLess(ordre_sup.index("ref_labels"), ordre_sup.index("ref_cycles"))
         ordre_ins = [re.search(r"flow\.(ref_\w+)", ecritures[i]).group(1) for i in insertions]
         self.assertEqual(ordre_ins[-1], "ref_state")
         self.assertEqual(ordre_ins.count("ref_state"), 1)
-        self.assertLess(ordre_ins.index("ref_cycles"), ordre_ins.index("ref_labels"))               # les parents d'abord
+        self.assertNotIn("ref_cycles", ordre_ins)
         self.assertLess(ordre_ins.index("ref_dw_columns"), ordre_ins.index("ref_dw_statuses"))
-        self.assertEqual(len(insertions), 1 + len(ref.cycles) + len(ref.etiquettes) + len(ref.colonnes) + len(ref.statuts))
+        self.assertEqual(len(insertions), 1 + len(ref.etiquettes) + len(ref.colonnes) + len(ref.statuts))
         # une seule transaction : tout se passe entre BEGIN et COMMIT, le rôle a été lu avant
         self.assertEqual(conn.instructions[0], "SELECT current_user")
         self.assertEqual(conn.evenements.count("BEGIN"), 1)

@@ -19,7 +19,7 @@ import test_outils_figes as base
 
 FORME = "/bin/bash --noprofile --norc -p <dossier personnel>/.pmzilla-lab/outils-figes/"   # R-20261111-48 : jamais `~`, jamais le nom du compte (fichiers suivis)
 ANCIEN_ORDRE = "/bin/bash -p --noprofile --norc"
-EXCLUES = ("ci_local", "gh_issue", "flow_views", "worktree")
+EXCLUES = ("ci_local", "gh_issue", "flow_views", "worktree", "gestes")   # R-20261116-09 : gestes.sh (tâche 1.4 de session-gestures-transfer) rejoint la liste fermée
 DOCS = base.RACINE / "docs" / "pmzilla"
 # orchestration.md est exclu de l'édition publique (manifeste) : les cas qui le lisent sautent quand il est absent, avec un message qui le nomme ; dans le dépôt
 # privé il existe et ces cas tournent comme avant. Un test statique de tests/build_edition le garde (R-20261114-107).

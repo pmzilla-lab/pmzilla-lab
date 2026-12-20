@@ -126,6 +126,35 @@ const SchemaPartsDAttente = Type.Object(
   Ferme,
 );
 
+// Conviction 2 (design D6, D9, D11): the pooled-year figures and the share of the truncated histories. The reduced form keeps the four measures and
+// the reasons, and holds no count and no share (the counts are optional here, the reduced schema leaves them out).
+const MesuresGouvernance = {
+  quarter: Type.String(),
+  medianDays: SchemaMesure,
+  p85Days: SchemaMesure,
+  medianShare: SchemaMesure,
+  p85Share: SchemaMesure,
+};
+const MotifsGouvernance = Type.Array(Type.Union([Type.Literal("mapping_changed_in_window"), Type.Literal("mapping_not_validated")]));
+const SchemaPartEcartee = Type.Union([
+  Type.Object({ state: Type.Literal("value"), value: Type.Number() }, Ferme),
+  Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer(), reason: Type.Literal("masked") }, Ferme),
+]);
+const SchemaGouvernance = Type.Object(
+  {
+    pooledYear: Type.Optional(
+      Type.Object({ ...MesuresGouvernance, epics: Type.Optional(SchemaCellule), skipped: Type.Optional(SchemaCellule), truncated: Type.Optional(SchemaCellule) }, Ferme),
+    ),
+    truncatedShare: Type.Optional(SchemaPartEcartee),
+    reasons: MotifsGouvernance,
+  },
+  Ferme,
+);
+const SchemaGouvernanceReduite = Type.Object(
+  { pooledYear: Type.Optional(Type.Object(MesuresGouvernance, Ferme)), reasons: MotifsGouvernance },
+  Ferme,
+);
+
 // The answer of GET /api/sheets/:id and of the review and publication routes. The effect and the cause are present when written.
 const champsReponseCommuns = {
   id: Type.String(),
@@ -156,6 +185,7 @@ export const SchemaReponseFiche = Type.Object(
       Type.Object({ name: Type.String(), state: EtatExplication, reason: Type.Optional(Type.String()), measure: Type.Optional(SchemaPart) }, Ferme),
     ),
     chart: Type.Optional(Type.Object({ quarters: Type.Array(SchemaLigneTrimestre), pooledYear: Type.Optional(SchemaLigneTrimestre) }, Ferme)),
+    governance: Type.Optional(SchemaGouvernance),
     unplannedProductShare: Type.Optional(SchemaPart),
     tasksWithoutTeamShare: Type.Optional(SchemaPart),
     method: SchemaMethode,
@@ -171,6 +201,7 @@ export const SchemaReponseFicheReduite = Type.Object(
     ...champsReponseCommuns,
     explanations: Type.Array(Type.Object({ name: Type.String(), state: EtatExplication, reason: Type.Optional(Type.String()) }, Ferme)),
     chart: Type.Optional(Type.Object({ quarters: Type.Array(SchemaPointTrimestre), pooledYear: Type.Optional(SchemaPointTrimestre) }, Ferme)),
+    governance: Type.Optional(SchemaGouvernanceReduite),
     method: SchemaMethodeReduite,
   },
   Ferme,
@@ -231,3 +262,16 @@ export const SchemaTexteRefuse = Type.Object(
   Ferme,
 );
 export type TexteRefuse = Static<typeof SchemaTexteRefuse>;
+
+// The refusal of a free name of the big room planning (BR50): the field "name", the reason, and the count and the limit with a length only.
+export const SchemaNomRefuse = Type.Object(
+  {
+    error: Type.Literal("TEXT_REFUSED"),
+    field: Type.String(),
+    reason: Type.String(),
+    count: Type.Optional(Type.Integer()),
+    limit: Type.Optional(Type.Integer()),
+  },
+  Ferme,
+);
+export type NomRefuse = Static<typeof SchemaNomRefuse>;

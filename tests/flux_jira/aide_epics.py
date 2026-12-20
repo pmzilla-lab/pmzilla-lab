@@ -1,7 +1,7 @@
 """Aide des tests du rapport de flux des épics (R-89) : épics, périodes et contexte inventés, sans clé ni nom réel.
 
 Un épic est le dictionnaire que rend `flow_store.lire_epics` (conception D13) : type, projet, etat, cree, resolu, classe, equipes,
-transitions [(instant, départ, arrivée)], periodes [{role, cycle, sens, ajout, retrait}], a_historique. Les instants portent le
+transitions [(instant, départ, arrivée)], periodes [{role, sens, ajout, retrait}], a_historique. Les instants portent le
 fuseau d'export de test (UTC-5, sans heure d'été) : une heure locale tardive tombe le lendemain en UTC.
 """
 from __future__ import annotations
@@ -12,18 +12,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-import flux_config  # noqa: E402
 
 FUSEAU = ZoneInfo("Etc/GMT+5")
 UTC = dt.timezone.utc
 
 
-def cycle(cle: str, debut: str, fin: str) -> flux_config.Cycle:
-    return flux_config.Cycle(cle, "v-" + cle, dt.date.fromisoformat(debut), dt.date.fromisoformat(fin), None, False)
-
-
-CYCLES = [cycle("2026-C1", "2026-01-05", "2026-02-27"), cycle("2026-C2", "2026-03-02", "2026-04-24"),
-          cycle("2026-C3", "2026-04-27", "2026-06-19")]
 DISCOVERY = {"columns": {"Idee": ["s-idee", "s-cadrage"], "Revue": ["s-revue"], "Pret": ["s-pret"], "Fait": ["s-fait"]},
              "start_column": "Idee", "review_passed_columns": ["Pret"], "ready_column": "Pret",
              "active_columns": ["Idee", "Revue"], "validated_on": dt.date(2026, 1, 2), "validated": True}
@@ -34,8 +27,8 @@ def inst(texte: str) -> dt.datetime:
     return dt.datetime.fromisoformat(texte).replace(tzinfo=FUSEAU)
 
 
-def periode(role: str, ajout: str, retrait: str | None = None, cycle: str | None = None, sens: str | None = None) -> dict:
-    return {"role": role, "cycle": cycle, "sens": sens, "ajout": inst(ajout), "retrait": inst(retrait) if retrait else None}
+def periode(role: str, ajout: str, retrait: str | None = None, sens: str | None = None) -> dict:
+    return {"role": role, "sens": sens, "ajout": inst(ajout), "retrait": inst(retrait) if retrait else None}
 
 
 def domaine(ajout: str = "2026-01-02", retrait: str | None = None) -> dict:
@@ -55,7 +48,7 @@ def epic(cree: str = "2026-01-02", etat: str = "s-idee", transitions=(), periode
 
 
 def contexte(**changements) -> dict:
-    base = {"cycles": CYCLES, "discovery": DISCOVERY, "fuseau": FUSEAU, "aujourdhui": dt.date(2026, 7, 1),
-            "source_ready": "colonne", "epic_review": True, "cycles_lies": True, "reference_p85": None}
+    base = {"discovery": DISCOVERY, "fuseau": FUSEAU, "aujourdhui": dt.date(2026, 7, 1),
+            "source_ready": "colonne", "epic_review": True, "reference_p85": None}
     base.update(changements)
     return base

@@ -26,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit, urlunsplit
 
 RACINE = Path(__file__).resolve().parents[2]
@@ -191,19 +192,18 @@ class TestSansBase(unittest.TestCase):
         self.assertEqual(db.mot_de_passe_trousseau(self._faux_security(FAUX_MOT_DE_PASSE)), FAUX_MOT_DE_PASSE)
 
     def test_trousseau_prioritaire_sur_la_variable(self):
-        os.environ[db.VARIABLE_MOT_DE_PASSE] = "autre-valeur"
-        self.addCleanup(os.environ.pop, db.VARIABLE_MOT_DE_PASSE, None)
-        self.assertEqual(db.lire_mot_de_passe(self._faux_security(FAUX_MOT_DE_PASSE)), FAUX_MOT_DE_PASSE)
+        with mock.patch.dict(os.environ, {db.VARIABLE_MOT_DE_PASSE: "autre-valeur"}):
+            self.assertEqual(db.lire_mot_de_passe(self._faux_security(FAUX_MOT_DE_PASSE)), FAUX_MOT_DE_PASSE)
 
     def test_repli_sur_la_variable_si_trousseau_vide(self):
-        os.environ[db.VARIABLE_MOT_DE_PASSE] = "valeur-de-repli"
-        self.addCleanup(os.environ.pop, db.VARIABLE_MOT_DE_PASSE, None)
-        self.assertEqual(db.lire_mot_de_passe(self._faux_security(None)), "valeur-de-repli")
+        with mock.patch.dict(os.environ, {db.VARIABLE_MOT_DE_PASSE: "valeur-de-repli"}):
+            self.assertEqual(db.lire_mot_de_passe(self._faux_security(None)), "valeur-de-repli")
 
     def test_ni_trousseau_ni_variable(self):
-        os.environ.pop(db.VARIABLE_MOT_DE_PASSE, None)
-        self.assertIsNone(db.lire_mot_de_passe(self._faux_security(None)))
-        self.assertIsNone(db.lire_mot_de_passe(str(self.dossier / "inexistant")))
+        with mock.patch.dict(os.environ):
+            os.environ.pop(db.VARIABLE_MOT_DE_PASSE, None)
+            self.assertIsNone(db.lire_mot_de_passe(self._faux_security(None)))
+            self.assertIsNone(db.lire_mot_de_passe(str(self.dossier / "inexistant")))
 
     def test_erreur_de_connexion_sans_le_mot_de_passe(self):
         with self.assertRaises(db.ErreurBase) as ctx:

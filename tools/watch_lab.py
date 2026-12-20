@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import json
 import os
 import re
 import socket
@@ -725,6 +726,37 @@ def collect_source(http: httpx.Client, store: watch_store.WatchStore, source: di
     return new, partial
 
 
+SOURCE_ERRORS_FILE = "veille-sources-en-erreur.json"
+
+
+def record_source_errors(count: int) -> None:
+    """Retrait du tableau de bord (R-147, design D5) : date du passage (Europe/Paris, PMZILLA_LAB_TODAY dans les tests) et nombre de sources dont la
+    collecte a échoué, dans veille-sources-en-erreur.json du dossier de données (remplacement atomique, droits du propriétaire). Aucun nom de source,
+    aucune adresse, aucun texte d'erreur. Un échec d'écriture est dit et ne fait pas échouer la collecte.
+    Remplace : le tableau des sources en erreur de la page retirée. Retrait : avec le résumé du matin."""
+    forced = os.environ.get("PMZILLA_LAB_TODAY", "")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", forced):
+        day = forced
+    else:
+        from zoneinfo import ZoneInfo
+        day = dt.datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+    folder = Path(os.environ.get("PMZILLA_LAB_DATA") or "~/.pmzilla-lab").expanduser()
+    target = folder / SOURCE_ERRORS_FILE
+    temporary = folder / f".{SOURCE_ERRORS_FILE}.{os.getpid()}.tmp"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({"date": day, "count": count}, handle)
+        os.replace(temporary, target)
+    except OSError:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        print("Compte des sources en erreur non enregistré (dossier de données non inscriptible).")
+
+
 def cmd_collect(args: argparse.Namespace) -> None:
     store = open_store()       # avant tout flux lu et tout fichier écrit
     sources = [s for s in load_sources() if s.get("active") and s.get("feed")]
@@ -754,6 +786,7 @@ def cmd_collect(args: argparse.Namespace) -> None:
     except watch_store.WatchDatabaseUnavailable as error:   # la base s'arrête en cours de route : rien d'autre n'est écrit
         store.rollback()
         watch_store.stop(error)
+    record_source_errors(len(failures))
     summary = f"{now().isoformat(timespec='seconds')} · {total} nouveaux articles · {len(failures)} sources en erreur"
     (WATCH_DIR / "_rapport_collecte.txt").write_text("\n".join([summary, "", *report]) + "\n", encoding="utf-8")
     print(f"\n{summary}\nArticles : {ARTICLES_DIR}")

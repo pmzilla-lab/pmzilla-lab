@@ -60,7 +60,7 @@ export function TableauStabilite({ trimestres, p85, positions, juge }: PropsTabl
   const colonne = (id: string): ReactElement => h("th", { scope: "col" }, intl.formatMessage({ id }));
   return h(
     "div",
-    { className: "tableau-conteneur", tabIndex: 0 },
+    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
     h(
       "table",
       { className: "tableau tableau-stabilite", "data-tableau": "stabilite" },

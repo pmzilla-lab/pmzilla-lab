@@ -102,19 +102,23 @@ class Moteur(unittest.TestCase):
 
 
 class BoucleEtLimites(unittest.TestCase):
-    def test_x23_masque_le_trouve_de_cinq_puis_sans_affects_sans_rien_d_autre(self):
+    def test_x23_masque_les_crees_et_les_sans_affects_des_deux_semaines_et_aucun_trouve(self):
+        """Aligné sur D19 (voisine par position, R-20261112-42 et R-20261122-32, revue 26.6) : la voisine est la première candidate de l'ordre des clés, jamais le trouvé de
+        5 choisi par sa valeur ; les créés et les sans affects des deux semaines sont masqués (équipe et produit), les quatre trouvés restent publiés."""
         lignes = x23()
         vis, _ = photo(lignes)
-        self.assertEqual(masquees(vis, lignes, "found"), {(S2, "A", 4), (S2, fv.PRODUIT, 4)})
-        self.assertEqual(masquees(vis, lignes, "defects_created"), {(S2, "A", None), (S2, fv.PRODUIT, None)})
-        self.assertEqual(masquees(vis, lignes, "defects_without_affects"), {(S2, "A", None), (S2, fv.PRODUIT, None)})
+        self.assertEqual(masquees(vis, lignes, "found"), set())
+        self.assertEqual(masquees(vis, lignes, "defects_created"), {(S1, "A", None), (S1, fv.PRODUIT, None), (S2, "A", None), (S2, fv.PRODUIT, None)})
+        self.assertEqual(masquees(vis, lignes, "defects_without_affects"), {(S1, "A", None), (S1, fv.PRODUIT, None), (S2, "A", None), (S2, fv.PRODUIT, None)})
 
     def test_la_limite_de_la_boucle_atteinte_erreur_et_rien_de_publie(self):
         with self.assertRaises(fv.MasquageInstable):
-            photo(x23(), limites={"boucle": 1})              # X23 demande deux passes qui masquent, puis une stable
+            photo(x23(), limites={"boucle": 1})              # X23 demande trois passes qui masquent (voisine par position), puis une stable
         with self.assertRaises(fv.MasquageInstable):
             photo(x23(), limites={"boucle": 2})
-        photo(x23(), limites={"boucle": 3})                  # C + 1 n'est jamais atteinte : trois passes suffisent ici
+        with self.assertRaises(fv.MasquageInstable):
+            photo(x23(), limites={"boucle": 3})
+        photo(x23(), limites={"boucle": 4})                  # C + 1 n'est jamais atteinte : quatre passes suffisent ici (mesuré, revue 26.6)
 
     def test_la_limite_de_balayages_atteinte_erreur_et_rien_de_publie(self):
         with self.assertRaises(fv.MasquageInstable):
@@ -154,14 +158,14 @@ class RegleDuVoisinEtOrdreDesCles(unittest.TestCase):
         u = {"relations": [("eq", 0, ((0, 1), (1, -1), (2, -1)))], "cellule": [True, True, True], "publiee": [False, True, True],
              "valeur": [None, 7, 7]}
         y, haut = self.unite_fictive()._voisine(u, 0)
-        self.assertEqual((y, haut), (1, 7))                  # la première de l'ordre des clés ; borne de départ : max(seuil - 1, la plus petite des autres)
+        self.assertEqual((y, haut), (1, None))               # la première de l'ordre des clés ; aucune borne enregistrée (D15 et B15 amendés, D19, R-20261122-32)
 
-    def test_la_plus_petite_valeur_gagne_et_la_borne_haute_est_le_plus_grand_de_seuil_moins_un_et_des_autres(self):
+    def test_la_valeur_n_entre_pas_dans_le_choix_de_la_voisine_et_aucune_borne_n_est_enregistree(self):
         u = {"relations": [("eq", 0, ((0, 1), (1, -1), (2, -1), (3, -1)))], "cellule": [True] * 4, "publiee": [False, True, True, True],
              "valeur": [None, 12, 3, 9]}
-        self.assertEqual(self.unite_fictive()._voisine(u, 0), (2, 9))
+        self.assertEqual(self.unite_fictive()._voisine(u, 0), (1, None))                # main : (2, 9), la plus petite valeur
         u["valeur"] = [None, 12, 3, 4]
-        self.assertEqual(self.unite_fictive()._voisine(u, 0), (2, 4))                   # 4 = seuil - 1 : le plus grand de 4 et de 4
+        self.assertEqual(self.unite_fictive()._voisine(u, 0), (1, None))                # la même voisine, quelles que soient les valeurs
 
     def test_anneau_suivant_quand_aucune_candidate_dans_la_relation_directe(self):
         u = {"relations": [("eq", 0, ((0, 1), (1, -1))), ("eq", 0, ((1, 1), (2, -1)))], "cellule": [True] * 3, "publiee": [False, False, True],
@@ -179,7 +183,7 @@ class RegleDuVoisinEtOrdreDesCles(unittest.TestCase):
         # x0 est liée au latent 1 seul ; les cellules publiées 2 et 3 sont liées à ce latent : elles sont les candidates de x0
         u = {"relations": [("eq", 0, ((0, 1), (1, -1))), ("eq", 0, ((1, 1), (2, 1), (3, -1)))], "cellule": [True, False, True, True],
              "publiee": [False, False, True, True], "valeur": [None, None, 8, 6]}
-        self.assertEqual(self.unite_fictive()._voisine(u, 0), (3, 8))
+        self.assertEqual(self.unite_fictive()._voisine(u, 0), (2, None))                # D19 : la première par position, sans borne ; 2 n'est candidate que par le terme latent
 
     def test_les_termes_de_chaque_relation_suivent_l_ordre_des_cles_et_les_relations_leur_premier_terme(self):
         """Parité avec la migration : termes par variable croissante (le produit de P4 en dernier), relations de chaque sorte par premier terme."""
@@ -312,6 +316,16 @@ class LecturesDuTermeLatentParLigne(unittest.TestCase):
             with self.assertRaises(fv.MasquageInstable):
                 unite._epingles(u, None)
 
+    def test_trois_balayages_stabilisent_m_libre_et_pas_la_lecture_par_ligne(self):
+        """Revue 16.1, D1 : le k du test SQL de tests/db (limite des balayages 3) : la lecture « m libre » se stabilise en 3 balayages, une lecture par ligne
+        non ; avec 4 balayages, la photo est rendue. Mesuré sur ces lignes (cas 3) avant d'écrire le test de la base."""
+        _, unite = photo(self.LIGNES)
+        u = unite._construire()
+        fv._propager(u["lo"], u["hi"], u["relations"], 10 ** 6, 3)                  # ne lève pas : « m libre » est stable en 3 balayages
+        with self.assertRaises(fv.MasquageInstable):
+            photo(self.LIGNES, limites={"balayages": 3})
+        photo(self.LIGNES, limites={"balayages": 4})
+
     def test_la_lecture_u_nul_est_ecartee_quand_la_borne_basse_de_u_est_positive(self):
         # créés 60, sans 10, trouvés 3 et 2 : U vaut au moins 45, le pari « U = 0 » est contredit avant d'être joué
         lignes = [libre(S1, "A", 60, 10), version(S1, "A", 1, 3), version(S1, "A", 2, 2)]
@@ -355,7 +369,7 @@ class TermeLatentDesVersionsNonRetenues(unittest.TestCase):
     def test_x23_reste_couvert_avec_le_terme_latent(self):
         lignes = x23()
         vis, _ = photo(lignes)
-        self.assertEqual(masquees(vis, lignes, "defects_created"), {(S2, "A", None), (S2, fv.PRODUIT, None)})
+        self.assertEqual(masquees(vis, lignes, "defects_created"), {(S1, "A", None), (S1, fv.PRODUIT, None), (S2, "A", None), (S2, fv.PRODUIT, None)})      # aligné sur D19 (R-20261122-32)
 
 
 class LectureMNulParLigne(unittest.TestCase):
@@ -421,9 +435,11 @@ class MesureApresPropagation(unittest.TestCase):
             return (NOMS, self.LIGNES) if vue == fv.VUE_PHOTO else ([], [])
         with unittest.mock.patch.object(fv, "lire", lire):
             lignes = fv.cellules_masquees(5, fv.Messages(fv.CATALOGS, "en"))
-        self.assertIn("view v_version_quality_photo: 1 created-defects cells masked alone by the week chain, 1 of them one unit wide", lignes)
-        vue = next(l for l in lignes if l.startswith("view v_version_quality_photo: ") and "masked cells out of" in l)
-        self.assertRegex(vue, r", [1-9]\d* of them one unit wide$")
+        # R-20261116-47 : bascule vers le refus (v_version_quality_photo est refusée). Assertions d'origine : assertIn("view v_version_quality_photo: 1
+        # created-defects cells masked alone by the week chain, 1 of them one unit wide", lignes), puis la ligne de vue « masked cells out of » avec
+        # assertRegex(vue, r", [1-9]\d* of them one unit wide$") ; à rétablir à la levée du refus (liste : brouillons/plan-hydra-2026-11-15/tests-bascules-refus.md).
+        self.assertIn("v_version_quality_photo: refused, masking not guaranteed", lignes)
+        self.assertFalse([l for l in lignes if "v_version_quality_photo" in l and "refused" not in l])
 
     def test_une_cellule_sans_borne_haute_n_est_jamais_etroite(self):
         _, largeurs = None, fv._largeurs_photo(NOMS, [dict(zip(NOMS, ligne)) for ligne in x23()], 5)

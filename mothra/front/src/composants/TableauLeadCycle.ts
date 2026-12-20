@@ -5,7 +5,8 @@ import { createElement as h, useId } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 
-import type { Mesure, PointDeFiche } from "@mothra/contract";
+import { estPointSansDonnees } from "@mothra/contract/reponse";
+import type { Mesure, PointDeFiche, PointSansDonnees } from "@mothra/contract";
 
 import type { Effectif } from "../api/leadCycle.ts";
 import { CelluleInsuffisante, CelluleMasquee, CelluleSimple } from "./Cellule.ts";
@@ -22,7 +23,8 @@ function CelluleMesure({ mesure }: { mesure: Mesure | Effectif }): ReactElement 
 
 interface PropsTableau {
   // On real data the points carry no count (D34): the Items column is shown only when a point carries one.
-  points: readonly PointDeFiche[];
+  // A gap point (a quarter without a row of the view) is one row with the label `tableau.noData` in each measure cell.
+  points: readonly (PointDeFiche | PointSansDonnees)[];
   seuil: number;
   // The ids shared with the chart (aria-describedby): the table, and the sentence that states the masking threshold.
   id?: string;
@@ -35,11 +37,21 @@ export function TableauLeadCycle({ points, seuil, id, idSeuil: idSeuilDonne }: P
   const idSeuilPropre = useId();
   const idSeuil = idSeuilDonne ?? idSeuilPropre;
   const formater = (cle: string, valeurs: { year: string; quarter: string }): string => intl.formatMessage({ id: cle }, valeurs);
-  const avecEffectifs = points.some((point) => point.items !== undefined);
+  const avecEffectifs = points.some((point) => !estPointSansDonnees(point) && point.items !== undefined);
   const colonnes: readonly string[] = avecEffectifs ? [...COLONNES, COLONNE_EFFECTIFS] : COLONNES;
   const entete = h("tr", null, colonnes.map((cle) => h("th", { key: cle, scope: "col" }, intl.formatMessage({ id: cle }))));
+  const sansDonnees = intl.formatMessage({ id: "tableau.noData" });
   const corps = points.map((point) =>
-    h(
+    estPointSansDonnees(point)
+      ? h(
+          "tr",
+          { key: point.quarter },
+          h("td", { className: "cellule" }, libelleTrimestre(point.quarter, formater)),
+          h("td", { className: "cellule" }, sansDonnees),
+          h("td", { className: "cellule" }, sansDonnees),
+          avecEffectifs ? h("td", { className: "cellule" }, sansDonnees) : null,
+        )
+      : h(
       "tr",
       { key: point.quarter },
       h("td", { className: "cellule" }, libelleTrimestre(point.quarter, formater)),
@@ -51,7 +63,7 @@ export function TableauLeadCycle({ points, seuil, id, idSeuil: idSeuilDonne }: P
   return h(
     "div",
     // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0 },
+    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
     h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: seuil })),
     h("table", { className: "tableau", id: id ?? idPropre, "aria-describedby": idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
   );

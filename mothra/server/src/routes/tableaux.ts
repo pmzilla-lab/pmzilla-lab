@@ -3,7 +3,7 @@
 // the service layer (a static test checks it): the route decides nothing and formats nothing. The response schema is chosen at the
 // registration, from the mode fixed at the start, so a count the service hands over is omitted whatever it does (task 6.4 rule).
 // Codes only in the answers; the log holds a code.
-import { SchemaReponseLeadCycle, SchemaReponseLeadCycleReduite, SeuilsNonFixes } from "@mothra/contract";
+import { RefusVueFermee, SchemaReponseLeadCycle, SchemaReponseLeadCycleReduite, SeuilsNonFixes } from "@mothra/contract";
 import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Type from "typebox";
@@ -11,6 +11,7 @@ import Type from "typebox";
 import { BaseIndisponible } from "../db/acces.ts";
 import { reduitEnMode, servirTableau } from "../service.ts";
 import type { ModeDonnees } from "../service.ts";
+import { Reponse500, repondreRefusMasquage } from "./refus-masquage.ts";
 import { nettoyer } from "./serveur.ts";
 
 export const ROUTE_TABLEAU_LEAD_CYCLE = "/api/dashboards/lead_cycle";
@@ -30,6 +31,10 @@ export interface OptionsTableaux {
 const Erreur = <C extends string>(code: C) => Type.Object({ error: Type.Literal(code) }, { additionalProperties: false });
 
 const gererErreur = (erreur: FastifyError, requete: FastifyRequest, reponse: FastifyReply) => {
+  // A closed view on real data (design V2, task 15.4a): 500 MASKING_REFUSED, no count.
+  if (erreur instanceof RefusVueFermee) {
+    return repondreRefusMasquage(requete, reponse);
+  }
   if (erreur instanceof SeuilsNonFixes) {
     requete.log.error({ code: "THRESHOLDS_NOT_SET" }, "request refused");
     return reponse.code(409).send({ error: "THRESHOLDS_NOT_SET" });
@@ -67,7 +72,7 @@ export function enregistrerTableaux(instance: FastifyInstance, options: OptionsT
           200: reduitEnMode(mode) ? SchemaReponseLeadCycleReduite : SchemaReponseLeadCycle,
           400: Erreur("INVALID_REQUEST"),
           409: Erreur("THRESHOLDS_NOT_SET"),
-          500: Erreur("INTERNAL"),
+          500: Reponse500,
           503: Erreur("DATABASE_UNAVAILABLE"),
         },
       }),

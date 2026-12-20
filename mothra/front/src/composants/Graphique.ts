@@ -4,17 +4,16 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
-import type { PointTrimestre } from "@mothra/contract";
 
 import { cleErreur } from "../api/vue.ts";
 import { construireOptions, lirePalette, lireStyle } from "./optionsGraphique.ts";
-import type { Libelles } from "./optionsGraphique.ts";
+import type { Libelles, PointDeGraphique } from "./optionsGraphique.ts";
 import { libelleTrimestre } from "./trimestre.ts";
 
 type Instance = ReturnType<typeof import("./echarts.ts").creerGraphique>;
 
 interface PropsGraphique {
-  points: readonly PointTrimestre[];
+  points: readonly PointDeGraphique[];
   // The ids of the equivalent table and of the sentence that states the masking threshold (aria-describedby).
   idTableau?: string;
   idSeuil?: string;
@@ -30,6 +29,7 @@ export function Graphique({ points, idTableau, idSeuil }: PropsGraphique): React
     axis: intl.formatMessage({ id: "tableau.axis.days" }),
     masked: intl.formatMessage({ id: "cellState.masked" }),
     insufficient: intl.formatMessage({ id: "state.insufficient_sample" }),
+    noData: intl.formatMessage({ id: "tableau.noData" }),
     quarter: (brut) => libelleTrimestre(brut, (id, valeurs) => intl.formatMessage({ id }, valeurs)),
   };
   const etiquette = [
@@ -38,6 +38,7 @@ export function Graphique({ points, idTableau, idSeuil }: PropsGraphique): React
     libelles.axis,
     libelles.masked,
     libelles.insufficient,
+    libelles.noData,
     intl.locale,
   ].join("|");
   useEffect(() => {
@@ -46,6 +47,9 @@ export function Graphique({ points, idTableau, idSeuil }: PropsGraphique): React
     let annule = false;
     let graphique: Instance | null = null;
     const adapter = (): void => graphique?.resize();
+    // The drawing follows the width of its container, not only the window: a change of the viewport or of the column resizes it (WCAG 1.4.10).
+    const observateur = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(adapter);
+    observateur?.observe(element);
     setEchec(false);
     // A failed load (or a failed drawing) is shown as the internal error beside the table, never a silent empty zone (A-84).
     void import("./echarts.ts")
@@ -53,13 +57,15 @@ export function Graphique({ points, idTableau, idSeuil }: PropsGraphique): React
         if (annule) return;
         graphique = creerGraphique(element);
         graphique.setOption(construireOptions(points, libelles, lirePalette(document.documentElement), lireStyle(document.documentElement)));
-        window.addEventListener("resize", adapter);
+        // Fallback only: with a ResizeObserver the window listener would resize twice.
+        if (observateur === undefined) window.addEventListener("resize", adapter);
       })
       .catch(() => {
         if (!annule) setEchec(true);
       });
     return () => {
       annule = true;
+      observateur?.disconnect();
       window.removeEventListener("resize", adapter);
       graphique?.dispose();
     };

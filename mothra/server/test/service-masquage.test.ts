@@ -8,6 +8,7 @@ import { servirVue } from "@mothra/contract";
 import Value from "typebox/value";
 
 import { composerReponse, lireVueMasquee } from "../src/service.ts";
+import { refusSynthetique } from "./aide.ts";
 
 const CONTRAT = chargerContrat(new URL("../../../contrats/vues.json", import.meta.url));
 
@@ -76,12 +77,12 @@ test("lireVueMasquee masks the throughput when the remainder of the weekly rows 
   };
   // throughput 23, visible cells 12 + 8 = 20, one masked row: the remainder 3 would be read
   const un = fabrique([semaine("Story", 6, 12), semaine("Task", 6, 8), semaine("Story", 13, null)]);
-  const masquee = await lireVueMasquee(un.acces, v, 5);
+  const masquee = await lireVueMasquee(un.acces, v, 5, refusSynthetique());
   assert.deepEqual(masquee.rows[0].throughput, { state: "masked", threshold: 5 });
   assert.deepEqual(un.appels, ["v_team_lead_time_throughput", "v_team_weekly_resolved"]);
   // two masked rows with a remainder of 5: nothing is pinned, the throughput stays
   const deux = fabrique([semaine("Story", 6, 12), semaine("Task", 6, 6), semaine("Story", 13, null), semaine("Task", 13, null)]);
-  assert.deepEqual((await lireVueMasquee(deux.acces, v, 5)).rows[0].throughput, { state: "value", value: 23 });
+  assert.deepEqual((await lireVueMasquee(deux.acces, v, 5, refusSynthetique())).rows[0].throughput, { state: "value", value: 23 });
 });
 
 test("the floor still applies when no threshold above it is set", () => {

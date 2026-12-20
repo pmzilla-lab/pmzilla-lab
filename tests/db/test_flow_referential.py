@@ -8,10 +8,10 @@ La classe SansBase tourne toujours : lecture statique du fichier de migration. L
 test_flow_schema.py (même fixture) et sont sautées sans elle (bash tools/dbtest.sh db). La migration est retrouvée par sa
 description (cycle_referential), pas par son numéro : celui-ci change quand une autre migration fusionne avant elle. Données inventées.
 """
+import dataclasses
 import re
 import sys
 import unittest
-from datetime import date
 from pathlib import Path
 
 import test_db as base          # noqa: E402,F401
@@ -21,7 +21,8 @@ import test_flow_schema as fs   # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import flow_referential as fr   # noqa: E402
 
-TABLES = ("ref_cycles", "ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state")
+TABLES = ("ref_labels", "ref_dw_columns", "ref_dw_statuses", "ref_state")          # les tables vivantes : la migration de retrait du cycle a retiré `ref_cycles` (change mothra-cycle-preparation-removal, D5)
+TABLES_DE_LA_MIGRATION = ("ref_cycles",) + TABLES                                      # ce que la migration `cycle_referential` crée (une migration appliquée ne se modifie jamais)
 ROLE_IMPORT = "pmzilla_flow"
 ROLE_LECTURE = "pmzilla_flow_ro"
 ROLE_VUES = "pmzilla_flow_views"
@@ -57,7 +58,7 @@ class SansBase(unittest.TestCase):
         self.assertNotRegex(self.code, r"(?i)\bLOGIN\b")
 
     def test_les_cinq_tables_sont_creees(self):
-        for table in TABLES:
+        for table in TABLES_DE_LA_MIGRATION:
             self.assertRegex(self.code, rf"(?i)CREATE\s+TABLE\s+flow\.{table}\b")
         self.assertEqual(len(re.findall(r"(?i)\bCREATE\s+TABLE\b", self.code)), 5)
 
@@ -65,7 +66,7 @@ class SansBase(unittest.TestCase):
         self.assertRegex(self.code, r"(?is)GRANT\s+SELECT,\s*INSERT,\s*DELETE\s+ON\s+[^;]*TO\s+pmzilla_flow\s*;")
         self.assertRegex(self.code, r"(?is)GRANT\s+SELECT\s+ON\s+[^;]*TO\s+pmzilla_flow_ro\s*;")
         self.assertRegex(self.code, r"(?is)REVOKE\s+ALL\s+ON\s+[^;]*FROM\s+[^;]*PUBLIC")
-        for table in TABLES:
+        for table in TABLES_DE_LA_MIGRATION:
             self.assertIn(f"flow.{table}", re.search(r"(?is)GRANT\s+SELECT,\s*INSERT,\s*DELETE\s+ON\s+([^;]*?)\s+TO\s+pmzilla_flow\s*;",
                                                      self.code).group(1), table)
             self.assertIn(f"flow.{table}", re.search(r"(?is)GRANT\s+SELECT\s+ON\s+([^;]*?)\s+TO\s+pmzilla_flow_ro\s*;", self.code).group(1), table)
@@ -103,20 +104,20 @@ class ReferentielAvecBase(unittest.TestCase):
             c.execute("SET LOCAL ROLE pmzilla_flow")
             c.execute(sql, params)
 
-    def cycle(self, c, cle="2099-C1"):
-        self.inserer(c, "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES (%s, '2099-01-05', '2099-02-27')", (cle,))
 
     def colonne(self, c, nom, position, depart=False, revue=False, pret=False, active=False):
-        self.inserer(c, "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)", (nom, position, depart, revue, pret, active))
+        self.inserer(c, "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, false)", (nom, position, depart, revue, pret, active))
 
     # --- structure -----------------------------------------------------------------------------------------------------------------
 
-    def test_cinq_tables_du_proprietaire_et_vides_apres_la_migration(self):
+    def test_quatre_tables_du_proprietaire_et_vides_apres_les_migrations_et_aucune_table_des_cycles(self):
         c = self.conn()
         proprietaires = dict(c.execute("SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'flow' AND tablename = ANY(%s)",
                                        (list(TABLES),)).fetchall())
         self.assertEqual(set(proprietaires), set(TABLES))
+        self.assertEqual(c.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'flow' AND tablename = 'ref_cycles'").fetchone()[0], 0)
+        self.assertEqual(c.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'flow' AND table_name = 'ref_labels' AND column_name = 'cycle_key'").fetchone()[0], 0)
         self.assertEqual(set(proprietaires.values()), {"pmzilla_owner"})
         for table in TABLES:
             self.assertEqual(c.execute(f"SELECT count(*) FROM flow.{table}").fetchone()[0], 0, table)
@@ -147,33 +148,6 @@ class ReferentielAvecBase(unittest.TestCase):
 
     # --- contraintes (conception D2) -------------------------------------------------------------------------------------------------
 
-    def test_forme_de_la_cle_de_cycle(self):
-        c = self.conn()
-        for cle in ("12.3", "v1.2", "2099-C7", "2099-C0", "99-C1", "2099-eoy"):
-            self.viole(c, db.psycopg.errors.CheckViolation,
-                       "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES (%s, '2099-01-05', '2099-02-27')", (cle,))
-        for cle in ("2099-C1", "2099-C6", "2099-EOY"):
-            self.cycle(c, cle)
-
-    def test_fin_de_cycle_pas_avant_le_debut(self):
-        c = self.conn()
-        self.viole(c, db.psycopg.errors.CheckViolation,
-                   "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES ('2099-C1', '2099-02-27', '2099-01-05')")
-
-    def test_cle_de_cycle_unique(self):
-        c = self.conn()
-        self.cycle(c)
-        self.viole(c, db.psycopg.errors.UniqueViolation,
-                   "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES ('2099-C1', '2099-03-02', '2099-04-24')")
-
-    def test_cle_de_cycle_sur_une_etiquette_d_un_autre_role_et_cycle_inconnu(self):
-        c = self.conn()
-        self.cycle(c)
-        self.viole(c, db.psycopg.errors.CheckViolation,
-                   "INSERT INTO flow.ref_labels (label, role, cycle_key) VALUES ('t-revue', 'epic_review', '2099-C1')")
-        self.viole(c, db.psycopg.errors.ForeignKeyViolation,
-                   "INSERT INTO flow.ref_labels (label, role, cycle_key) VALUES ('t-cycle', 'cycle', '2099-C5')")
-        self.inserer(c, "INSERT INTO flow.ref_labels (label, role, cycle_key) VALUES ('t-cycle', 'cycle', '2099-C1')")
 
     def test_role_d_etiquette_dans_la_liste_fermee(self):
         c = self.conn()
@@ -209,33 +183,34 @@ class ReferentielAvecBase(unittest.TestCase):
         c = self.conn()
         self.colonne(c, "t-a", 1, depart=True, active=True)
         self.viole(c, db.psycopg.errors.UniqueViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-b', 2, true, false, false, false)")                                   # deuxième colonne de départ
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-b', 2, true, false, false, false, false)")                                   # deuxième colonne de départ
         self.viole(c, db.psycopg.errors.CheckViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-b', 2, false, false, true, true)")                                    # Ready jamais active
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-b', 2, false, false, true, true, false)")                                    # Ready jamais active
         self.viole(c, db.psycopg.errors.CheckViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-b', 0, false, false, false, false)")                                  # position positive
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-b', 0, false, false, false, false, false)")                                  # position positive
         self.viole(c, db.psycopg.errors.UniqueViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-b', 1, false, false, false, false)")                                  # position unique
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-b', 1, false, false, false, false, false)")                                  # position unique
         self.viole(c, db.psycopg.errors.UniqueViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-a', 2, false, false, false, false)")                                  # nom unique
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-a', 2, false, false, false, false, false)")                                  # nom unique
         self.colonne(c, "t-c", 2, pret=True)
         self.viole(c, db.psycopg.errors.UniqueViolation,
-                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active) "
-                   "VALUES ('t-d', 3, false, false, true, false)")                                   # deuxième colonne Ready
+                   "INSERT INTO flow.ref_dw_columns (name, position, is_start, is_review_passed, is_ready, is_active, is_epic_commitment) "
+                   "VALUES ('t-d', 3, false, false, true, false, false)")                                   # deuxième colonne Ready
 
     def test_statut_dans_une_seule_colonne_declaree(self):
         c = self.conn()
         self.colonne(c, "t-a", 1, depart=True, active=True)
         self.colonne(c, "t-b", 2)
-        self.inserer(c, "INSERT INTO flow.ref_dw_statuses (status, column_name) VALUES ('t-st', 't-a')")
-        self.viole(c, db.psycopg.errors.UniqueViolation, "INSERT INTO flow.ref_dw_statuses (status, column_name) VALUES ('t-st', 't-b')")
+        self.inserer(c, "INSERT INTO flow.ref_dw_statuses (status, column_name, is_governance) VALUES ('t-st', 't-a', false)")
+        self.viole(c, db.psycopg.errors.UniqueViolation,
+                   "INSERT INTO flow.ref_dw_statuses (status, column_name, is_governance) VALUES ('t-st', 't-b', false)")
         self.viole(c, db.psycopg.errors.ForeignKeyViolation,
-                   "INSERT INTO flow.ref_dw_statuses (status, column_name) VALUES ('t-autre', 't-z')")
+                   "INSERT INTO flow.ref_dw_statuses (status, column_name, is_governance) VALUES ('t-autre', 't-z', false)")
 
     def test_une_seule_ligne_d_etat(self):
         c = self.conn()
@@ -246,11 +221,11 @@ class ReferentielAvecBase(unittest.TestCase):
 
     def test_role_d_import_insere_lit_supprime_et_ne_met_pas_a_jour(self):
         c = self.conn()
-        insere = "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES ('2099-C1', '2099-01-05', '2099-02-27')"
+        insere = "INSERT INTO flow.ref_labels (label, role) VALUES ('t-up', 'up_merge')"
         self.assertTrue(self.essaie(c, ROLE_IMPORT, insere))
-        self.assertTrue(self.essaie(c, ROLE_IMPORT, "SELECT * FROM flow.ref_cycles"))
-        self.assertFalse(self.essaie(c, ROLE_IMPORT, "UPDATE flow.ref_cycles SET end_date = '2099-03-06' WHERE cycle_key = '2099-C1'"))
-        self.assertTrue(self.essaie(c, ROLE_IMPORT, "DELETE FROM flow.ref_cycles"))
+        self.assertTrue(self.essaie(c, ROLE_IMPORT, "SELECT * FROM flow.ref_labels"))
+        self.assertFalse(self.essaie(c, ROLE_IMPORT, "UPDATE flow.ref_labels SET role = 'ready' WHERE label = 't-up'"))
+        self.assertTrue(self.essaie(c, ROLE_IMPORT, "DELETE FROM flow.ref_labels"))
         for table in TABLES:
             self.assertTrue(self.essaie(c, ROLE_IMPORT, f"SELECT * FROM flow.{table}"), table)
             self.assertTrue(self.essaie(c, ROLE_IMPORT, f"DELETE FROM flow.{table}"), table)
@@ -259,9 +234,9 @@ class ReferentielAvecBase(unittest.TestCase):
         c = self.conn()
         for table in TABLES:
             self.assertTrue(self.essaie(c, ROLE_LECTURE, f"SELECT * FROM flow.{table}"), table)
-        insere = "INSERT INTO flow.ref_cycles (cycle_key, start_date, end_date) VALUES ('2099-C1', '2099-01-05', '2099-02-27')"
+        insere = "INSERT INTO flow.ref_labels (label, role) VALUES ('t-up', 'up_merge')"
         self.assertFalse(self.essaie(c, ROLE_LECTURE, insere))
-        self.assertFalse(self.essaie(c, ROLE_LECTURE, "DELETE FROM flow.ref_cycles"))
+        self.assertFalse(self.essaie(c, ROLE_LECTURE, "DELETE FROM flow.ref_labels"))
         self.assertFalse(self.essaie(c, ROLE_LECTURE, "UPDATE flow.ref_state SET mapping_validated_on = NULL"))
 
     def test_role_des_vues_et_roles_des_autres_schemas_sans_aucun_droit(self):
@@ -273,24 +248,43 @@ class ReferentielAvecBase(unittest.TestCase):
     def test_aucun_role_d_application_ne_cree_ne_modifie_ni_ne_supprime_une_table(self):
         c = self.conn()
         for role in (ROLE_IMPORT, ROLE_LECTURE):
-            self.assertFalse(self.essaie(c, role, "ALTER TABLE flow.ref_cycles ADD COLUMN extra integer"), role)
-            self.assertFalse(self.essaie(c, role, "DROP TABLE flow.ref_cycles"), role)
+            self.assertFalse(self.essaie(c, role, "ALTER TABLE flow.ref_labels ADD COLUMN extra integer"), role)
+            self.assertFalse(self.essaie(c, role, "DROP TABLE flow.ref_labels"), role)
             self.assertFalse(self.essaie(c, role, "CREATE TABLE flow.ref_interdite (id integer)"), role)
 
     # --- fonction d'écriture (flow_referential.ecrire, D5) ---------------------------------------------------------------------------
 
-    def referentiel(self, nombre_de_cycles: int) -> fr.Referentiel:
-        cycles = tuple(fr.Cycle(f"2099-C{i}", date(2099, 1, 5), date(2099, 2, 27)) for i in range(1, nombre_de_cycles + 1))
-        etiquettes = (fr.Etiquette("t-up-1", "up_merge", None, None), fr.Etiquette("t-up-2", "up_merge", None, None),
-                      *(fr.Etiquette(f"t-cycle-{c.cle}", "cycle", c.cle, None) for c in cycles),
-                      fr.Etiquette("t-revue", "epic_review", None, None), fr.Etiquette("t-domaine", "pilot_domain", None, None),
-                      fr.Etiquette("t-pret", "ready", None, None),
-                      fr.Etiquette("t-conf-1", "confirmation", None, "taken_in"),
-                      fr.Etiquette("t-conf-2", "confirmation", None, "not_taken_in"))
-        colonnes = (fr.Colonne("t-col-a", 1, True, False, False, True), fr.Colonne("t-col-b", 2, False, True, False, True),
-                    fr.Colonne("t-col-c", 3, False, False, True, False))
+    def referentiel(self, nombre_d_up_merge: int) -> fr.Referentiel:
+        """Un référentiel sans cycle : `nombre_d_up_merge` étiquettes de fusion et une de chaque autre rôle ; construit par nom de champ, vert avant et après le retrait de la structure du cycle."""
+        def etiquette(nom, role, sens=None):
+            champs = {"etiquette": nom, "role": role, "sens": sens}
+            if "cycle_cle" in {f.name for f in dataclasses.fields(fr.Etiquette)}:
+                champs["cycle_cle"] = None
+            return fr.Etiquette(**champs)
+
+        def colonne(nom, position, depart, revue, pret, active):
+            champs = {"nom": nom, "position": position, "depart": depart, "revue_passee": revue, "pret": pret, "active": active}
+            noms = {f.name for f in dataclasses.fields(fr.Colonne)}
+            if "role" in noms:
+                champs["role"] = None
+            if "engagement_epic" in noms:
+                champs["engagement_epic"] = False
+            return fr.Colonne(**champs)
+
+        etiquettes = (*(etiquette(f"t-up-{i}", "up_merge") for i in range(1, nombre_d_up_merge + 1)),
+                      etiquette("t-revue", "epic_review"), etiquette("t-domaine", "pilot_domain"), etiquette("t-pret", "ready"),
+                      etiquette("t-conf-1", "confirmation", "taken_in"), etiquette("t-conf-2", "confirmation", "not_taken_in"))
+        colonnes = (colonne("t-col-a", 1, True, False, False, True), colonne("t-col-b", 2, False, True, False, True),
+                    colonne("t-col-c", 3, False, False, True, False))
         statuts = (fr.Statut("t-st-a", "t-col-a"), fr.Statut("t-st-b", "t-col-b"), fr.Statut("t-st-c", "t-col-c"))
-        return fr.Referentiel(cycles=cycles, etiquettes=etiquettes, colonnes=colonnes, statuts=statuts, valide_le=None)
+        champs = {"etiquettes": etiquettes, "colonnes": colonnes, "statuts": statuts, "valide_le": None}
+        if "cycles" in {f.name for f in dataclasses.fields(fr.Referentiel)}:
+            champs["cycles"] = ()
+        return fr.Referentiel(**champs)
+
+    def une_ligne_du_referentiel(self, c):
+        """Une ligne dans le référentiel chargé (une étiquette) : de quoi refuser le chargement des définitions, sans table des cycles."""
+        self.inserer(c, "INSERT INTO flow.ref_labels (label, role) VALUES ('t-up-0', 'up_merge')")
 
     def charger(self, c, ref):
         c.execute("SET ROLE pmzilla_flow")
@@ -299,20 +293,20 @@ class ReferentielAvecBase(unittest.TestCase):
         c.execute("RESET ROLE")
         c.commit()
 
-    def cles(self, c):
-        return [r[0] for r in c.execute("SELECT cycle_key FROM flow.ref_cycles ORDER BY cycle_key").fetchall()]
+    def etiquettes(self, c):
+        return [r[0] for r in c.execute("SELECT label FROM flow.ref_labels WHERE role = 'up_merge' ORDER BY label").fetchall()]
 
-    def test_ecrire_remplace_un_referentiel_de_quatre_cycles_par_un_de_deux(self):
+    def test_ecrire_remplace_un_referentiel_de_quatre_etiquettes_de_fusion_par_un_de_deux(self):
         c = self.conn()
         self.charger(c, self.referentiel(4))
-        self.assertEqual(self.cles(c), ["2099-C1", "2099-C2", "2099-C3", "2099-C4"])
+        self.assertEqual(self.etiquettes(c), ["t-up-1", "t-up-2", "t-up-3", "t-up-4"])
         premier = c.execute("SELECT loaded_at FROM flow.ref_state").fetchone()[0]
         c.commit()
         self.charger(c, self.referentiel(2))
-        self.assertEqual(self.cles(c), ["2099-C1", "2099-C2"])
-        self.assertEqual(c.execute("SELECT count(*) FROM flow.ref_labels WHERE role = 'cycle'").fetchone()[0], 2)
+        self.assertEqual(self.etiquettes(c), ["t-up-1", "t-up-2"])
         self.assertEqual(c.execute("SELECT count(*) FROM flow.ref_state").fetchone()[0], 1)
         self.assertGreater(c.execute("SELECT loaded_at FROM flow.ref_state").fetchone()[0], premier)
+
 
     def test_ecrire_sous_un_autre_role_refuse_sans_rien_ecrire(self):
         c = self.conn()
@@ -320,7 +314,7 @@ class ReferentielAvecBase(unittest.TestCase):
             fr.ecrire(c, self.referentiel(2), {e.etiquette for e in self.referentiel(2).etiquettes})
         self.assertEqual(str(refus.exception), "référentiel des cycles : rôle d'écriture inattendu")
         c.rollback()
-        self.assertEqual(self.cles(c), [])
+        self.assertEqual(self.etiquettes(c), [])
 
     def test_insert_qui_echoue_laisse_le_referentiel_precedent_intact(self):
         c = self.conn()
@@ -346,8 +340,7 @@ class ReferentielAvecBase(unittest.TestCase):
         c.rollback()
         c.execute("RESET ROLE")
         c.commit()
-        self.assertEqual(self.cles(c), ["2099-C1", "2099-C2", "2099-C3", "2099-C4"])
-        self.assertEqual(c.execute("SELECT count(*) FROM flow.ref_labels WHERE role = 'cycle'").fetchone()[0], 4)
+        self.assertEqual(self.etiquettes(c), ["t-up-1", "t-up-2", "t-up-3", "t-up-4"])
         self.assertEqual(c.execute("SELECT count(*) FROM flow.ref_dw_statuses").fetchone()[0], 3)
 
 

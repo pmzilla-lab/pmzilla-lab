@@ -72,29 +72,16 @@ Source: tests/flow_store; reworded without the CSV comparison.
 - **WHEN** a ticket waits for a marked ticket
 - **THEN** the dependency report shows that wait towards the "outside the export" node
 
-### Requirement: Readers for the cycles report
-The system SHALL provide, under the read-only role, a cycles-report reader returning each ticket with its declared-label and fix-version periods and its resolution day in the export time zone, plus status transitions only for tickets with a requested Epic Review label. No query SHALL return a marked ticket or the out-of-export instant.
-
-Source: tests/flow_store/test_lecteurs_cycles.py
-
-#### Scenario: Resolution day
-- **WHEN** a ticket is resolved late in the evening UTC and the export time zone is ahead of UTC
-- **THEN** its resolution day is the next local day
-
-#### Scenario: Marked ticket
-- **WHEN** a ticket carrying declared-label periods is marked out of the export
-- **THEN** neither the ticket nor its periods are returned
-
 ### Requirement: Reader for the epic flow report
-The system SHALL provide, under the read-only role, an epic reader returning for each stored epic its type, project, status, creation, resolution and resolution class (done or not done, from the excluded-resolutions list passed in), teams in attribution order, transitions and label periods by role, in the export time zone (design D13). The reader SHALL NOT return a marked ticket, a title, a person, an undeclared label, a label text or a resolution text. Untested until implemented.
+The system SHALL provide, under the read-only role, an epic reader returning for each stored epic its type, project, status, creation, resolution and resolution class (done or not done, from the excluded-resolutions list passed in), teams in attribution order, transitions and label periods by role, in the export time zone (design D13). The reader SHALL NOT return a marked ticket, a title, a person, an undeclared label, a label text, a cycle key or a resolution text. Untested until implemented.
 
 #### Scenario: Epic with history
 - **WHEN** the disposable database holds an epic with two transitions, one Epic Review label period and one domain label period, and a story
 - **THEN** the reader returns the epic alone, with its two transitions, its two periods by role and its teams in attribution order, in the export time zone
 
 #### Scenario: Label text kept inside
-- **WHEN** a declared cycle label holds a distinctive string and names a cycle key
-- **THEN** the reader returns the period with its role and cycle key, and the distinctive string appears nowhere in its result
+- **WHEN** a declared Epic Review label holds a distinctive string
+- **THEN** the reader returns the period with its role, and the distinctive string appears nowhere in its result
 
 #### Scenario: Resolution class
 - **WHEN** one epic is resolved with a resolution on the excluded-resolutions list and another with a resolution that is not on it

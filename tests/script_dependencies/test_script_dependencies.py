@@ -25,10 +25,8 @@ TOOLS = RACINE / "tools"
 
 # scripts exécutables du lot 6 (et ceux qu'il a modifiés)
 SCRIPTS = ("flow_import", "flow_compare", "flow_views", "db", "flux_jira", "dependencies_jira", "export_jira_api", "journal_lab", "cases_calibration", "posture_evals", "build_edition", "publish_edition", "install_lab", "flow_monthly", "book_usage", "epic_statuses", "flow_retention", "doctor", "manual", "composants", "morning_summary", "story_quality", "context_lab", "version_photo", "flow_definitions", "suite_order")   # suite_order : run-all-faster-and-guarded (D1), bibliothèque standard seulement, comme install_lab : « dependencies = [] », donc aucun .lock (un lock serait orphelin)
-SCRIPTS = SCRIPTS + ("train_auto", "train_ready")   # autonomous-trains-observe (R-166) : bibliothèque standard seulement, bloc « dependencies = [] », donc pas de .lock
 SCRIPTS = SCRIPTS + ("preuve_arbre",)   # ci-local-runner (D8) : bibliothèque standard seulement, bloc « dependencies = [] », lancé sous python3 -I par pre-push, donc pas de .lock
-SCRIPTS = SCRIPTS + ("train_record",)   # autonomous-trains-merge (tâche 3.1, R-20261106-28) : bibliothèque standard seulement, bloc « dependencies = [] », lancé sous python3 -I par le piège de sortie de finish_train.sh, donc pas de .lock
-SCRIPTS = SCRIPTS + ("garde_session",)   # session-guard-n1 (D2), R-20261108-01 question 14 : classé comme train_record (R-20261106-28), pas dans EXEMPTES, qui est la classe des scripts en bibliothèque standard seulement (R-75) et non celle des scripts d'entrée ; bloc « dependencies = [] », lancé sous python3 -I par chemin absolu, donc pas de .lock ; accepte --help (le test AideSansWith le lance)
+SCRIPTS = SCRIPTS + ("garde_session",)   # session-guard-n1 (D2), R-20261108-01 question 14 : classé comme preuve_arbre, pas dans EXEMPTES, qui est la classe des scripts en bibliothèque standard seulement (R-75) et non celle des scripts d'entrée ; bloc « dependencies = [] », lancé sous python3 -I par chemin absolu, donc pas de .lock ; accepte --help (le test AideSansWith le lance)
 # nom du module importé -> nom du paquet à déclarer
 PAQUETS = {"yaml": "pyyaml", "numpy": "numpy", "psycopg": "psycopg", "requests": "requests", "httpx": "httpx", "mcp": "mcp", "jsonschema": "jsonschema",
            "feedparser": "feedparser", "bs4": "beautifulsoup4", "markdownify": "markdownify", "trafilatura": "trafilatura",
@@ -37,7 +35,7 @@ ERREURS_RESEAU = ("failed to fetch", "network", "offline", "dns", "connection", 
 
 
 # Outils du dépôt privé seulement : le manifeste de l'édition les exclut, les contrôles ne les exigent donc pas dans l'arbre généré.
-PRIVES = {"build_edition", "publish_edition"}
+PRIVES = {"build_edition", "publish_edition", "backlog"}   # backlog : outil exclu de l'édition, il lit l'arbre privé de tickets (bmad-backlog)
 
 
 def presents(noms):
@@ -120,18 +118,31 @@ class Declaration(unittest.TestCase):
 
 # Scripts d'entrée de tools/ (avec « if __name__ == "__main__" ») qui ne sont pas dans SCRIPTS : ils ne sont pas contrôlés par les tests
 # ci-dessus. La liste est un cliquet : un nouveau script d'entrée doit être classé (ajouté à SCRIPTS ou ici) pour que le test passe.
-EXEMPTES = {"caption_diagnostic", "convert_books", "critic_mirror", "dashboard", "final_messages_check", "history_jira",
+EXEMPTES = {"caption_diagnostic", "convert_books", "critic_mirror", "final_messages_check", "history_jira",
             "outside_library", "library_parity", "pmzilla_lab_library", "roadmap", "gh_issue",
             "segment_sample", "watch_lab", "watch_triage", "identifiants_personnels", "journal_lab_messages", "sanctum_refresh",
             "select_suites", "sensitive_names", "sort_by_domain", "mapping_lab", "bmad_remplacements", "sorting_exclusions", "watch_paths", "lab_paths",
-            "pilot", "pipe_guard", "npm_guard"}   # R-75, deny-rules-review, R-133 (light_validate retiré par B9, finish-single-b7-b9) : bibliothèque standard seulement, aucun paquet tiers à déclarer ni à verrouiller
+            "pilot", "npm_guard"}   # R-75, deny-rules-review, R-133 (light_validate retiré par B9, finish-single-b7-b9) : bibliothèque standard seulement, aucun paquet tiers à déclarer ni à verrouiller
 
 
+EXEMPTES = EXEMPTES | {"relais_session", "simulation_geste"}
+EXEMPTES = EXEMPTES | {"porte_masquage"}   # porte du masquage (trains-sans-auteur, tranche 2, R-20261130-25 (2)) : bibliothèque standard seulement, sans en-tête de dépendances (clé d'image inchangée), lancé sous python3 -I
+EXEMPTES = EXEMPTES | {"dossier_nuit"}   # dossier de nuit (R-20261127-08 (10)) : bibliothèque standard seulement et outils du dépôt, sans en-tête de dépendances ; lancé sous python3 -I
+EXEMPTES = EXEMPTES | {"route_r2", "voie_protegee"}   # pousser-main : bibliothèque standard seulement, sans bloc de dépendances, lancés sous python3 -I (comme selection_juge et sans_code)
+EXEMPTES = EXEMPTES | {"nuit_trunk"}   # nuit du trunk (test-strategy-night-pass) : bibliothèque standard seulement, sans en-tête de dépendances ; lancé sous python3 -I par portables_mac.sh et importé par dossier_nuit
+EXEMPTES = EXEMPTES | {"echappements"}   # test-strategy-escapes (D1 à D6) : bibliothèque standard seulement, sans en-tête de dépendances ; lancé sous python3 -I par portables_mac.sh, run_all.sh et importé par dossier_nuit (ligne à part)
 EXEMPTES = EXEMPTES | {"posture_eval_fingerprint"}   # posture-evals-on-branch-tip : bibliothèque standard seulement (ligne à part pour ne pas heurter la ligne commune à la fusion)
 EXEMPTES = EXEMPTES | {"secret_scan"}   # pre-commit-secret-scan (D1) : bibliothèque standard seulement, importé par le crochet pre-commit sous python3 nu
 EXEMPTES = EXEMPTES | {"finish_lock"}   # autonomous-trains-merge (D18) : bibliothèque standard seulement, lancé sous python3 -I par le lanceur de tests et ci_local.sh (ligne à part)
 EXEMPTES = EXEMPTES | {"finish_checks"}   # finish-train-foundations (D9) : bibliothèque standard seulement, lancé sous python3 -I
 EXEMPTES = EXEMPTES | {"npm_lock_check"}   # mothra-slices (D9) : bibliothèque standard seulement, lancé par tests/run_all.sh sous python3 -I
+EXEMPTES = EXEMPTES | {"judged_names_feed"}   # mothra-local-accounts (L14, tâche 10.4) : bibliothèque standard seulement, lancé par le serveur de Mothra sous python3 -I
+EXEMPTES = EXEMPTES | {"revues_entetes"}   # delivery-refusal-logs (D7, tâche 4.2) : bibliothèque standard seulement, lancé à la main sous python3 -I (ligne à part)
+EXEMPTES = EXEMPTES | {"delais_livraison"}   # delivery-refusal-logs (D8, tâche 5.3) : bibliothèque standard seulement, importé par le dossier de nuit sous python3 -I (ligne à part)
+EXEMPTES = EXEMPTES | {"refus_gardes"}   # delivery-refusal-logs (D5, tâche 3.2) : bibliothèque standard seulement, lancé à la main sous python3 -I (ligne à part)
+EXEMPTES = EXEMPTES | {"registre"}   # reduire-gestes-auteur-registre (tâche 2.1) : bibliothèque standard seulement, lancé sous python3 -I, sans bloc de dépendances (ligne à part ; ajout au cliquet, aucune assertion changée)
+EXEMPTES = EXEMPTES | {"copie_epinglee"}   # test-strategy-pinned-copy (D2) : bibliothèque standard seulement, lancé sous python3 -I par copie_epinglee.sh, sans bloc de dépendances (ligne à part ; ajout au cliquet, aucune assertion changée)
+EXEMPTES = EXEMPTES | {"dossier_revue"}   # review-dossier (tâche 3.2) : bibliothèque standard seulement, lancé par la session sous python3 -I, sans bloc de dépendances (ligne à part)
 
 
 def scripts_d_entree() -> set[str]:
@@ -146,6 +157,22 @@ EXEMPTES = EXEMPTES | {"commit_names_scan"}
 EXEMPTES = EXEMPTES | {"settings_assemble"}
 # R-148 (finish-train-foundations, groupe 2) : scan d'une plage de commits, bibliothèque standard seulement, lancé sous python3 -I
 EXEMPTES = EXEMPTES | {"range_scan"}
+# mothra-local-accounts (tâche 10.1) : outil d'amorçage, entrée de la classe de segment_sample ; psycopg déclaré par son bloc, verrou tools/mothra_accounts.py.lock exigé comme pour tout script d'entrée qui déclare des dépendances
+EXEMPTES = EXEMPTES | {"mothra_accounts"}
+# runner-mechanical-proof (T2, R-202, #788) : la preuve mécanique des trains du lanceur, bibliothèque standard seulement, lancée par le train sous python3 -I (sans bloc de dépendances : un bloc changerait la clé de l'image du conteneur)
+EXEMPTES = EXEMPTES | {"preuve_mecanique"}
+EXEMPTES = EXEMPTES | {"famille_outillage"}   # train-proof-time-tooling-family (D1, D2) : bibliothèque standard seulement, lancé sous python3 -I, sans bloc de dépendances (précédent preuve_mecanique) ; importé à la demande par tools/preuve_arbre.py
+EXEMPTES = EXEMPTES | {"backlog"}   # bmad-backlog (D7) : bibliothèque standard seulement, lancé sous python3 -I, sans bloc de dépendances : un bloc changerait la clé de l'image du conteneur (précédent preuve_mecanique) ; tickets.py tourne par uv run, jamais importé
+# contrôle de dérive des specs (design D1, tâche 1.1 ; ligne avancée depuis la tâche 1.5) : bibliothèque standard seulement, lancé sous python3 -I
+EXEMPTES = EXEMPTES | {"spec_drift"}
+# R-20261118-17 (2) : installation et audit d'un verrou npm modifié par la session, bibliothèque standard seulement, lancé sous python3 -I (sans bloc de dépendances)
+EXEMPTES = EXEMPTES | {"npm_verrou_session"}
+# reduire-gestes-auteur-mesure (D2) : les mesures du programme, bibliothèque standard seulement, lancées sous python3 -I (sans bloc de dépendances : un bloc changerait la clé de l'image du conteneur)
+EXEMPTES = EXEMPTES | {"mesures_auteur"}
+EXEMPTES = EXEMPTES | {"sans_code"}   # test-strategy-merge-judge (lot 1, R-20261116-09) : bibliothèque standard seulement, sans en-tête de dépendances, lancé sous python3 -I (selection_juge retiré, tâche 2.5)
+EXEMPTES = EXEMPTES | {"clearance_masquage", "tri_gardes"}   # test-strategy-protected-merge (lot 2, D5) : bibliothèque standard, registre.py et lab_paths.py du dépôt seulement, sans bloc de dépendances, lancés sous python3 -I par la copie figée (ligne à part ; ajout au cliquet, aucune assertion changée)
+EXEMPTES = EXEMPTES | {"refus_tronc"}   # pousser-main encadré : bibliothèque standard seulement, sans bloc de dépendances, lancé sous python3 -I (ligne à part ; ajout au cliquet, aucune assertion changée)
+EXEMPTES = EXEMPTES | {"revue_vers_json"}   # convertisseur de revue en JSON : bibliothèque standard seulement, sans en-tête de dépendances, lancé sous python3 -I (ligne à part, comme selection_juge)
 
 
 class Decouverte(unittest.TestCase):

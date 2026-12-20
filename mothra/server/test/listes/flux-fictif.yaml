@@ -1,0 +1,2 @@
+# Fictive flux settings for the server tests on the real dataset (R-20261122-39): the floor of 5, as with no threshold set.
+flow_views_min_cell: 5

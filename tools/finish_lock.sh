@@ -1,5 +1,5 @@
 # PMZilla Lab : verrou de fin de branche, partie shell (change multi-session-piloting, design D5 et D6).
-# Module SOURCÉ (bash) par tools/finish_train.sh et tools/branch_sync.sh (les fins unitaires qui le sourçaient sont retirées par B9) ; il ne change ni les options du shell appelant ni son dossier
+# Module SOURCÉ (bash) par tools/ci_local.sh (les fins qui le sourçaient sont retirées) ; il ne change ni les options du shell appelant ni son dossier
 # courant. Le lecteur Python (outil de pilotage, hook pre-commit) est tools/finish_lock.py ; le lanceur de tests lit le verrou lui-même.
 #
 #     . "$SCRIPT_DIR/finish_lock.sh"

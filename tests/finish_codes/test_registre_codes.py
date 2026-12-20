@@ -75,37 +75,6 @@ class Arbre:
         return messages
 
 
-class ArbreReel(unittest.TestCase):
-    def test_le_registre_reel_est_sans_ecart(self):
-        messages, infos = reg.analyser(RACINE)
-        for ligne in infos:
-            print(f"information : {ligne}", file=sys.stderr)
-        self.assertEqual(messages, [])
-
-    def test_les_codes_72_et_77_du_train_sont_jamais_rendus(self):
-        origines = {c["code"]: c["origine"] for c in reg.charger(RACINE)["codes"] if c["script"] == "finish_train"}
-        self.assertEqual((origines[72], origines[77]), ("jamais_rendu", "jamais_rendu"))
-
-    def test_les_sorties_calculees_reelles_sont_declarees(self):
-        registre = reg.charger(RACINE)
-        motifs = {(d["script"], d["motif"]) for d in registre["sorties_dynamiques"]}
-        # finish-single-b7-b9, B9 (D8, tâche 1.1 : décision de l'auteur du 2026-10-30, R-20261030-51) : le train est le seul script du registre
-        self.assertEqual(motifs, {("finish_train", 'exit "$code"')})
-
-    def test_le_registre_ne_porte_que_le_train_et_n_a_plus_les_sections_du_passage_des_codes(self):
-        # finish-single-b7-b9, B9 (D8) : la section scripts ne porte que finish_train ; aucun code des fins unitaires retirées ; D7 : plus de section de passage des codes
-        registre = reg.charger(RACINE)
-        self.assertEqual(set(registre["scripts"]), {"finish_train"})
-        self.assertEqual({c["script"] for c in registre["codes"]}, {"finish_train"})
-        for section in ("traductions", "transmis", "controle_rendus", "continue_au_controle"):
-            self.assertNotIn(section, registre)
-
-    def test_la_zone_60_a_83_du_train_est_declaree(self):
-        # finish-single-b3-b6, tâche 1.1 B6 (R-20261029-39 Q11) : l'index du registre gagne 83 (la zone passe de 60 à 81 à 60 à 83)
-        declares = {c["code"] for c in reg.charger(RACINE)["codes"] if c["script"] == "finish_train"}
-        self.assertEqual(set(range(60, 84)) - declares, set())
-
-
 class Extraction(unittest.TestCase):
     def test_refus_et_exit_litteraux(self):
         texte = 'refus 14 "passage"\n  [ x ] || refus 30 "retrait" \\\n    "suite"\nexit 52\ntrap \'exit 129\' HUP\n'

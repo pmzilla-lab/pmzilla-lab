@@ -9,6 +9,7 @@
 import { celluleDe, etiquetteTrimestre } from "@mothra/contract";
 import type {
   CodeJeuDeDonnees,
+  ContexteRefus,
   Contrat,
   EntreeBloque,
   EntreeFlux,
@@ -43,6 +44,8 @@ export interface DependancesPanneaux {
   contrat: Contrat;
   seuil: number; // the effective threshold of the views
   identifiantEquipe: (nom: string) => string;
+  // The list of the closed views and the dataset, fixed at the start (design V2, task 15.4a); absent, every view is refused (fail closed).
+  refus?: ContexteRefus;
 }
 
 type FiltresValides = Extract<ResultatFiltres, { ok: true }>;
@@ -118,11 +121,11 @@ export function creerCalculPanneaux(dep: DependancesPanneaux): {
       if (code === "blocked-share") {
         // The refusal comes before any reading: nothing is read for a scope the panel does not serve.
         if (f.scope.kind === "product") throw new PorteeProduitRefusee();
-        const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_BLOQUE), dep.seuil);
+        const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_BLOQUE), dep.seuil, dep.refus);
         verifierFenetre(reponse, aujourdhui);
         return panneauBlockedShare(lignesDeBlocage(reponse, f.scope, dep.identifiantEquipe), f, aujourdhui, dep.seuil, jeu);
       }
-      const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_FLUX), dep.seuil);
+      const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_FLUX), dep.seuil, dep.refus);
       // A66 (R-20261112-30): the rows read are those of the window of the day of the route (race at a quarter change).
       verifierFenetre(reponse, aujourdhui);
       if (code === "stories-inout") {

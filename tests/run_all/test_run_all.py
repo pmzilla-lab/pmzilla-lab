@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -22,10 +23,14 @@ from pathlib import Path
 
 RUN_ALL = Path(__file__).resolve().parents[1] / "run_all.sh"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # l'aide commune de la déclaration des suites découpées est dans ce dossier
+from aide_decoupage import annonces_du_depot  # noqa: E402
+
 # Session Claude Code (session-runner, M3 du second regard) : le marqueur CLAUDECODE est retiré de l'environnement de la suite, que chaque
 # lanceur copie ; seuls les cas de session (classe SessionClaudeCode) le posent. Sans cela, la suite lancée dans une session verrait le
 # lanceur en mode session (code 6 sur une racine injectée) et rougirait en session, verte au Terminal.
 os.environ.pop("CLAUDECODE", None)
+os.environ.pop("RUN_ALL_SUITE_TIMEOUT", None)   # le conteneur le pose (--delai-suite) : la ligne du délai ne doit pas entrer dans les attentes de ces cas
 # La garde des lancements non complets (tools/runner_guard.sh, variables RUN_ALL_GUARD_LOCK et RUN_ALL_GUARD_WAIT) est retirée avec le verrou de session
 # (tooling-proof-in-container, T2, R-20261104-7 P2) : ce module ne pose plus de faux verrou.
 
@@ -75,6 +80,15 @@ SHELL_KO = 'echo "ECHEC : un"\necho "1 réussis, 1 échec(s)"\nexit 1\n'
 FAUX_MOT_DE_PASSE = "faux-mot-" + "de-passe"   # fabriqués à l'exécution : aucun littéral pour la garde des secrets
 FAUX_ROLE = "faux-" + "role"
 LISTE_SHELL = "tests/suites_shell.txt"
+
+
+def poser_listes_du_classeur(racine):
+    """Les deux listes que lit le classeur tools/voie_protegee.py (il se ferme, code 4, quand une liste manque : le sélecteur réel demande alors l'exécution complète) :
+    des motifs inertes, qui ne correspondent à aucun chemin de la fausse racine."""
+    for liste in ("tools/finish_masking_paths.txt", "tools/voie_protegee_paths.txt"):
+        cible = Path(racine) / liste
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        cible.write_text("# liste fictive : un motif qui ne correspond à aucun chemin de la fausse racine\ntools/zz-motif-inerte-jamais-touche\n", encoding="utf-8")
 
 
 def suites_shell_du_depot():
@@ -451,6 +465,7 @@ class LancementCible(unittest.TestCase):
             cible = self.racine / chemin
             cible.parent.mkdir(parents=True, exist_ok=True)
             cible.write_text(SHELL_OK)
+        poser_listes_du_classeur(self.racine)
         self.git("init", "-q")
         self.git("add", "-A")
         self.git("-c", "user.email=t@example.org", "-c", "user.name=test", "commit", "-q", "-m", "base")
@@ -477,20 +492,20 @@ class LancementCible(unittest.TestCase):
     def ciblee(self):
         return self.racine / ".git" / "pmzilla-run-targeted-ok"
 
-    def test_lancement_cible_vert_ecrit_l_empreinte_ciblee_seulement(self):
+    def test_lancement_cible_vert_n_ecrit_aucune_empreinte(self):   # R-20261212-70 : plus d'empreinte ciblée, ni complète
         self.indexer("tests/alpha/test_alpha.py", SUITE_OK + "\n")
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertIn("select_suites : alpha", resultat.stdout)
         self.assertRegex(resultat.stdout, r"alpha\s+2 tests · OK")
         self.assertNotRegex(resultat.stdout, r"beta\s+2 tests")                 # la suite non sélectionnée ne tourne pas
-        self.assertEqual(self.ciblee.read_text().strip(), self.git("write-tree"))
+        self.assertFalse(self.ciblee.exists())                                  # plus d'empreinte ciblée écrite
         self.assertFalse(self.complete.exists())
 
-    def test_lancement_cible_en_echec_efface_l_empreinte_ciblee_et_sort_en_1(self):
+    def test_lancement_cible_en_echec_sort_en_1_sans_empreinte(self):
         self.indexer("tests/alpha/test_alpha.py", SUITE_OK + "\n")
         self.assertEqual(self.lancer("--staged").returncode, 0)
-        self.assertTrue(self.ciblee.exists())
+        self.assertFalse(self.ciblee.exists())
         self.indexer("tests/alpha/test_alpha.py", SUITE_KO)
         resultat = self.lancer("--staged")
         self.assertEqual(resultat.returncode, 1, resultat.stdout)
@@ -542,7 +557,7 @@ class LancementCible(unittest.TestCase):
         self.assertRegex(resultat.stdout, r"alpha\s+2 tests · OK")                # toutes les suites tournent
         self.assertRegex(resultat.stdout, r"beta\s+2 tests · OK")
         self.assertEqual(self.complete.read_text().strip(), self.git("write-tree"))   # empreinte complète écrite
-        self.assertFalse(self.ciblee.exists())                                       # et pas d'empreinte ciblée
+        self.assertEqual(self.ciblee.read_text(), "ancienne\n")                     # l'empreinte ciblée n'est ni écrite ni effacée (R-20261212-70)
 
 
 SUITE_UNE_SECONDE = "import time, unittest\nclass T(unittest.TestCase):\n    def test_a(self): time.sleep(1)\n"
@@ -617,6 +632,23 @@ class MesuresDeDuree(unittest.TestCase):
         self.assertRegex(liste[1], r"^  \d+,\d s  rapide$")
         self.assertGreaterEqual(float(liste[0].split()[0].replace(",", ".")), 1.0)
 
+    def test_une_suite_au_dela_du_repere_est_nommee_sans_changer_le_verdict(self):
+        # reduire-gestes-auteur-preuve-courte (D8) : le repère est la moitié du délai par défaut ; RUN_ALL_DELAI_DEFAUT (réservé aux tests) le ramène à 2 s, donc un repère de 1 s
+        self.suite("rapide", SUITE_OK)
+        self.suite("dort", SUITE_UNE_SECONDE)
+        resultat = self.lancer("rapide", "dort", RUN_ALL_DELAI_DEFAUT="2", RUN_ALL_SUITE_TIMEOUT="300")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        reperes = [l for l in resultat.stdout.splitlines() if l.startswith("Repère dépassé")]
+        self.assertEqual(len(reperes), 1, resultat.stdout)
+        self.assertRegex(reperes[0], r"^Repère dépassé : dort · \d+,\d s \(repère 1 s\)$")
+        lignes = resultat.stdout.splitlines()
+        self.assertGreater(lignes.index(reperes[0]), lignes.index("Suites les plus lentes :"))
+        self.assertRegex(resultat.stdout, r"TOTAL : \d+ tests dans 2 suites · tous réussis")
+
+    def test_aucun_repere_depasse_aucune_ligne(self):
+        self.suite("alpha", SUITE_OK)
+        self.assertNotIn("Repère dépassé", self.lancer("alpha").stdout)
+
     def test_une_seule_suite_donne_le_titre_et_une_ligne(self):
         self.suite("alpha", SUITE_OK)
         lignes = self.lancer("alpha").stdout.splitlines()
@@ -688,6 +720,7 @@ class FichierDesDurees(unittest.TestCase):
             cible = self.racine / chemin
             cible.parent.mkdir(parents=True, exist_ok=True)
             cible.write_text(SHELL_OK)
+        poser_listes_du_classeur(self.racine)
         self.git("init", "-q")
         self.git("add", "-A")
         self.git("-c", "user.email=t@example.org", "-c", "user.name=test", "commit", "-q", "-m", "base")
@@ -1015,6 +1048,7 @@ class TestsSautes(unittest.TestCase):
             self.suite(nom, SUITE_DEUX_SAUTS)
         for chemin in scripts_shell():
             self.shell(chemin[len("tests/"):], SHELL_OK)
+        poser_listes_du_classeur(self.racine)
         subprocess.run(["git", "init", "-q"], cwd=self.racine, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.racine, check=True)
         subprocess.run(["git", "-c", "user.email=t@example.org", "-c", "user.name=test", "commit", "-q", "-m", "base"],
@@ -1496,6 +1530,7 @@ class SuitesEnParallele(unittest.TestCase):
     def depot_complet(self):
         for chemin in scripts_shell():
             self.shell(chemin[len("tests/"):], SHELL_OK)
+        poser_listes_du_classeur(self.racine)
         subprocess.run(["git", "init", "-q"], cwd=self.racine, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.racine, check=True)
 
@@ -1542,7 +1577,7 @@ class SuitesEnParallele(unittest.TestCase):
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertRegex(resultat.stdout, r"alpha\s+2 tests · OK")
         self.assertNotRegex(resultat.stdout, r"beta\s+2 tests")
-        self.assertTrue((self.racine / ".git" / "pmzilla-run-targeted-ok").exists())
+        self.assertFalse((self.racine / ".git" / "pmzilla-run-targeted-ok").exists())
 
 
 class ListeEnSerie(unittest.TestCase):
@@ -1600,6 +1635,10 @@ def defauts_sans_chevauchement(texte: str, racine: Path) -> list:
     if lignes is None:
         return ["tableau SANS_CHEVAUCHEMENT absent"]
     defauts, vues = [], set()
+    # Nom absent accepté (R-20261120-04) : annoncé par la déclaration depuis une suite existante qui est elle-même une entrée de la liste.
+    entrees = {m.groups() for m in (re.match(r"^\s*([\w-]+):(python|shell)", l) for l in lignes) if m}
+    annoncees = {nouvelle for ancienne, nouvelles in annonces_du_depot(racine) if (ancienne, "python") in entrees
+                 for nouvelle in nouvelles}
     for ligne in lignes:
         m = re.match(r"^\s*([\w-]+):(python|shell)(?:\s+#\s*(\S.*))?$", ligne)
         if not m:
@@ -1608,7 +1647,7 @@ def defauts_sans_chevauchement(texte: str, racine: Path) -> list:
         nom, genre, raison = m.groups()
         if not raison or len(raison.strip()) <= 10:
             defauts.append(f"{nom}:{genre} sans raison")
-        if not suite_existe(nom, genre, racine):
+        if not suite_existe(nom, genre, racine) and not (genre == "python" and nom in annoncees):
             defauts.append(f"{nom}:{genre} : aucune suite de ce nom de ce genre")
         if (nom, genre) in vues:
             defauts.append(f"{nom}:{genre} en double")
@@ -1658,13 +1697,55 @@ class ListeSansChevauchement(unittest.TestCase):
         self.assertIn("hooks:shell sans raison", defauts)
         self.assertEqual(len(defauts), 2, defauts)
 
-    # Suites finish_* : chacune est dans SANS_CHEVAUCHEMENT ou dans cette liste nommée, avec ce qu'elle remplace et sa condition de retrait
-    # (R-20261029-40, point 3). Une entrée de la liste ne doit plus être dans SANS_CHEVAUCHEMENT.
+    def racine_jetable(self, suites, declaration):
+        """Un dossier jetable avec les suites Python données et, si elle n'est pas None, la déclaration."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        racine = Path(tmp.name)
+        for nom in suites:
+            (racine / "tests" / nom).mkdir(parents=True)
+            (racine / "tests" / nom / "test_x.py").write_text("", encoding="utf-8")
+        (racine / "tests" / "run_all").mkdir(parents=True, exist_ok=True)
+        if declaration is not None:
+            (racine / "tests" / "run_all" / "suites_decoupees.txt").write_text(declaration, encoding="utf-8")
+        return racine
+
+    LISTE = "SANS_CHEVAUCHEMENT=(\n  vieille:python  # une raison assez longue\n  neuve:python  # une raison assez longue\n)\n"
+
+    def test_un_nom_absent_annonce_depuis_une_suite_de_la_liste_est_accepte(self):
+        racine = self.racine_jetable(["vieille"], "vieille neuve  # raison\n")
+        self.assertEqual(defauts_sans_chevauchement(self.LISTE, racine), [])
+
+    def test_un_nom_absent_non_annonce_garde_la_phrase_d_aujourd_hui(self):
+        racine = self.racine_jetable(["vieille"], "vieille autre  # raison\n")
+        self.assertEqual(defauts_sans_chevauchement(self.LISTE, racine), ["neuve:python : aucune suite de ce nom de ce genre"])
+
+    def test_un_nom_annonce_depuis_une_suite_hors_de_la_liste_garde_la_phrase_d_aujourd_hui(self):
+        racine = self.racine_jetable(["vieille", "horsliste"], "horsliste neuve  # raison\n")
+        self.assertEqual(defauts_sans_chevauchement(self.LISTE, racine), ["neuve:python : aucune suite de ce nom de ce genre"])
+
+    def test_un_nom_annonce_depuis_une_suite_absente_garde_la_phrase_d_aujourd_hui(self):
+        racine = self.racine_jetable([], "vieille neuve  # raison\n")
+        self.assertEqual(defauts_sans_chevauchement(self.LISTE, racine), [
+            "vieille:python : aucune suite de ce nom de ce genre", "neuve:python : aucune suite de ce nom de ce genre"])
+
+    def test_sans_la_declaration_la_garde_est_celle_d_aujourd_hui(self):
+        racine = self.racine_jetable(["vieille"], None)
+        self.assertEqual(defauts_sans_chevauchement(self.LISTE, racine), ["neuve:python : aucune suite de ce nom de ce genre"])
+
+    def test_un_nom_absent_annonce_n_excuse_ni_la_raison_ni_un_genre_shell(self):
+        racine = self.racine_jetable(["vieille"], "vieille neuve  # raison\n")
+        liste = "SANS_CHEVAUCHEMENT=(\n  vieille:python  # une raison assez longue\n  neuve:python\n  neuve:shell  # une raison assez longue\n)\n"
+        defauts = defauts_sans_chevauchement(liste, racine)
+        self.assertEqual(defauts, ["neuve:python sans raison", "neuve:shell : aucune suite de ce nom de ce genre"])
+
+    # Suites finish_* : chacune est dans SANS_CHEVAUCHEMENT ou dans la liste nommée tests/run_all/finish_sans_attente.txt, avec ce qu'elle remplace et sa
+    # condition de retrait (R-20261029-40, point 3 ; liste déplacée dans un fichier publié par l'édition, guard-edition-workshop-suites, D8).
+    # Une entrée de la liste ne doit plus être dans SANS_CHEVAUCHEMENT.
     FINISH_SANS_ATTENTE = {
-        ("finish_checks", "python"): "aucune attente ni fenêtre de temps (lecture de listes et de dépôts factices). Remplace : rien. "
-                                     "Retrait : quand un de ses tests ajoute une attente bornée ou une mesure de durée (elle passe alors dans SANS_CHEVAUCHEMENT).",
-        ("finish_codes", "python"): "aucune attente, seulement des délais de sécurité de 120 s sur des lancements de script. Remplace : rien. "
-                                     "Retrait : quand un de ses tests ajoute une attente bornée ou une mesure de durée (elle passe alors dans SANS_CHEVAUCHEMENT).",
+        tuple(ligne.split("#")[0].strip().split(":")): ligne.split("#", 1)[1].strip()
+        for ligne in (Path(__file__).resolve().parent / "finish_sans_attente.txt").read_text(encoding="utf-8").splitlines()
+        if ligne.split("#")[0].strip()
     }
 
     def suites_finish(self):
@@ -2597,6 +2678,7 @@ class SessionClaudeCode(unittest.TestCase):
         (self.racine / "tests" / "run_all.sh").write_text(texte.replace(APPEL_GETPWUID, f"printf %s {str(self.home)!r}"), encoding="utf-8")
         (self.racine / "tools").mkdir()
         shutil.copy(RUN_ALL.parent.parent / "tools" / "preuve_arbre.py", self.racine / "tools" / "preuve_arbre.py")
+        shutil.copy(RUN_ALL.parent.parent / "tools" / "famille_outillage.py", self.racine / "tools" / "famille_outillage.py")   # train-proof-time-tooling-family (I1)
         (self.racine / "tools" / "ci_local.sh").write_text(FAUX_CI_SESSION)   # T2 : les suites portables d'une session vont au conteneur
         self.matin = self.racine / "tools" / "morning_state.sh"
         self.matin.write_text(FAUX_MATIN)   # le --staged complet garde la garde du matin (T2-1 (a))
@@ -3038,9 +3120,9 @@ class SessionClaudeCode(unittest.TestCase):
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
 
 
-PHRASE_VOIE_CONTENEUR = "la preuve passe par le conteneur (bash tools/ci_local.sh run <branche>, puis bash tests/run_all.sh --mac)"
+PHRASE_VOIE_CONTENEUR = "la preuve passe par le conteneur (bash tools/ci_local.sh run <branche> ; passe Mac (bash tests/run_all.sh --mac) seulement pour une branche qui touche un chemin sensible)"
 PHRASE_COMPLET_REFUSE = "run_all : lancement complet refusé en session : " + PHRASE_VOIE_CONTENEUR
-PHRASE_BRANCHE_REFUSEE = "run_all : --branch refusé en session : " + PHRASE_VOIE_CONTENEUR
+PHRASE_BRANCHE_RETIREE = "run_all : --branch est retirée : la forme est --avant-poussee"   # D7 : --branch retirée, usage code 2 (plus un refus de session)
 PHRASE_PORTABLE_REFUSE = "run_all : --portable refusé en session : " + PHRASE_VOIE_CONTENEUR
 
 
@@ -3067,6 +3149,7 @@ class SessionPreuveParLeConteneur(unittest.TestCase):
         (self.racine / "tests" / "run_all.sh").write_text(texte.replace(APPEL_GETPWUID, f"printf %s {str(self.home)!r}"), encoding="utf-8")
         (self.racine / "tools").mkdir()
         shutil.copy(RUN_ALL.parent.parent / "tools" / "preuve_arbre.py", self.racine / "tools" / "preuve_arbre.py")
+        shutil.copy(RUN_ALL.parent.parent / "tools" / "famille_outillage.py", self.racine / "tools" / "famille_outillage.py")   # train-proof-time-tooling-family (I1)
         (self.racine / "tools" / "ci_local.sh").write_text(FAUX_CI_SESSION)   # T2 : le --staged complet et les suites portables vont au conteneur
         (self.racine / "tools" / "morning_state.sh").write_text(FAUX_MATIN)   # pour le --staged complet, qui garde la garde du matin (T2-1 (a))
         self.donnees = self.home / ".pmzilla-lab"
@@ -3119,15 +3202,23 @@ class SessionPreuveParLeConteneur(unittest.TestCase):
         self.verifier_refus_conteneur(self.lancer(), PHRASE_COMPLET_REFUSE)
         self.assertFalse((self.donnees / "verrous").exists())
 
-    def test_branch_refuse_en_session_phrase_exacte(self):
-        self.verifier_refus_conteneur(self.lancer("--branch"), PHRASE_BRANCHE_REFUSEE)
+    def verifier_branch_retiree(self, resultat):
+        self.assertEqual(resultat.returncode, 2, resultat.stdout + resultat.stderr)
+        self.assertEqual(resultat.stdout, PHRASE_BRANCHE_RETIREE + "\n")
+        self.assertNotIn("TOTAL", resultat.stdout)
+        self.assertFalse(self.durees.exists(), "aucune ligne de durées sur un usage refusé")
+        for nom, chemin in self.empreintes.items():
+            self.assertEqual(chemin.read_text(), "a-conserver-" + nom, f"{nom} : ni écrite ni effacée")
 
-    def test_branch_refuse_en_session_sans_lancer_le_selecteur(self):
+    def test_branch_retiree_en_session_usage_code_2_phrase_exacte(self):
+        self.verifier_branch_retiree(self.lancer("--branch"))
+
+    def test_branch_retiree_en_session_sans_lancer_le_selecteur(self):
         self.poser_selecteur("open('selecteur-lance', 'w').write('x')\n")
-        self.verifier_refus_conteneur(self.lancer("--branch"), PHRASE_BRANCHE_REFUSEE)
+        self.verifier_branch_retiree(self.lancer("--branch"))
         self.assertFalse((self.racine / "selecteur-lance").exists())
 
-    def test_gel_actif_le_complet_nu_et_branch_sortent_en_6_pas_en_4(self):
+    def test_gel_actif_le_complet_nu_sort_en_6_et_branch_retiree_en_2_pas_en_4(self):
         # un verrou de fin vivant : le refus du conteneur vient avant la lecture du gel (code 4), comme les autres refus de session
         gel = self.racine / ".git" / "pmzilla-fin-en-cours"
         gel.mkdir()
@@ -3135,7 +3226,7 @@ class SessionPreuveParLeConteneur(unittest.TestCase):
         (gel / "branche").write_text("une-branche")
         (gel / "jeton").write_text("jeton-de-test")
         self.verifier_refus_conteneur(self.lancer(), PHRASE_COMPLET_REFUSE)
-        self.verifier_refus_conteneur(self.lancer("--branch"), PHRASE_BRANCHE_REFUSEE)
+        self.verifier_branch_retiree(self.lancer("--branch"))
         gelee = self.lancer("alpha")
         self.assertEqual(gelee.returncode, 4, "un lancement filtré reste gelé (code 4)")
 
@@ -3185,12 +3276,11 @@ class SessionPreuveParLeConteneur(unittest.TestCase):
 
     def test_les_refus_sont_notes_au_journal_de_session_sans_chemin(self):
         self.lancer()
-        self.lancer("--branch")
         self.lancer("--portable")
         journal = self.donnees / "journal" / "run-all-session.tsv"
         lignes = journal.read_text().splitlines()
         self.assertEqual([tuple(l.split("\t")[1:3]) for l in lignes[1:]],
-                         [("refusé", "conteneur-complet"), ("refusé", "conteneur-branche"), ("refusé", "conteneur-portable")])
+                         [("refusé", "conteneur-complet"), ("refusé", "conteneur-portable")])   # --branch retirée : plus de ligne conteneur-branche
         self.assertNotIn(str(self.base), journal.read_text())
 
     def test_hors_session_un_lancement_complet_n_est_pas_refuse_par_ce_controle(self):
@@ -3263,11 +3353,14 @@ SUITES_SHELL_D_AVANT = {   # la liste attendue des suites shell (celle qui tenai
     ("tests/hooks/test_echec_ferme.sh", "echec-ferme", "sh"), ("tests/hooks/test_interpreteur_crochets.sh", "interpreteur-crochets", "sh"),
     ("tests/evals_auto/test_evals_auto.sh", "evals_auto", "sh"), ("tests/installation/test_install_links.sh", "installation", "zsh"),
     ("tests/installation/test_install_hooks.sh", "install_hooks", "sh"), ("tests/db_scripts/test_db_scripts.sh", "db_scripts", "bash"),
-    ("tests/db_scripts/test_dbtest.sh", "dbtest", "bash"), ("tests/offsite_backup/test_offsite_backup.sh", "offsite_backup", "bash"),
+    ("tests/db_scripts/test_dbtest.sh", "dbtest", "bash"), ("tests/db_scripts/test_dbtest_demo.sh", "dbtest_demo", "bash"), ("tests/db_scripts/test_charger_tranche1.sh", "charger_tranche1", "bash"), ("tests/offsite_backup/test_offsite_backup.sh", "offsite_backup", "bash"), ("tests/retrait_ancien/test_pre_push_noms_main.sh", "retrait_ancien", "sh"),
     ("tests/worktree/test_worktree.sh", "worktree", "bash"),
     ("tests/run_worktree/test_run_worktree.sh", "run_worktree", "bash"), ("tests/morning_state/test_morning_state.sh", "morning_state", "bash"),
-    ("tests/ci_local/test_ci_local.sh", "ci_local", "bash"), ("tests/branch_sync/test_branch_sync.sh", "branch_sync", "bash"),
+    ("tests/ci_local/test_ci_local.sh", "ci_local", "bash"), ("tests/ci_local/test_mesure_masquage.sh", "ci_local_mesure", "bash"),
+    ("tests/ci_local/test_ci_local_arret.sh", "ci_local_arret", "bash"), ("tests/ci_local/test_ci_local_base.sh", "ci_local_base", "bash"), ("tests/ci_local/test_ci_local_e2e.sh", "ci_local_e2e", "bash"),   # Assertion modifiée : lignes ajoutées, workflow-pruning (découpage de ci_local, R-20261204-35)
+    ("tests/ci_local/test_ci_local_index.sh", "ci_local_index", "bash"),   # Assertion modifiée : ligne ajoutée, trains-sans-auteur 8.3 (le mode mesure-masquage a son script de test, de la suite ci_local)
     ("tests/fin_piege/test_fin_piege.sh", "fin_piege", "bash"),
+    ("tests/hooks/test_pre_push_suite.sh", "pre-push-suite", "sh"), ("tests/ci_local/test_ci_local_phases.sh", "ci_local_phases", "bash"),
 }
 
 

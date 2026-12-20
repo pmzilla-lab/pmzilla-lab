@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_dependencies_jira import AUJOURDHUI, SCRIPT, Base, ecrire_manuel, t
+from test_dependencies_jira import SCRIPT, Base, ecrire_manuel, minuit_simule, t
 
 ETIQUETTES = ("zz-etiquette-a", "zz-etiquette-b")
 VERSION = "zz-version"
@@ -46,9 +46,8 @@ class ColonnesIgnorees(Base):
         if avec_colonnes:
             self.export_avec_colonnes(export)
         self.lancer("compute", str(export), "--name", "ref")
-        dossier = self.ws / "Flux-Lab" / "rapports"
-        js = json.loads((dossier / f"dependances-ref-{AUJOURDHUI.isoformat()}.json").read_text(encoding="utf-8"))
-        md = (dossier / f"dependances-ref-{AUJOURDHUI.isoformat()}.md").read_text(encoding="utf-8")
+        js = json.loads(self.rapport_ecrit("ref", "json").read_text(encoding="utf-8"))
+        md = self.rapport_ecrit("ref", "md").read_text(encoding="utf-8")
         js.pop("colonnes", None)
         return {"json": js, "md": md}
 
@@ -57,6 +56,11 @@ class ColonnesIgnorees(Base):
         self.assertEqual(avec["json"], sans["json"])
         self.assertEqual(avec["md"], sans["md"])
         self.assertTrue(avec["json"])                     # le rapport n'est pas vide : la comparaison ne passe pas à vide
+
+    def test_rapport_retrouve_a_minuit(self):
+        with minuit_simule():
+            sans, avec = self.rapport(False), self.rapport(True)
+        self.assertEqual(avec["json"], sans["json"])
 
     def test_ni_etiquette_ni_version_dans_le_rapport(self):
         avec = self.rapport(True)

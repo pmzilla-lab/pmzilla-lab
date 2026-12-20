@@ -1,13 +1,11 @@
 // The shared filters framework of the second screen (mothra-slices D35, group 31, tasks 31.1 and 31.2): the scope check, the range
-// check and the range total, as pure functions. No route, formatting or component computes a total over a range.
+// check and the range total (the latter in `masquage-totaux.ts`), as pure functions. No route, formatting or component computes a total over a range.
 // Codes only, no text (invariant 11). No array of teams, no sort parameter, any undeclared field refused.
 import Type from "typebox";
 import type { Static } from "typebox";
 
-import { cellule } from "./cellule.ts";
 import type { Cellule } from "./cellule.ts";
 import { MOTIF_IDENTIFIANT_EQUIPE } from "./equipe.ts";
-import { PLANCHER } from "./plancher.ts";
 
 export type CodeFiltre = "SCOPE_INVALID" | "RANGE_INVALID";
 
@@ -41,14 +39,14 @@ const MOTIF_DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 // The opaque team identifier lives in equipe.ts (the browser-safe subpath); re-exported here so that the tests and the server have one name.
 export { MOTIF_IDENTIFIANT_EQUIPE, identifiantEquipe, scopeFiche } from "./equipe.ts";
 
-// A quarter as a sortable index (year * 4 + quarter - 1), or null when the string is not a quarter.
-function indexTrimestre(valeur: string): number | null {
+// A quarter as a sortable index (year * 4 + quarter - 1), or null when the string is not a quarter. Exported for `masquage-totaux.ts`.
+export function indexTrimestre(valeur: string): number | null {
   const m = MOTIF_TRIMESTRE.exec(valeur);
   if (m === null) return null;
   return Number(m[1]) * 4 + Number(m[2]) - 1;
 }
 
-function libelleTrimestre(index: number): string {
+export function libelleTrimestre(index: number): string {
   return `${Math.floor(index / 4)}-Q${(index % 4) + 1}`;
 }
 
@@ -100,34 +98,5 @@ export interface PeriodeCompte {
   count: Cellule;
 }
 
-// The total of a range of closed periods (task 31.2, D3): the sum of the counts when no period of the range is masked, otherwise a
-// structured masked cell. Nothing of a masked period is estimated: the masked total carries the highest threshold met. A period of the
-// range absent from the data is a caller error (TypeError), not a masked cell. The periods outside the range are ignored.
-// PRECONDITION: the input cells are the output of the masking function of 15.3 (primary and complementary masking, R-144), never the raw
-// counts of a view: the rule "no total when a period is masked" closes the difference attack only on cells masked that way.
-// Wiring (group 37): input = that function's output.
-export function totalDePlage(periodes: readonly PeriodeCompte[], from: string, to: string): Cellule {
-  const debut = indexTrimestre(from);
-  const fin = indexTrimestre(to);
-  if (debut === null || fin === null || debut > fin) throw new TypeError("plage : trimestres attendus, dans l'ordre");
-  const parPeriode = new Map<string, Cellule>();
-  for (const p of periodes) {
-    if (parPeriode.has(p.period)) throw new TypeError("plage : période en double");
-    parPeriode.set(p.period, p.count);
-  }
-  let somme = 0;
-  let masque = false;
-  let seuil = PLANCHER;
-  for (let i = debut; i <= fin; i += 1) {
-    const c = parPeriode.get(libelleTrimestre(i));
-    if (c === undefined) throw new TypeError("plage : période manquante");
-    if (c.state === "masked") {
-      masque = true;
-      seuil = Math.max(seuil, c.threshold);
-    } else {
-      somme += c.value;
-    }
-  }
-  // The raised-to-floor rule of the cell builder applies to the masked total; a sum of unmasked cells is never under a threshold.
-  return masque ? cellule(null, seuil) : { state: "value", value: somme };
-}
+// The total of a range of closed periods (`totalDePlage`) lives in `masquage-totaux.ts`, covered by the list of the masking paths (the guard of
+// the automatic pass, tasks 5.3 to 5.6): it reads `PeriodeCompte`, `indexTrimestre` and `libelleTrimestre` from here, and this file never imports it.

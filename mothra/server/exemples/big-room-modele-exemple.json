@@ -1,0 +1,116 @@
+{
+  "levels": 1,
+  "groups": {
+    "level3": 0
+  },
+  "labels": {
+    "cycle": "cycle",
+    "iteration": "iteration",
+    "level2": "group"
+  },
+  "cadence": {
+    "iterationsPerCycle": [
+      6,
+      6,
+      6,
+      6
+    ],
+    "transitionIterations": 0,
+    "eventWeekWithoutIteration": false
+  },
+  "timeZone": "UTC",
+  "calendars": {
+    "organiser": "cal-a"
+  },
+  "leavePeriods": [],
+  "roles": {
+    "organiser": {
+      "active": true,
+      "label": "organiser"
+    },
+    "sponsor": {
+      "active": true,
+      "label": "sponsor"
+    },
+    "productLead": {
+      "active": true,
+      "label": "productLead"
+    },
+    "groupRepresentative": {
+      "active": false,
+      "label": "groupRepresentative"
+    },
+    "teamBacklogLead": {
+      "active": true,
+      "label": "teamBacklogLead"
+    },
+    "teamFacilitator": {
+      "active": true,
+      "label": "teamFacilitator"
+    },
+    "teamMember": {
+      "active": true,
+      "label": "teamMember"
+    }
+  },
+  "milestones": [
+    {
+      "label": "announcement",
+      "role": "organiser",
+      "offsetDays": 28,
+      "anchor": null,
+      "necessity": "mandatory"
+    },
+    {
+      "label": "rankedList",
+      "role": "productLead",
+      "offsetDays": 21,
+      "anchor": null,
+      "necessity": "mandatory"
+    },
+    {
+      "label": "lowerItems",
+      "role": "teamBacklogLead",
+      "offsetDays": 14,
+      "anchor": null,
+      "necessity": "mandatory"
+    },
+    {
+      "label": "netCapacity",
+      "role": "teamBacklogLead",
+      "offsetDays": 14,
+      "anchor": null,
+      "necessity": "mandatory"
+    },
+    {
+      "label": "cutLine",
+      "role": "productLead",
+      "offsetDays": 7,
+      "anchor": null,
+      "necessity": "mandatory"
+    },
+    {
+      "label": "readinessReview",
+      "role": "organiser",
+      "offsetDays": 7,
+      "anchor": null,
+      "necessity": "recommended"
+    }
+  ],
+  "syncs": {
+    "group": {
+      "active": false,
+      "weekday": "tuesday",
+      "weekOfIteration": 2,
+      "durationMinutes": 30,
+      "firstDurationMinutes": 30
+    },
+    "program": {
+      "active": false,
+      "weekday": "wednesday",
+      "weekOfIteration": 2,
+      "durationMinutes": 60,
+      "firstDurationMinutes": 60
+    }
+  }
+}

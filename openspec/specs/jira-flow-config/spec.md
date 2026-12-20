@@ -124,15 +124,6 @@ Source: tests/flux_config/test_nouveaux_blocs.py (TestIdentifiantEtJeton, TestEt
 - **WHEN** the cloud identifier, the token expiry date and its warning period are set
 - **THEN** they are read as given; without a warning period a default applies
 
-### Requirement: Cycle and workflow settings added by the GDPR alignment
-The system SHALL accept in the flow settings, read with the strict loader and validated before any call to Jira, any database connection and any file write: the `cycles` block (with its optional per-cycle base-version flag of design D12), the `patches` block, and the `discovery_workflow` block (columns, start column, review-passed columns of design D6, validation date).
-
-Source: tests/flux_config/test_nouveaux_blocs.py (TestCycles, TestPatches, TestDiscoveryWorkflow)
-
-#### Scenario: Valid blocks
-- **WHEN** consecutive cycles, patches and a Discovery Workflow block with a validation date are set
-- **THEN** they are read without warning and the mapping is marked validated
-
 ### Requirement: Retention settings added by the GDPR alignment
 The system SHALL accept in the flow settings, read with the strict loader and validated before any call to Jira, any database connection and any file write, the `retention` block: retention period, maximum file age of the ageing-points files, labelled-backup lifetime, pre-purge label, off-site flow age.
 
@@ -164,15 +155,6 @@ Source: tests/flux_config/test_nouveaux_blocs.py; tests/flow_retention/test_regl
 - **WHEN** the retention block holds an unknown key
 - **THEN** the reading tool stops with exit code 1 and names the key path and line
 
-### Requirement: New setting values never written
-The system SHALL NOT write any value of the settings added by the GDPR alignment into an output, a report or a summary.
-
-Source: tests/flux_jira/test_cycles_commande.py (SortiesSansValeurDistinctive); tests/flux_config/test_nouveaux_blocs.py
-
-#### Scenario: Cycles report
-- **WHEN** the cycles report is written with cycles, patches and declared labels configured
-- **THEN** no fix version or label of the settings appears in the console or the report
-
 ### Requirement: PO field setting refused
 The system SHALL refuse the setting `export_po_field`, whatever its value, in every reader of the flow settings, with exit code 1 and the unsupported-setting key phrase of design D19, before any call to Jira, any database connection and any file write, because the PO in charge is not stored in this change (design D3).
 
@@ -194,15 +176,6 @@ Source: tests/flux_config/test_nouveaux_blocs.py (TestPoField); tests/export_jir
 #### Scenario: Refusal without value
 - **WHEN** the flow settings hold `export_po_field` with a value
 - **THEN** the refusal names the key and its line, the value does not appear, and no user field is requested
-
-### Requirement: New readers refuse duplicates
-The system SHALL apply the duplicate-key and former-name refusals of this capability in the readers added by this change: the retention tool, the epic statuses tool, the import (for the declared labels and the export queries), the cycles report and the organisation referential reader.
-
-Source: tests/flux_config/test_nouveaux_blocs.py; tests/flow_organisation/test_flow_organisation.py; the three other readers untested.
-
-#### Scenario: Duplicate in the cycles block
-- **WHEN** a cycle key is written twice
-- **THEN** each new reader refuses it with "written twice" and both line numbers, without the value
 
 ### Requirement: Dependency-map exclusion setting accepted
 The system SHALL accept the top-level key `dependency_excluded_projects`, validated by every reader of the flow settings before any call to Jira, database connection or file write. A value that is not a list of non-empty strings SHALL stop the reader with exit code 1 and the message of design D5, naming the key and its line. The system SHALL NOT echo the value nor ignore it with a warning.
@@ -308,6 +281,76 @@ Source: untested until implemented (task 2.3)
 #### Scenario: Overlap
 - **WHEN** the settings give one link type in both lists
 - **THEN** the reader returns it once, as blocking
+
+### Requirement: Workflow and patch settings added by the GDPR alignment
+The system SHALL accept in the flow settings, read with the strict loader and validated before any call to Jira, any database connection and any file write: the `patches` block and the `discovery_workflow` block (columns, start column, review-passed columns of design D6, validation date). It SHALL refuse a `cycles` block as an unknown key (R-20261205-06).
+
+Source: tests/flux_config/test_nouveaux_blocs.py (TestPatches, TestDiscoveryWorkflow); cycles refusal: task 6.1
+
+#### Scenario: Valid blocks
+- **WHEN** patches and a Discovery Workflow block with a validation date are set
+- **THEN** they are read without warning and the mapping is marked validated
+
+#### Scenario: Cycles block refused
+- **WHEN** the settings still hold a `cycles` block
+- **THEN** the reading tool stops with exit code 1, names the key and its line, echoes no value, and Jira is not called
+
+### Requirement: Patch settings refused when invalid
+The system SHALL refuse, with exit code 1 naming the key path and line and never a value, a patch key that does not have the form `YYYY-Qn` with n from 1 to 4, and a fix version given to two patch keys. It SHALL NOT read a cycle to check a patch.
+
+Source: tests/flux_config/test_nouveaux_blocs.py (TestPatches)
+
+#### Scenario: Wrong patch key
+- **WHEN** a patch key is written as a version number
+- **THEN** the tool stops with exit code 1 and the key path, and the version number is not echoed
+
+#### Scenario: Version in two patch keys
+- **WHEN** one fix version is listed under two patch keys
+- **THEN** the tool stops with exit code 1, names the second key path and its line, and echoes no version
+
+### Requirement: Setting values of the GDPR alignment never written
+The system SHALL NOT write any value of the settings added by the GDPR alignment into an output, a report or a summary.
+
+Source: tests/flux_config/test_nouveaux_blocs.py; tests/flux_jira/test_epics_commande.py (SortiesSansValeurDistinctive)
+
+#### Scenario: Epic flow report
+- **WHEN** the epic flow report is written with patches and declared labels configured
+- **THEN** no fix version or label of the settings appears in the console or the report
+
+### Requirement: Readers added by the GDPR alignment refuse duplicates
+The system SHALL apply the duplicate-key and former-name refusals of this capability in the readers added by the GDPR alignment: the retention tool, the epic statuses tool, the import (for the declared labels and the export queries), the epic flow report and the organisation referential reader.
+
+Source: tests/flux_config/test_nouveaux_blocs.py; tests/flow_organisation/test_flow_organisation.py; the three other readers untested.
+
+#### Scenario: Duplicate in the patches block
+- **WHEN** a patch key is written twice
+- **THEN** each reader refuses it with "written twice" and both line numbers, without the value
+
+### Requirement: The Discovery Workflow block carries the governance statuses and the epic commitment column
+The system SHALL accept in the `discovery_workflow` block the optional keys `governance_statuses` and `epic_commitment_column`, read with the strict loader before any Jira call, database connection or file write (change referential-column-roles, design R6, carried here by R-20261205-05). It SHALL NOT read a second validation date for them, nor change how a block written without them is read.
+
+Source: tests/flux_config (task 3.3 of referential-column-roles)
+
+#### Scenario: Block with the two keys
+- **WHEN** the block names two governance statuses and an epic commitment column, all present in its columns
+- **THEN** the reader returns them as written, beside the columns, the start column and the one validation date
+
+#### Scenario: Block without them
+- **WHEN** the block holds only columns, start column, review-passed columns, Ready column, active columns and validation date
+- **THEN** it is read with no governance status and no epic commitment column
+
+#### Scenario: Former column role keys refused
+- **WHEN** the block still holds `review_column` or `candidates_column` (R-20261205-12)
+- **THEN** the reader stops with exit code 1, names the key and its line as an unknown key, and echoes no value
+
+### Requirement: Invalid governance statuses and epic commitment column are refused without their value
+The system SHALL stop the reader with exit code 1 and the existing invalid-setting error, naming the key path and its line, on an epic commitment naming a column absent from the block's columns, a governance status absent from its statuses or listed twice, a value of the wrong type or an unknown key. It SHALL NOT echo the value, nor ignore the key with a warning.
+
+Source: tests/flux_config (task 3.3 of referential-column-roles)
+
+#### Scenario: Unknown epic commitment column
+- **WHEN** `epic_commitment_column` names a sentinel column absent from the block's columns
+- **THEN** the reader stops with the key path and its line, and the sentinel does not appear
 
 ## Open questions
 

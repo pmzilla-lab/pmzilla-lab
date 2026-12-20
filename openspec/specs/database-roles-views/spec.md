@@ -7,7 +7,7 @@ Schemas, least-privilege roles, the Jira flow tables and aggregated masked views
 ## Requirements
 
 ### Requirement: Role privileges are isolated per schema
-The system SHALL give each schema a read-write role and a read-only role; a read-write role SHALL read and write only its own schema, a read-only role SHALL only read its own schema, no role SHALL read another schema, and no application role SHALL create or drop objects in its schema or in the default schema (objects are owned by a dedicated owner role).
+The system SHALL give each schema a read-write role and a read-only role, except the schema `mothra` (scenario "The mothra schema has one role"); a read-write role SHALL read and write only its own schema, a read-only role SHALL only read its own schema, no role SHALL read another schema, and no application role SHALL create or drop objects in its schema or in the default schema (objects are owned by a dedicated owner role).
 
 #### Scenario: Cross-schema denial
 
@@ -24,7 +24,12 @@ The system SHALL give each schema a read-write role and a read-only role; a read
 - **WHEN** the knowledge role creates or drops a table in its schema, or the flow role creates a table in the default schema
 - **THEN** the statement is refused
 
-Source: tests/db/test_db.py (TestAvecBase.test_droits_des_roles); tests/db/test_flow_schema.py (test_droits_des_roles_sur_flow)
+#### Scenario: The mothra schema has one role
+
+- **WHEN** the roles holding a privilege on the schema `mothra` are listed after the migration
+- **THEN** only the owner role and `pmzilla_mothra` appear: the storage role `pmzilla_mothra`, with limited writes, is the schema's only role, and no read-only role exists for `mothra` (written exception, ADR 0006)
+
+Source: tests/db/test_db.py (TestAvecBase.test_droits_des_roles); tests/db/test_flow_schema.py (test_droits_des_roles_sur_flow). Exception of the schema `mothra`: untested until implemented (suite tests/db, task 16.1)
 
 ### Requirement: Flow tables hold tickets, teams, teams per ticket, transitions and links, with no personal or textual fields
 The system SHALL provide flow tables for teams, issues, issue-team membership, status transitions, issue links, declared label periods and fix version periods, and SHALL define no column named like a title, summary, description, assignee, reporter, creator, author, comment, product owner or person name, and no column holding personal data. The rules on label columns and on declared labels are stated in the scenarios below.
@@ -42,7 +47,7 @@ The system SHALL provide flow tables for teams, issues, issue-team membership, s
 #### Scenario: Schema inspection
 
 - **WHEN** the flow schema's tables and columns are listed after migration
-- **THEN** the tables are exactly the seven flow tables, the three raw-layer tables of the requirement "Raw layer tables in the flow schema", the photo store tables, the five cycle referential tables and the three flow definition tables, no forbidden column name appears, a label column exists only in the declared label periods table and in `flow.ref_labels`, and no table has a PO or other personal column
+- **THEN** the tables are exactly the seven flow tables, the three raw-layer tables of the requirement "Raw layer tables in the flow schema", the photo store tables, the four referential tables (declared labels, columns, statuses, state row; no table of cycles) and the three flow definition tables, no forbidden column name appears, a label column exists only in the declared label periods table and in `flow.ref_labels`, and no table has a PO or other personal column
 
 #### Scenario: Only declared labels are accepted
 
@@ -203,7 +208,12 @@ The system SHALL provide a limited role, created by the migration without login 
 Source: tests/db/test_flow_schema.py (test_le_role_des_vues_ne_lit_que_les_vues, test_le_role_des_vues_existe_apres_migration); teams-seen view by amendment task 14.6; team-name views by change team-names-readable
 
 ### Requirement: Limited roles log in with their own password, never the superuser's
-The system SHALL accept a password to be set only for the view-only flow role, the quality views role, the read-only knowledge role, the read-only cases role, the read-write cases role and the flow import role (design D13), SHALL refuse a role outside this list before any connection, SHALL refuse a password that is too short, SHALL enable login for the role when its password is set, and SHALL read each limited role's password from its own keychain service or its own environment variable.
+The system SHALL accept a password to be set only for the limited roles of the scenario "Accepted roles", SHALL refuse a role outside this list before any connection, SHALL refuse a password that is too short, SHALL enable login for the role when its password is set, and SHALL read each limited role's password from its own keychain service or its own environment variable.
+
+#### Scenario: Accepted roles
+
+- **WHEN** the list of roles accepted by the password setter is read
+- **THEN** it holds exactly the view-only flow role, the quality views role, the read-only knowledge role, the read-only cases role, the read-write cases role, the flow import role (design D13) and the Mothra storage role (ADR 0006)
 
 #### Scenario: Setting and using a limited role password
 
@@ -218,7 +228,7 @@ The system SHALL accept a password to be set only for the view-only flow role, t
 
 #### Scenario: Per-role secret lookup
 
-- **WHEN** the keychain service and environment variable names are derived for a limited role, including both cases roles, the flow import role and the quality views role
+- **WHEN** the keychain service and environment variable names are derived for a limited role, including both cases roles, the flow import role, the quality views role and the Mothra storage role
 - **THEN** each is specific to that role and distinct from the superuser's
 
 #### Scenario: Cases roles accepted
@@ -226,7 +236,12 @@ The system SHALL accept a password to be set only for the view-only flow role, t
 - **WHEN** the password setter is called for the read-only or the read-write cases role
 - **THEN** it is accepted, while the read-write knowledge role is still refused
 
-Source: tests/db/test_flow_schema.py (test_connexion_sous_un_role_limite_avec_son_propre_mot_de_passe, SansBase.test_role_password_n_accepte_que_les_roles_de_lecture_limitee, which covers both cases roles and the quality views role); tests/db/test_knowledge_schema.py (test_roles_de_lecture_limitee_et_leur_trousseau); tests/db/test_lacunes_base.py (CommandeRolePassword.test_aucune_saisie_et_succes, run with the flow views role; test_secret_propre_au_role_des_vues_de_qualite); tests/db/test_flow_raw_layer.py (SansBase.test_le_role_d_import_peut_avoir_un_mot_de_passe_avec_son_propre_trousseau)
+#### Scenario: Mothra storage role accepted
+
+- **WHEN** the password setter is called for the Mothra storage role
+- **THEN** it is accepted, and its keychain service and environment variable are its own
+
+Source: tests/db/test_flow_schema.py (test_connexion_sous_un_role_limite_avec_son_propre_mot_de_passe, SansBase.test_role_password_n_accepte_que_les_roles_de_lecture_limitee, which covers both cases roles and the quality views role); tests/db/test_knowledge_schema.py (test_roles_de_lecture_limitee_et_leur_trousseau); tests/db/test_lacunes_base.py (CommandeRolePassword.test_aucune_saisie_et_succes, run with the flow views role; test_secret_propre_au_role_des_vues_de_qualite); tests/db/test_flow_raw_layer.py (SansBase.test_le_role_d_import_peut_avoir_un_mot_de_passe_avec_son_propre_trousseau). Mothra storage role: untested until implemented (suite tests/db, task 16.1)
 
 ### Requirement: A connection error never shows a limited role's password
 A connection error as that role SHALL NOT contain the password.
@@ -849,33 +864,33 @@ Source: untested until implemented
 - **THEN** the rows are returned without version name or key, and a direct query of the version register under the same role is refused
 
 ### Requirement: Cycle referential tables in the flow schema
-The system SHALL provide in the flow schema, through one migration, the cycle referential of design D2: cycles, declared labels and their role, workflow columns, mapped statuses, and a state row with the mapping's validation date. It SHALL NOT hold a ticket key, a title, a person, a count, a version name or a reference to the tickets; the migration SHALL NOT write a row, set a password or touch a role.
+The system SHALL provide in the flow schema the referential of design D2: declared labels and their role, workflow columns, mapped statuses, and a state row with the mapping's validation date. It SHALL NOT hold a cycle, a cycle key, a column role, a ticket key, a title, a person, a count, a version name or a reference to the tickets; its migrations SHALL NOT write a row, set a password or touch a role.
 
-Source: untested (tests/db/test_flow_referential.py, task 2.2)
+Source: tests/db/test_flow_referential.py; tests/db (removal migration, task 5.1)
 
 #### Scenario: Migration file
-- **WHEN** the referential migration is read without a database
-- **THEN** its first line is the "schema touched" comment naming the flow schema, it switches to the owner role before its first statement, and it holds no insert, update, delete or copy statement, no password, no role creation and no role alteration
+- **WHEN** the referential migrations are read without a database
+- **THEN** their first line is the "schema touched" comment naming the flow schema, they switch to the owner role before their first statement, and they hold no insert, update, delete or copy statement, no password, no role creation and no role alteration
 
 #### Scenario: Empty after migration
 - **WHEN** all migrations are applied to a throwaway database
-- **THEN** the five referential tables exist, are owned by the owner role and hold no row
+- **THEN** the four referential tables exist, are owned by the owner role and hold no row, and no table of cycles exists
 
 #### Scenario: No ticket data
 - **WHEN** the columns of the referential tables are listed
-- **THEN** none is named like a ticket key, a title, a summary, a description, a person, a count or a version, and none references the tickets table (the neutral cycle key is the only key column)
+- **THEN** none is named like a ticket key, a title, a summary, a description, a person, a count, a version or a cycle key, and none references the tickets table
 
 ### Requirement: Cycle referential rights
 The system SHALL let the flow import role read, insert and delete referential rows, SHALL let the flow read-only role only read them, and SHALL refuse every right on them to the flow views role and to every role of another schema (design D4). The import role SHALL NOT update a referential row in place, and no application role SHALL create, alter or drop a referential table.
 
-Source: untested until implemented (tests/db/test_flow_referential.py, task 2.2)
+Source: tests/db/test_flow_referential.py
 
 #### Scenario: Import role
-- **WHEN** the import role inserts a cycle, reads it, deletes it, then updates a cycle
+- **WHEN** the import role inserts a label, reads it, deletes it, then updates a label
 - **THEN** the insert, read and delete succeed and the update is refused for insufficient privilege
 
 #### Scenario: Read-only role
-- **WHEN** the flow read-only role selects from each referential table, then inserts a cycle
+- **WHEN** the flow read-only role selects from each referential table, then inserts a label
 - **THEN** the selects succeed and the insert is refused for insufficient privilege
 
 #### Scenario: Views role and other schemas
@@ -883,17 +898,17 @@ Source: untested until implemented (tests/db/test_flow_referential.py, task 2.2)
 - **THEN** each statement is refused for insufficient privilege
 
 ### Requirement: Cycle referential constraints
-The system SHALL refuse, in the database, every referential row that breaks a constraint of design D2: cycle key form and dates, label role and its cycle key or meaning, single domain and Ready labels, single start and Ready columns, a Ready column never active, a status in one declared column only, one state row. It SHALL NOT deduce a cycle key from a label's text.
+The system SHALL refuse, in the database, every referential row that breaks a constraint of design D2: label role among the five roles and its meaning, single domain and Ready labels, single start and Ready columns, a Ready column never active, a status in one declared column only, one state row. It SHALL NOT accept a label of a cycle role or a cycle key.
 
-Source: untested until implemented (tests/db/test_flow_referential.py, task 2.2)
+Source: tests/db/test_flow_referential.py
 
 #### Scenario: Cycle key form
-- **WHEN** a cycle is inserted with a key written as a version number
+- **WHEN** a label is inserted with the former role `cycle`
 - **THEN** a check violation is raised
 
 #### Scenario: Cycle key on a label
-- **WHEN** a label of the Epic Review role is inserted with a cycle key, then a cycle label with a key absent from the cycles
-- **THEN** the first raises a check violation and the second a foreign-key violation
+- **WHEN** a label is inserted with a cycle key
+- **THEN** the insert fails, the labels table having no cycle key column
 
 #### Scenario: Confirmation meaning
 - **WHEN** a confirmation label is inserted without a meaning, then a Ready label with a meaning
@@ -945,6 +960,151 @@ Source: untested until implemented (tests/db/test_flow_definitions.py, task 2.2)
 #### Scenario: Closed lists and flags
 - **WHEN** a status with an unknown segment, a done status with the commitment flag, an unplanned type with an unknown kind or a link type with an unknown direction is inserted
 - **THEN** each insert raises a check violation
+
+### Requirement: Knowledge read-only role has no right outside the knowledge schema
+The system SHALL give the knowledge read-only role, PUBLIC included, no right on flow, quality, Mothra or cases objects (table rights with MAINTAIN, column rights and sequence rights included) and no EXECUTE on a non-extension function outside the system schemas and the knowledge schema. A shared function SHALL list a role's rights outside this perimeter without naming any object, and none SHALL be accepted.
+
+Source: tests/db/test_knowledge_ro_perimetre.py
+
+#### Scenario: Perimeter on all migrations
+- **WHEN** the function runs for the knowledge read-only role on the throwaway database after all migrations
+- **THEN** it returns an empty list
+
+#### Scenario: Witness with a right on a flow table
+- **WHEN** a witness role, named outside the project's role prefix, is granted a select on a flow table and the function runs for it
+- **THEN** the function reports that right, without the table's name
+
+### Requirement: Knowledge read-only role holds no schema, database or role privilege beyond its perimeter
+The system SHALL give the knowledge read-only role USAGE only on knowledge and on the closed list of extension schemas public, pdb and paradedb, no CREATE or TEMPORARY on the database, no CREATE on a schema, no write in knowledge, no membership and none of the superuser, createdb, createrole, replication or bypassrls attributes, and the shared function SHALL report each. The system SHALL NOT widen the list of extension schemas by a general rule.
+
+Source: tests/db/test_knowledge_ro_perimetre.py
+
+#### Scenario: Witness member of another role
+- **WHEN** a witness role is made a member of another role
+- **THEN** the function reports the membership
+
+#### Scenario: Schema outside the closed list
+- **WHEN** the role holds USAGE on a schema that is neither knowledge nor public, pdb or paradedb
+- **THEN** the function reports it as a schema right outside the perimeter
+
+### Requirement: Migration 0042 removes the rights outside the knowledge read-only perimeter without cascade
+The system SHALL, through migration 0042, revoke EXECUTE from PUBLIC on the trigger function of the cases schema, then drop the extensions pg_ivm and postgis_topology, then the topology schema, each only if it exists. The system SHALL NOT use CASCADE: a dependent object or a non-empty topology schema SHALL make the migration fail. The rights matrix SHALL keep no exception for that function.
+
+Source: tests/db/test_matrice_droits.py; tests/db/test_knowledge_ro_perimetre.py
+
+#### Scenario: After all migrations
+- **WHEN** all migrations are applied to the throwaway database
+- **THEN** PUBLIC has no EXECUTE on the cases trigger function, the extensions pg_ivm and postgis_topology and the topology schema do not exist, and the rights matrix test passes without the former exception
+
+#### Scenario: Non-empty topology schema
+- **WHEN** the topology schema still holds an object after the two extensions are dropped
+- **THEN** the migration fails and nothing is dropped by cascade
+
+### Requirement: The knowledge accent-removal function is executable by the two knowledge roles only
+The system SHALL, through migration 0043, revoke EXECUTE from PUBLIC on the knowledge accent-removal function and grant it to the two knowledge roles (read-write and read-only) only. The system SHALL NOT leave that right to PUBLIC, nor revoke it without the grant. Replaces: the matrix's PUBLIC exception for that function. Removal: permanent.
+
+Source: tests/db/test_matrice_droits.py; tests/db/test_knowledge_schema.py
+
+#### Scenario: Real rights after all migrations
+- **WHEN** all migrations are applied to the throwaway database and the rights matrix test compares real and declared EXECUTE rights
+- **THEN** PUBLIC has no EXECUTE on the function, the two knowledge roles have it, and the test passes without any tolerance for that function
+
+#### Scenario: The library still inserts and searches
+- **WHEN** the knowledge read-write role inserts chunks (generated search column) and the knowledge read-only role runs a full-text search that calls the function
+- **THEN** both statements succeed and the search returns the expected chunk
+
+#### Scenario: A role without the grant is refused
+- **WHEN** a witness role, named outside the project's role prefix and given no grant on the function, calls it
+- **THEN** the call is refused for insufficient privilege
+
+#### Scenario: Replay without effect
+- **WHEN** all migrations, migration 0043 included, are replayed on the throwaway database
+- **THEN** nothing changes
+
+### Requirement: The rights matrix keeps no PUBLIC exception on a function
+The rights matrix SHALL declare EXECUTE for exactly the two knowledge roles on the knowledge accent-removal function. The system SHALL NOT tolerate, through any PUBLIC exception, EXECUTE held by PUBLIC on a function of the project's schemas. Replaces: nothing (exceptions on schemas stay). Removal: permanent, lifted only by an author's decision.
+
+Source: tests/db/test_matrice_droits.py
+
+#### Scenario: Matrix read without a database
+- **WHEN** the rights matrix is read without a database
+- **THEN** the function's line declares EXECUTE for exactly the two knowledge roles, and no PUBLIC exception has a function as its target
+
+#### Scenario: An exception targets a function
+- **WHEN** a PUBLIC exception of the matrix targets a function
+- **THEN** the check fails and names the exception
+
+### Requirement: The mothra schema holds Mothra's own storage without secret or name
+The system SHALL create, by a migration at the next free number, a schema `mothra` owned by the owner role, holding sheets, versions, the threshold history (threshold, value, date, author; no attendees column) and users (pseudonymous identifier and application role) (design D17, D21, ADR 0006). It SHALL NOT hold a secret, a password, a person's name, an e-mail address, a ticket key, a title or a story text.
+
+Source: untested until implemented (suite tests/db, task 16.1)
+
+#### Scenario: Column names
+- **WHEN** the static migration test reads the columns of the schema `mothra`
+- **THEN** no column is named like a name, an e-mail, a password, a secret, a key, a title or a description, and the threshold history has no attendees column
+
+#### Scenario: Migration number
+- **WHEN** the migration of the schema `mothra` is added
+- **THEN** it takes the next free number of the migrations folder and the migration order test passes
+
+### Requirement: The Mothra storage role writes only in its schema
+The system SHALL create the storage role `pmzilla_mothra` without login, with rights on `mothra` only: insert and select on published versions and threshold history; select, insert and update on other tables; delete on users only (purge). It SHALL NOT let it update or delete a published version or a history entry, delete elsewhere, reach outside `mothra` or run DDL, nor let the views, quality views or import roles reach `mothra`.
+
+Source: untested until implemented (suite tests/db, task 16.1)
+
+#### Scenario: Frozen tables
+- **WHEN** the storage role inserts a published version and a threshold history entry, then updates or deletes them
+- **THEN** the insertions succeed and the update and the delete are refused for insufficient privilege
+
+#### Scenario: Reads its own tables
+- **WHEN** the storage role selects from the published versions, the threshold history and the users table
+- **THEN** each select succeeds, while a select on a flow or quality table or view is refused
+
+#### Scenario: Delete on users only
+- **WHEN** the storage role deletes a row of the users table, then a sheet
+- **THEN** the first delete succeeds and the second is refused for insufficient privilege
+
+#### Scenario: Outside its schema
+- **WHEN** the storage role selects from a flow table, a flow view, a quality view or a cases table
+- **THEN** each statement is refused for insufficient privilege
+
+#### Scenario: No DDL
+- **WHEN** the storage role creates, alters or drops a table in the schema `mothra` or in the default schema
+- **THEN** the statement is refused
+
+#### Scenario: Other roles refused on mothra
+- **WHEN** the flow views role, the quality views role or the flow import role selects from or inserts into a table of `mothra`
+- **THEN** each statement is refused for insufficient privilege
+
+#### Scenario: No login before the setter
+- **WHEN** the migration has run and no password was set for the storage role
+- **THEN** a connection as that role is refused
+
+### Requirement: The view of the link values holds no key and no count
+The system SHALL keep in `flow` one view giving the distinct fix versions, declared labels and values of the custom link field seen in the import for the epics of the portfolio project within the product scope, each with its kind, with SELECT granted to the Mothra views role only. The system SHALL NOT put a key, a count, a team or an epic identifier in it, nor grant it to another role.
+
+Covered by: need 1c of `mothra-bigroom-release-calendar`.
+
+#### Scenario: Rights matrix
+- **WHEN** the rights matrix is replayed on the throwaway database
+- **THEN** only the Mothra views role holds SELECT on the view of the link values
+
+### Requirement: The removal migration of the preparation of a cycle
+The system SHALL drop, through one new migration and after revoking their rights, the three cycle views, `flow.cycle_masque`, the column role of the referential columns with its index, the cycle key of the labels with the role `cycle`, and the table of cycles (R-20261205-02, -05, -06). It SHALL drop nothing while a cycle, a cycle label or a column role remains (design D2). It SHALL NOT modify an applied migration, use `CASCADE`, or write a row.
+
+Source: tests/db (task 5.1)
+
+#### Scenario: Objects removed
+- **WHEN** all migrations are applied to a throwaway database
+- **THEN** the three cycle views, `flow.cycle_masque`, the column role, its index, the cycle key of the labels and the table of cycles do not exist, and the rights equal the rights matrix
+
+#### Scenario: Rows left refuse the removal
+- **WHEN** the throwaway database holds a cycle before the migration runs
+- **THEN** the migration fails with `retrait du cycle : le référentiel porte encore des cycles, rien n'est retiré`, the transaction is rolled back, and every object is still present
+
+#### Scenario: Kept objects
+- **WHEN** the migration has run
+- **THEN** the epic commitment flag, the governance flag, the governance wait view and every other view keep their columns and rights
 
 ## Open questions
 

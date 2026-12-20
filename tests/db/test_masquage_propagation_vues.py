@@ -81,7 +81,7 @@ class MarqueurDeux(AvecBase):
     def test_marqueur_deux_pour_le_role_d_import_seulement(self):
         c = self.conn()
         c.execute("SET ROLE pmzilla_flow")
-        self.assertEqual(c.execute("SELECT flow.masking_version()").fetchone()[0], 2)
+        self.assertEqual(c.execute("SELECT flow.masking_version()").fetchone()[0], 3)       # 2 -> 3 : la migration de la correction de D2 (0044, tâche 27.1) relève le marqueur
         c.execute("RESET ROLE")
         c.commit()
         for role in ("pmzilla_flow_views", "pmzilla_flow_ro", "pmzilla_quality_views", "pmzilla_cases", "pmzilla_knowledge_ro"):
@@ -131,11 +131,11 @@ class LimitesEnSql(AvecBase):
     def test_limite_de_la_boucle_externe_atteinte_exception_et_aucune_ligne(self):
         c = self.conn()
         _, tab = tableaux(x23_lignes())
-        for limite in (1, 2):
+        for limite in (1, 2, 3):
             lignes, erreur = self.appeler(c, APPEL, (*tab, limite, None))
             self.assertIsNotNone(erreur, limite)
             self.assertEqual(lignes, [], limite)
-        lignes, erreur = self.appeler(c, APPEL, (*tab, 3, None))                     # trois passes suffisent à X23
+        lignes, erreur = self.appeler(c, APPEL, (*tab, 4, None))                     # quatre passes suffisent à X23 (voisine par position, D19 ; R-20261122-44)
         self.assertIsNone(erreur)
         self.assertEqual(len(lignes), 12)
 
@@ -154,10 +154,26 @@ class LimitesEnSql(AvecBase):
         self.assertIsNotNone(erreur)
         self.assertEqual(resultat, [])
 
+    def test_limite_des_lectures_par_ligne_atteinte_seule_exception_et_aucune_ligne(self):
+        """Revue 16.1, D1 (6.9) : PROPAGATION-ZERO-MAX atteinte par une lecture par ligne seule. Cas 3 (créés 40 et 43, trouvés 30, 20, 20 et 18) avec 3 balayages :
+        la lecture « m libre » se stabilise (le message de la limite générale n'est pas celui-ci), la deuxième lecture par ligne ne le fait pas ; mesuré d'abord
+        côté Python (le même k lève MasquageInstable dans tests/flow_views/test_masquage_propagation.py) ; avec 4 balayages, la photo est rendue."""
+        c = self.conn()
+        lignes = [(S1, True, "A", None, None, 40, 5, 20, 10), (S1, True, "A", 1, 30, None, None, None, None), (S1, True, "A", 2, 20, None, None, None, None),
+                  (S2, True, "A", None, None, 43, 5, 20, 10), (S2, True, "A", 3, 20, None, None, None, None), (S2, True, "A", 4, 18, None, None, None, None)]
+        _, tab = tableaux(lignes)
+        resultat, erreur = self.appeler(c, APPEL, (*tab, None, 3))
+        self.assertIsNotNone(erreur)
+        self.assertIn("une lecture par ligne", str(erreur))
+        self.assertEqual(resultat, [])
+        resultat, erreur = self.appeler(c, APPEL, (*tab, None, 4))
+        self.assertIsNone(erreur)
+        self.assertEqual(len(resultat), 6)
+
 
 class X23ContreLaVue(AvecBase):
-    """Cas partagé X23 contre v_version_quality_photo : le créé de la semaine deux (24) est masqué, avec le trouvé de 5 et sans affects, pour l'équipe et
-    le produit (rouge avant 6.5 : la vue publiait ces trois cellules)."""
+    """Cas partagé X23 contre v_version_quality_photo, aligné sur D19 (voisine par position, R-20261112-42, R-20261122-32 et -44) : les créés et les sans affects des deux
+    semaines sont masqués, pour l'équipe et le produit, avec la part ; les quatre trouvés (5, 6, 10, 14) restent publiés."""
 
     def test_x23_equipe_et_produit(self):
         c = self.conn()
@@ -172,14 +188,14 @@ class X23ContreLaVue(AvecBase):
         lignes = self.lire_photo(c)
         for equipe in ("A", PRODUIT):
             libres = sorted([l for l in lignes if l["team"] == equipe and l["version_no"] is None], key=lambda l: l["week_start"])
-            self.assertEqual((libres[0]["defects_created"], libres[0]["defects_without_affects"]), (20, 10), equipe)
+            self.assertEqual((libres[0]["defects_created"], libres[0]["defects_without_affects"]), (None, None), equipe)
             self.assertIsNone(libres[1]["defects_created"], equipe)
             self.assertIsNone(libres[1]["defects_without_affects"], equipe)
             self.assertIsNone(libres[1]["without_affects_share_percent"], equipe)
             trouves = sorted([(l["week_start"], l["found"]) for l in lignes if l["team"] == equipe and l["version_no"] is not None],
                              key=lambda x: (x[0], x[1] is None, x[1]))
-            self.assertEqual([f for _, f in trouves if f is not None], [6, 10, 14])
-            self.assertEqual(sum(1 for _, f in trouves if f is None), 1, equipe)             # le trouvé de 5 de la semaine deux
+            self.assertEqual([f for _, f in trouves if f is not None], [6, 10, 5, 14])       # par semaine : 6 et 10, puis 5 et 14 ; les quatre sont publiés
+            self.assertEqual(sum(1 for _, f in trouves if f is None), 0, equipe)             # aucun trouvé masqué, le 5 de la semaine deux compris
 
 
 def table_tiree(graine, semaine_sans_version_a=None):
@@ -263,6 +279,24 @@ class PariteMultiSemaines(AvecBase):
             for col in (("found",) if ligne[3] is not None else ("defects_created", "defects_without_affects")):
                 self.assertEqual(par_rang[i][1 + self.indice_sql(col)], "masked" not in cellules[col], f"{ligne[:4]} {col}")
         self.assertIn("masked", python[3]["defects_without_affects"])
+
+    def test_crees_60_sans_affects_10_trouves_3_et_2_la_fonction_sql_donne_les_cellules_de_masquer_vue(self):
+        """Revue 16.1, D2 (6.7) : les défauts distincts (50) dépassent la somme des trouvés retenus (5) : U_r est forcé au-dessus de 0, ni la fonction ni
+        masquer_vue ne lèvent, les deux trouvés sont masqués, les créés et sans affects publiés."""
+        lignes = [(S1, True, "A", None, None, 60, 10, 20, 10), (S1, True, "A", 1, 3, None, None, None, None), (S1, True, "A", 2, 2, None, None, None, None)]
+        rangees, tab = tableaux(lignes)
+        python = fv.masquer_vue(fv.VUE_PHOTO, NOMS, rangees, fv.PLANCHER)
+        c = self.conn()
+        sql, erreur = self.appeler(c, APPEL, (*tab, None, None))
+        self.assertIsNone(erreur)
+        par_rang = {ligne[0]: ligne for ligne in sql}
+        for i, (ligne, cellules) in enumerate(zip(rangees, python), start=1):
+            for col in (("found",) if ligne[3] is not None else ("defects_created", "defects_without_affects")):
+                self.assertEqual(par_rang[i][1 + self.indice_sql(col)], "masked" not in cellules[col], f"{ligne[:4]} {col}")
+        self.assertEqual([("masked" in python[i]["found"]) for i in (1, 2)], [True, True])
+        self.assertTrue(all("masked" not in python[0][col] for col in ("defects_created", "defects_without_affects")))
+        self.assertEqual([par_rang[i][1] for i in (2, 3)], [False, False])               # SQL : les deux trouvés masqués (colonne v_found)
+        self.assertEqual([par_rang[1][1 + self.indice_sql(col)] for col in ("defects_created", "defects_without_affects")], [True, True])
 
     def test_parite_graine_7(self):
         self.parite(7)

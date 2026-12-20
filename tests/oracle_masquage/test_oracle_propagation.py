@@ -212,7 +212,15 @@ class X23DeLOracle(unittest.TestCase):
         verifiees = 0
         for (i, j), largeur in resultat["largeurs"].items():
             nom = "found" if lignes[i][3] is not None else colonne[j]
-            self.assertGreaterEqual(largeur, d15[(i, nom)], f"cellule {(i, j)} {nom}")      # le sens du texte de 6.3 : sur X23, l'oracle égale D15 ou est plus large
+            if d15[(i, nom)] == float("inf"):
+                # Aligné sur D19 (voisine par position, B15 amendée : aucune borne enregistrée ; R-20261112-42 et R-20261122-32, revue 26.6) : D15 donne une largeur sans
+                # borne ; la comparaison `>=` contre l'infini n'a de sens que pour un domaine infini. L'oracle n'est alors borné que par son domaine : le créé atteint le
+                # bord du domaine (29) et le sans affects est créé moins ses 10 défauts distincts. Mesuré par la revue 26.6 : 19, 34 et 49 sur 0..29, 0..44 et 0..59.
+                bas_cree, _ = resultat["intervalles"][(i, 0)]
+                borne = max(range(0, 30)) if j == 0 else max(range(0, 30)) - bas_cree
+                self.assertEqual(resultat["intervalles"][(i, j)][1], borne, f"cellule {(i, j)} {nom} : bornée par le domaine seulement")
+            else:
+                self.assertGreaterEqual(largeur, d15[(i, nom)], f"cellule {(i, j)} {nom}")      # le sens du texte de 6.3 : l'oracle égale D15 ou est plus large
             verifiees += 1
         self.assertGreaterEqual(verifiees, 6)
 
@@ -231,8 +239,35 @@ def table_tiree(graine):
     return structure, tuple(brut)
 
 
-GRAINES = (1, 5, 6, 10, 11, 16)    # graines fixes, choisies pour que l'unité ait une à deux cellules d'équipe masquées (l'énumération reste de quelques secondes)
+GRAINES_FIXES = (1, 5, 10, 11, 16)  # graines fixes, choisies pour que l'unité ait une à deux cellules d'équipe masquées (l'énumération reste de quelques secondes)
 MAX_INCONNUES = 2                  # cellules d'équipe masquées au plus : au-delà, l'énumération est trop longue (limite assumée de l'oracle)
+BORNE_RECHERCHE = 50               # nombre de graines essayées après la graine retirée (la graine 7 suffit, mesuré)
+GRAINE_RETIREE = 6                # R-20261122-32 (revue 26.6) : sous la voisine par position (D19, Q3 bis), l'image de la graine 6 masque 8 cellules inconnues au lieu de 2
+
+
+def inconnues_de(graine: int):
+    """Nombre de cellules d'équipe masquées de l'image de la graine, ou None si la publication est refusée (MasquageInstable)."""
+    structure, brut = table_tiree(graine)
+    try:
+        image = Photo(structure).publier(brut, SEUIL)
+    except fv.MasquageInstable:
+        return None
+    return sum(1 for ligne in image[:len(brut)] for v in ligne if v is None)
+
+
+def graine_de_remplacement() -> int:
+    """Règle écrite, jamais un choix à la main (R-20261122-32) : la première graine après la graine retirée, hors des graines fixes, dont l'image reste dans la limite
+    d'inconnues (1 à MAX_INCONNUES). Raison : la graine 6 passe de 2 à 8 cellules inconnues par la voisine par position (énumération hors budget) ; la revue 26.6 l'a
+    rejouée sur une fenêtre autour du brut (1 080 mondes) sans fuite. Remplace : la graine 6 dans les graines analysées. Retrait : avec le retour d'une énumération
+    qui tient la graine 6."""
+    for graine in range(GRAINE_RETIREE + 1, GRAINE_RETIREE + 1 + BORNE_RECHERCHE):      # bornée : au-delà, la recherche s'arrête avec une erreur explicite
+        if graine not in GRAINES_FIXES and (n := inconnues_de(graine)) is not None and 1 <= n <= MAX_INCONNUES:
+            return graine
+    raise AssertionError(f"aucune graine dans la limite d'inconnues entre {GRAINE_RETIREE + 1} et {GRAINE_RETIREE + BORNE_RECHERCHE}")
+
+
+GRAINE_REMPLACANTE = graine_de_remplacement()
+GRAINES = tuple(sorted((*GRAINES_FIXES, GRAINE_REMPLACANTE)))
 _ANALYSES: list = []
 
 
@@ -257,7 +292,10 @@ class PropositionSurLesUnitesTirees(unittest.TestCase):
 
     def test_des_unites_sont_analysees(self):
         self.assertGreaterEqual(len(analyses()), 4, "trop peu d'unités tirées avec des cellules masquées à énumérer : changer les graines")
-        self.assertIn(6, [g for g, *_ in analyses()], "la graine 6 doit rester analysée (revue finale du 2026-11-04, cas 4 de M8)")
+        # La graine 6 (revue finale du 2026-11-04, cas 4 de M8) sort des analysées sous D19 : 8 inconnues, au-delà de la limite ; la règle de remplacement est écrite plus haut.
+        self.assertGreater(inconnues_de(GRAINE_RETIREE), MAX_INCONNUES)
+        self.assertEqual(GRAINE_REMPLACANTE, 7)                                # la première graine suivante dans la limite (mesuré, revue 26.6)
+        self.assertIn(GRAINE_REMPLACANTE, [g for g, *_ in analyses()], "la graine de remplacement doit être analysée")
 
     def test_aucune_fuite_sur_les_unites_tirees(self):
         for graine, photo, brut, resultat in analyses():
@@ -283,6 +321,53 @@ class PropositionSurLesUnitesTirees(unittest.TestCase):
         # M8 (R-20261104-12) : la graine 6 n'a plus d'écart (8 contre 9) depuis M1 et M7 : elle reste analysée et sans fuite (test précédent), D15 y
         # donne des largeurs de 2 contre 8 à l'oracle (lectures « U = 0 » et « m = 0 » jouées par ligne) ; la liste attendue est celle de la revue.
         self.assertEqual(plus_etroites, {10: (3, 4)})
+
+
+class GraineRetireeControleParFenetre(unittest.TestCase):
+    """R-20261122-33 (décision de l'auteur, revue 26.6) : la graine 6, sortie des graines analysées (8 inconnues, énumération hors budget), garde un contrôle de non-fuite
+    par fenêtre : les lignes sans version à cellules masquées varient de -FENETRE à +FENETRE autour du brut (créés et sans affects, excès compatible avec les trouvés), les
+    mondes qui donnent la même image forment un sous-groupe, jugé comme le critère de D1 : chaque cellule masquée a au moins trois valeurs, aucune somme de deux à cinq
+    cellules masquées n'a une seule valeur sous le seuil, aucun excès n'est fixé. Environ 50 s : au-delà du budget de 120 s de la suite, par décision de l'auteur (le
+    découpage de la suite est une tâche à part). Remplace : la graine 6 dans les graines analysées. Retrait : avec le retour d'une énumération qui tient la graine 6."""
+    FENETRE = 1
+
+    def test_aucune_fuite_dans_le_sous_groupe_de_la_graine_6(self):
+        import itertools
+        structure, brut = table_tiree(GRAINE_RETIREE)
+        photo = Photo(structure)
+        image = photo.publier(brut, SEUIL)
+        libres = [i for i, (s, e, v) in enumerate(structure) if v is None and any(x is None for x in image[i])]
+        groupes = photo.groupes()
+
+        def options(i):
+            c0, w0 = brut[i]
+            versions = next(vs for (l, vs) in groupes.values() if l == i)
+            trouves = [brut[r][0] for r in versions]
+            return [(c, w) for c in range(c0 - self.FENETRE, c0 + self.FENETRE + 1) for w in range(w0 - self.FENETRE, w0 + self.FENETRE + 1)
+                    if w >= 0 and max(trouves) <= c - w <= sum(trouves)]
+
+        sous_groupe = []
+        for combinaison in itertools.product(*[options(i) for i in libres]):
+            table = list(brut)
+            for i, cw in zip(libres, combinaison):
+                table[i] = cw
+            try:
+                if photo.publier(tuple(table), SEUIL) == image:
+                    sous_groupe.append({(i, j): cw[j] for i, cw in zip(libres, combinaison) for j in (0, 1)})
+            except fv.MasquageInstable:
+                pass
+        self.assertGreater(len(sous_groupe), 0, "le brut lui-même est dans la fenêtre")
+        cellules = [(i, j) for i in libres for j in (0, 1)]
+        for cellule in cellules:
+            self.assertGreaterEqual(len({monde[cellule] for monde in sous_groupe}), 3, f"cellule {cellule} : moins de trois valeurs")
+        for taille in range(2, 6):
+            for partie in itertools.combinations(cellules, taille):
+                if sum(sous_groupe[0][c] for c in partie) < SEUIL:
+                    self.assertGreater(len({sum(monde[c] for c in partie) for monde in sous_groupe}), 1, f"somme {partie} à valeur unique sous le seuil")
+        for (semaine, equipe), (libre, versions) in groupes.items():
+            if libre in libres:
+                exces = {sum(brut[r][0] for r in versions) - (monde[(libre, 0)] - monde[(libre, 1)]) for monde in sous_groupe}
+                self.assertGreater(len(exces), 1, f"excès de {(semaine, equipe)} fixé")
 
 
 class RestrictionsDuMoteurContreLOracle(unittest.TestCase):

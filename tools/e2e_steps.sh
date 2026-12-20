@@ -2,7 +2,7 @@
 # PMZilla Lab : étapes de la passe de bout en bout de Mothra (change ci-local-runner, design D2 phase 3, tâches 9.1 et 9.2 ; R-20261101-113).
 #
 # Fichier de fonctions : on le SOURCE, on ne le lance pas ; au chargement il n'écrit rien et ne lance rien. Deux appelants :
-#   - tools/dbtest.sh (--e2e), qui source celui de SON arbre, donne une fonction SQL qui passe par le conteneur jetable (exec dans le conteneur, client
+#   - tools/dbtest.sh (--e2e, et --demo qui n'appelle que e2e_preparer : aucune passe), qui source celui de SON arbre, donne une fonction SQL qui passe par le conteneur jetable (exec dans le conteneur, client
 #     psql) et garde ses phrases, ses codes (1 et 4) et son empreinte ;
 #   - ci/passage.sh (phase e2e), devant lequel tools/ci_local.sh concatène CE fichier, lu dans le dépôt de l'outil et jamais dans l'arbre testé (R-94,
 #     R-20261101-113) ; sa fonction SQL passe par psycopg (SQL et secret sur l'entrée standard, mot de passe lu par Python dans l'environnement, jamais
@@ -16,7 +16,7 @@
 #
 # Code de sortie : 0, lancé directement comme sourcé.
 #
-# Paramètres, posés par l'appelant avant e2e_enchainer :
+# Paramètres, posés par l'appelant avant e2e_enchainer ou e2e_preparer :
 #   E2E_PORT_BASE      port de PostgreSQL de la base jetable          E2E_PORT_SERVEUR   port du serveur Mothra (127.0.0.1)
 #   E2E_ATTENTE        secondes d'attente du serveur au plus          E2E_RACINE         racine de l'arbre (listes factices de noms)
 #   E2E_VARIABLES_BASE tableau d'affectations NOM=valeur pour les migrations et le chargeur (port, repère, mot de passe si l'appelant le donne)
@@ -26,6 +26,11 @@
 #                      PMZILLA_LAB_DB_* et MOTHRA_* sont retirées de chaque commande (le serveur garde seulement les mots de passe des rôles qu'on lui pose)
 # Pour les tests, chacune remplace une étape par un programme unique : E2E_CMD_MIGRER, E2E_CMD_CHARGEUR, E2E_CMD_BUILD, E2E_CMD_SERVEUR (reste au
 # premier plan), E2E_CMD_SONDE (reçoit le port du serveur), E2E_CMD_PASSE. Aucune n'est posée dans le conteneur de la CI.
+# Jamais héritées (R-20261122-39, option A1) : au chargement, ce fichier retire E2E_CMD_MIGRER, E2E_CMD_CHARGEUR, E2E_CMD_BUILD, E2E_CMD_SERVEUR,
+# E2E_CMD_PASSE et E2E_SORTIE_PASSE de l'environnement ; l'appelant les pose APRÈS avoir sourcé ce fichier (dbtest.sh, ci/passage.sh, les tests).
+# E2E_CMD_SONDE reste héritable : la sonde ne fait qu'attendre, le serveur réel (kill -0) puis la passe réelle restent exigés, elle ne peut donc pas
+# donner un vert. Remplace : rien. Retrait : permanent, tant que ces variables ne servent qu'aux tests et à dbtest.
+unset E2E_CMD_MIGRER E2E_CMD_CHARGEUR E2E_CMD_BUILD E2E_CMD_SERVEUR E2E_CMD_PASSE E2E_SORTIE_PASSE
 # Sorties : E2E_CAUSE (vide si la passe est verte, sinon migrations, jeu synthétique, rôle des vues, rôle de stockage, construction du bundle,
 # serveur ou passe) et E2E_RC (code de la commande en échec).
 
@@ -57,14 +62,16 @@ e2e_secrets() { # mots de passe aléatoires des deux rôles : posés dans la bas
   E2E_SECRET_STOCKAGE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 }
 
-e2e_migrer() {
-  if [ -n "${E2E_CMD_MIGRER:-}" ]; then env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" "$E2E_CMD_MIGRER"
-  else env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" uv run tools/db.py migrate; fi
+e2e_migrer() { # la migration du verrou du projet interdit lit la liste des réglages : un fichier fictif (SUPX seul) de l'arbre prouvé, jamais Flux-Lab/flux.yaml
+  local reglages=tests/mothra_donnees/reglages_fictifs.yaml
+  if [ -n "${E2E_CMD_MIGRER:-}" ]; then env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" "$E2E_CMD_MIGRER"
+  else env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" uv run tools/db.py migrate; fi
 }
 
-e2e_charger() {
+e2e_charger() { # le jeu par mode (change mothra-public-demo-complete-dataset, DD3) : démo (DEMO=1, posée par tools/dbtest.sh --demo) = le profil de démo seul ; sinon (bout en bout) le jeu de la tranche 1 (change mothra-public-demo-local, DM9) et le jeu de démo en supplément
   if [ -n "${E2E_CMD_CHARGEUR:-}" ]; then env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" "$E2E_CMD_CHARGEUR"
-  else env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" uv run --with "psycopg[binary]" python tests/mothra_donnees/jeu_synthetique.py; fi
+  elif [ "${DEMO:-0}" = "1" ]; then env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" uv run --with "psycopg[binary]" python tests/mothra_donnees/jeu_synthetique.py --profil demo
+  else env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" uv run --with "psycopg[binary]" python tests/mothra_donnees/tranche1.py --avec-demo; fi
 }
 
 # Les mots de passe des rôles passent par l'entrée standard de e2e_sql (jamais par un argument).
@@ -79,22 +86,80 @@ e2e_poser_role_de_stockage() {
   # de plus ne vaut pas un appel de plus) : une ligne datée de l'historique des seuils pour les deux seuils d'échantillon, posée SOUS le rôle de
   # stockage (SET ROLE : INSERT seulement, comme le serveur le fait pour l'Agile Lead), pour que le tableau « lead time » du tableau de bord ait
   # ses seuils (mothra/server/src/fiches/tableau.ts lit ces deux codes). Date 2026-10-27, auteur author-1. Médiane : 5, le plancher de masquage
-  # (invariant 2), parce que le jeu synthétique de l'e2e (tests/mothra_donnees/jeu_synthetique.py) n'a que 5, 5, 9 et 5 tickets livrés par équipe :
-  # au-dessus de 5, aucune cellule de la colonne médiane ne montre de valeur (R-20261102-5, Q281 (a) ; remplace la valeur 10 de Q270 pour la
+  # (invariant 2), parce que les équipes A à D du jeu de base (tests/mothra_donnees/jeu_synthetique.py), que le jeu de la tranche 1 (tranche1.py, DM9) charge
+  # avec ses équipes E à U, n'ont que 5, 5, 9 et 5 tickets livrés : au-dessus de 5, aucune cellule de la colonne médiane de ces quatre équipes ne montre de valeur (R-20261102-5, Q281 (a) ; remplace la valeur 10 de Q270 pour la
   # médiane, dans l'e2e seulement ; retrait : permanent tant que ce jeu est celui de l'e2e). P85 : 20, celle des tests du serveur
   # (mothra/server/test/tableau-reduit.test.ts ligne 51 ; mothra/server/test/db/fiches-calcul.test.ts, SEUILS), qui laisse visible l'état
   # « échantillon insuffisant ». Table : mothra.threshold_history (db/migrations/0024_mothra_schema.sql). Remplace : rien. Retrait : permanent
   # tant que le serveur lit ses seuils dans cet historique.
+  # R-20261116-58 : la colonne set_by_role, que la migration 0041 (#714) rend obligatoire sans défaut, n'est écrite (valeur not_recorded) que si
+  # elle existe : le train prend cet outil dans le dossier d'exécution (main), qui doit prouver une branche avant comme après la migration. Le test
+  # d'existence et l'INSERT voulu sont dans le même appel SQL (un bloc DO, \$\$ échappés pour bash) ; pg_catalog.pg_attribute se lit sans droit sur la
+  # table, donc sous SET ROLE. Remplace : l'INSERT unique sans set_by_role. Retrait : quand la migration 0041 est sur main, la forme conditionnelle
+  # peut redevenir l'INSERT direct avec set_by_role.
   # Uniquement dans la base jetable de l'appelant (e2e_sql vise son port) ; rien ne s'écrit sur une vraie base.
-  e2e_sql <<< "ALTER ROLE pmzilla_mothra LOGIN PASSWORD '$E2E_SECRET_STOCKAGE'; SET ROLE pmzilla_mothra; INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by) VALUES ('sample_median_min_items', 5, DATE '2026-10-27', 'author-1'), ('sample_p85_min_items', 20, DATE '2026-10-27', 'author-1'); RESET ROLE;"
+  e2e_sql <<< "ALTER ROLE pmzilla_mothra LOGIN PASSWORD '$E2E_SECRET_STOCKAGE'; SET ROLE pmzilla_mothra; DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'mothra.threshold_history'::regclass AND attname = 'set_by_role' AND NOT attisdropped) THEN INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by, set_by_role) VALUES ('sample_median_min_items', 5, DATE '2026-10-27', 'author-1', 'not_recorded'), ('sample_p85_min_items', 20, DATE '2026-10-27', 'author-1', 'not_recorded'); ELSE INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by) VALUES ('sample_median_min_items', 5, DATE '2026-10-27', 'author-1'), ('sample_p85_min_items', 20, DATE '2026-10-27', 'author-1'); END IF; END \$\$; RESET ROLE;"
 }
 
 e2e_construire() { # bundle construit depuis l'arbre, sous le même environnement nettoyé que le serveur
   if [ -n "${E2E_CMD_BUILD:-}" ]; then env "${E2E_RETRAIT[@]}" "$E2E_CMD_BUILD"; else ( cd mothra && env "${E2E_RETRAIT[@]}" npm run build ); fi
 }
 
+e2e_mothra_python() { # pose E2E_MOTHRA_PYTHON (0) ou rend 1 avec une raison sur la sortie standard ; jamais la valeur de l'appelant
+  # R-20261124-44 (les comptes locaux de Mothra, tranche 1, branche d'outillage O1) : même règle que fournir_mothra_python de tests/run_all.sh (R-20261116-04,
+  # design L14), recopiée parce que ce fichier est concaténé dans le conteneur de la CI locale sans run_all.sh. Mac : chemin résolu de « uv python find »
+  # lancé dans E2E_RACINE ; Linux (conteneur) : /usr/local/bin/python3 de l'image ; jamais cherché dans PATH ; absolu, exécutable, hors des racines
+  # refusées (racine de l'arbre, temporaires et, sur le Mac, workspace, worktrees, brouillons et etapes du lab de tools/lab_paths.sh), version 3.10 ou plus.
+  # Écart avec fournir_mothra_python : le lab refusé est celui où vit le clone, non celui du compte lu par « ~compte » (R-20261124-71).
+  # Pour les tests seulement (E2E_CMD_SERVEUR ou E2E_CMD_SONDE posée, aucune des deux ne l'étant dans le conteneur de la CI) : E2E_PYTHON_IMAGE remplace le chemin de l'image. Remplace : rien. Retrait : avec le réglage
+  # MOTHRA_PYTHON du serveur de Mothra (R-20261116-01, tâche 16.4).
+  # Limite de cette porte (revue O1, R2) : E2E_CMD_SONDE reste héritable de l'environnement (voir le chargement, plus haut), et E2E_PYTHON_IMAGE n'est pas retirée
+  # au chargement. La porte tient parce que la branche Linux n'est jamais prise sur le Mac et que le conteneur a un environnement fermé (ci_local.sh : liste de
+  # --env sans E2E_*) ; tout --env E2E_* ajouté au conteneur la rouvrirait. Elle n'est honorée que sous faux serveur ou fausse sonde.
+  local brut="" reel racine labo
+  local candidates=()
+  E2E_MOTHRA_PYTHON=""
+  if [ "$(uname -s)" = Linux ]; then
+    brut=/usr/local/bin/python3
+    [ -z "${E2E_CMD_SERVEUR:-}${E2E_CMD_SONDE:-}" ] || brut=${E2E_PYTHON_IMAGE:-$brut}
+  else
+    brut=$(cd "$E2E_RACINE" 2>/dev/null && uv python find 2>/dev/null) || brut=""
+  fi
+  case "$brut" in
+    '') echo "MOTHRA_PYTHON : interpréteur introuvable (aucune valeur trouvée, PATH jamais consulté)"; return 1 ;;
+    /*) ;;
+    *) echo "MOTHRA_PYTHON : chemin non absolu"; return 1 ;;
+  esac
+  [ -e "$brut" ] || { echo "MOTHRA_PYTHON : interpréteur introuvable (chemin absent)"; return 1; }
+  reel=$(realpath "$brut" 2>/dev/null) || reel=""
+  [ -n "$reel" ] || { echo "MOTHRA_PYTHON : interpréteur introuvable (chemin non résolu)"; return 1; }
+  if [ ! -f "$reel" ] || [ ! -x "$reel" ]; then echo "MOTHRA_PYTHON : pas un fichier exécutable"; return 1; fi
+  # Racines du lab (R-20261124-71, voie V1 ; garde des chemins R-77, D3 : aucun nom de dossier du lab dans tools/). Mac seulement : le dossier du lab
+  # est celui que rend tools/lab_paths.sh de l'arbre testé, lu dans un sous-shell sans PMZILLA_LAB_WORKSPACE ni PMZILLA_LAB_WORKTREES (aucun réglage ne
+  # peut le déplacer ; il reste l'emplacement Git du clone). Illisible : échec fermé, cause « serveur » par l'appelant. Linux (conteneur) : aucune racine
+  # du lab, elles n'y existent pas et une racine absente ne refuse rien.
+  if [ "$(uname -s)" != Linux ]; then
+    labo=$( unset PMZILLA_LAB_WORKSPACE PMZILLA_LAB_WORKTREES; . "$E2E_RACINE/tools/lab_paths.sh" >/dev/null 2>&1 && lab_paths_init >/dev/null 2>&1 && printf %s "$LAB_FOLDER" ) || labo=""
+    case "$labo" in
+      /?*) candidates=("$labo/workspace" "$labo/worktrees" "$labo/brouillons" "$labo/etapes") ;;
+      *) echo "MOTHRA_PYTHON : dossier du lab illisible (tools/lab_paths.sh), racines refusées inconnues"; return 1 ;;
+    esac
+  fi
+  candidates+=("$E2E_RACINE" /tmp /private/tmp "${TMPDIR:-/tmp}")
+  for racine in "${candidates[@]}"; do
+    [ -n "$racine" ] && [ -e "$racine" ] || continue
+    racine=$(realpath "$racine" 2>/dev/null) || continue
+    case "$reel/" in "$racine"/*) echo "MOTHRA_PYTHON : chemin résolu sous une racine refusée"; return 1 ;; esac
+  done
+  if ! "$reel" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+    echo "MOTHRA_PYTHON : version sous 3.10 ou interpréteur inutilisable"; return 1
+  fi
+  E2E_MOTHRA_PYTHON="$reel"
+  return 0
+}
+
 e2e_demarrer_serveur() { # E2E_SERVEUR_PID ; le serveur ne lit que le port, le jeu, la base, les deux listes de noms factices de mothra/server/test/listes/
-  # (noms inventés, jamais les vraies listes) et les mots de passe des rôles des vues et de stockage, posés par préfixe d'affectation devant exec
+  # (noms inventés, jamais les vraies listes), l'administrateur du jeu synthétique (MOTHRA_ADMIN_USER=admin-a, mothra-local-accounts 2.8) et les mots de passe des rôles des vues et de stockage, posés par préfixe d'affectation devant exec
   # (jamais en argument de env, donc absents de la liste des processus). Limite : le mot de passe du superutilisateur passe en argument de env aux
   # seules commandes des migrations et du chargeur quand l'appelant le donne dans E2E_VARIABLES_BASE.
   # Sa sortie d'erreur passe sur la sortie standard (2>&1), pour que son refus de démarrage apparaisse dans le rapport du conteneur (seul le stdout
@@ -102,14 +167,18 @@ e2e_demarrer_serveur() { # E2E_SERVEUR_PID ; le serveur ne lit que le port, le j
   if [ -n "${E2E_CMD_SERVEUR:-}" ]; then
     ( PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS="$E2E_SECRET_VUES" PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA="$E2E_SECRET_STOCKAGE" \
         exec env "${E2E_RETRAIT_SERVEUR[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_PORT="$E2E_PORT_SERVEUR" \
-        MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla \
+        MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" MOTHRA_SHOW_TEAM_NAMES=true \
         MOTHRA_SENSITIVE_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/noms-sensibles.txt" \
+        MOTHRA_BIG_ROOM_MODEL_FILE="$E2E_RACINE/mothra/server/exemples/big-room-modele-demo.json" \
+        MOTHRA_HOLIDAY_CALENDARS_FILE="$E2E_RACINE/mothra/server/exemples/big-room-feries-exemple.json" \
         MOTHRA_TEAM_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/equipes-lisibles.yaml" "$E2E_CMD_SERVEUR" 2>&1 ) &
   else
     ( cd mothra/server && PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS="$E2E_SECRET_VUES" PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA="$E2E_SECRET_STOCKAGE" \
         exec env "${E2E_RETRAIT_SERVEUR[@]}" DBTEST_PORT="$E2E_PORT_BASE" \
-        MOTHRA_PORT="$E2E_PORT_SERVEUR" MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla \
+        MOTHRA_PORT="$E2E_PORT_SERVEUR" MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" MOTHRA_SHOW_TEAM_NAMES=true \
         MOTHRA_SENSITIVE_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/noms-sensibles.txt" \
+        MOTHRA_BIG_ROOM_MODEL_FILE="$E2E_RACINE/mothra/server/exemples/big-room-modele-demo.json" \
+        MOTHRA_HOLIDAY_CALENDARS_FILE="$E2E_RACINE/mothra/server/exemples/big-room-feries-exemple.json" \
         MOTHRA_TEAM_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/equipes-lisibles.yaml" node src/main.ts 2>&1 ) &
   fi
   E2E_SERVEUR_PID=$!
@@ -160,8 +229,10 @@ e2e_etape() { # <nom> <commande...> : l'en-tête, puis la commande ; en échec, 
   return 0
 }
 
-e2e_enchainer() { # la chaîne complète, dans l'ordre : migrations, jeu synthétique, rôles, bundle, serveur, passe ; 0 si tout est vert
-  local rc vert=0
+e2e_preparer() { # les étapes jusqu'au serveur qui écoute (sans la passe), dans l'ordre : migrations, jeu synthétique, rôles, bundle, serveur ; 0 si le serveur écoute
+  # Partagée par e2e_enchainer (passe de bout en bout) et par le mode --demo de tools/dbtest.sh (change mothra-public-demo-local, DM1) : une seule copie des étapes.
+  # En échec, e2e_clore a été appelée (serveur arrêté, secrets effacés) ; en succès, le serveur tourne (E2E_SERVEUR_PID) et l'appelant l'arrête.
+  local rc
   set +x   # aucune trace des secrets, même si l'appelant a activé xtrace
   E2E_CAUSE=""; E2E_RC=0; E2E_SERVEUR_PID=""
   e2e_secrets
@@ -173,8 +244,15 @@ e2e_enchainer() { # la chaîne complète, dans l'ordre : migrations, jeu synthé
   e2e_construire; rc=$?
   if [ "$rc" -ne 0 ]; then E2E_CAUSE="construction du bundle"; E2E_RC=$rc; e2e_clore; return 1; fi
   echo; echo "=== serveur Mothra ==="
+  if ! e2e_mothra_python; then E2E_CAUSE="serveur"; E2E_RC=1; e2e_clore; return 1; fi
   e2e_demarrer_serveur
   if ! e2e_attendre_serveur; then E2E_CAUSE="serveur"; E2E_RC=1; e2e_clore; return 1; fi
+  return 0
+}
+
+e2e_enchainer() { # la chaîne complète, dans l'ordre : migrations, jeu synthétique, rôles, bundle, serveur, passe ; 0 si tout est vert
+  local rc vert=0
+  e2e_preparer || return 1
   echo; echo "=== passe de bout en bout ==="
   e2e_passe; rc=$?
   if [ "$rc" -eq 0 ]; then vert=1; fi

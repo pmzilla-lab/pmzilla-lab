@@ -12,7 +12,7 @@ import { IntlProvider } from "react-intl";
 import { Application, ecranDuHash } from "../src/Application.ts";
 import { optionsLeadCycle } from "../src/api/leadCycle.ts";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
-import type { ReponseLeadCycle } from "@mothra/contract";
+import type { PointDeFiche, ReponseLeadCycle } from "@mothra/contract";
 import { CelluleInsuffisante } from "../src/composants/Cellule.ts";
 import { TableauLeadCycle } from "../src/composants/TableauLeadCycle.ts";
 import { catalogues } from "../src/i18n/langue.ts";
@@ -20,6 +20,7 @@ import type { Langue } from "../src/i18n/langue.ts";
 import { ContenuTableau, GRAPHIQUES_FICHE, ouvrirBrouillon, ouvrirFormulaire, PageTableau } from "../src/pages/PageTableau.ts";
 import { creerFicheSimulee, lireLeadCycleSimule, SOURCE_SIMULEE } from "../src/simule/leadCycle.ts";
 import type { SourceLeadCycle } from "../src/api/leadCycle.ts";
+import { lignesLeadCycle, MODE_SYNTHETIQUE_NOMS, reponseServie } from "./reponses-contrat.ts";
 import { rendre, texte } from "./rendu.ts";
 import { sources } from "./statique.ts";
 
@@ -27,41 +28,16 @@ const FRONT = new URL("..", import.meta.url).pathname;
 const en = catalogues.en;
 const fr = catalogues.fr;
 
-const reponse: ReponseLeadCycle = {
-  threshold: 5,
-  dataDate: "2026-10-27",
-  dataset: "synthetic",
-  product: [
-    { quarter: "2026-Q1", lead: { state: "value", value: 41 }, cycle: { state: "value", value: 9 }, items: { state: "value", value: 120 } },
-    { quarter: "2026-Q2", lead: { state: "value", value: 38 }, cycle: { state: "value", value: 11 }, items: { state: "value", value: 133 } },
-  ],
-  teams: [
-    {
-      team: "Team C",
-      teamId: identifiantEquipe("Team C"),
-      points: [
-        { quarter: "2026-Q1", lead: { state: "masked", threshold: 5 }, cycle: { state: "masked", threshold: 5 }, items: { state: "masked", threshold: 5 } },
-        { quarter: "2026-Q2", lead: { state: "value", value: 29 }, cycle: { state: "value", value: 7 }, items: { state: "value", value: 22 } },
-      ],
-    },
-    {
-      team: "Team A",
-      teamId: identifiantEquipe("Team A"),
-      points: [
-        { quarter: "2026-Q1", lead: { state: "insufficient_sample" }, cycle: { state: "insufficient_sample" }, items: { state: "value", value: 6 } },
-        { quarter: "2026-Q2", lead: { state: "value", value: 52 }, cycle: { state: "value", value: 14 }, items: { state: "value", value: 31 } },
-      ],
-    },
-    {
-      team: "Team B",
-      teamId: identifiantEquipe("Team B"),
-      points: [
-        { quarter: "2026-Q1", lead: { state: "value", value: 20 }, cycle: { state: "value", value: 6 }, items: { state: "value", value: 18 } },
-        { quarter: "2026-Q2", lead: { state: "value", value: 22 }, cycle: { state: "value", value: 5 }, items: { state: "value", value: 19 } },
-      ],
-    },
-  ],
-};
+// The answer of the dashboard as the service serves it with the team names on (R-20261115-63, task 19.9): the contract's functions applied to
+// the synthetic rows of reponses-contrat.ts (team-a, team-b with its first quarter masked, team-c with its second quarter an insufficient
+// sample), the data date of this file. The contract serves no product series: `product` is empty (rule 1 of D30).
+const reponse = reponseServie(MODE_SYNTHETIQUE_NOMS, lignesLeadCycle(), "2026-10-27") as ReponseLeadCycle;
+
+// A product series with values, as free entries of the component (rule 4 of D30): the contract does not produce one.
+const POINTS_PRODUIT_LIBRES: PointDeFiche[] = [
+  { quarter: "2026-Q2", lead: { state: "value", value: 38 }, cycle: { state: "value", value: 11 }, items: { state: "value", value: 133 } },
+  { quarter: "2026-Q1", lead: { state: "value", value: 41 }, cycle: { state: "value", value: 9 }, items: { state: "value", value: 120 } },
+];
 
 const SANS_FICHE = { genre: "aucune" } as const;
 
@@ -162,50 +138,65 @@ test("the query options of the dashboard name one key and do not retry", () => {
 
 test("the scope selector offers the product, then the teams in alphabetical order, whatever the figures", () => {
   const options = (html: string) => [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(options(contenu("")), [["", "Product"], ["Team A", "Team A"], ["Team B", "Team B"], ["Team C", "Team C"]]);
+  assert.deepEqual(options(contenu("")), [["", "Product"], ["team-a", "team-a"], ["team-b", "team-b"], ["team-c", "team-c"]]);
   const permutee: ReponseLeadCycle = { ...reponse, teams: [...reponse.teams].reverse().map((e) => ({ ...e, points: [...e.points].reverse() })) };
   assert.deepEqual(options(contenu("", "en", SANS_FICHE, permutee)), options(contenu("")));
   assert.deepEqual(options(contenu("", "fr")).at(0), ["", "Produit"]);
 });
 
 test("the screen shows one scope at a time: the product, or one team, never several teams side by side", () => {
+  // The contract serves no product series (rule 1 of D30, R-20261115-63 E1 (a)): the product scope shows the empty state. The rendering of a
+  // product series with values is the component test below, on free entries.
   const produit = contenu("");
-  assert.deepEqual(cellules(produit, "cellule-valeur"), ["41", "9", "120", "38", "11", "133"]);
-  const equipe = contenu("Team B");
-  assert.deepEqual(cellules(equipe, "cellule-valeur"), ["20", "6", "18", "22", "5", "19"]);
+  assert.deepEqual(cellules(produit, "cellule-valeur"), []);
+  assert.ok(produit.includes("<tbody></tbody>"), "the product table has no row");
+  const equipe = contenu("team-b");
+  // team-b: the quarter 2026-Q1 and the pooled year are masked cells, the two shown quarters hold 20, 6 and 40 items
+  assert.deepEqual(cellules(equipe, "cellule-valeur"), ["20", "6", "40", "20", "6", "40"]);
   assert.equal((equipe.match(/<table/g) ?? []).length, 1);
-  assert.doesNotMatch(texte(equipe.replace(/<select[\s\S]*?<\/select>/, "")), /Team [AC]/);
+  assert.doesNotMatch(texte(equipe.replace(/<select[\s\S]*?<\/select>/, "")), /team-[ac]/);
+});
+
+test("a product series with values is drawn by the table, one row per quarter, in the order received (free entries of the component, rule 4 of D30)", () => {
+  const produit = rendre(h(TableauLeadCycle, { points: POINTS_PRODUIT_LIBRES, seuil: 5 }), "en");
+  assert.deepEqual(cellules(produit, "cellule-valeur"), ["38", "11", "133", "41", "9", "120"]);
+  assert.deepEqual([...produit.matchAll(/<td class="cellule">([^<]*)<\/td>/g)].map((m) => m[1]), ["Q2 2026", "Q1 2026"]);
 });
 
 test("no rank, no score, no comparison between teams and no total is shown", () => {
-  const html = texte(contenu("Team A"));
+  const html = texte(contenu("team-a"));
   assert.doesNotMatch(html, /rank|best|worst|top|#\d|total|average|mean|classement|meilleur/i);
 });
 
 test("an unknown scope falls back to the product, never to an arbitrary team", () => {
-  assert.deepEqual(cellules(contenu("Team Z"), "cellule-valeur"), cellules(contenu(""), "cellule-valeur"));
+  assert.deepEqual(cellules(contenu("team-z"), "cellule-valeur"), cellules(contenu(""), "cellule-valeur"));
+  // the contract's product series is empty: the fallback shows no cell, so no team's figure either
+  assert.deepEqual(cellules(contenu("team-z"), "cellule-valeur"), []);
+  assert.match(contenu("team-z"), /<option value="" selected="">Product<\/option>/);
 });
 
 // ---- the table ---------------------------------------------------------------------------------------------------------------
 
 test("the table has the quarter, lead time, cycle time and item columns, from the tableau.* catalogue keys, in each language", () => {
-  const anglais = contenu("");
+  // A team's series (the contract serves no product rows, so the product table has no Items column and no quarter row).
+  const anglais = contenu("team-a");
   for (const t of ["Quarter", "Lead time (median, days)", "Cycle time (median, days)", "Items"]) assert.match(anglais, new RegExp(`<th scope="col">${t.replace(/[()]/g, "\\$&")}</th>`));
-  assert.match(contenu("", "fr"), /<th scope="col">Trimestre<\/th>/);
+  assert.match(contenu("team-a", "fr"), /<th scope="col">Trimestre<\/th>/);
   assert.match(anglais, /<td class="cellule">Q1 2026<\/td>/);
-  assert.match(contenu("", "fr"), /<td class="cellule">T1 2026<\/td>/);
+  assert.match(contenu("team-a", "fr"), /<td class="cellule">T1 2026<\/td>/);
   assert.doesNotMatch(anglais, /2026-Q/);
 });
 
 test("a masked cell shows the masked label and an insufficient sample shows its own icon and label, in distinct cells", () => {
-  const html = contenu("Team C");
-  assert.deepEqual(cellules(html, "cellule-masquee"), ["masked", "masked", "masked"]);
-  const insuffisant = contenu("Team A");
+  const html = contenu("team-b");
+  // team-b: the three cells of 2026-Q1 and the three of the pooled year are masked
+  assert.deepEqual(cellules(html, "cellule-masquee"), ["masked", "masked", "masked", "masked", "masked", "masked"]);
+  const insuffisant = contenu("team-c");
   assert.deepEqual(cellules(insuffisant, "cellule-insuffisante"), ["... insufficient sample", "... insufficient sample"]);
   assert.deepEqual(cellules(insuffisant, "cellule-masquee"), []);
   assert.match(insuffisant, /data-state="insufficient_sample"/);
-  assert.match(contenu("Team A", "fr"), /échantillon insuffisant/);
-  assert.match(contenu("Team C", "fr"), />masqué</);
+  assert.match(contenu("team-c", "fr"), /échantillon insuffisant/);
+  assert.match(contenu("team-b", "fr"), />masqué</);
 });
 
 test("the insufficient-sample cell hides its icon from assistive technology and keeps the label", () => {
@@ -214,14 +205,14 @@ test("the insufficient-sample cell hides its icon from assistive technology and 
 });
 
 test("the masked threshold is stated once per table, from the tableau.threshold key of the catalogue", () => {
-  assert.equal(texte(contenu("Team C")).split("Figures computed on fewer than 5 items are masked.").length - 1, 1);
-  assert.equal(texte(contenu("Team C", "fr")).split("Les chiffres calculés sur moins de 5 éléments sont masqués.").length - 1, 1);
+  assert.equal(texte(contenu("team-b")).split("Figures computed on fewer than 5 items are masked.").length - 1, 1);
+  assert.equal(texte(contenu("team-b", "fr")).split("Les chiffres calculés sur moins de 5 éléments sont masqués.").length - 1, 1);
   assert.match(en["tableau.threshold"], /\{threshold, number\}/);
   assert.match(fr["tableau.threshold"], /\{threshold, number\}/);
 });
 
 test("the threshold sentence is tied to the table and to the chart by aria-describedby", () => {
-  const html = contenu("Team C");
+  const html = contenu("team-b");
   const idSeuil = /<p class="tableau-seuil" id="([^"]+)"/.exec(html)?.[1];
   const idTableau = /<table class="tableau" id="([^"]+)" aria-describedby="([^"]+)"/.exec(html);
   assert.ok(idSeuil !== undefined && idTableau !== null);
@@ -230,7 +221,9 @@ test("the threshold sentence is tied to the table and to the chart by aria-descr
 });
 
 test("a masked cell holds no number, and no figure is derived from the cells", () => {
-  const masquee = rendre(h(TableauLeadCycle, { points: reponse.teams[0].points, seuil: 5 }), "en");
+  const serieB = reponse.teams.find((e) => e.team === "team-b");
+  assert.ok(serieB !== undefined, "team-b est dans la réponse du contrat");
+  const masquee = rendre(h(TableauLeadCycle, { points: serieB.points, seuil: 5 }), "en");
   const premiereLigne = /<tbody><tr>([\s\S]*?)<\/tr>/.exec(masquee)?.[1] ?? "";
   assert.doesNotMatch(texte(premiereLigne.replace("Q1 2026", "")), /\d/);
 });
@@ -238,7 +231,7 @@ test("a masked cell holds no number, and no figure is derived from the cells", (
 // ---- the chart and the table share one data layer -------------------------------------------------------------------------------
 
 test("the chart and the table read the same points: one chart container per scope, labelled, above the table", () => {
-  const html = contenu("Team A");
+  const html = contenu("team-a");
   assert.equal((html.match(/class="graphique"/g) ?? []).length, 1);
   assert.ok(html.indexOf('class="graphique"') < html.indexOf("<table"));
   assert.match(html, /aria-label="Median lead time and cycle time per quarter"/);
@@ -271,12 +264,12 @@ test("a sheet of a team asks for this chart, the scope team.<opaque identifier> 
     demandes.push(demande);
     return { id: "sim-1", state: "draft" as const };
   };
-  const scope = scopeFiche({ kind: "team", team: identifiantEquipe("Team A") });
+  const scope = scopeFiche({ kind: "team", team: identifiantEquipe("team-a") });
   assert.match(scope, /^team\.[a-z0-9_-]{1,59}$/);
-  assert.doesNotMatch(scope, /Team A/i);
-  assert.deepEqual(await ouvrirBrouillon(creer, "Team A", reponse.dataDate, "lead_cycle_h1"), { genre: "brouillon", id: "sim-1" });
+  assert.doesNotMatch(scope, /team-a/i);
+  assert.deepEqual(await ouvrirBrouillon(creer, "team-a", reponse.dataDate, "lead_cycle_h1"), { genre: "brouillon", id: "sim-1" });
   assert.deepEqual(demandes.at(-1), { chart: "lead_cycle_h1", scope, dataDate: "2026-10-27" });
-  assert.deepEqual(await ouvrirBrouillon(creer, "Team A", reponse.dataDate, "lead_cycle_h5"), { genre: "brouillon", id: "sim-1" });
+  assert.deepEqual(await ouvrirBrouillon(creer, "team-a", reponse.dataDate, "lead_cycle_h5"), { genre: "brouillon", id: "sim-1" });
   assert.deepEqual(demandes.at(-1), { chart: "lead_cycle_h5", scope, dataDate: "2026-10-27" });
   assert.equal(demandes.length, 2);
 });
@@ -286,7 +279,7 @@ test("the form does not offer the product scope: on the product it asks for a te
   assert.match(texte(produit), /Choose a team to make a sheet/);
   assert.match(produit, /<button type="submit"[^>]*disabled=""[^>]*>Create the draft<\/button>/);
   assert.match(texte(contenu("", "fr", { genre: "formulaire" })).replaceAll("&#x27;", "'"), /Choisissez une équipe/);
-  assert.doesNotMatch(texte(contenu("Team A", "en", { genre: "formulaire" })), /Choose a team to make a sheet/);
+  assert.doesNotMatch(texte(contenu("team-a", "en", { genre: "formulaire" })), /Choose a team to make a sheet/);
   assert.notEqual(en["tableau.form.teamRequired"], fr["tableau.form.teamRequired"]);
 });
 
@@ -301,14 +294,17 @@ test("the page imports the contract's values only through its two browser-safe s
   );
   assert.ok(sousChemins.length > 0);
   // `reponse` is the older subpath (the view answer), already browser-safe; no other one exists. `composition` (D3) is added by lot 3b: an entry
-  // added to a closed list, R-20261101-40.
-  assert.deepEqual([...new Set(sousChemins)].filter((c) => !["composition", "equipe", "listes-fiche", "reponse"].includes(c)), []);
+  // added to a closed list, R-20261101-40. `roles` (the roles and the right function, "browser-safe, data and pure functions only") is added by
+  // mothra-local-accounts, the same way. `big-room` (the release calendar check, pure functions) is added by mothra-bigroom-release-calendar
+  // (BR22, R-20261116-09): the closed list of the subpaths gains one entry, the rule itself is unchanged.
+  assert.deepEqual([...new Set(sousChemins)].filter((c) => !["composition", "equipe", "listes-fiche", "reponse", "roles", "big-room"].includes(c)), []);
 });
 
 // ---- the creation form: one button, the hypothesis chosen in the form (R-20261030-60, Q5.1) ----------------------------------------------
 
 test("the closed list of the charts a sheet can be made of holds the two hypotheses, and the old chart name is gone", () => {
-  assert.deepEqual([...GRAPHIQUES_FICHE], ["lead_cycle_h5", "lead_cycle_h1"]);
+  // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1, R-20261122-09); the team form still offers the two hypotheses (next test).
+  assert.deepEqual([...GRAPHIQUES_FICHE], ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait"]);
   assert.doesNotMatch(readFileSync(`${FRONT}src/pages/PageTableau.ts`, "utf8"), /FICHE_DEMANDEE|"lead_cycle"/);
 });
 
@@ -319,9 +315,12 @@ test("there is one button 'make it a sheet': it opens the form, it does not crea
   assert.deepEqual(ouvrirFormulaire(), { genre: "formulaire" });
 });
 
-test("the form offers the two hypotheses as radio buttons, none chosen, and the draft button is disabled until one is chosen, in each language", () => {
+test("the form offers the two team hypotheses as enabled radio buttons and the product-level conviction as a disabled one, none chosen, and the draft button is disabled until one is chosen, in each language", () => {
   const anglais = contenu("", "en", { genre: "formulaire" });
-  assert.equal((anglais.match(/type="radio"/g) ?? []).length, 2);
+  const radios = anglais.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? [];
+  assert.equal(radios.length, 3);
+  assert.equal(radios.filter((r) => !/disabled=""/.test(r)).length, 2);
+  assert.equal(radios.filter((r) => /disabled=""/.test(r)).length, 1);
   assert.doesNotMatch(anglais, /checked/);
   assert.match(anglais, /<fieldset/);
   assert.match(texte(anglais), /Conviction of the sheet/);
@@ -356,7 +355,7 @@ test("a sheet is never requested without the date of its data", async () => {
 test("a refused request shows the translated internal error, never the raw failure", async () => {
   const etat = await ouvrirBrouillon(async () => {
     throw new Error("boom with /secret/path");
-  }, "Team A", reponse.dataDate, "lead_cycle_h5");
+  }, "team-a", reponse.dataDate, "lead_cycle_h5");
   assert.deepEqual(etat, { genre: "erreur", code: "INTERNAL" });
   const html = contenu("", "en", etat);
   assert.match(html, /<p role="alert" class="page-erreur">Something went wrong\.<\/p>/);
@@ -437,8 +436,8 @@ test("the shell reaches the dashboard from a link, the home stays the default sc
   assert.match(defaut, /<h1[^>]*>What the data say about our convictions<\/h1>/);
   assert.doesNotMatch(defaut, /Lead time against cycle time<\/h1>/);
   // The nav entry reads the new key nav.dashboard (R-20261101-80 Q187, R-20261101-68 Q161); the page title stays tableau.title.
-  assert.match(defaut, /<a href="#\/tableau"[^>]*>Dashboard<\/a>/);
-  assert.match(defaut, /<a href="#\/"[^>]*>Home<\/a>/);
+  assert.match(defaut, /<a href="#\/tableau"[^>]*><svg(?:(?!<\/svg>)[\s\S])*<\/svg><span class="nav-etiquette">Dashboard<\/span><\/a>/);
+  assert.match(defaut, /<a href="#\/"[^>]*><svg(?:(?!<\/svg>)[\s\S])*<\/svg><span class="nav-etiquette">Home<\/span><\/a>/);
   const tableau = await application({ ecranInitial: "tableau" });
   assert.match(tableau, /<h1[^>]*>Lead time against cycle time<\/h1>/);
   assert.doesNotMatch(tableau, /What the data say about our convictions/);

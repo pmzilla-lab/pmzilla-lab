@@ -69,7 +69,7 @@ class GardeChamps(Base):
         self.verifier_aucun_champ_interdit()
 
     def test_etiquettes_jamais_demandees_versions_courantes_toujours_demandees(self):
-        declarees = "declared_labels:\n  cycle:\n    prefix: label-\n    labels: [label-a, label-b]\n"
+        declarees = "declared_labels:\n  epic_review:\n    prefix: label-\n    labels: [label-a, label-b]\n"
         for reglages in (None, TOUS_LES_REGLAGES, TOUS_LES_REGLAGES + declarees):
             with self.subTest(reglages=("defaut" if reglages is None else "tous")):
                 self.faux.requetes.clear()

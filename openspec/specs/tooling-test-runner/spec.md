@@ -546,7 +546,15 @@ The system SHALL import the migration suite's helper in the views suite without 
 Source: untested until implemented (tests/db, tests/flow_views; tasks 8.3 and 8.4)
 
 ### Requirement: The runner refuses to start during another process's finish
-The system SHALL make the runner, before any suite, exit 4 with the phrase of multi-session-piloting design D7 when the common Git folder of its root holds a live finish lock whose token the caller does not carry and the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`) covers the run: the root's worktree is in the lock's list, the run writes `main`, the run tree or the ready list, or the lock holds no readable list; in complete, targeted and filtered runs alike. A matching token, a stale lock reported as design D6 states, or a root whose worktree the lock does not list SHALL change nothing. A refused run SHALL NOT run a suite, touch a fingerprint, write a durations line or wait. The runner SHALL NOT keep a freeze rule of its own beside `freeze_scope()`.
+The system SHALL make the runner, before any suite, exit 4 with the phrase of multi-session-piloting design D7 when the common Git folder of its root holds a live finish lock whose token the caller does not carry and the targeted freeze covers the run (scenario "Runs covered"). A refused run SHALL NOT run a suite, touch a fingerprint, write a durations line or wait. The runner SHALL NOT keep a freeze rule of its own beside `freeze_scope()`.
+
+#### Scenario: Runs covered
+- **WHEN** a live finish lock whose token the caller does not carry is held, in a complete, targeted or filtered run alike
+- **THEN** the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`) covers the run when the root's worktree is in the lock's list, the run writes `main`, the run tree or the ready list, or the lock holds no readable list
+
+#### Scenario: Lock that changes nothing
+- **WHEN** the caller carries a matching token, the lock is stale (reported as design D6 states), or the root's worktree is one that the lock does not list
+- **THEN** the lock changes nothing for the run
 
 #### Scenario: Agent run during a finish
 - **WHEN** a lock of a live process lists the root's worktree and the runner starts without a token, filtered on one suite
@@ -839,7 +847,11 @@ The system SHALL offer the runner option `--branch`, which runs on the clean tip
 - **THEN** no branch fingerprint is written, and `run_all : empreinte de branche non écrite (l'arbre du sommet a changé ou le worktree n'est plus propre)` is printed
 
 ### Requirement: The branch option refuses what it cannot prove
-The system SHALL make `--branch` exit 2, running no suite and touching no fingerprint, on `main`, on a detached head, in a worktree that is not clean, or combined with suite names, `--staged`, `--portable` or `--mac` (design D2). It SHALL NOT record a branch fingerprint for a tree other than the tip's, and SHALL NOT bypass the guard of non-complete runs or the finish lock. During another process's finish, `--branch` SHALL follow the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`), as the runner does: it exits 4 only when the lock's list holds the worktree or the lock holds no readable list (R-20261106-13 Q1).
+The system SHALL make `--branch` exit 2, running no suite and touching no fingerprint, on `main`, on a detached head, in a worktree that is not clean, or combined with suite names, `--staged`, `--portable` or `--mac` (design D2), and follow the targeted freeze during another process's finish (scenario "Targeted freeze"). It SHALL NOT record a branch fingerprint for a tree other than the tip's, and SHALL NOT bypass the guard of non-complete runs or the finish lock.
+
+#### Scenario: Targeted freeze
+- **WHEN** `--branch` runs during another process's finish
+- **THEN** it follows the targeted freeze of change autonomous-trains-merge (design D18, through `freeze_scope()`), as the runner does: it exits 4 only when the lock's list holds the worktree or the lock holds no readable list (R-20261106-13 Q1)
 
 #### Scenario: Dirty worktree
 - **WHEN** `--branch` runs with a modified tracked file
@@ -985,3 +997,100 @@ Source: tests/run_all/test_session_conteneur.py
 #### Scenario: Usage, refused input or interruption
 - **WHEN** in a session a named run and a targeted `--staged`, each with one portable and one Mac-bound suite, and an escalated `--staged` start while the fake CI script exits 2, 4 or 130
 - **THEN** each run exits 1 with `run_all : le script du conteneur a rendu un code inattendu (<c>) : aucune suite lancée ; rien n'est écrit`, no Mac-bound suite runs, no durations line is written, the fingerprints are unchanged, and the session journal gains a line with verdict `refusé` and motive `conteneur-code-inattendu`
+
+### Requirement: A suite split is declared on main before its files move
+The system SHALL keep, while a split is planned, a tracked declaration of suite splits in the folder of the runner's tests, one line per split naming an existing old Python suite and one or more new suite names, and SHALL check it by a test that fails with a phrase naming the line or the suite. The system SHALL NOT accept a malformed line, a new name announced on two lines, a new name equal to its old suite, or an old suite absent from the disk.
+
+#### Scenario: Name announced twice
+- **WHEN** two lines of the declaration announce the same new suite
+- **THEN** the parse test fails with `suites_decoupees.txt : suite annoncée deux fois : <nom>`
+
+#### Scenario: Absent old suite
+- **WHEN** a line names an old suite that has no folder with a test file
+- **THEN** the parse test fails with `suites_decoupees.txt : suite d'origine absente : <nom>`
+
+### Requirement: The declaration disappears with the move
+The branch that moves the test files SHALL delete the split declaration in the same commit, and a test SHALL fail when the declaration exists while every suite it announces has a folder with a test file (R-20261120-04). The system SHALL NOT keep the declaration after the announced folders exist, nor hold in one commit both the moved folders and the declaration.
+
+#### Scenario: Stale announcement
+- **WHEN** the declaration exists and every announced suite has its folder with a test file
+- **THEN** the test fails with `suites_decoupees.txt : annonce périmée : toutes les suites annoncées existent ; supprimer le fichier`
+
+#### Scenario: Planned split
+- **WHEN** the declaration exists and at least one announced folder is absent
+- **THEN** the stale-announcement test passes
+
+#### Scenario: No declaration
+- **WHEN** the declaration file is absent
+- **THEN** the stale-announcement test passes and the entries guard accepts no absent name
+
+### Requirement: No-overlap entries name existing or announced suites
+The system SHALL accept a no-overlap entry of the launcher only when it names an existing suite of the kind given, or a Python suite announced by the split declaration from an old suite that exists and is itself a no-overlap entry, and SHALL keep requiring every `tests/finish_*` suite to have a no-overlap entry or a named exemption with its reason. The system SHALL NOT accept any other absent name, change the phrase that names it, nor exempt a new finish suite from the no-overlap list.
+
+#### Scenario: Unannounced absent suite
+- **WHEN** the no-overlap list names a Python suite that neither exists nor is announced from a suite of the list
+- **THEN** the entries guard fails with `<nom>:python : aucune suite de ce nom de ce genre`
+
+#### Scenario: New finish folder without its entry
+- **WHEN** a folder `tests/finish_<x>/` holds a test file and the no-overlap list has neither an entry nor a named exemption for it
+- **THEN** the completeness guard fails and names the suite
+
+### Requirement: The finish suites each run well under the per-suite timeout
+The system SHALL split the finish suites into test folders so that each runs on the Mac in at most half of the default per-suite timeout, the tests of the new suites adding up to those of the old suite. The system SHALL NOT keep a finish suite that exceeds half of that timeout once the split is measured, nor change the total number of tests by the split.
+
+#### Scenario: Measured duration
+- **WHEN** the author runs the finish suites on the Mac outside a session without the timeout variable
+- **THEN** every suite ends `OK` within half of the default per-suite timeout
+
+### Requirement: A split moves test files without changing them and keeps the folder guards complete
+A moved test file SHALL change only its import preamble and its header lines, and the guards that list the finish folders (closure, codes and messages sweep, tool-suite correspondence) SHALL cover every new folder. The system SHALL NOT move a file cited by a `Source:` line of a main specification, change a test body, an assertion, a class or a constant in the move, or leave a new folder out of a guard that lists the finish folders.
+
+#### Scenario: Source paths kept
+- **WHEN** the specification-sources test runs after the split
+- **THEN** every path of a `Source:` line of the main specifications still exists
+
+### Requirement: A red Python suite names its failed tests
+The system SHALL print, after the failures of a red Python suite, one line `run_all : tests en échec : <suite> : <id> …` naming once each failed test method by its dotted identifier of ASCII components `[A-Za-z_][A-Za-z0-9_]*` (design D1 of change test-runner-rerun-failed-only). It SHALL NOT print it for a shell or npm suite, a timeout, a non-method entry, an entry with a non-ASCII component or more than 50 ids, nor let it change a verdict, a count, the exit code or a fingerprint.
+
+#### Scenario: Two failed tests named
+- **WHEN** a Python suite `a` of a fake root holds `test_m.C.t1`, `test_m.C.t2` and `test_m.C.t3`, and `t1` fails while `t3` raises an error
+- **THEN** the output holds the line `run_all : tests en échec : a : test_m.C.t1 test_m.C.t3` and the exit code is 1
+
+#### Scenario: Failed subtests counted once
+- **WHEN** two subtests of `test_m.C.t2` fail
+- **THEN** `test_m.C.t2` appears once in the line
+
+#### Scenario: Import failure
+- **WHEN** a module of the red suite cannot be imported
+- **THEN** no `run_all : tests en échec` line is printed for that suite
+
+#### Scenario: More than 50 failed tests
+- **WHEN** 51 distinct tests of the suite fail
+- **THEN** no `run_all : tests en échec` line is printed for that suite
+
+#### Scenario: Non-ASCII test name
+- **WHEN** the red suite's failed tests are `test_m.C.t1` and `test_m.C.t_é`
+- **THEN** no `run_all : tests en échec` line is printed for that suite
+
+#### Scenario: Shell suite
+- **WHEN** a shell suite is red
+- **THEN** no `run_all : tests en échec` line is printed for it
+
+### Requirement: A test-level name runs only the named tests
+The system SHALL run, for a name `<suite>--<c1>--<c2>--…` of a Python suite, only the test `<c1>.<c2>.…`, all such names of one suite in one run, and SHALL name the suite in its lines and the `TOTAL` line (design D2 of change test-runner-rerun-failed-only). It SHALL NOT run the suite's other tests, write a fingerprint for such a run, or accept a `--` name not of that form: that name is unknown.
+
+#### Scenario: Only the named test runs
+- **WHEN** `bash tests/run_all.sh a--test_m--C--t2` runs on the fake root of the previous requirement
+- **THEN** the suite `a` reports `Ran 1 test`, `t1` and `t3` do not run, and the `TOTAL` line counts the suite `a`
+
+#### Scenario: Test-level and plain name
+- **WHEN** `bash tests/run_all.sh a a--test_m--C--t2` runs
+- **THEN** the suite `a` runs once with its three tests
+
+#### Scenario: Unknown test-level name
+- **WHEN** `bash tests/run_all.sh inconnue--x` runs
+- **THEN** the system prints `run_all : aucune suite ne correspond aux noms donnés (inconnue--x)` and exits 5
+
+#### Scenario: Still red under its test-level name
+- **WHEN** `bash tests/run_all.sh a--test_m--C--t1` runs and `t1` fails again
+- **THEN** the exit code is 1 and the `TOTAL` line names `a` among the suites in failure

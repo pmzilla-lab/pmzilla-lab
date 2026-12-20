@@ -39,13 +39,33 @@ const CODES_REQUIS: Record<string, string[]> = {
 
 const autorise = (utilisateur: string) => ({ [EN_TETE]: utilisateur });
 
-// A team of the dashboard (its opaque identifier) and the data date, as the dashboard answers them.
+// Copy of `identifiantEquipe` (mothra/contract/src/equipe.ts), not imported (same reason as CODES_REQUIS): the opaque identifier of a team name, to aim at a
+// team by its name instead of by its rank (R-20261215-84: the dataset of the pass holds 21 teams, the first by identifier is no longer team C).
+function identifiantEquipe(nom: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < nom.length; i += 1) {
+    const c = nom.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
+  return `${hex(h2)}${hex(h1)}`;
+}
+// The team kept by this spec: team C of the generic set (A to D, no transition: verdict insufficient_sample for both hypotheses), cells of 1 to 4 tickets masked.
+const EQUIPE_VISEE = "équipe C";
+
+// The team aimed at (by name), and the data date, as the dashboard answers them.
 async function equipeEtDate(request: APIRequestContext): Promise<{ scope: string; dataDate: string }> {
   const reponse = await request.get(`${BASE}/api/dashboards/lead_cycle`);
   expect(reponse.status()).toBe(200);
   const corps = (await reponse.json()) as { dataDate: string; teams: Array<{ teamId: string }> };
   expect(corps.teams.length).toBeGreaterThan(0);
-  return { scope: `team.${corps.teams[0].teamId}`, dataDate: corps.dataDate };
+  const visee = identifiantEquipe(EQUIPE_VISEE);
+  expect(corps.teams.map((t) => t.teamId), `the dashboard holds ${EQUIPE_VISEE}`).toContain(visee);
+  return { scope: `team.${visee}`, dataDate: corps.dataDate };
 }
 
 // The thresholds a kind reads: the missing codes only are posted, by the author, dated before the creation of any sheet.

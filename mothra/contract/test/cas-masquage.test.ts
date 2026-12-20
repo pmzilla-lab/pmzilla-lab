@@ -43,6 +43,7 @@ const IDENTIFIANTS = [
   "X26a", "X26b", "X26c", "X26d", "X26e", "X26f", "X23",
   "X42a", "X42b", "X42c", "X42d", "X42e", "X42f", // the zero of items_old (R-20261106-39): renamed from X40a to X40f to follow the design (R-20261106 review 21.2)
   "X39", "X40", "X41", "H1a", "H1b", "H1c", // task 22.1 (D16): the statistics without the old items and the sample size of H1
+  "X43", "X44", "X45a", "X45b", "X46", // task 25.1 (D19, correction of D2): views the TypeScript masking does not port, refused here like every case off the lead time view
 ];
 
 function brutes(table: Table, colonnes: string[]): LigneBrute[] {

@@ -8,13 +8,25 @@
 #                 ci/passage.sh (« $ICI/../ci/passage.sh », d'où la disposition copie/tools et copie/ci).
 #   gh_issue.py : importe roadmap_model, sensitive_names et identifiants_personnels ; les deux derniers importent lab_paths ; il lit les réglages de la
 #                 file (tools/roadmap_settings.yaml) dans le dossier du code, donc dans la copie figée, et non dans le dépôt de la session.
-#   flow_views.py : importe db, messages et flow_views_messages, et lab_paths (import tardif).
+#   flow_views.py : importe db, messages et flow_views_messages, et lab_paths (import tardif) ; lit contrats/vues-refusees.json depuis son propre dossier
+#                 (« <dossier du lecteur>/../contrats/vues-refusees.json », donc copie/contrats/ dans la copie figée ; tâche 15.4a du refus des vues fermées, V1, G5) :
+#                 sans ce fichier dans la copie, le lecteur refuse toutes les vues (échec fermé). Remplace : rien. Retrait : avec le bac à sable, ou avec le fichier.
 # Remplace : rien (liste neuve). Retrait : avec le bac à sable. Source des noms d'enveloppes de dossiers.conf et du fichier géré : le fichier géré
 # (`excludedCommands`) ; un test de la suite outils_figes, qui lit ce fichier-ci, détecte un écart avec lui.
+# gestes.sh (change session-gestures-transfer, tâche 1.8 ; R-20261118-05 (1) ; design D7) : la sixième enveloppe, pour `colima-start`, `cli <nom>` et `dbtest` (tranche C3, tâche 8.2 ; ce dernier lance
+# tools/dbtest.sh de l'espace de travail ou du worktree nommé, pas une copie figée : aucune ligne `C` de plus). Elle ne lit qu'une dépendance `C` :
+# la copie figée de tools/ci_local.sh, mise en œuvre unique du démarrage de Colima (`up --colima-seulement`, R-20261118-12), qu'elle relève au code 97 ; pas d'outil Python.
+# ci_local.sh (tâches 1.2 et 1.2a) : `up` est admise par son enveloppe ; la copie figée de tools/ci_local.sh y reconnaît sa propre place (le 61 de `up` est levé sous ce dossier).
+# Remplace : rien (ligne neuve). Retrait : avec le bac à sable.
+# ci_local.sh (trains-sans-auteur, tâche 8.3 ; R-20261128-36) : la copie figée lit aussi tools/finish_masking_paths.txt (« $ICI/finish_masking_paths.txt ») pour reconnaître une branche de
+# masquage ; absent de la copie, l'alerte précoce du masquage n'est pas lancée et le dit (la porte du masquage décide au train). Remplace : rien (ligne neuve). Retrait : avec le bac à sable.
+# ci_local.sh (slow-suites-split, S1 ; R-20261119-05, R-20261119-06) : la copie figée lit aussi tools/suite_order.py (« $ICI/suite_order.py ») pour passer au conteneur les médianes
+# des durées du Mac ; absent de la copie, elle n'en passe aucune et le dit (ordre déclaré). Remplace : rien (ligne neuve). Retrait : avec le bac à sable.
 E ci_local.sh
 E gh_issue.sh
 E flow_views.sh
 E worktree.sh
+E gestes.sh
 E npm_ci.sh
 E enveloppe.sh
 C tools/ci_local.sh
@@ -22,6 +34,8 @@ C tools/finish_lock.sh
 C tools/finish_lock.py
 C tools/lab_paths.sh
 C tools/e2e_steps.sh
+C tools/suite_order.py
+C tools/finish_masking_paths.txt
 C ci/passage.sh
 C tools/gh_issue.py
 C tools/roadmap_model.py
@@ -33,3 +47,20 @@ C tools/flow_views.py
 C tools/db.py
 C tools/messages.py
 C tools/flow_views_messages.py
+C contrats/vues-refusees.json
+# pousser_main.sh (change test-strategy-trunk-push, lot 1 ; R-20261210-76, -77, -86) : le tronc direct, qui pousse main ou le ramène au dernier vert ; installée par l'auteur à la bascule (A6) et refusée (95) tant que la clé trunk de dossiers.conf n'est pas posée. Remplace : rien avant la bascule (le court-circuit part au lot de retrait). Retrait : permanent tant que le tronc est la route du produit.
+# Ses quatre contrôles tournent depuis la copie figée, sous python3 -I : la voie protégée (sa liste de motifs est lue dans le dépôt, aux trois lectures, jamais copiée), la route R2 (mince enveloppe de tools/causes_r2.py, module autonome extrait de finish_checks.py : la copie ne porte pas tools/finish_checks.py, design D9), le « sans code » et le dernier vert (changes frères test-strategy-merge-judge et test-strategy-pinned-copy).
+E pousser_main.sh
+C tools/voie_protegee.py
+C tools/sans_code.py
+C tools/route_r2.py
+C tools/causes_r2.py
+C tools/run_worktree.sh
+C tools/copie_epinglee.py
+# Lot 2 (arbitrage d'Ulysse du 10/12 : jamais finish_checks.py lancé depuis la copie figée) : tools/clearance_masquage.py (la plage de masquage lue dans la liste du dépôt, et la clearance ; il importe tools/registre.py, plus bas, et lab_paths.py, plus haut), vérifié et lancé par pousser_main.sh. Remplace : la sous-commande de finish_checks.py lancée depuis la copie. Retrait : avec pousser_main.sh.
+C tools/clearance_masquage.py
+C tools/registre.py
+# Lot de la correction de la porte (12/12, décision de l'auteur 12:33, R-20261212-31 et -33). pousser_main.sh lance tools/refus_tronc.py (les listes desserrées et la garde d'écriture de Jira ; module autonome, jamais finish_checks.py) et source tools/finish_lock.sh (déjà là) pour prendre le verrou de fin. Remplace : rien (lignes neuves). Retrait : avec l'enveloppe.
+C tools/refus_tronc.py
+# Liste des gardes du relevé herite (change test-strategy-push-inherited-red, tâche 1.3) : pousser_main.sh lance tools/select_suites.py --gardes <révision> depuis la copie figée, sous python3 -I ; il n'importe que tools/voie_protegee.py (déjà là). Remplace : la recherche du fichier de liste par son nom dans l'arbre. Retrait : avec l'enveloppe.
+C tools/select_suites.py

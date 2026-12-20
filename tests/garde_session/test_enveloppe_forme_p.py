@@ -385,5 +385,38 @@ class OrdreDesRegles(Base):
                 self.assertEqual(self.a.cle(commande, self.a.wt), "E")
 
 
+class GestesEtRetraitDansLaForme(Base):
+    """Change session-gestures-transfer, tâche 1.7 (design D7 ; R-20261118-05 (1)) : `gestes.sh` rejoint la liste des enveloppes figées, donc n'est admise que dans la forme unique
+    (`E-enveloppe` sinon) ; `worktree.sh remove` est un argument de l'enveloppe `worktree`, déjà dans la liste. La ligne de refus de `E-enveloppe` est inchangée (test Ligne)."""
+
+    # C3 (tâche 8.3, R-20261118-03, R-20261118-05) : les formes de `gestes.sh dbtest` s'ajoutent à la liste (rien n'est retiré).
+    FORMES = (PREFIXE + "gestes.sh colima-start", PREFIXE + "gestes.sh cli openspec", PREFIXE + "gestes.sh", PREFIXE + "worktree.sh remove feat/x-n2",
+              PREFIXE + "gestes.sh dbtest", PREFIXE + "gestes.sh dbtest --e2e", PREFIXE + "gestes.sh dbtest --worktree /Users/quelquun/PMZilla-Lab/worktrees/wt-x",
+              PREFIXE + "gestes.sh dbtest --e2e --worktree /Users/quelquun/PMZilla-Lab/worktrees/wt-x")
+
+    def test_la_forme_unique_passe(self):
+        self.passe(self.FORMES)
+
+    def test_chaque_forme_hors_de_la_forme_est_refusee_pour_gestes(self):
+        self.refuse("E-enveloppe", HorsDeLaForme.appels(self, "gestes")[:-1])
+
+    def test_la_forme_avec_tilde_est_refusee(self):
+        self.refuse("E-enveloppe", [f.replace(_ARBRE.home, "~", 1) for f in self.FORMES])
+
+    def test_les_chemins_qui_se_ressemblent_sont_refuses(self):
+        h = _ARBRE.home
+        self.refuse("E-enveloppe", (
+            f"/bin/bash --noprofile --norc -p {h}/.pmzilla-lab/outils-figes/../outils-figes/gestes.sh colima-start",
+            f"/bin/bash --noprofile --norc -p {h}/.pmzilla-lab/outils-figes/./gestes.sh colima-start",
+            f"/bin/bash --noprofile --norc -p {h}/.pmzilla-lab/outils-figes//gestes.sh cli openspec",
+            f"/bin/bash --noprofile --norc -p {h}/.pmzilla-lab/outils-figes/gestes.sh cli openspec; ls",
+            f"/bin/bash --noprofile --norc -p {h}/.pmzilla-lab/outils-figes/gestes.sh cli $(id)",
+            f"cd /x && {PREFIXE}gestes.sh colima-start",
+        ))
+
+    def test_lire_ou_nommer_la_copie_n_est_pas_l_appeler(self):
+        self.passe(("cat ~/.pmzilla-lab/outils-figes/gestes.sh", "grep -n relance ~/.pmzilla-lab/outils-figes/gestes.sh"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -18,14 +18,12 @@ comme « A&B »). La casse est ignorée, sauf pour les noms de 3 caractères ou 
 pour les sigles entièrement en majuscules, comparés en respectant la casse. PMZILLA_NOMS remplace le chemin de la liste
 (utilisé par les tests).
 
-Second garde-fou : le commit est refusé si l'index n'est pas celui qu'un lancement réussi de tests/run_all.sh a enregistré
-(git write-tree). Sur main ou une tête détachée : seule l'empreinte du lancement complet (.git/pmzilla-run-all-ok) compte. Sur toute
-autre branche : l'empreinte complète ou l'empreinte du lancement ciblé (bash tests/run_all.sh --staged, .git/pmzilla-run-targeted-ok).
-Contournement, réservé à l'utilisateur (jamais à l'assistant) : PMZILLA_SKIP_GREEN_CHECK=1 git commit ... ; les tests du hook le posent.
-Il ne saute que ce garde-fou : celui des noms s'applique toujours.
+Contrôles rapides seulement (test-strategy-old-removal) : le hook ne lance ni ne lit aucune preuve ; la preuve est celle des enveloppes (pousser_main.sh)
+et de la passe de nuit. Plus d'empreinte de lancement (.git/pmzilla-run-all-ok, .git/pmzilla-run-targeted-ok), plus de preuve de l'arbre de l'index.
+Remplace : le second garde-fou, qui refusait un index sans lancement réussi de tests/run_all.sh. Retrait : permanent.
 
 Premier garde-fou, avant tous les autres (change run-worktree, D6) : le commit est refusé quand le sommet du dépôt est le dossier
-d'exécution (PMZILLA_LAB_RUN, sinon le dossier run du dossier du lab, par tools/lab_paths.py), quelle que soit la branche, l'empreinte ou PMZILLA_SKIP_GREEN_CHECK. Phrase clé :
+d'exécution (PMZILLA_LAB_RUN, sinon le dossier run du dossier du lab, par tools/lab_paths.py), quelle que soit la branche. Phrase clé :
 « pre-commit : commit refusé dans le dossier d'exécution ». Le dépôt de développement et les worktrees de branche de travail ne sont pas visés.
 
 Gel pendant une fin de branche (change multi-session-piloting, D7, rendu ciblé par autonomous-trains-merge, D18), tout premier contrôle : le commit
@@ -34,19 +32,24 @@ de l'appelant (FINISH_LOCK_TOKEN) est absent ou différent du sien, et que finis
 quatre lecteurs du gel) le couvre : le worktree du commit est dans la liste du verrou (branches du train et worktree d'intégration), le commit
 écrit main (tête sur main ou détachée), ou le verrou n'a pas de liste lisible (échec fermé). Dossier Git commun non lu ou sommet du dépôt non lu : refus
 « pre-commit : vérification impossible » (échec fermé, jamais de passage). Phrase clé : « pre-commit : fin de branche en cours
-(<branche>), commit refusé ». Ni PMZILLA_SKIP_GREEN_CHECK ni aucune autre variable ne lève ce refus. Un jeton égal (la fin elle-même), un verrou
+(<branche>), commit refusé ». Aucune variable ne lève ce refus. Un jeton égal (la fin elle-même), un verrou
 périmé ou un worktree que la liste ne nomme pas laissent passer les autres contrôles ; le hook ne crée, ne retire ni ne modifie jamais le verrou
 et ne garde aucune règle de gel propre à côté de freezes().
 Remplace : le gel général (tout commit de tout worktree refusé pendant un train). Retrait : permanent ; un refus plus large est un défaut.
 
 Garde-fou des secrets (change pre-commit-secret-scan, D2 à D8), après les trois premiers contrôles et avant la liste des noms, jamais sauté :
 tools/secret_scan.py est importé (échec : « recherche de secrets impossible (<type d'erreur>) », commit refusé, aucune variable ne lève ce
-refus, PMZILLA_SKIP_GREEN_CHECK non plus) ; sous CLAUDECODE, un changement indexé de la liste des exemples déclarés
+refus) ; sous CLAUDECODE, un changement indexé de la liste des exemples déclarés
 (tools/secret_scan_exemples.txt) est refusé ; la liste est lue dans l'index (mal formée : refus, le garde-fou échoue fermé). Puis une seule
 passe sur les fichiers indexés (ajoutés, copiés, modifiés) : chaque blob est lu une fois ; binaire (octet nul) : ignoré ; sinon les secrets
 sont cherchés quelle que soit la taille (« secret possible dans <fichier>, ligne <n> (<famille>) », jamais la valeur ni la ligne ; un exemple
 déclaré, chemin et empreinte, est accepté et dit), puis les noms quand la liste est chargée, quelle que soit la taille du fichier. La liste des noms absente
-refuse toujours, après l'impression des secrets ; la liste vide avertit sans sauter la recherche de secrets."""
+refuse toujours, après l'impression des secrets ; la liste vide avertit sans sauter la recherche de secrets.
+
+R-20261128-40 : échec fermé devant SystemExit et KeyboardInterrupt. Les imports des modules voisins, chaque appel qui protège un verdict et `main()` sont sous
+`except BaseException` (code 1, « vérification impossible »). Remplace : `except Exception` et `sys.exit(main())`, qui laissaient une SystemExit(0) d'un module
+voisin sortir en code 0. Retrait : permanent.
+Limite : du code d'un module voisin qui appelle os._exit, remplace sys.exit, pose un atexit, lance un fil ou ne rend pas la main change encore le code, de même qu'un module qui rend une valeur permissive ; seule la classe (A) de ses fichiers le couvre (R-20261128-39 (2), R-20261128-40, R-20261128-44). Un paquet ou une extension .so du même nom dans tools/ masquerait le module : réserve de R-20261128-39, non fermée ici."""
 import atexit
 import os
 import shutil
@@ -67,9 +70,15 @@ MESSAGE_SECRETS = "Commit refusé : retire ce secret du fichier (et révoque-le 
 # module des cas. Le hook est installé en lien relatif (tools/install_hooks.sh) : le dossier tools/ se retrouve par realpath.
 OUTILS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(OUTILS, ""))
-import finish_lock  # noqa: E402
-import lab_paths  # noqa: E402
-import sensitive_names  # noqa: E402
+# R-20261128-40. Remplace : trois imports nus, où une SystemExit(0) d'un module voisin sortait en code 0 et laissait passer le commit sans aucun contrôle.
+# Retrait : permanent (une garde qui échoue ouverte est un défaut).
+try:
+    import finish_lock  # noqa: E402
+    import lab_paths  # noqa: E402
+    import sensitive_names  # noqa: E402
+except BaseException as erreur:   # noqa: BLE001 : SystemExit et KeyboardInterrupt comprises, le commit est refusé
+    print(f"pre-commit : vérification impossible (module voisin en échec : {type(erreur).__name__}), commit refusé", file=sys.stderr)
+    sys.exit(1)
 
 
 def dossiers_du_lab():
@@ -99,34 +108,6 @@ def charger(chemin):
     if not noms:
         return None
     return sensitive_names.patterns(noms)
-
-
-def branche_de_travail():
-    """True sur une branche autre que main ; False sur main et sur une tête détachée."""
-    fait = subprocess.run(["git", "symbolic-ref", "-q", "--short", "HEAD"], capture_output=True)
-    return fait.returncode == 0 and fait.stdout.decode().strip() not in ("", "main")
-
-
-def empreinte_egale_a_l_index(arbre, nom):
-    try:
-        chemin = git("rev-parse", "--git-path", nom).decode().strip()
-        with open(chemin, encoding="utf-8") as f:
-            return f.read().strip() == arbre
-    except (subprocess.CalledProcessError, OSError):
-        return False
-
-
-def verifie_lancement_vert():
-    """True si l'empreinte écrite par run_all.sh correspond à l'index courant (la ciblée n'est admise que hors main)."""
-    if os.environ.get("PMZILLA_SKIP_GREEN_CHECK"):
-        return True
-    try:
-        arbre = git("write-tree").decode().strip()
-    except subprocess.CalledProcessError:
-        return False
-    if empreinte_egale_a_l_index(arbre, "pmzilla-run-all-ok"):
-        return True
-    return branche_de_travail() and empreinte_egale_a_l_index(arbre, "pmzilla-run-targeted-ok")
 
 
 def est_le_dossier_d_execution(racine):
@@ -187,16 +168,10 @@ def main():
               "à la main) : commite dans le dépôt de développement ou dans un worktree de branche de travail. Aucun contournement.",
               file=sys.stderr)
         return 1
-    if not verifie_lancement_vert():
-        if branche_de_travail():
-            print("pre-commit : lance d'abord bash tests/run_all.sh --staged (après git add) : l'index n'a pas de lancement réussi.", file=sys.stderr)
-        else:
-            print("pre-commit : lance d'abord bash tests/run_all.sh (après git add) : l'index n'a pas de lancement complet réussi.", file=sys.stderr)
-        return 1
     # Garde-fou des secrets (D2, D5) : le module est importé ici, pour qu'un échec refuse le commit avec la phrase de D8.
     try:
         import secret_scan
-    except Exception as erreur:   # noqa: BLE001 : un échec d'importation refuse (le garde-fou échoue fermé)
+    except BaseException as erreur:   # noqa: BLE001 : un échec d'importation, SystemExit comprise, refuse (le garde-fou échoue fermé)
         return secrets_impossibles(erreur)
     indexes = [f for f in git("diff", "--cached", "--name-only", "-z").decode().split("\0") if f]
     if os.environ.get(secret_scan.VARIABLE_CLAUDE_CODE) and secret_scan.LISTE_EXEMPLES in indexes:
@@ -204,7 +179,7 @@ def main():
         return 1
     try:
         declares = exemples_declares(secret_scan)
-    except Exception as erreur:   # noqa: BLE001 : liste mal formée ou illisible
+    except BaseException as erreur:   # noqa: BLE001 : liste mal formée ou illisible, SystemExit comprise
         return secrets_impossibles(erreur)
 
     chemin = lab_paths.local_file("sensitive_names", dossiers_du_lab()["content_root"])   # lu en place, depuis le dépôt principal aussi
@@ -224,7 +199,7 @@ def main():
         contenu = octets.decode("utf-8", errors="ignore")
         try:
             refusees, acceptees = secret_scan.check(f, contenu, declares)   # quelle que soit la taille (D3)
-        except Exception as erreur:   # noqa: BLE001 : un échec de la recherche refuse (D5)
+        except BaseException as erreur:   # noqa: BLE001 : un échec de la recherche, SystemExit comprise, refuse (D5)
             return secrets_impossibles(erreur)
         for t in acceptees:
             print(f"pre-commit : exemple déclaré accepté : {f}, ligne {t.line} ({secret_scan.label(t.family)})", file=sys.stderr)
@@ -268,4 +243,10 @@ def exemples_declares(secret_scan):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # R-20261128-40. Remplace : `sys.exit(main())`, où une SystemExit(0) levée sous main() sortait en code 0 et laissait passer le commit. Retrait : permanent.
+    try:
+        code = main()
+    except BaseException as erreur:   # noqa: BLE001 : toute sortie ou interruption sous main() refuse (SystemExit(78) de lab_paths devient 1 : elle refuse toujours)
+        print(f"pre-commit : vérification impossible ({type(erreur).__name__}), commit refusé", file=sys.stderr)
+        code = 1
+    sys.exit(code)

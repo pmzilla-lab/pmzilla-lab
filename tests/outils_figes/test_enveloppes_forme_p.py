@@ -146,5 +146,86 @@ class ContratFormeUnique(unittest.TestCase):
                 self.assertEqual(v.cle if v else None, "E-enveloppe")
 
 
+# Les appels des enveloppes de la tâche 1.3 et de la tâche 1.4 de session-gestures-transfer (R-20261118-05 (1)) : `worktree.sh remove` et la sixième enveloppe, `gestes.sh`.
+APPELS_GESTES = (
+    PREFIXE + "worktree.sh remove feat/x-n2",
+    PREFIXE + "gestes.sh colima-start",
+    PREFIXE + "gestes.sh cli openspec",
+    PREFIXE + "ci_local.sh up",       # revue de C1, R6 : la forme de `up` admise par l'enveloppe ci_local (R-20261118-05 (1) et (5))
+    PREFIXE + "ci_local.sh up feat/x-n2",   # levées du point 10 (R-20261130-31, D1) : `up <branche>` (addition, rien n'est retiré)
+    PREFIXE + "ci_local.sh build",          # levées du point 10 (R-20261130-31, D1) : `build` (addition, rien n'est retiré)
+    # C3 (tâche 8.3 ; R-20261118-03, R-20261118-05) : les formes de `gestes.sh dbtest` (additions, rien n'est retiré)
+    PREFIXE + "gestes.sh dbtest",
+    PREFIXE + "gestes.sh dbtest --e2e",
+    PREFIXE + "gestes.sh dbtest --worktree /Users/quelquun/PMZilla-Lab/worktrees/wt-x",
+    PREFIXE + "gestes.sh dbtest --e2e --worktree /Users/quelquun/PMZilla-Lab/worktrees/wt-x",
+)
+
+
+class ContratGestes(unittest.TestCase):
+    """Même contrat que ContratFormeUnique, pour les formes nouvelles de la tâche 1.3 et 1.4 : ni la garde npm, ni une règle deny, ni la garde de session ne refuse la forme
+    admise de `worktree.sh remove`, `gestes.sh colima-start` et `gestes.sh cli <nom>` ; la forme avec `~` reste refusée. Remplace : rien. Retrait : avec le bac à sable."""
+
+    def test_la_garde_npm_ne_refuse_pas_la_forme(self):
+        sys.path.insert(0, str(RACINE / "tools"))
+        try:
+            import npm_guard
+        finally:
+            sys.path.pop(0)
+        for commande in APPELS_GESTES:
+            for cwd in (None, str(RACINE), str(RACINE / "mothra")):
+                with self.subTest(commande=commande, cwd=cwd):
+                    donnees = {"tool_name": "Bash", "tool_input": {"command": commande}}
+                    if cwd is not None:
+                        donnees["cwd"] = cwd
+                    self.assertEqual(npm_guard.main([], json.dumps(donnees)), 0)
+
+    def test_aucune_regle_deny_n_apparie_la_forme(self):
+        reglages = json.loads((RACINE / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        motifs = []
+        for regle in reglages["permissions"]["deny"]:
+            if regle.startswith("Bash(") and regle.endswith(")"):
+                motif = regle[len("Bash("):-1]
+                motifs.append((regle, re.compile("".join(".*" if c == "*" else re.escape(c) for c in motif), re.DOTALL)))
+        self.assertTrue(motifs)
+        for commande in APPELS_GESTES + (APPELS_GESTES[0].replace(HOME_DES_COMPTES, "/Users/quelquun", 1),):
+            with self.subTest(commande=commande):
+                self.assertEqual([regle for regle, m in motifs if m.fullmatch(commande)], [])
+
+    def test_la_garde_de_session_admet_la_forme_et_refuse_celle_au_tilde(self):
+        sys.path.insert(0, str(RACINE / "tools"))
+        try:
+            import garde_session
+        finally:
+            sys.path.pop(0)
+        contexte = garde_session.Contexte(cwd=str(RACINE), espace=str(RACINE), controle_configuration=False)
+        for commande in APPELS_GESTES:
+            with self.subTest(commande=commande):
+                v = garde_session.decider(commande, contexte)
+                self.assertIsNone(v, v)
+            tilde = commande.replace(HOME_DES_COMPTES, "~", 1)
+            with self.subTest(commande=tilde):
+                v = garde_session.decider(tilde, contexte)
+                self.assertEqual(v.cle if v else None, "E-enveloppe")
+
+
+class GestesSansFactices(FormeUniqueSansFactices):
+    """Les formes refusées de `gestes.sh` et de `worktree.sh remove` ne lancent aucune commande factice et rendent les mêmes codes avec ou sans PATH piégé (épingle de
+    non-régression comme la classe mère, qui est la seule source du montage). Aucun outil n'est lancé : seules les sorties 96 (sous-commande ou argument refusés) sont éprouvées."""
+
+    test_aucune_commande_factice_n_est_appelee_et_les_codes_ne_changent_pas = None      # les épreuves de la classe mère ne sont pas rejouées ici
+    test_le_temoin_les_factices_sont_bien_en_tete_du_path_du_test = None
+
+    def test_aucune_commande_factice_n_est_appelee_pour_les_formes_neuves(self):
+        for enveloppe, args in (("gestes.sh", ("up",)), ("gestes.sh", ("cli",)), ("gestes.sh", ("colima-start", "--cpu", "4")), ("gestes.sh", ("dbtest", "--port", "55433")), ("gestes.sh", ("dbtest", "db")), ("worktree.sh", ("remove",)),
+                                ("worktree.sh", ("remove", "a", "b"))):
+            with self.subTest(enveloppe=enveloppe, args=args):
+                temoin = self.lance_p(enveloppe, *args)
+                piege = self.lance_p(enveloppe, *args, piege=True)
+                self.assertFalse((self.aux / "factice-appelee.txt").exists())
+                self.assertEqual(temoin.returncode, 96, temoin.stderr)
+                self.assertEqual((piege.returncode, piege.stderr), (temoin.returncode, temoin.stderr))
+
+
 if __name__ == "__main__":
     unittest.main()

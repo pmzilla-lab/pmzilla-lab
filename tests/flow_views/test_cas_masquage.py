@@ -21,6 +21,7 @@ sys.path.insert(0, str(RACINE / "tools"))
 import flow_views as fv  # noqa: E402
 
 FICHIER = RACINE / "contrats" / "cas-masquage.json"
+FICHIER_RELATIONS = RACINE / "contrats" / "cas-masquage-relations.json"      # tâche 25.1 : X22 ; les cas de relations des groupes 7 et 8 y viennent ensuite
 SORTES_JOUEES = ("masquer_vue", "echantillon_h1")      # + echantillon_h1 : tâche 22.1, D16, R-20261106-18 (taille d'échantillon de H1, cas H1a à H1c)
 ATTENDUS = [f"X{n}" for n in range(1, 13)]
 RE_EQUIPE_SYNTHETIQUE = re.compile(r"^(?:[A-G]|N|\(produit\))$")
@@ -90,7 +91,7 @@ class JoueurPython(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.cas = {c["id"]: c for c in charger()["cases"]}
+        cls.cas = {c["id"]: c for c in charger()["cases"] + charger(FICHIER_RELATIONS)["cases"]}
 
     def jouer(self, identifiant: str):
         cas = self.cas[identifiant]
@@ -244,6 +245,25 @@ class JoueurPython(unittest.TestCase):
     def test_cas_X41(self):
         self.jouer("X41")                      # R-20261106-59 : effectif 6, items_old masqué (3), statistiques masquées avec lui ; items_old dans [1, 5]
 
+    # Correction de D2, variante a1n (conception D19, R-20261122-08, tâche 25.1) : X43 à X46 et X22, rouges contre main sauf X45a et X45b (gardes)
+    def test_cas_X43(self):
+        self.jouer("X43")                      # ligne du retard, items 21, tranches 4, 4, 4, 4 et 5 : A1 échoue (S = 16 = Σhi), les cinq tranches sont masquées, items reste publié
+
+    def test_cas_X44(self):
+        self.jouer("X44")                      # nom 13, identifiants 5, 4 et 4 : A1 échoue (S = 8 = Σhi), les trois identifiants sont masqués
+
+    def test_cas_X45a(self):
+        self.jouer("X45a")                     # A1e : cinq identifiants de 1, compte 5 : le compte moins Σlo (0) est sous le seuil, le compte est masqué (garde : vert sur main)
+
+    def test_cas_X45b(self):
+        self.jouer("X45b")                     # quatre identifiants de 1, compte 4 : le compte et les identifiants sont masqués par la primaire (garde : vert sur main)
+
+    def test_cas_X46(self):
+        self.jouer("X46")                      # qualité, audité 17, verdicts 4, 4, 4 et 5 : A1 échoue (S = 12 = Σhi), les quatre verdicts sont masqués, audité reste publié
+
+    def test_cas_X22(self):
+        self.jouer("X22")                      # D10, R9, A1q : équipes A et B à 4 audités, C à 30, produit 38 : somme des masqués 8 = Σhi, la ligne du produit est masquée
+
     def jouer_echantillon(self, identifiant: str):
         self.jouer(identifiant)                # les paires masquées, comme masquer_vue
         cas = self.cas[identifiant]
@@ -343,6 +363,46 @@ class Consommation(unittest.TestCase):
             self.assertEqual(cas_non_joues(faux, JoueurPython, vide), ["npm"])
             (vide / "contrat.test.ts").write_text("import cas from '../contrats/cas-masquage.json'\n", encoding="utf-8")
             self.assertEqual(cas_non_joues(faux, JoueurPython, vide), [])
+
+
+class ConsommationRelations(unittest.TestCase):
+    """Le fichier des cas de relations (contrats/cas-masquage-relations.json, tâche 25.1) : joueur Python seul, identifiants uniques sur les deux fichiers
+    (conception D8, réponse M15 (b)), même forme et mêmes données synthétiques que le fichier principal."""
+
+    def test_le_fichier_est_bien_forme_et_n_a_que_le_joueur_python(self):
+        donnees = charger(FICHIER_RELATIONS)
+        self.assertEqual(donnees["players"], ["python"])
+        self.assertIn("X22", [c["id"] for c in donnees["cases"]])
+        for cas in donnees["cases"]:
+            for champ in ("id", "kind", "title", "regression", "view", "threshold", "cells", "columns", "rows", "masked"):
+                self.assertIn(champ, cas, f"{cas.get('id')} : champ {champ}")
+            self.assertGreaterEqual(cas["threshold"], fv.PLANCHER, cas["id"])
+            for colonne in cas["cells"]:
+                self.assertIn(colonne, cas["columns"], f"{cas['id']} : colonne jugée absente des colonnes")
+
+    def test_un_identifiant_est_unique_sur_les_deux_fichiers(self):
+        identifiants = [c["id"] for c in charger()["cases"] + charger(FICHIER_RELATIONS)["cases"]]
+        self.assertEqual(len(identifiants), len(set(identifiants)), "identifiant en double entre les deux fichiers")
+        for attendu in ("X43", "X44", "X45a", "X45b", "X46", "X22"):
+            self.assertIn(attendu, identifiants)
+
+    def test_donnees_synthetiques_seulement(self):
+        for cas in charger(FICHIER_RELATIONS)["cases"]:
+            for vue in [cas] + list(cas.get("related", {}).values()):
+                for ligne in vue["rows"]:
+                    if ligne.get("team") is not None:
+                        self.assertRegex(ligne["team"], RE_EQUIPE_SYNTHETIQUE, f"{cas['id']} : nom d'équipe non synthétique")
+
+    def test_tous_les_cas_sont_joues_par_le_joueur_python(self):
+        self.assertEqual(cas_non_joues(charger(FICHIER_RELATIONS), JoueurPython), [], "cas de relations non joués par le joueur Python")
+
+    def test_chaque_cas_donne_une_entree_non_masquee_la_ou_une_regle_doit_agir(self):
+        for cas in charger(FICHIER_RELATIONS)["cases"]:
+            if not cas["masked"] or cas.get("witness") is True:
+                continue
+            noms, lignes = tableau(cas)
+            self.assertTrue(any(lignes[rang][noms.index(colonne)] is not None for rang, colonne in cas["masked"]),
+                            f"{cas['id']} : toutes les cellules attendues masquées sont déjà nulles en entrée, ni règle ni témoin déclaré")
 
 
 if __name__ == "__main__":

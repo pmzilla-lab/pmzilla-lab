@@ -6,7 +6,9 @@ import type { ConstatDeVerdict, EtatCouverture, Explication, LienId, MotifH1, Mo
 
 // The charts a sheet can be made from (author's decision R-20261030-58, Q3): a chart carries one hypothesis, so the lead time against
 // cycle time dashboard gives two sheet kinds, one per verdict. Any other chart is refused at creation (400 INVALID_REQUEST, D29).
-export const GRAPHIQUES_DE_FICHE = ["lead_cycle_h5", "lead_cycle_h1"] as const;
+// `epic_governance_wait` (the convictions Jira of Mothra, #695, slice 0, task 4.1): conviction 2, a product-level sheet with its own body function
+// (corps-gouvernance.ts), never the body of the lead time dashboard. Replaces: nothing. Removal: permanent while conviction 2 is served.
+export const GRAPHIQUES_DE_FICHE = ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait"] as const;
 export type GraphiqueDeFiche = (typeof GRAPHIQUES_DE_FICHE)[number];
 
 // The panel codes, hypotheses and mentions of the product-scope dashboard (task 37.2), re-exported so that the front takes them through this
@@ -21,14 +23,28 @@ export function estGraphiqueDeFiche(valeur: string): valeur is GraphiqueDeFiche 
 // The codes of the threshold history that the sheet reads (author's decision R-20261030-58, Q5). A code missing from the history gives
 // no verdict (THRESHOLDS_NOT_SET); the codes of the capacity and dependencies explanations (`capacity_ready_queue_max`,
 // `dependencies_blocked_share_max`) are not read yet: until the author freezes them those explanations are "not ruled out" (Q2).
-export const CODES_SEUILS = {
+const CODES_SEUILS_EXPOSES = {
   h5: ["h5_band", "h5_double_band", "h5_run_rises", "h5_run_min_cumulative_rise", "h5_floor", "h5_low_floor"],
   h1: ["h1_lower", "h1_upper"],
   attachment: ["attachment_threshold_points"],
   sample: ["sample_median_min_items", "sample_p85_min_items"],
+  // Conviction 2 (design D10): set by the author alone, provisional.
+  c2: ["c2_governance_days_max", "c2_governance_share_max"],
 } as const;
 
+// Conviction C (design D6, R-20261219-08): the six thresholds of the WIP age; the seventh, sample_p85_min_items, is the one of `sample`. Held back with
+// its kind until task 7.2 (design D11, exposure of the kind): read as `CODES_SEUILS.wip`, but not enumerable, so no list or table drawn from the
+// values of `CODES_SEUILS` (the tables of the front, the bounds, the server start check) carries it. Replaces: the enumerable key `wip`. Removal: falls
+// at task 7.2, which makes it an ordinary key.
+const CODES_SEUILS_WIP = ["wip_inflow_ratio_min", "wip_inflow_ratio_balance_max", "wip_age_rise_min", "wip_age_month_ends_min", "wip_age_trend_rank_min", "wip_start_coverage_min"] as const;
+export const CODES_SEUILS = Object.defineProperty({ ...CODES_SEUILS_EXPOSES }, "wip", { value: CODES_SEUILS_WIP, enumerable: false }) as typeof CODES_SEUILS_EXPOSES & {
+  readonly wip: typeof CODES_SEUILS_WIP;
+};
+
 export function codesRequis(graphique: GraphiqueDeFiche): string[] {
+  if (graphique === "epic_governance_wait") {
+    return [...CODES_SEUILS.c2, ...CODES_SEUILS.sample];
+  }
   const propres = graphique === "lead_cycle_h5" ? CODES_SEUILS.h5 : CODES_SEUILS.h1;
   const rattachement = graphique === "lead_cycle_h5" ? CODES_SEUILS.attachment : [];
   return [...propres, ...rattachement, ...CODES_SEUILS.sample];
@@ -43,6 +59,12 @@ export const CODES_LIMITES = [
   "attachment_signal_product_level", // the share of tasks without a team is a product measure, attributed to no team
   "throughput_own_past_only", // D33 point 2: the throughput of a team is compared with its own past, never with other teams
   "reduced_form", // D34 point 2: on real data the sheet holds statistics and states only, no counts (added by reduceToStatistics)
+  // Conviction 2 (design D7b, D10, D11):
+  "governance_sum_only", // measured as one sum over the governance path, never status by status
+  "entry_date_not_decision_date", // a limit of the precision of a stay, never a competing explanation, never caps the verdict
+  "truncated_history_left_out", // committed epics left out for lack of the start of their history; the share is `governance.truncatedShare`
+  "thresholds_set_after_reading_real_values", // the real values were seen before the thresholds were set
+  "correlation_not_causation", // conviction C (design D10): the sheet reads a correlation, never a cause
 ] as const;
 export type CodeLimite = (typeof CODES_LIMITES)[number];
 
@@ -53,12 +75,17 @@ export const ETATS_COUVERTURE = ["coverage_sufficient", "coverage_insufficient",
 export const CODES_JEU_DE_DONNEES = ["synthetic", "real"] as const;
 export type CodeJeuDeDonnees = (typeof CODES_JEU_DE_DONNEES)[number];
 
-export const METHODES = ["lead_time_against_cycle_time"] as const;
+export const METHODES = ["lead_time_against_cycle_time", "governance_wait_before_commitment"] as const;
 export type CodeMethode = (typeof METHODES)[number];
 
 // The reasons of the capacity and dependencies explanations (Q2): a measured explanation is not ruled out for lack of an adopted
 // threshold, a masked or absent one is not measurable.
-export const RAISONS_EXPLICATION = ["no_adopted_threshold", "masked", "no_data"] as const;
+export const RAISONS_EXPLICATION = ["no_adopted_threshold", "masked", "no_data", "no_measure_available"] as const;
+
+// The three competing explanations of conviction 2 (design D7b), as the sheet lists them; a list of their own, so that the three of the lead time
+// dashboard (EXPLICATIONS_DE_FICHE) stay what they are.
+export const EXPLICATIONS_DE_GOUVERNANCE = ["external_wait", "parking_status", "downstream_capacity"] as const;
+export type CodeExplicationGouvernance = (typeof EXPLICATIONS_DE_GOUVERNANCE)[number];
 
 // The measure code of a masked cell or an insufficient sample of a body: `<column>@<quarter start>` or `<column>@pooled_year`. One
 // builder and one reader, so that the front (task 19.3) never parses the text by hand.
@@ -85,7 +112,9 @@ export const ROLE_AUTEUR = "agile_lead";
 export const QUESTIONS_DE_DIRECTION = ["scope_growth", "scope_reachability", "predictability", "next_version_quality"] as const;
 export type QuestionDeDirection = (typeof QUESTIONS_DE_DIRECTION)[number];
 
-export type CodeSeuil = (typeof CODES_SEUILS)[keyof typeof CODES_SEUILS][number];
+// The codes of the thresholds the exposed sheets read: `wip` (conviction C) is held back with its kind until task 7.2 (design D11, exposure of the kind),
+// so the front tables typed on this list carry no entry for it. Replaces: the whole list. Removal: falls at task 7.2.
+export type CodeSeuil = (typeof CODES_SEUILS_EXPOSES)[keyof typeof CODES_SEUILS_EXPOSES][number];
 
 // The columns of the measure codes `<column>@<quarter start>` that the body notes (masked cells, insufficient samples).
 export const COLONNES_MESURE = [
@@ -100,6 +129,14 @@ export const COLONNES_MESURE = [
   "lead_p85_days",
   "median_ratio",
   "p85_ratio",
+  // Conviction 2 (pooled year): the statistics and the three counts of the view.
+  "governance_median_days",
+  "governance_p85_days",
+  "governance_median_share",
+  "governance_p85_share",
+  "epics",
+  "skipped_governance",
+  "truncated_history",
 ] as const;
 export type ColonneMesure = (typeof COLONNES_MESURE)[number];
 
@@ -119,7 +156,17 @@ export const MOTIFS_DE_FICHE = [
   "p85_insufficient_sample",
   "throughput_masked",
   "tasks_without_team_share_masked",
-] as const satisfies readonly (MotifH1 | MotifH5 | MotifSignal | "defects_without_team" | (typeof RAISONS_EXPLICATION)[number])[];
+  "mapping_changed_in_window", // conviction 2 (design D7): the block was validated inside the window read
+  "mapping_not_validated", // conviction 2 (design D3, D7): no validation date of the mapping
+] as const satisfies readonly (
+  | MotifH1
+  | MotifH5
+  | MotifSignal
+  | "defects_without_team"
+  | "mapping_changed_in_window"
+  | "mapping_not_validated"
+  | (typeof RAISONS_EXPLICATION)[number]
+)[];
 export type MotifDeFiche = (typeof MOTIFS_DE_FICHE)[number];
 
 // The findings of a verdict (audit #629, A-01, Q6): the codes of the sentence under the badge that says why the verdict is what it is. The

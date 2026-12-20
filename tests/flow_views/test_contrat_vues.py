@@ -386,7 +386,7 @@ class ContratDesVues(unittest.TestCase):
         self.assertEqual([(v["schema"], v["name"], v["roleKind"]) for v in self.contrat["views"]],
                          [("flow", "v_team_status", "flow")] + [("flow", nom, "flow") for nom in (
                              "v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share",
-                             "v_unplanned_share", "v_team_flow_inout")])
+                             "v_unplanned_share", "v_team_flow_inout", "v_epic_governance_wait")])        # la vue de la conviction 2 (tâche 3.1) : élément ajouté
         self.assertEqual(self.contrat["views"][0]["countColumns"], ["tickets"])
 
     def test_le_contrat_correspond_aux_migrations(self):

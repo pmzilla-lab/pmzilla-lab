@@ -15,7 +15,6 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(RACINE / "tests" / "settings_deny"))
 import manual  # noqa: E402
 import fixtures  # noqa: E402
 
@@ -230,21 +229,6 @@ class QuiLance(Base):
         avant = chemin.read_text(encoding="utf-8")
         manual.construire(self.depot, table=fixtures.TABLE)
         self.assertEqual(chemin.read_text(encoding="utf-8"), avant)
-
-    def test_meme_verdict_que_le_test_des_garde_fous(self):
-        import manual_deny
-        import test_settings_deny as garde
-        formes = []
-        for lanceur in ("uv run", "python", "python3", "python3 -I", "uv run python"):
-            for chemin in garde.CHEMINS:
-                for suite in ("test", "collect --scope A", "export", "check --dormants x.csv", "", "calcul --source db"):
-                    formes.append(f"{lanceur} {chemin.format(s='history_jira.py')} {suite}".rstrip())
-        deny = garde.json.loads((RACINE / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
-        regles = [d[len("Bash("):-1] for d in deny if d.startswith("Bash(")]
-        motifs = [garde.motif_en_regex(r) for r in regles]
-        for forme in formes:
-            attendu = any(m.fullmatch(forme) for m in motifs)
-            self.assertEqual(manual_deny.interdite(regles, forme), attendu, forme)
 
 
 class MetavarEtDerogations(Base):

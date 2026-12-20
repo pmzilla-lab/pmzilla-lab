@@ -2,7 +2,7 @@
 tools/preuve_arbre.py (ci-local-runner, design D8, tâche 12.2) : `preuve(arbre, worktree)` dans chaque cas, et sa ligne de commande (python3 -I).
 Ordre : complete, conteneur, ciblee, aucune. Vrais enfants : l'outil, Git sur un dépôt jetable ; le dossier de données est un dossier jetable
 (PMZILLA_LAB_DATA), jamais le vrai ci/preuves.
-Remplace : rien (fonction neuve ; les deux lectures d'empreinte de train_ready.py y ont été déplacées). Retrait : `ciblee` tombe avec D10.
+Remplace : rien (fonction neuve ; les deux lectures d'empreinte de l'ancien passage prêt y ont été déplacées). Retrait : `ciblee` tombe avec D10.
 """
 import os
 import shutil
@@ -169,6 +169,98 @@ class Preuve(AvecDepot):
     def test_fichier_de_preuves_absent_n_est_pas_une_preuve(self):
         self.ecrire_mac()
         self.assertIsNone(self.preuve())
+
+
+class PreuveIndexComplet(AvecDepot):
+    """gates-rebase-and-index-proof, D6 (R-20261127-08 (7)) : sur demande seulement, une ligne `complet` de ci/preuves-index tient lieu de la partie
+    conteneur de la preuve du même arbre, la passe du Mac restant exigée. Remplace : pour un arbre qui a sa passe d'index complète, le second passage du
+    conteneur. Retrait : permanent tant que le conteneur est la preuve ; tombe si la passe d'index cesse de lancer les trois phases."""
+
+    def setUp(self):
+        super().setUp()
+        self.index = self.donnees / "ci" / "preuves-index"
+
+    def ecrire_index(self, suites, arbre=None):
+        with self.index.open("a") as f:
+            f.write(f"{arbre or self.arbre}\tcle\t{suites}\n")
+
+    def sur_demande(self, worktree=True):
+        return preuve_arbre.preuve(self.arbre, worktree=self.depot if worktree else None, preuves=self.preuves, mac=self.mac, avec_index_complet=True,
+                                   index=self.index)
+
+    def test_sur_demande_une_ligne_complet_et_le_mac_donnent_conteneur(self):
+        self.ecrire_index("complet")
+        self.ecrire_mac()
+        self.assertEqual(self.sur_demande(), "conteneur")
+
+    def test_sans_la_demande_la_ligne_complet_ne_compte_pas(self):
+        self.ecrire_index("complet")
+        self.ecrire_mac()
+        self.assertIsNone(self.preuve())
+
+    def test_une_ligne_de_suites_nommees_ne_compte_jamais(self):
+        self.ecrire_index("alpha,beta")
+        self.ecrire_mac()
+        self.assertIsNone(self.sur_demande())
+
+    def test_une_ligne_qui_nomme_complet_parmi_d_autres_ne_compte_pas(self):
+        self.ecrire_index("alpha,complet")
+        self.ecrire_mac()
+        self.assertIsNone(self.sur_demande())
+
+    def test_une_ligne_complet_sans_la_passe_du_mac_n_est_pas_une_preuve(self):
+        self.ecrire_index("complet")
+        self.assertIsNone(self.sur_demande())
+
+    def test_la_ligne_d_un_autre_arbre_ne_compte_pas(self):
+        self.ecrire_index("complet", arbre="1" * 40)
+        self.ecrire_mac()
+        self.assertIsNone(self.sur_demande())
+
+    def test_la_variable_d_essai_n_est_jamais_lue_par_la_preuve(self):
+        autre = self.base / "autre-index"
+        autre.write_text(f"{self.arbre}\tcle\tcomplet\n")
+        self.ecrire_mac()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PMZILLA_LAB_")}
+        env.update({"PMZILLA_LAB_DATA": str(self.donnees), "CI_LOCAL_PREUVES_INDEX": str(autre)})
+        r = subprocess.run([sys.executable, "-I", str(OUTIL), self.arbre, "--worktree", str(self.depot), "--index-complet"], cwd=self.depot, env=env,
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "aucune"), r.stderr)
+
+    def test_les_preuves_du_conteneur_gardent_leur_regle(self):
+        self.ecrire_preuves()
+        self.ecrire_mac()
+        self.assertEqual(self.sur_demande(), "conteneur")
+        self.preuves.write_text(f"{self.arbre}\tcle\tportable,base\n")
+        self.assertIsNone(self.sur_demande())
+
+    def test_la_complete_garde_la_priorite(self):
+        self.ecrire_index("complet")
+        self.ecrire_mac()
+        self.ecrire_complete()
+        self.assertEqual(self.sur_demande(), "complete")
+
+    def test_ligne_de_commande_avec_l_option_dit_conteneur(self):
+        self.ecrire_index("complet")
+        self.ecrire_mac()
+        r = self.cli(self.arbre, "--worktree", str(self.depot), "--index-complet")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "conteneur"), r.stderr)
+
+    def test_ligne_de_commande_sans_l_option_garde_le_mot_d_avant_la_forme_du_crochet_pre_push(self):
+        self.ecrire_index("complet")
+        self.ecrire_mac()
+        r = self.cli(self.arbre, "--worktree", str(self.depot))
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "aucune"), r.stderr)
+
+    def test_ligne_de_commande_ligne_complet_sans_mac_dit_aucune(self):
+        self.ecrire_index("complet")
+        r = self.cli(self.arbre, "--worktree", str(self.depot), "--index-complet")
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "aucune"), r.stderr)
+
+    def test_la_docstring_ne_dit_plus_que_preuve_ne_la_lit_pas(self):
+        texte = OUTIL.read_text(encoding="utf-8")
+        self.assertNotIn("Ce n'est pas une preuve de commit : `preuve()` ne la lit pas", texte)
+        self.assertNotIn("Ce n'est PAS une preuve de commit (preuve() ne la lit pas)", texte)
 
 
 class LigneDeCommande(AvecDepot):

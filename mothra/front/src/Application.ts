@@ -2,14 +2,18 @@
 // screen, the screen. The QueryClient is provided by the caller. The shell is drawn by the shell template (D1, D17): the side navigation with
 // the served convictions, the identifier field and the language selector at its bottom, one banner per screen whose text follows the dataset
 // code of the dashboard answer (one cache key, no second request).
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createElement as h, Fragment, useEffect, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 import { IntlProvider, useIntl } from "react-intl";
 
-import { ADRESSE_FICHES, convictionDuHash, ficheDuHash } from "./api/adresse.ts";
+import { ADRESSE_BIG_ROOM, ADRESSE_COMPTES, ADRESSE_FICHES, ADRESSE_ORGANISATION, ADRESSE_REGLAGES, convictionDuHash, ficheDuHash } from "./api/adresse.ts";
 import type { AdresseConviction } from "./api/adresse.ts";
+import type { SourceBigRoom } from "./api/bigRoom.ts";
+import { CLE_COMPTES, CLE_MOI, droitsDe, optionsMoi } from "./api/comptes.ts";
+import type { Moi, SourceComptes } from "./api/comptes.ts";
 import type { SourceCycleFiche } from "./api/cycleFiche.ts";
+import type { SourceOrganisation } from "./api/organisation.ts";
 import { ADRESSE_TABLEAU, ecrireFiltresAdresse, lireFiltresAdresse, SANS_FILTRES } from "./api/filtres.ts";
 import type { FiltresEcran } from "./api/filtres.ts";
 import type { IssueEnregistrement } from "./api/identifiant.ts";
@@ -21,23 +25,28 @@ import type { SourcePanneaux } from "./api/panneaux.ts";
 import { ErreurApi } from "./api/vue.ts";
 import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
 import type { JeuDeDonnees } from "./composants/Banniere.ts";
-import { ChampIdentifiant } from "./composants/ChampIdentifiant.ts";
+import { MonCompte } from "./composants/MonCompte.ts";
 import { NavigationLaterale } from "./composants/NavigationLaterale.ts";
 import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import type { ECRANS } from "./ecrans.ts";
 import { Coquille } from "./gabarits/Coquille.ts";
 import { catalogues, CLES_LANGUE, estLangue, LANGUE_PAR_DEFAUT, LANGUES } from "./i18n/langue.ts";
 import type { Langue } from "./i18n/langue.ts";
-import { MARQUE } from "./marque.ts";
+import { cleTitreEcran, titreDocument } from "./titreDocument.ts";
+import { PageBigRoom } from "./pages/PageBigRoom.ts";
+import { PageComptes } from "./pages/PageComptes.ts";
 import { PageConviction } from "./pages/PageConviction.ts";
 import { PageFiche } from "./pages/PageFiche.ts";
 import { PageFiches } from "./pages/PageFiches.ts";
+import { PageOrganisation } from "./pages/PageOrganisation.ts";
+import { PageReglages } from "./pages/PageReglages.ts";
 import { PageSquelette } from "./pages/PageSquelette.ts";
-import { fichePrecedenteRetenue, graphiquesOfferts, PageTableau } from "./pages/PageTableau.ts";
+import { fichePrecedenteRetenue, GENRES_DE_PORTEE_PRODUIT, graphiquesOfferts, PageTableau } from "./pages/PageTableau.ts";
 
 // The screens: the home (named `squelette`), the dashboard, the conviction page, and the two screens of the life cycle of the sheets (A-04 of
 // the audit #629): the list of the sheets in progress (`fiches`) and one sheet to review or publish (`fiche`). The address fragment chooses one;
 // the home chain of group 19.4 will replace the first.
-export type Ecran = "squelette" | "tableau" | "conviction" | "fiches" | "fiche";
+export type Ecran = (typeof ECRANS)[number];
 
 // The address may carry the filters of the second screen after a question mark (`#/tableau?team=…&from=…&to=…`, task 31.3): the screen is
 // chosen from what comes before it. `#/conviction/<kind>` and `#/conviction/<kind>/<id>` give the conviction screen (D2); a kind outside the
@@ -47,6 +56,10 @@ export function ecranDuHash(hash: string): Ecran {
   const chemin = debut < 0 ? hash : hash.slice(0, debut);
   if (chemin === ADRESSE_TABLEAU) return "tableau";
   if (chemin === ADRESSE_FICHES) return "fiches";
+  if (chemin === ADRESSE_COMPTES) return "comptes";
+  if (chemin === ADRESSE_REGLAGES) return "reglages";
+  if (chemin === ADRESSE_ORGANISATION) return "organisation";
+  if (chemin === ADRESSE_BIG_ROOM) return "bigRoom";
   if (ficheDuHash(hash) !== undefined) return "fiche";
   return convictionDuHash(hash) === undefined ? "squelette" : "conviction";
 }
@@ -92,7 +105,8 @@ export interface IdentifiantInjecte {
 // data), then by a list a test may give (by default the contract's list: `CONVICTIONS_LIVREES` is removed, R-20261103-24 Q4 (b), D1 and
 // task 7.1). Pure; the contract's order is kept, one entry per kind.
 export function convictionsServies(reel: boolean, livrees: readonly GraphiqueDeFiche[] = GRAPHIQUES_DE_FICHE): readonly GraphiqueDeFiche[] {
-  return graphiquesOfferts(reel).filter((g) => livrees.includes(g));
+  // A product-level kind is served on the synthetic dataset only (D9): the contract's order is kept.
+  return GRAPHIQUES_DE_FICHE.filter((g) => livrees.includes(g) && (GENRES_DE_PORTEE_PRODUIT.includes(g) ? !reel : graphiquesOfferts(reel).includes(g)));
 }
 
 // The banner follows the dataset code of the answer: only `synthetic` and `real` give one. An answer that carries no code, or a code the
@@ -104,6 +118,7 @@ export function jeuDeDonnees(code: string | undefined): JeuDeDonnees | undefined
 // A query that is never enabled has a reader that fails (the hooks are called whatever the props).
 const SANS_TABLEAU = (): Promise<never> => Promise.reject(new ErreurApi("INTERNAL"));
 const SANS_FICHE = (): Promise<never> => Promise.reject(new ErreurApi("INTERNAL"));
+const SANS_MOI = (): Promise<Moi> => Promise.reject(new ErreurApi("INTERNAL"));
 
 interface PropsCorps {
   identifiant?: IdentifiantInjecte;
@@ -120,15 +135,20 @@ interface PropsCorps {
   // The life cycle of the sheets: its source, and the sheet the screen `fiche` is on.
   cycle?: SourceCycleFiche;
   fiche?: string;
+  // The reading of the caller (GET /api/me) and the source of the accounts page, injected by the entry of the bundle.
+  lireMoi?: () => Promise<Moi>;
+  comptes?: SourceComptes;
+  // The release calendar of the big room planning, injected by the entry of the bundle; without it the entry and the page are not offered.
+  bigRoom?: SourceBigRoom;
+  // The organisation page of the administrator (need 1b), injected by the entry of the bundle; without it the page is not offered.
+  organisation?: SourceOrganisation;
 }
 
-function Corps({ langue, changer, ecran, conviction, tableau, lireFiche, panneaux, filtres, surFiltres, identifiant, livrees, cycle, fiche }: PropsCorps): ReactElement {
+function Corps({ langue, changer, ecran, conviction, tableau, lireFiche, panneaux, filtres, surFiltres, identifiant, livrees, cycle, fiche, lireMoi, comptes, bigRoom, organisation }: PropsCorps): ReactElement {
   const intl = useIntl();
-  const titre = intl.formatMessage({ id: MARQUE.nom });
-  useEffect(() => {
-    document.documentElement.lang = langue;
-    document.title = titre;
-  }, [langue, titre]);
+  const client = useQueryClient();
+  // The collapsed state of the side navigation lives here, in the memory of the shell only: expanded at each load, kept between screens, never in browser storage (N1).
+  const [replie, changerReplie] = useState(false);
   const choisir = (evenement: ChangeEvent<HTMLSelectElement>): void => {
     if (estLangue(evenement.target.value)) changer(evenement.target.value);
   };
@@ -145,11 +165,27 @@ function Corps({ langue, changer, ecran, conviction, tableau, lireFiche, panneau
   const demande = voulu === "tableau" && tableau === undefined ? "squelette" : voulu;
   const sansSourceDuCycle = (demande === "fiches" || demande === "fiche") && cycle === undefined;
   const sansFiche = demande === "fiche" && fiche === undefined;
-  const sur: Ecran = sansSourceDuCycle || sansFiche ? "squelette" : demande;
+  // The caller as the server reads it, and what the contract's right function allows it: the accounts entry and page exist only for the administrator.
+  const requeteMoi = useQuery({ ...optionsMoi(lireMoi ?? SANS_MOI), enabled: lireMoi !== undefined });
+  const droits = lireMoi === undefined ? undefined : droitsDe(requeteMoi.data);
+  const comptesOfferts = comptes !== undefined && droits !== undefined && droits("manage_accounts");
+  const sansComptes = (demande === "comptes" || demande === "reglages") && !comptesOfferts;   // the Settings entry holds the accounts page: same right (BR48)
+  // The organisation page is under the Settings entry: the same right, the designated administrator.
+  const sansOrganisation = demande === "organisation" && (!comptesOfferts || organisation === undefined);
+  // The release calendar: offered to the account role that holds its action, asked of the contract's right function like the accounts entry.
+  const bigRoomOffert = bigRoom !== undefined && droits !== undefined && droits("manage_big_room_calendar");
+  const sansBigRoom = demande === "bigRoom" && !bigRoomOffert;
+  const sur: Ecran = sansSourceDuCycle || sansFiche || sansComptes || sansBigRoom || sansOrganisation ? "squelette" : demande;
   // On the conviction screen, and on the screen of a sheet, the banner follows the dataset code of the sheet answer once it is known (D1): the page
   // reads the same cache entry (one key per sheet, no second request); until then, or without a sheet to read, the code of the dashboard answer.
   const idFiche = sur === "conviction" ? conviction?.id : sur === "fiche" ? fiche : undefined;
   const requeteFiche = useQuery({ ...optionsFiche(lireFiche ?? SANS_FICHE, idFiche ?? ""), enabled: lireFiche !== undefined && idFiche !== undefined });
+  // The document title follows the screen shown (WCAG 2.4.2): the key of the screen's title, filled into the one catalogue key of the separator.
+  const titre = titreDocument(intl, cleTitreEcran(sur, conviction?.genre));
+  useEffect(() => {
+    document.documentElement.lang = langue;
+    document.title = titre;
+  }, [langue, titre]);
   const jeu = jeuDeDonnees(requeteFiche.data?.dataset ?? donnees?.dataset);
   const bas = h(
     Fragment,
@@ -164,24 +200,45 @@ function Corps({ langue, changer, ecran, conviction, tableau, lireFiche, panneau
         LANGUES.map((code) => h("option", { key: code, value: code }, intl.formatMessage({ id: CLES_LANGUE[code] }))),
       ),
     ),
-    identifiant === undefined ? null : h(ChampIdentifiant, { lire: identifiant.lire, ecrire: identifiant.ecrire }),
+    identifiant === undefined
+      ? null
+      : h(MonCompte, {
+          lire: identifiant.lire,
+          // A saved identifier is a new caller: the reading of its roles is made again.
+          ecrire: (valeur: string) => {
+            const issue = identifiant.ecrire(valeur);
+            if (issue === "saved") {
+              void client.invalidateQueries({ queryKey: [...CLE_MOI] });
+              // The list of the accounts of the previous caller is not kept for the new one.
+              client.removeQueries({ queryKey: [...CLE_COMPTES] });
+            }
+            return issue;
+          },
+          moi: requeteMoi.data,
+          refus: requeteMoi.error instanceof ErreurApi ? requeteMoi.error.code : requeteMoi.isError ? "INTERNAL" : undefined,
+        }),
   );
   const navigation = h(NavigationLaterale, {
+    replie,
+    surBascule: () => changerReplie((courant) => !courant),
     accueilCourant: sur === "squelette",
     convictions: servies.map((genre) => ({ genre, courante: sur === "conviction" && conviction?.genre === genre })),
     tableau: tableau === undefined ? undefined : { courant: sur === "tableau" },
     fiches: cycle === undefined ? undefined : { courant: sur === "fiches" || sur === "fiche" },
+    reglages: comptesOfferts ? { courant: sur === "comptes" || sur === "reglages" || sur === "organisation" } : undefined,
+    bigRoom: bigRoomOffert ? { courant: sur === "bigRoom" } : undefined,
     bas,
   });
   let page: ReactElement;
   if (sur === "tableau" && tableau !== undefined) {
-    page = h(PageTableau, { source: tableau, panneaux, filtres, surFiltres, convictionsLivrees: livrees });
+    page = h(PageTableau, { source: tableau, panneaux, filtres, surFiltres, convictionsLivrees: livrees, droits });
   } else if (sur === "conviction" && conviction !== undefined) {
     // The kind is served here (`servi`): the page of the sheet. A kind that is not served has already given the home (D2).
     page = h(PageConviction, {
       conviction,
       lire: lireFiche,
       fichePrecedente: fichePrecedenteRetenue,
+      listerFiches: cycle?.lister,
       seuilMasquage: donnees?.threshold,
       avecTableau: tableau !== undefined,
       avecCycle: cycle !== undefined,
@@ -189,11 +246,19 @@ function Corps({ langue, changer, ecran, conviction, tableau, lireFiche, panneau
   } else if (sur === "fiches" && cycle !== undefined) {
     page = h(PageFiches, { cycle });
   } else if (sur === "fiche" && cycle !== undefined && fiche !== undefined) {
-    page = h(PageFiche, { id: fiche, lire: lireFiche, cycle });
+    page = h(PageFiche, { id: fiche, lire: lireFiche, cycle, droits });
+  } else if (sur === "reglages") {
+    page = h(PageReglages, {});
+  } else if (sur === "organisation" && organisation !== undefined) {
+    page = h(PageOrganisation, { source: organisation });
+  } else if (sur === "comptes" && comptes !== undefined) {
+    page = h(PageComptes, { source: comptes });
+  } else if (sur === "bigRoom" && bigRoom !== undefined) {
+    page = h(PageBigRoom, { source: bigRoom });
   } else {
     page = h(PageSquelette, { convictions: servies });
   }
-  return h(Coquille, { navigation, jeu }, page);
+  return h(Coquille, { navigation, jeu, repliee: replie }, page);
 }
 
 interface PropsApplication {
@@ -219,6 +284,14 @@ interface PropsApplication {
   cycle?: SourceCycleFiche;
   // The sheet an initial screen `fiche` opens on (a test fixes it); by default the address's.
   ficheInitiale?: string;
+  // The reading of the caller (task 11.1) and the source of the accounts page, injected by the entry of the bundle; without the reading no right
+  // is asked and the accounts entry is not offered.
+  lireMoi?: () => Promise<Moi>;
+  comptes?: SourceComptes;
+  // The source of the release calendar of the big room planning (need 1a), injected by the entry of the bundle.
+  bigRoom?: SourceBigRoom;
+  // The source of the organisation page (need 1b), injected by the entry of the bundle.
+  organisation?: SourceOrganisation;
 }
 
 export function Application({
@@ -233,6 +306,10 @@ export function Application({
   convictionsLivrees = GRAPHIQUES_DE_FICHE,
   cycle,
   ficheInitiale,
+  lireMoi,
+  comptes,
+  bigRoom,
+  organisation,
 }: PropsApplication): ReactElement {
   const [langue, changer] = useState<Langue>(langueInitiale);
   const [ecran, changerEcran] = useState<Ecran>(ecranInitial ?? ecranCourant());
@@ -260,6 +337,6 @@ export function Application({
   return h(
     IntlProvider,
     { locale: langue, messages: catalogues[langue] },
-    h(Corps, { langue, changer, ecran, conviction, tableau, lireFiche, panneaux, filtres, surFiltres, identifiant, livrees: convictionsLivrees, cycle, fiche }),
+    h(Corps, { langue, changer, ecran, conviction, tableau, lireFiche, panneaux, filtres, surFiltres, identifiant, livrees: convictionsLivrees, cycle, fiche, lireMoi, comptes, bigRoom, organisation }),
   );
 }

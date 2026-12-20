@@ -112,6 +112,7 @@ test("the generator writes one JSON Schema file per TypeBox schema, sorted keys,
   const fichiers = genererSchemas();
   assert.deepEqual(Object.keys(fichiers).sort(), [
     "contrats/schemas/cellule.schema.json",
+    "contrats/schemas/comptes.schema.json",
     "contrats/schemas/reponse-vue.schema.json",
     "contrats/schemas/vues.schema.json",
   ]);

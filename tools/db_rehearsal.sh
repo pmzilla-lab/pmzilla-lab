@@ -3,6 +3,7 @@
 #
 #     bash tools/db_rehearsal.sh up                 démarre la copie de répétition (port choisi par Docker, boucle locale)
 #     bash tools/db_rehearsal.sh up --port N        idem, sur le port N de la boucle locale (jamais 5432 ni celui de la vraie base)
+#     bash tools/db_rehearsal.sh up [--port N] --migrations-attente "<noms>"   migrations en attente admises (noms séparés par des espaces, dans l'ordre, les dernières ; réservé au geste migrations_groupees ; refusé sur status et down)
 #     bash tools/db_rehearsal.sh status             dit si une copie de répétition existe (nom, port, création)
 #     bash tools/db_rehearsal.sh down               supprime la copie de répétition avec son volume
 #
@@ -20,11 +21,12 @@
 #      sous le rôle d'import avec le mot de passe de ce rôle (db.connect(role=...)) ; seule la conservation (flow_retention.py) se
 #      connecte en superutilisateur puis fait SET ROLE ;
 #   5. affiche chaque table de flow avec son nombre de lignes (toutes à 0) et compare l'empreinte des migrations (fichiers, copie, vraie
-#      base lue en lecture seule, comme tools/db_restore_test.sh).
+#      base lue en lecture seule, comme tools/db_restore_test.sh). Avec --migrations-attente, la copie doit égaler tous les fichiers et la vraie base
+#      les fichiers MOINS exactement ces migrations (les dernières, nommées dans l'ordre) ; toute autre différence reste un échec. Sans l'option, rien ne change.
 # Après un échec, la copie est supprimée avec son volume. Après un succès, elle reste en place jusqu'à `down`.
 # La vraie base n'est jamais modifiée : seulement listée, testée (pg_isready) et lue pour l'empreinte des migrations. Le Trousseau n'est pas lu.
 # À lancer par l'utilisateur seul, dans le Terminal (refusé dans une session Claude Code).
-# Code de sortie : 0 copie prête, listée ou supprimée ; 1 démarrage, attente, migration, table non vide, empreinte différente, port de la vraie base publié ou reste après down ; 2 usage, variable absente, port refusé, copie déjà présente, Docker ou vraie base indisponible ; 3 session Claude Code.
+# Code de sortie : 0 copie prête, listée ou supprimée ; 1 démarrage, attente, migration, table non vide, empreinte différente, port de la vraie base publié ou reste après down ; 2 usage, variable absente, port refusé, copie déjà présente, Docker ou vraie base indisponible ; 3 session Claude Code. Nom de migration mal formé ou option sans liste : code 2, avant tout conteneur.
 #
 # Variable (pour les tests) : DB_REHEARSAL_ATTENTE (secondes max d'attente de la copie, défaut 120).
 set -uo pipefail
@@ -36,10 +38,10 @@ RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE" || exit 2
 PREFIXE="pmzilla-lab-rehearsal"
 ETIQUETTE="pmzilla-lab-rehearsal=1"
-USAGE="Usage : bash tools/db_rehearsal.sh up [--port N] | status | down"
+USAGE="Usage : bash tools/db_rehearsal.sh up [--port N] [--migrations-attente \"<noms>\"] | status | down"
 
 # --- Usage ---------------------------------------------------------------------------------------------------------------------
-SOUS="${1:-}"; PORT_DEMANDE=""
+SOUS="${1:-}"; PORT_DEMANDE=""; MIGRATIONS_ATTENTE=""   # seulement par l'argument, jamais par l'environnement
 case "$SOUS" in
   --help|-h) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
   up)
@@ -47,8 +49,12 @@ case "$SOUS" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --port) [ $# -ge 2 ] || { echo "--port demande un numéro"; exit 2; }; PORT_DEMANDE="$2"; shift 2 ;;
+        --migrations-attente) [ $# -ge 2 ] || { echo "--migrations-attente demande la liste des noms"; exit 2; }; MIGRATIONS_ATTENTE="$2"; shift 2 ;;
         *) echo "$USAGE"; exit 2 ;;
       esac
+    done
+    for nom_att in $MIGRATIONS_ATTENTE; do
+      printf '%s' "$nom_att" | grep -Eq '^[A-Za-z0-9_.-]+\.sql$' || { echo "Nom de migration invalide dans l'argument --migrations-attente : « $nom_att »"; exit 2; }
     done ;;
   status|down) [ $# -eq 1 ] || { echo "$USAGE"; exit 2; } ;;
   *) echo "$USAGE"; exit 2 ;;
@@ -232,7 +238,24 @@ done
 migrations_copie="$(docker exec "$NOM" psql -U postgres -d pmzilla -At -c "$REQUETE_MIGRATIONS" 2>/dev/null | grep -E "$FILTRE_MIGRATIONS" || true)"
 migrations_reelle="$(docker compose exec -T db psql -U postgres -d pmzilla -At -c "$REQUETE_MIGRATIONS" 2>/dev/null | grep -E "$FILTRE_MIGRATIONS" || true)"
 if [ -z "$migrations_reelle" ]; then echo "ÉCHEC : empreinte de la vraie base illisible"; exit 2; fi
-if [ -z "$fichiers" ] || [ "${fichiers%$'\n'}" != "$migrations_copie" ] || [ "${fichiers%$'\n'}" != "$migrations_reelle" ]; then
+fichiers_c="${fichiers%$'\n'}"
+reelle_attendue="$fichiers_c"; attente_ok=1
+nb_att=0; liste_att=""
+for nom_att in $MIGRATIONS_ATTENTE; do nb_att=$((nb_att + 1)); liste_att="$liste_att $nom_att"; done
+liste_att="${liste_att# }"
+if [ "$nb_att" -gt 0 ]; then
+  # la vraie base doit égaler les fichiers moins exactement ces migrations : les dernières, nommées dans l'ordre
+  total_f=0; [ -n "$fichiers_c" ] && total_f="$(printf '%s\n' "$fichiers_c" | wc -l | tr -d ' ')"
+  fin_f=""; [ "$nb_att" -le "$total_f" ] && fin_f="$(printf '%s\n' "$fichiers_c" | tail -n "$nb_att" | cut -d'|' -f2 | tr '\n' ' ')"
+  fin_f="${fin_f% }"
+  if [ -n "$fin_f" ] && [ "$fin_f" = "$liste_att" ]; then
+    reelle_attendue="$(printf '%s\n' "$fichiers_c" | head -n "$((total_f - nb_att))")"
+    echo "Migrations en attente admises : $liste_att (dans les fichiers et la copie, absentes de la vraie base)"
+  else
+    attente_ok=0
+  fi
+fi
+if [ -z "$fichiers" ] || [ "$attente_ok" -ne 1 ] || [ "$fichiers_c" != "$migrations_copie" ] || [ "$reelle_attendue" != "$migrations_reelle" ]; then
   echo "ÉCHEC : l'empreinte des migrations diffère entre la copie et la vraie base"; exit 1
 fi
 

@@ -80,3 +80,41 @@ test("a file that is missing, or a value that is not an integer, is SETTING_INVA
     assert.ok(!r.phrase.includes("beaucoup"));
   });
 });
+
+// R-20261122-39 (option C1): on real data the comparison is no longer optional. envMinimal adds the fictive flux file only for a real
+// dataset that did not name its own, so each test below that wants the variable absent removes it.
+function envReelSansFlux(extra: Record<string, string> = {}): Record<string, string | undefined> {
+  const env = envMinimal({ MOTHRA_DATASET: "real", ...extra });
+  delete env.MOTHRA_FLUX_SETTINGS_FILE;
+  return env;
+}
+
+test("real dataset without MOTHRA_FLUX_SETTINGS_FILE is refused: exit 5, SETTING_MISSING, the variable named, no value", () => {
+  const cas: Array<Record<string, string>> = [{}, { MOTHRA_THRESHOLD: "8" }];
+  for (const extra of cas) {
+    const r = refus(envReelSansFlux(extra));
+    assert.equal(r.code, "SETTING_MISSING");
+    assert.equal(r.sortie, 5);
+    assert.equal(r.phrase, "mothra: refused (SETTING_MISSING) MOTHRA_FLUX_SETTINGS_FILE");
+  }
+});
+
+test("an empty MOTHRA_FLUX_SETTINGS_FILE counts as absent on the real dataset", () => {
+  const env = envReelSansFlux();
+  env.MOTHRA_FLUX_SETTINGS_FILE = "";
+  assert.equal(refus(env).phrase, "mothra: refused (SETTING_MISSING) MOTHRA_FLUX_SETTINGS_FILE");
+});
+
+test("synthetic dataset without MOTHRA_FLUX_SETTINGS_FILE starts as before", () => {
+  const env = envMinimal({ MOTHRA_DATASET: "synthetic" });
+  assert.equal(env.MOTHRA_FLUX_SETTINGS_FILE, undefined);
+  assert.equal(chargerConfiguration(env).jeu, "synthetic");
+});
+
+test("real dataset with a flux file at the same threshold starts; at a different one it is refused as before", () => {
+  avecFlux("flow_views_min_cell: 8\n", (chemin) => {
+    assert.equal(chargerConfiguration(envMinimal({ MOTHRA_DATASET: "real", MOTHRA_FLUX_SETTINGS_FILE: chemin, MOTHRA_THRESHOLD: "8" })).seuil, 8);
+    const r = refus(envMinimal({ MOTHRA_DATASET: "real", MOTHRA_FLUX_SETTINGS_FILE: chemin }));
+    assert.equal(r.phrase, "mothra: refused (SETTING_INVALID) MOTHRA_THRESHOLD MOTHRA_FLUX_SETTINGS_FILE");
+  });
+});

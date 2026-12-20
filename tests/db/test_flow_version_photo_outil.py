@@ -348,10 +348,11 @@ class AdoptionDeN(AvecBase):
     def adopter(self):
         return self.lancer("adopt-n", "--weeks", "6", "--adopted-on", "2026-11-20", "--language", "en")
 
-    def test_le_marqueur_de_la_migration_est_deux_et_l_outil_attend_trois(self):
-        """R-20261104-45 (1) : la migration 0035 (D15) pose la version 2, adopt-n attend la version 3 dès le groupe 6 ; la 3 viendra des groupes 7 et 8."""
-        self.assertEqual(self.requete("SELECT flow.masking_version()"), [(2,)])
-        self.assertEqual(vp.VERSION_MASQUAGE_ATTENDUE, 3)
+    def test_le_marqueur_de_la_migration_est_trois_et_l_outil_attend_quatre(self):
+        """R-20261104-45 (1), aligné par la tâche 27.1 : la migration de la correction de D2 (0044) pose la version 3 (la 0035 posait 2), adopt-n attend la version 4 ;
+        la 4 viendra des groupes 7 et 8."""
+        self.assertEqual(self.requete("SELECT flow.masking_version()"), [(3,)])       # tâche 27.1 : la migration 0044 pose 3, adopt-n attend 4 (2 -> 3 et 3 -> 4)
+        self.assertEqual(vp.VERSION_MASQUAGE_ATTENDUE, 4)
 
     def test_garde_refus_sans_marqueur_et_rien_n_est_ecrit(self):
         """D9 : fonction absente (erreur de fonction indéfinie lue comme un refus), refus 3 et rien d'écrit, même avec une migration dont le nom contient
@@ -369,14 +370,14 @@ class AdoptionDeN(AvecBase):
             installed=vp.VERSION_MASQUAGE_ATTENDUE - 1, expected=vp.VERSION_MASQUAGE_ATTENDUE)))
         self.assertEqual(self.requete("SELECT count(*) FROM flow.version_photo_n"), [(0,)])
 
-    def test_garde_refus_avec_le_marqueur_de_la_migration_0035_sans_rien_poser(self):
-        """R-20261104-45 (1) : la base jetable porte la version 2 de la migration 0035 : adopt-n refuse tant que les groupes 7 et 8 n'ont pas posé la 3."""
+    def test_garde_refus_avec_le_marqueur_de_la_migration_0044_sans_rien_poser(self):
+        """R-20261104-45 (1), aligné par la tâche 27.1 : la base jetable porte la version 3 de la migration 0044 : adopt-n refuse tant que les groupes 7 et 8 n'ont pas posé la 4."""
         code, sortie, _ = self.adopter()
-        self.assertEqual((code, sortie.strip()), (3, vp.CATALOGS["en"]["crossing_masking_version"].format(installed=2, expected=3)))
+        self.assertEqual((code, sortie.strip()), (3, vp.CATALOGS["en"]["crossing_masking_version"].format(installed=3, expected=4)))       # tâche 27.1 : installé 2 -> 3, attendu 3 -> 4
         self.assertEqual(self.requete("SELECT count(*) FROM flow.version_photo_n"), [(0,)])
 
     def test_garde_acceptation_avec_le_marqueur_attendu(self):
-        self.poser_le_marqueur(vp.VERSION_MASQUAGE_ATTENDUE)                           # version 3 simulée (celle que poseront les groupes 7 et 8)
+        self.poser_le_marqueur(vp.VERSION_MASQUAGE_ATTENDUE)                           # version 4 simulée (celle que poseront les groupes 7 et 8)
         code, sortie, _ = self.adopter()
         self.assertEqual((code, sortie.strip()), (0, "N adopted: 6 weeks, on 2026-11-20"))
 
@@ -387,7 +388,7 @@ class AdoptionDeN(AvecBase):
         self.assertEqual(self.requete("SELECT count(*) FROM flow.version_photo_n"), [(1,)])
 
     def test_registre_en_ajout_seulement_et_derniere_adoption_effective(self):
-        self.poser_le_marqueur(vp.VERSION_MASQUAGE_ATTENDUE)                           # version 3 simulée : l'adoption est acceptée
+        self.poser_le_marqueur(vp.VERSION_MASQUAGE_ATTENDUE)                           # version 4 simulée : l'adoption est acceptée
         self.assertEqual(self.lancer("adopt-n", "--weeks", "6", "--adopted-on", "2026-11-20", "--language", "en")[1].strip(), "N adopted: 6 weeks, on 2026-11-20")
         code, sortie, _ = self.lancer("adopt-n", "--weeks", "8", "--adopted-on", "2026-12-01", "--language", "en")
         self.assertEqual(code, 3)

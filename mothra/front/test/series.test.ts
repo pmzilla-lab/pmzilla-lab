@@ -136,7 +136,11 @@ test("the focus ring is at least twice as thick as a series line and set off the
   assert.ok(epaisseur >= 2 * trait, `anneau ${epaisseur} px, trait ${trait} px`);
   assert.ok(decalage >= 2, `décalage ${decalage} px`);
   // no other rule of the stylesheet gives an element its own outline, so the one ring above is the ring of every focusable element
-  assert.equal([...css.matchAll(/(?<![-\w])outline(?:-[a-z]+)?\s*:/g)].length, 2);
+  // the one exception is the white ring inside the brand band (rule .bandeau-marque :focus-visible, token focus-on-hero, spec mothra-pmzilla-identity, R-20261213-15): it is removed before counting and must itself be that single rule
+  const bandeau = /\.bandeau-marque\s+:focus-visible\s*\{[^}]*\}/g;
+  assert.equal([...css.matchAll(bandeau)].length, 1, "une seule règle de focus dans le bandeau");
+  assert.match(css.match(bandeau)![0], /outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--color-focus-on-hero\)/);
+  assert.equal([...css.replace(bandeau, "").matchAll(/(?<![-\w])outline(?:-[a-z]+)?\s*:/g)].length, 2);
 });
 
 test("no series colour is the same colour as a state colour", () => {

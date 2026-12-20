@@ -16,6 +16,7 @@ import { TableauLeadCycle } from "../src/composants/TableauLeadCycle.ts";
 import { Coquille } from "../src/gabarits/Coquille.ts";
 import { NavigationLaterale } from "../src/composants/NavigationLaterale.ts";
 import { ficheSimulee } from "./fiche-simulee.ts";
+import { MODE_SYNTHETIQUE, panneauServi } from "./reponses-contrat.ts";
 import { rendre } from "./rendu.ts";
 
 test("A-07 : chaque liste de langue est reliée à son libellé par for et id, sans envelopper la liste", () => {
@@ -50,37 +51,25 @@ test("A-81 : un trimestre hors de la barre revient au trimestre offert, une plag
 test("A-85 : le conteneur défilant du tableau est atteignable au clavier", () => {
   const valeur = (n: number) => ({ state: "value" as const, value: n });
   const html = rendre(h(TableauLeadCycle, { points: [{ quarter: "2026-Q1", lead: valeur(20), cycle: valeur(8), items: valeur(30) }], seuil: 5 }), "en");
-  assert.match(html, /<div class="tableau-conteneur" tabindex="0">/);
+  assert.match(html, /<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")(?=[^>]*aria-label="Data table")[^>]*>/); // R-20261214-06 : atteignable au clavier (A-85) ET nommé (4.1.2)
 });
 
 test("A-85 : le conteneur défilant du tableau générique est atteignable au clavier", () => {
   const html = rendre(h(Tableau, { colonnes: ["team"], lignes: [{ team: "team-a" }], seuil: 5 }), "en");
-  assert.match(html, /<div class="tableau-conteneur" tabindex="0">/);
+  assert.match(html, /<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")(?=[^>]*aria-label="Data table")[^>]*>/); // R-20261214-06 : atteignable au clavier (A-85) ET nommé (4.1.2)
 });
 
-test("A-85 : le conteneur défilant d'un panneau du produit est atteignable au clavier", () => {
-  const valeur = (n: number) => ({ state: "value" as const, value: n });
-  const panneau: PanneauStoriesInout = {
-    scope: "product",
-    from: "2026-Q1",
-    to: "2026-Q1",
-    threshold: 5,
-    dataDate: "2026-10-27",
-    dataset: "synthetic",
-    panel: "stories-inout",
-    hypothesis: "h1_second_half",
-    mentions: ["indirect_indicator"],
-    points: [{ quarter: "2026-Q1", created: valeur(10), done: valeur(8) }],
-    total: { created: valeur(10), done: valeur(8) },
-  };
+test("A-85 : le conteneur défilant d'un panneau du produit est atteignable au clavier", async () => {
+  // R-20261115-63 : le panneau est servi par le contrat sur le seul trimestre 2026-Q1 (créées masquées par D3, 84 finies pour le produit).
+  const panneau = (await panneauServi("stories-inout", MODE_SYNTHETIQUE, { team: undefined, from: "2026-Q1", to: "2026-Q1" })) as PanneauStoriesInout;
   const html = rendre(h(VuePanneau, { reponse: panneau, demandee: "product" }), "en");
-  assert.match(html, /<div class="tableau-conteneur" tabindex="0">/);
+  assert.match(html, /<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")(?=[^>]*aria-label="Data table")[^>]*>/); // R-20261214-06 : atteignable au clavier (A-85) ET nommé (4.1.2)
 });
 
 test("A-85 : le conteneur défilant des cellules masquées de la face méthode est atteignable au clavier", () => {
   const methode = { ...ficheSimulee().method, maskedCells: [{ measure: "cycle_median_days@2026-04-01", cell: { state: "masked" as const, threshold: 5 } }] };
   const html = rendre(h(FicheMethode, { methode, id: "methode" }), "en");
-  assert.match(html, /<div class="tableau-conteneur" tabindex="0">(?:(?!<\/div>).)*data-tableau="masquees"/s);
+  assert.match(html, /<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")(?=[^>]*aria-label="Data table")[^>]*>(?:(?!<\/div>).)*data-tableau="masquees"/s);
 });
 
 test("A-99 : la bannière est dans un repère (header), avant la colonne principale", () => {

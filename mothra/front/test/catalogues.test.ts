@@ -89,7 +89,7 @@ test("the default language is English and the only place that sets it is the lan
 });
 
 test("every catalogue key used in the sources exists, and every catalogue key is used", () => {
-  const prefixes = /^(app|logo|language|page|column|cellState|table|error|tableau|fiche|banner|nav|conviction|home)\./;
+  const prefixes = /^(app|logo|language|page|column|cellState|table|error|tableau|fiche|banner|nav|conviction|home|role|account|accounts|admin|bigRoom)\./;
   const utilisees = new Set<string>();
   for (const s of sources(FRONT, "src", [".ts", ".tsx"])) {
     for (const l of analyser(s.contenu).litteraux) if (prefixes.test(l.texte)) utilisees.add(l.texte);
@@ -126,6 +126,17 @@ test("codes, keys, paths, class names defined in the stylesheet and comments are
   assert.equal(ressembleATexte("ErreurApi"), false);
   assert.equal(ressembleATexte("cellule cellule-vide", classes), false);
   assert.equal(ressembleATexte("cellule inconnue", classes), true);
+  assert.deepEqual(textesVisibles("a.ts", 'h("path", { d: "M3 11l9-7 9 7" });'), [], "SVG path data in the d attribute is geometry");
+  assert.deepEqual(textesVisibles("a.ts", 'h("path", { d: "M5 20v-5M10 20v-8" });'), []);
+  assert.deepEqual(textesVisibles("a.ts", 'h("svg", { viewBox: "0 0 24 24" });'), [], "viewBox is geometry");
+  assert.equal(ressembleATexte("Move 3 steps"), true, "words are still text");
+  for (const mot of ["Match 3", "Math 101", "Mass 2", "Malt 5", "MCQ 2"]) {
+    assert.equal(ressembleATexte(mot), true, mot + " is text, whatever its look");
+    assert.deepEqual(textesVisibles("a.ts", `const t = "${mot}";`), ["a.ts:1"], mot + " outside a geometry attribute is flagged");
+    assert.deepEqual(textesVisibles("a.ts", `h("path", { title: "${mot}" });`), ["a.ts:1"], mot + " in a visible attribute is flagged");
+  }
+  assert.deepEqual(textesVisibles("a.ts", 'if (e.key === "Escape") x();'), [], "a key name compared with .key is not shown");
+  assert.deepEqual(textesVisibles("a.ts", 'const t = "Escape";'), ["a.ts:1"], "the same word elsewhere is still text");
   assert.deepEqual(textesVisibles("a.ts", "// Loading the view\n/* a sentence\nover lines */\nconst a = 1;"), []);
   assert.deepEqual(textesVisibles("a.ts", 'h("td", { className: "cellule cellule-vide", title: "" });', classes), []);
 });

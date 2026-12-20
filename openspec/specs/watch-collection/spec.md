@@ -318,6 +318,19 @@ Source: tests/watch_lab/test_watch_lab.py
 - **WHEN** the database does not answer before the wait is over
 - **THEN** the command exits with the unreachable-database code, and no start command is run
 
+### Requirement: The collection records its count of sources in error
+The system SHALL, at the end of each collection of a watch run, write atomically in the lab data folder an owner-only count file holding the run's date and the number of sources whose collection failed (remove-dashboard design D5). It SHALL NOT write a source name, an address or an error text in it, nor change the collection's output, exit code or failed steps.
+
+Source: to be covered by tests/watch_lab (remove-dashboard task 3.2). Author's decision R-20261124-01 (question 2).
+
+#### Scenario: Two sources fail
+- **WHEN** a collection runs with two sources whose feed cannot be read and one that answers
+- **THEN** the count file holds the run's date and the count 2, only its owner can read it, and it holds no source name or address
+
+#### Scenario: No failure
+- **WHEN** every source answers
+- **THEN** the count file holds the run's date and the count 0
+
 ## Open questions
 
 1. The ordering of articles within the reading list for sources with equal publication dates is not specified by tests.

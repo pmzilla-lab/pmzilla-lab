@@ -1,15 +1,17 @@
 # PMZilla Lab : base de données (lot 1, voir docs/pmzilla/application.md).
 #
-#     bash tools/db_up.sh          # lit le mot de passe dans le Trousseau macOS puis lance ce fichier
+#     bash tools/db_up.sh          # lance ce fichier ; le Trousseau macOS n'est lu qu'à la création du volume
 #
 # Image : ParadeDB (PostgreSQL 18 avec pgvector et pg_search), version fixée, jamais « latest ».
-# Version 0.26.5-pg18, tirée le 2026-11-07 (R-194 : correctif de sécurité #7114, droits vérifiés sur les lectures autonomes
-# d'un index BM25 ; pg_search 0.26.5 ; vector 0.8.6 et PostgreSQL 18.6 inchangés).
-# Digest de l'index multi-architecture tiré : sha256:f2f6d21864618fe2e61d43ed336f347bf0e0ef5c16ba38820966c94fdd1bde42
+# Version 0.26.8-pg18, tirée le 2026-12-06 (R-20261206-22 : faille de PostgreSQL 18.6 corrigée dans la 18.7 ; PostgreSQL 18.7 relevé par
+# postgres --version dans l'image ; pg_search 0.26.8, dernier correctif de la ligne 0.26 ; vector 0.8.6 inchangé, lu dans vector.control de l'image).
+# Digest de l'index multi-architecture tiré : sha256:97a698fdf5dbd1748052f60eaf19befb716fe6313c990d91b365715e3d6532d9
 # Une montée de version se teste avant adoption (tests et parité), puis ce tag et ce digest sont mis à jour ensemble.
 #
-# Aucun secret dans ce fichier : POSTGRES_PASSWORD vient de l'environnement du processus (db_up.sh), et seulement pour la
-# première initialisation du volume.
+# Aucun secret dans ce fichier : le mot de passe est lu par PostgreSQL dans un fichier (POSTGRES_PASSWORD_FILE). db_up.sh ne crée ce fichier (600, sous ~/.pmzilla-lab)
+# qu'à la création du volume, le monte en lecture seule (chemin dans PMZILLA_LAB_DB_PW_FILE) pour un premier up, le supprime, puis relance up sans la variable :
+# le montage retombe sur /dev/null, qui existe à chaque redémarrage. Le mot de passe n'est jamais dans l'environnement du conteneur (docker inspect).
+# Il ne sert qu'à la première initialisation du volume.
 # Port : PMZILLA_LAB_DB_PORT change le port de l'hôte (5432 par défaut), toujours sur 127.0.0.1.
 # Volume : PostgreSQL 18 range ses données dans /var/lib/postgresql/18/docker ; le volume se monte donc sur
 # /var/lib/postgresql (et non sur /var/lib/postgresql/data, disposition des versions 17 et antérieures).
@@ -18,13 +20,14 @@ name: pmzilla-lab
 
 services:
   db:
-    image: paradedb/paradedb:0.26.5-pg18
+    # Étiquette lisible : paradedb/paradedb:0.26.8-pg18 (la ligne ci-dessous la garde et ajoute l'empreinte de l'index tiré, qui seule désigne l'image)
+    image: paradedb/paradedb:0.26.8-pg18@sha256:97a698fdf5dbd1748052f60eaf19befb716fe6313c990d91b365715e3d6532d9
     restart: unless-stopped
     environment:
-      # Le mot de passe ne sert qu'à la première initialisation du volume : il n'est pas exigé à l'interpolation, pour que
-      # docker compose ps, port, exec ou db_backup.sh fonctionnent sans lui. Une première initialisation sans mot de passe
-      # échoue (PostgreSQL refuse de démarrer) ; db_up.sh le vérifie avant docker compose up.
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-}"
+      # Le fichier n'est pas exigé à l'interpolation (repli /dev/null), pour que docker compose ps, port, exec ou db_backup.sh
+      # fonctionnent sans lui, et que le conteneur redémarre sans fichier sur un volume existant. Une première initialisation
+      # sans mot de passe échoue (PostgreSQL refuse de démarrer) ; db_up.sh fournit le fichier à la création du volume.
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
       POSTGRES_DB: pmzilla
     # /dev/shm du conteneur : 64 Mo par défaut. PostgreSQL y met la mémoire partagée dynamique des opérations parallèles, dont la construction de
     # l'index BM25 de la migration 0005, qui a demandé un segment de 383 818 880 octets (366 Mio) et échoué avec « No space left on device ».
@@ -36,6 +39,7 @@ services:
       - "127.0.0.1:${PMZILLA_LAB_DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      - ${PMZILLA_LAB_DB_PW_FILE:-/dev/null}:/run/secrets/pg_password:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d pmzilla"]
       interval: 5s

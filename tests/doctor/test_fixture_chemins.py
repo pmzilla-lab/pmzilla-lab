@@ -1,7 +1,7 @@
 """Le fixture du doctor travaille en chemins réels (R-20261111-13, R-20261111-16).
 
 Sous macOS, TMPDIR passe par un lien (/var -> /private/var) : un dossier temporaire non résolu diffère de ce que
-lab_paths.content_root() et train_auto recalculent (chemin réel). Le test impose un TMPDIR qui passe par un lien,
+lab_paths.content_root() recalcule (chemin réel). Le test impose un TMPDIR qui passe par un lien,
 sur toute plateforme, pour que le défaut soit visible hors macOS aussi.
 
     uv run --with pyyaml python -m unittest discover -s tests/doctor -v

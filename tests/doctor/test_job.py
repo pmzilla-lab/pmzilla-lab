@@ -49,32 +49,40 @@ class Modele(unittest.TestCase):
 
 
 class Enveloppeur(Labo):
-    def lancer_sh(self, code_doctor=0, code_tableau=0):
+    def lancer_sh(self, code_doctor=0):
         uv = self.bin / "uv"
         uv.write_text('#!/bin/sh\necho "uv $* NOTIFIER=${DOCTOR_NOTIFIER:-}" >> "$STUB_LOG"\n'
-                      'case "$*" in *doctor.py*) exit ' + str(code_doctor) + ';; *dashboard.py*) exit ' + str(code_tableau) + ';; esac\nexit 0\n', encoding="utf-8")
+                      'case "$*" in *doctor.py*) exit ' + str(code_doctor) + ';; *dashboard.py*) exit 1;; esac\nexit 0\n', encoding="utf-8")
         uv.chmod(0o755)
         return subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, env=self.environnement(), cwd=str(self.base), timeout=60)
 
     def appels_uv(self):
         return [a for a in self.appels() if a.startswith("uv ")]
 
-    def test_enregistre_avec_notification_puis_regenere_le_tableau(self):
+    def test_enregistre_avec_notification_et_n_appelle_aucun_outil_de_la_page(self):
+        # retrait du tableau de bord (R-147), tâche 3.5 : le seul appel est « doctor.py --record » ; le second appel de la page n'existe plus
         p = self.lancer_sh()
         self.assertEqual(p.returncode, 0, p.stderr)
         appels = self.appels_uv()
-        self.assertEqual(len(appels), 2)
+        self.assertEqual(len(appels), 1)
         self.assertIn("doctor.py --record", appels[0])
         self.assertTrue(appels[0].endswith("NOTIFIER=1"))
-        self.assertIn("dashboard.py", appels[1])
+        self.assertFalse([a for a in self.appels() if "dashboard.py" in a or "dashboard_messages" in a])
 
     def test_sort_avec_le_code_du_doctor(self):
         self.assertEqual(self.lancer_sh(code_doctor=1).returncode, 1)
-        self.assertEqual(len(self.appels_uv()), 2, "le tableau de bord est regénéré même avec un problème")
+        self.assertEqual(len(self.appels_uv()), 1)
 
-    def test_echec_du_tableau_de_bord_sans_effet_sur_le_code(self):
-        self.assertEqual(self.lancer_sh(code_doctor=0, code_tableau=1).returncode, 0)
-        self.assertEqual(self.lancer_sh(code_doctor=1, code_tableau=1).returncode, 1)
+    def test_sort_avec_chacun_des_codes_du_doctor_0_1_et_2(self):
+        # remplace test_echec_du_tableau_de_bord_sans_effet_sur_le_code : code deleted (retrait du tableau de bord, R-147, tâche 3.5)
+        for code in (0, 1, 2):
+            with self.subTest(code=code):
+                self.assertEqual(self.lancer_sh(code_doctor=code).returncode, code)
+
+    def test_le_script_ne_nomme_plus_la_page(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        for mot in ("dashboard", "tableau de bord", "Tableau de bord"):
+            self.assertNotIn(mot, source)
 
     def test_aucune_commande_interdite(self):
         self.lancer_sh()

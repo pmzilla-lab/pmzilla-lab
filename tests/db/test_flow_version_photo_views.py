@@ -590,7 +590,9 @@ class AvecBase(unittest.TestCase):
             self.ticket(c, f"S-{i}", 1, 0, 40, sorti=True)
         self.assertEqual(self.retard_par_equipe(c)["Alpha"]["items"], 10)
 
-    def test_retard_masquage_cellule_sous_cinq_et_plus_petite_cellule_visible(self):
+    def test_retard_un_controle_de_a1_qui_echoue_masque_les_cinq_tranches_et_publie_les_items(self):
+        """Aligné sur D19 (R-20261112-42, R-20261122-44 ; revue-attendus-base.md) : un seul terme masqué (k = 1) fait échouer A1, les cinq tranches d'Alpha sont masquées, les
+        items (27) restent publiés ; Beta, sans terme masqué, est inchangée."""
         c = self.conn()
         self.equipes(c)
         self.remplir(c, 1, "A", [-1] * 3 + [3] * 6 + [20] * 6 + [60] * 6 + [None] * 6)       # 27 items : trois avant, six dans chacun des autres paniers
@@ -598,9 +600,8 @@ class AvecBase(unittest.TestCase):
         self.remplir(c, 3, "C", PLEINE * 2)
         alpha = self.retard_par_equipe(c)["Alpha"]
         self.assertEqual(alpha["items"], 27)
-        self.assertIsNone(alpha["before_or_at_resolution"])
-        self.assertIsNone(alpha["within_7_days"])                               # les cellules masquées font 3 : la plus petite visible l'est aussi
-        self.assertEqual((alpha["within_30_days"], alpha["later"], alpha["no_history"]), (6, 6, 6))
+        for colonne in SEAUX:
+            self.assertIsNone(alpha[colonne], colonne)                          # k = 1 : le contrôle de A1 échoue, toutes les tranches sont masquées
         beta = self.retard_par_equipe(c)["Beta"]
         self.assertEqual((beta["items"], beta["before_or_at_resolution"], beta["later"]), (50, 10, 10))
 
@@ -671,25 +672,23 @@ class AvecBase(unittest.TestCase):
         """Décalages (jours) d'une équipe dont les cinq paniers valent b1 à b5."""
         return [-1] * b1 + [3] * b2 + [20] * b3 + [60] * b4 + [None] * b5
 
-    def test_retard_contre_exemple_a_quatre_equipes_produit_des_colonnes_un_a_quatre_masque(self):
-        """Décision 1(b) du 2026-10-23 : A = [10, 2, 20, 20, 20], B = [10, 1, 20, 20, 20], C = [20, 20, 2, 10, 20], D = [20, 20, 1, 10, 20]. Chaque
-        équipe masque son petit nombre et sa plus petite cellule visible (A et B : colonnes 1 et 2 ; C et D : colonnes 3 et 4). Avant : produit visible
-        sur les colonnes 1 et 4 et A2 + B2 = 3 déductible. Après : le produit des colonnes 1 à 4 est masqué ; la colonne 5, visible chez toutes les
-        équipes, reste."""
+    def test_retard_contre_exemple_a_quatre_equipes_toutes_les_colonnes_du_produit_masquees(self):
+        """Décision 1(b) du 2026-10-23 : A = [10, 2, 20, 20, 20], B = [10, 1, 20, 20, 20], C = [20, 20, 2, 10, 20], D = [20, 20, 1, 10, 20]. Aligné sur D19
+        (R-20261112-42, R-20261122-44) : chaque équipe n'a qu'un terme masqué (k = 1), A1 masque ses cinq tranches ; D3 masque alors les cinq colonnes du produit,
+        dont les items (286) restent publiés. Avant : produit visible sur les colonnes 1 et 4 et A2 + B2 = 3 déductible ; la décision 1(b) reste tenue."""
         c = self.conn()
         self.equipes(c)
         for no, (equipe, nom, valeurs) in enumerate((("1", "A", (10, 2, 20, 20, 20)), ("2", "B", (10, 1, 20, 20, 20)),
                                                      ("3", "C", (20, 20, 2, 10, 20)), ("4", "D", (20, 20, 1, 10, 20)))):
             self.remplir(c, int(equipe), nom, self.paniers(*valeurs))
         lignes = self.retard_par_equipe(c)
-        for equipe, masquees in (("Alpha", (0, 1)), ("Beta", (0, 1)), ("Gamma", (2, 3)), ("Delta", (2, 3))):
-            for i, colonne in enumerate(SEAUX[:4]):
-                self.assertEqual(lignes[equipe][colonne] is None, i in masquees, f"{equipe} {colonne}")
-            self.assertIsNotNone(lignes[equipe]["no_history"], equipe)
+        for equipe in ("Alpha", "Beta", "Gamma", "Delta"):
+            for colonne in SEAUX:
+                self.assertIsNone(lignes[equipe][colonne], f"{equipe} {colonne}")
         produit = lignes["(produit)"]
         for colonne in SEAUX[:4]:
             self.assertIsNone(produit[colonne], colonne)
-        self.assertEqual((produit["items"], produit["no_history"]), (286, 80))
+        self.assertEqual((produit["items"], produit["no_history"]), (286, None))
 
     def test_retard_masquage_items_sous_cinq(self):
         c = self.conn()

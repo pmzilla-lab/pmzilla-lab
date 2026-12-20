@@ -75,6 +75,31 @@ class TestRemplacements(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Fichier absent : .claude/skills/bmad-x/SKILL.md", sortie)
 
+    def test_regle_visant_un_skill_disparu_est_signalee_comme_perimee(self):
+        """BMAD v7 retire des skills de la v6 : une règle qui vise un de leurs fichiers est périmée, signalée et comptée, sans rien casser."""
+        self.regles.write_text(self.regles.read_text(encoding="utf-8")
+                               + f".claude/skills/bmad-disparu/SKILL.md\t{ANCIEN}\t{NOUVEAU}\n"
+                               + f".claude/skills/bmad-disparu/references/a.md\t{ANCIEN}\t{NOUVEAU}\n", encoding="utf-8")
+        for options in (("--check",), ()):                          # --check d'abord : il n'écrit rien, l'appel suivant écrit
+            with self.subTest(options=options):
+                code, sortie = self.lancer(*options)
+                self.assertEqual(code, 1 if options else 0)       # 1 : le remplacement de bmad-x reste à faire en --check
+                self.assertIn("Fichier absent : .claude/skills/bmad-disparu/SKILL.md", sortie)
+                self.assertIn("Règle(s) périmée(s) : 2 sur 2 fichier(s) absent(s)", sortie)
+                self.assertNotIn(ANCIEN, sortie)
+
+    def test_les_autres_regles_s_appliquent_malgre_une_regle_perimee(self):
+        self.regles.write_text(f".claude/skills/bmad-disparu/SKILL.md\t{ANCIEN}\t{NOUVEAU}\n"
+                               + self.regles.read_text(encoding="utf-8"), encoding="utf-8")
+        code, sortie = self.lancer()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.skill.read_text(encoding="utf-8"), f"Exemples : `{NOUVEAU}`, `{NOUVEAU}` et `autre.md`.\n")
+        self.assertIn("Règle(s) périmée(s) : 1 sur 1 fichier(s) absent(s)", sortie)
+
+    def test_aucune_regle_perimee_aucune_mention(self):
+        _, sortie = self.lancer()
+        self.assertNotIn("périmée", sortie)
+
     def test_sans_fichier_de_regles_rien_ne_casse(self):
         self.regles.unlink()
         code, sortie = self.lancer()

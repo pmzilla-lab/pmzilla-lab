@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlsplit
 
 RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "tools"))
@@ -91,6 +92,17 @@ ADRESSE_AVEC_MOT_DE_PASSE = (
     f"postgresql://postgres@127.0.0.1:5432/pmzilla?passfile=/chemin/{SECRET_FICTIF}",
     f"host=127.0.0.1 dbname=pmzilla password={SECRET_FICTIF}",
 )
+ADRESSES_PORT_CACHE = (     # R-20261117-13 : la première est la forme directe ; les trois autres déplacent `port=` hors de la requête de urlsplit
+    "postgresql://postgres@127.0.0.1:55432/pmzilla?port=5432",
+    "postgresql://postgres@127.0.0.1:55432/pmzilla?application_name=x#&port=5432",         # fragment
+    "postgresql://postgres@127.0.0.1:55432/pmzilla#?port=5432",                            # fragment, requête vide pour urlsplit
+    "postgresql://127.0.0.1:55432?application_name=a@127.0.0.1:5432/pmzilla",               # arobase après l'autorité
+)
+ADRESSES_HOTES_MULTIPLES = (     # R-20261117-13, revue (B4) : plusieurs hôtes dans l'autorité, le port n'est donné qu'au dernier
+    "postgresql://127.0.0.1,127.0.0.1:55432/pmzilla",
+    "postgresql://,127.0.0.1:55432/pmzilla",
+    "postgresql://127.0.0.1:55432,203.0.113.5:5432/pmzilla",
+)
 VARIABLES_REFUSEES = {"PGHOSTADDR": "203.0.113.77", "PGSERVICE": "service-fictif-9b2e", "PGSERVICEFILE": "/chemin/fictif-3c8a/pg_service.conf"}
 
 
@@ -124,6 +136,65 @@ class ChasseL2ContournementsHote(unittest.TestCase):
     def test_L2_parametre_host_ou_hostaddr_local_reste_accepte(self):
         for url in ("postgresql://postgres@/pmzilla?host=/var/run/postgresql", "postgresql://postgres@127.0.0.1/pmzilla?hostaddr=127.0.0.1",
                     "postgres://postgres@localhost:5432/pmzilla"):
+            with self.subTest(url=url):
+                self.assertEqual(db.verifier_url(url), url)
+
+    def test_L2_parametre_de_requete_hors_liste_refuse_dont_port(self):
+        # R-20261117-13 : liste blanche ; libpq applique la requête après l'autorité, donc `?port=` changerait la base visée
+        for requete in ("port=5432", "PORT=5432", "port=", "sslmode=disable&port=5432", "dbname=autre", "options=-c%20x=1", "target_session_attrs=any"):
+            url = f"postgresql://postgres@127.0.0.1:55432/pmzilla?{requete}"
+            with self.subTest(url=url):
+                self.assertRefuseSansFuite(url)
+                self.assertPsycopgJamaisAppele(url)
+
+    def test_L2_libpq_lit_le_port_de_la_requete_et_des_formes_que_urlsplit_ne_voit_pas(self):
+        # R-20261117-13, revue (B3) : preuve sans base ni connexion, par l'analyseur d'adresse de libpq lui-même. Pour chaque forme,
+        # urlsplit lit le port 55432 (celui que la garde juge) alors que libpq lit 5432.
+        for url in ADRESSES_PORT_CACHE:
+            with self.subTest(url=url):
+                self.assertEqual(db.psycopg.conninfo.conninfo_to_dict(url).get("port"), "5432")
+                self.assertEqual(urlsplit(url).port, 55432)
+
+    def test_L2_port_cache_dans_un_fragment_ou_une_arobase_apres_l_autorite_refuse(self):
+        # R-20261117-13, revue (B1, B2) : libpq ne connaît pas les fragments et cherche l'arobase des identifiants jusqu'au premier `/`
+        for url in ADRESSES_PORT_CACHE[1:]:
+            with self.subTest(url=url):
+                self.assertRefuseSansFuite(url)
+                self.assertPsycopgJamaisAppele(url)
+
+    def test_L2_hote_distant_cache_dans_un_fragment_ou_une_arobase_apres_l_autorite_refuse(self):
+        for url in ("postgresql://postgres@127.0.0.1:55432/pmzilla?application_name=x#&host=203.0.113.5",
+                    "postgresql://203.0.113.5?application_name=a@127.0.0.1:55432/pmzilla",
+                    "postgresql://127.0.0.1?application_name=a@203.0.113.5:5432/pmzilla"):     # forme inverse (revue R1) : urlsplit lit l'hôte local, libpq l'hôte distant
+            with self.subTest(url=url):
+                self.assertRefuseSansFuite(url, "203.0.113.5")
+                self.assertPsycopgJamaisAppele(url)
+
+    def test_L2_libpq_range_un_port_vide_pour_le_premier_hote_que_urlsplit_ne_voit_pas(self):
+        # R-20261117-13, revue (B4) : preuve sans base ni connexion. urlsplit lit le port 55432 ; libpq range les ports `,55432`, dont le
+        # premier est vide. Le passage du port vide à 5432 (DEF_PGPORT) se fait à la connexion, pas à l'analyse : l'analyse seule le montre.
+        for url in ADRESSES_HOTES_MULTIPLES[:2]:
+            with self.subTest(url=url):
+                self.assertEqual(db.psycopg.conninfo.conninfo_to_dict(url).get("port"), ",55432")
+                self.assertEqual(urlsplit(url).port, 55432)
+
+    def test_L2_plusieurs_hotes_dans_l_autorite_refuses_sans_fuite_ni_connexion(self):
+        for url in ADRESSES_HOTES_MULTIPLES:
+            with self.subTest(url=url):
+                self.assertTrue(db.adresse_ambigue(url))
+                self.assertRefuseSansFuite(url, "203.0.113.5")
+                self.assertPsycopgJamaisAppele(url)
+
+    def test_L2_refus_des_parametres_hors_liste_ne_nomme_aucun_parametre(self):
+        # R-20261117-13, revue (R2) : le message donne le nombre de paramètres refusés, ni leurs noms ni leurs valeurs
+        message = self.assertRefuseSansFuite("postgresql://postgres@127.0.0.1:55432/pmzilla?cle-fictive-91=valeur-fictive-91&port=1",
+                                             "cle-fictive-91", "valeur-fictive-91")
+        self.assertIn("2", message)
+        self.assertNotIn("port=", message)
+
+    def test_L2_parametres_de_requete_permis_acceptes(self):
+        for requete in ("sslmode=disable", "connect_timeout=5", "application_name=essai", "SSLMode=require&connect_timeout=5"):
+            url = f"postgresql://postgres@127.0.0.1:55432/pmzilla?{requete}"
             with self.subTest(url=url):
                 self.assertEqual(db.verifier_url(url), url)
 
