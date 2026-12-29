@@ -5,14 +5,16 @@
 // Pure: no run-time import of typebox, of a schema or of `cellule.ts` (which holds a schema); types only from it (erased).
 // Replaces: nothing. Removal: permanent while a total or a share of cells exists.
 import type { Cellule } from "./cellule.ts";
-import { PLANCHER } from "./plancher.ts";
 
 // The share of throughput in correction, in percent: done defects over done defects plus done stories, from the product row. Given only
 // when neither term is masked, otherwise the masked cell of the highest threshold met; nothing of a masked term is estimated.
 export function partDeDebitEnCorrection(defautsFinis: Cellule, histoiresFinies: Cellule): Cellule | { state: "value"; value: number } {
   if (defautsFinis.state === "masked" || histoiresFinies.state === "masked") {
-    const seuils = [defautsFinis, histoiresFinies].map((c) => (c.state === "masked" ? c.threshold : PLANCHER));
+    const seuils = [defautsFinis, histoiresFinies].flatMap((c) => (c.state === "masked" ? [c.threshold] : []));
     return { state: "masked", threshold: Math.max(...seuils) };
+  }
+  if (defautsFinis.state !== "value" || histoiresFinies.state !== "value" || defautsFinis.value + histoiresFinies.value === 0) {
+    return { state: "no_data" };
   }
   // Rounded to one decimal, like `share_percent` of the views (author's decision R-20261031-28, Q60).
   return { state: "value", value: Math.round((1000 * defautsFinis.value) / (defautsFinis.value + histoiresFinies.value)) / 10 };

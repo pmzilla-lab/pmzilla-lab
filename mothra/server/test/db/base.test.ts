@@ -57,7 +57,7 @@ test("no setting names another role: the role is not configurable", () => {
 test("the query of a view names the contract's columns and view only, quoted, schema-qualified", () => {
   assert.equal(
     requeteDeVue(vue),
-    'SELECT "team", "type", "status_category", "status", "tickets" FROM "flow"."v_team_status" ORDER BY "team", "type", "status_category", "status"',
+    'SELECT "team", "type", "status_category", "status", "tickets" FROM "flow_app"."v_team_status" ORDER BY "team", "type", "status_category", "status"',
   );
 });
 

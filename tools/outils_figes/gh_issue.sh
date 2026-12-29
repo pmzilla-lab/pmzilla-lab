@@ -39,12 +39,12 @@ fi
 
 SOUS_COMMANDES="new-feature edit status block unblock comment reopen-step sync-tasks close-step new-task set-owner edit-task close-feature \
 detach-sub-issue new-idea edit-idea comment-idea close-idea reopen-idea reopen-feature promote-idea attach-sub-issue sub-issues horizon \
-edit-milestone ensure-labels ensure-milestone view list"
+edit-milestone ensure-labels ensure-milestone view list sync-release-dates"
 OPTIONS_FICHIER_TEXTE="--body-file --comment-file --description-file"
 OPTION_SORTIE="--sortie"
 
 fige_verifier gh_issue.sh enveloppe.sh dossiers.conf copie/tools/gh_issue.py copie/tools/roadmap_model.py copie/tools/sensitive_names.py \
-  copie/tools/identifiants_personnels.py copie/tools/lab_paths.py copie/tools/roadmap_settings.yaml
+  copie/tools/identifiants_personnels.py copie/tools/secret_scan.py copie/tools/lab_paths.py copie/tools/roadmap_settings.yaml
 fige_conf_controle
 
 sous=${1-}

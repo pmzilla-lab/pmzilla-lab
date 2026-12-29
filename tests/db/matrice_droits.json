@@ -15,14 +15,14 @@
     "pmzilla_cases", "pmzilla_cases_ro",
     "pmzilla_flow", "pmzilla_flow_ro", "pmzilla_flow_views",
     "pmzilla_quality", "pmzilla_quality_ro", "pmzilla_quality_views",
-    "pmzilla_mothra", "pmzilla_mothra_views"
+    "pmzilla_mothra", "pmzilla_mothra_views", "pmzilla_releve_ro"
   ],
   "attributs_interdits": ["rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls"],
   "appartenances": [],
   "base": {
     "CONNECT": [
       "pmzilla_owner", "pmzilla_knowledge", "pmzilla_knowledge_ro", "pmzilla_cases", "pmzilla_cases_ro", "pmzilla_flow", "pmzilla_flow_ro",
-      "pmzilla_flow_views", "pmzilla_quality", "pmzilla_quality_ro", "pmzilla_quality_views", "pmzilla_mothra", "pmzilla_mothra_views"
+      "pmzilla_flow_views", "pmzilla_quality", "pmzilla_quality_ro", "pmzilla_quality_views", "pmzilla_mothra", "pmzilla_mothra_views", "pmzilla_releve_ro"
     ],
     "CREATE": [],
     "TEMPORARY": []
@@ -31,6 +31,11 @@
     "flow": {
       "proprietaire": "pmzilla_owner",
       "USAGE": ["pmzilla_flow", "pmzilla_flow_ro", "pmzilla_flow_views", "pmzilla_mothra_views"],
+      "CREATE": []
+    },
+    "flow_app": {
+      "proprietaire": "pmzilla_owner",
+      "USAGE": ["pmzilla_mothra_views"],
       "CREATE": []
     },
     "quality": {
@@ -55,7 +60,7 @@
     },
     "public": {
       "proprietaire": null,
-      "USAGE": [],
+      "USAGE": ["pmzilla_releve_ro"],
       "CREATE": []
     },
     "pdb": {
@@ -72,6 +77,28 @@
     }
   },
   "relations": {
+    "flow_app": {
+      "proprietaire": "pmzilla_owner",
+      "table_defaut": {},
+      "vue_defaut": {},
+      "sequence_defaut": {},
+      "objets": {
+        "v_team_status": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_lead_time_throughput": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_task_without_team_share": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_ready_queue": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_blocked_share": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_unplanned_share": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_flow_inout": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_epic_governance_wait": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_wip_flow_weekly": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_backlog_age": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_team_unplanned_share": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_wip_age_monthly": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_wip_cycle_time_reference": {"pmzilla_mothra_views": ["SELECT"]},
+        "v_wip_cycle_time_monthly": {"pmzilla_mothra_views": ["SELECT"]}
+      }
+    },
     "flow": {
       "proprietaire": "pmzilla_owner",
       "table_defaut": {
@@ -95,6 +122,7 @@
         "ref_dw_columns": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_dw_statuses": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_state": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
+        "forbidden_projects": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"]},
         "ref_flow_statuses": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_unplanned_types": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
         "ref_blocking_link_types": {"pmzilla_flow": ["SELECT", "INSERT", "DELETE"], "pmzilla_flow_ro": ["SELECT"]},
@@ -116,11 +144,7 @@
         "version_photo_n": {"pmzilla_flow": ["SELECT", "INSERT"]},
         "v_team_status": {
           "pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"], "pmzilla_flow_ro": ["SELECT"],
-          "pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]
-        },
-        "v_team_weekly_resolved": {
-          "pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"], "pmzilla_flow_ro": ["SELECT"], "pmzilla_flow_views": ["SELECT"],
-          "pmzilla_mothra_views": ["SELECT"]
+          "pmzilla_flow_views": ["SELECT"]
         },
         "v_team_open_age": {
           "pmzilla_flow": ["SELECT", "INSERT", "UPDATE", "DELETE"], "pmzilla_flow_ro": ["SELECT"], "pmzilla_flow_views": ["SELECT"]
@@ -135,14 +159,12 @@
         "v_version_quality_photo": {"pmzilla_flow_views": ["SELECT"]},
         "v_team_fix_version_lag": {"pmzilla_flow_views": ["SELECT"]},
         "v_team_delivery_fields_coverage": {"pmzilla_flow_views": ["SELECT"]},
-        "v_t3_withheld": {},
-        "v_team_lead_time_throughput": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_task_without_team_share": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_team_ready_queue": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_team_blocked_share": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_unplanned_share": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_team_flow_inout": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
-        "v_epic_governance_wait": {"pmzilla_flow_views": ["SELECT"], "pmzilla_mothra_views": ["SELECT"]},
+        "v_task_without_team_share": {"pmzilla_flow_views": ["SELECT"]},
+        "v_team_ready_queue": {"pmzilla_flow_views": ["SELECT"]},
+        "v_team_blocked_share": {"pmzilla_flow_views": ["SELECT"]},
+        "v_unplanned_share": {"pmzilla_flow_views": ["SELECT"]},
+        "v_team_backlog_age": {"pmzilla_flow_views": ["SELECT"]},
+        "v_team_unplanned_share": {"pmzilla_flow_views": ["SELECT"]},
         "raw_runs_id_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
         "version_photo_versions_version_no_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
         "version_photo_runs_id_seq": {"pmzilla_flow": ["USAGE", "SELECT", "UPDATE"]},
@@ -156,6 +178,7 @@
       "vue_defaut": {"pmzilla_quality": ["SELECT", "INSERT", "UPDATE", "DELETE"], "pmzilla_quality_ro": ["SELECT"]},
       "sequence_defaut": {"pmzilla_quality": ["USAGE", "SELECT", "UPDATE"], "pmzilla_quality_ro": ["SELECT"]},
       "objets": {
+        "forbidden_projects": {"pmzilla_quality": ["SELECT", "INSERT", "DELETE"]},
         "quality_by_team": {
           "pmzilla_quality": ["SELECT", "INSERT", "UPDATE", "DELETE"], "pmzilla_quality_ro": ["SELECT"], "pmzilla_quality_views": ["SELECT"]
         },
@@ -191,7 +214,11 @@
         "user_roles": {"pmzilla_mothra": ["SELECT", "INSERT", "DELETE"]},
         "sheets": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
         "published_versions": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "contests": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "contest_closings": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "threshold_history": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "reach_declarations": {"pmzilla_mothra": ["SELECT", "INSERT"]},
+        "small_numbers": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
         "big_room_releases": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "big_room_release_dates": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "big_room_iteration_dates": {"pmzilla_mothra": ["SELECT", "INSERT"]},
@@ -199,6 +226,7 @@
         "products": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
         "value_streams": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
         "team_attachments": {"pmzilla_mothra": ["SELECT", "INSERT", "UPDATE"]},
+        "team_numbers": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "big_room_release_names": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "big_room_release_value_streams": {"pmzilla_mothra": ["SELECT", "INSERT"]},
         "big_room_release_teams": {"pmzilla_mothra": ["SELECT", "INSERT"]},
@@ -213,21 +241,19 @@
       "vue_defaut": {},
       "sequence_defaut": {},
       "objets": {
-        "schema_migrations": {"pmzilla_flow": ["SELECT"]}
+        "schema_migrations": {"pmzilla_flow": ["SELECT"], "pmzilla_releve_ro": ["SELECT"]}
       }
     }
   },
   "fonctions": {
-    "flow.mask_count": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
-    "flow.mask_count_zero": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
-    "flow.fuite_serie": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
+    "flow.mask_count": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.closed_quarter_starts": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
     "flow.photo_serie": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.retard_d2": {"pmzilla_flow_views": ["EXECUTE"]},
-    "flow.propager_bornes": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
+    "flow.propager_bornes": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.photo_masque": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.masking_version": {"pmzilla_flow": ["EXECUTE"]},
-    "flow.d2_a1n": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
+    "flow.d2_a1n": {"pmzilla_flow_views": ["EXECUTE"]},
     "flow.status_stays": {"pmzilla_flow_views": ["EXECUTE"], "pmzilla_mothra_views": ["EXECUTE"]},
     "quality.d2_a1n": {"pmzilla_quality": ["EXECUTE"], "pmzilla_quality_ro": ["EXECUTE"], "pmzilla_quality_views": ["EXECUTE"]},
     "quality.mask_count": {"pmzilla_quality": ["EXECUTE"], "pmzilla_quality_ro": ["EXECUTE"], "pmzilla_quality_views": ["EXECUTE"]},

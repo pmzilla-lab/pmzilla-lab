@@ -61,9 +61,10 @@ function ligne(debut: string | null, o: Trimestre): LigneReponse {
 }
 
 function parts(valeurs: Array<Entier | null>, vue: string, colonneNombre: string): ReponseVue {
+  const headcountColumn = colonneNombre === "unplanned_n" ? "unplanned" : "tasks_without_team";
   return reponse(
     vue,
-    valeurs.flatMap((v, i) => (v === null ? [] : [{ quarter_start: DEBUTS[i], [colonneNombre]: c(30), share_percent: c(v) }])),
+    valeurs.flatMap((v, i) => (v === null ? [] : [{ quarter_start: DEBUTS[i], [colonneNombre]: c(30), [headcountColumn]: c(v === "m" ? "m" : 3), share_percent: c(v) }])),
   );
 }
 

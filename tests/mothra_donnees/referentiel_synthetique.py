@@ -42,12 +42,15 @@ TYPE_LIEN_BLOQUE = PREFIXE + "lien-bloque"      # inventés, préfixés : le mod
 TYPE_LIEN_ATTENTE = PREFIXE + "lien-attend"
 TYPE_DEFAUT_INVENTE = PREFIXE + "type-defaut"   # le type de défaut quand l'appelant ne donne pas celui du jeu
 _SEGMENT_DE_CATEGORIE = {"To Do": "todo", "In Progress": "implementation", "Done": "done"}     # catégories que le jeu emploie
-_STATUTS_INVENTES = {"definition": PREFIXE + "statut-definition", "ready": PREFIXE + "statut-pret",
-                     "implementation": PREFIXE + "statut-realisation", "review_verification": PREFIXE + "statut-verification",
+_STATUTS_INVENTES = {"definition": PREFIXE + "statut-definition", "ready": PREFIXE + "prêt",
+                     "implementation": PREFIXE + "statut-realisation", "review_verification": PREFIXE + "en revue",
                      "acceptance": PREFIXE + "statut-acceptation", "todo": PREFIXE + "statut-a-faire", "done": PREFIXE + "statut-termine"}
 
 
 STATUT_PRET = _STATUTS_INVENTES["ready"]        # le statut du segment « prêt » : le jeu de la tranche 1 le déclare dans ses transitions (R-20261029-21)
+# Readable names of the demo history (mothra-public-demo-rebondine, design D4), in the transitions only: waiting is a status of the implementation segment.
+WAITING_STATUS = PREFIXE + "en attente"
+REVIEW_STATUS = _STATUTS_INVENTES["review_verification"]
 
 
 def definitions(noms_du_jeu=None) -> tuple[tuple[fr.StatutFlux, ...], tuple[fr.TypeNonPlanifie, ...], tuple[fr.TypeLienBloquant, ...]]:
@@ -61,6 +64,7 @@ def definitions(noms_du_jeu=None) -> tuple[tuple[fr.StatutFlux, ...], tuple[fr.T
     couverts = set(statuts.values())
     inventes = {**_STATUTS_INVENTES, "ready": noms_du_jeu.get("statut_pret") or STATUT_PRET}   # le jeu peut fournir le nom du statut prêt et du type de lien
     statuts.update({nom: segment for segment, nom in inventes.items() if segment not in couverts})
+    statuts[WAITING_STATUS] = "implementation"
     return (tuple(fr.definir_statut(nom, segment, POINT_ENGAGEMENT) for nom, segment in statuts.items()),
             (fr.TypeNonPlanifie(noms_du_jeu.get("type_defaut") or TYPE_DEFAUT_INVENTE, "defect"),),
             (fr.TypeLienBloquant(noms_du_jeu.get("type_lien_bloquant") or TYPE_LIEN_BLOQUE, "blocks"),

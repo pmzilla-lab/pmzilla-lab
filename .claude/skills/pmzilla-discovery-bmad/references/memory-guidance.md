@@ -15,7 +15,7 @@ This is not a limitation to work around. It is your nature. Embrace it honestly.
 
 Four registers, and they are the whole of what MEMORY.md carries:
 
-- **Hospital-software teams and products** discussed, with one line of context
+- **Teams and products** discussed, with one line of context
 - **Framed problems** — the statement, the users concerned, the unknowns left
 - **Hypotheses** with their status: `to test`, `validated` or `invalidated`, and the evidence behind a change of status
 - **Experiments** run, with the decision threshold set beforehand and the result (or `in progress`)
@@ -24,7 +24,7 @@ Four registers, and they are the whole of what MEMORY.md carries:
 
 | English (new sanctum) | French (existing sanctums) |
 |---|---|
-| Hospital-software teams and products | Équipes et produits du logiciel hospitalier |
+| Teams and products | Équipes et produits |
 | Framed problems | Problèmes cadrés |
 | Hypotheses | Hypothèses |
 | Experiments | Expérimentations |

@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { SchemaReponseVue, corpsDepuisVues, reduitEnMode, servirTableau } from "@mothra/contract";
-import type { PanneauReduit, PanneauStoriesInout, ReponseLeadCycle } from "@mothra/contract";
+import { SchemaReponseVue, corpsDepuisVues, servirTableau } from "@mothra/contract";
+import type { PanneauStoriesInout } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
 import Value from "typebox/value";
 
@@ -58,12 +58,16 @@ test("the helper holds a masked cell and an insufficient sample, produced by the
   };
   const [a, b, c] = [parNom("team-a"), parNom("team-b"), parNom("team-c")];
   assert.ok(a.points.every((p) => p.lead.state === "value" && p.cycle.state === "value" && p.items.state === "value"));
-  // team-b: the quarter under the floor is masked, and so is its pooled year (the series rule of the contract)
+  // team-b: the quarter under the floor is masked, and the pooled year with it (masking-optional D15); the other quarters are shown
   assert.equal(b.points[0].lead.state, "masked");
   assert.equal(b.points[0].items.state, "masked");
-  assert.equal(b.points[3].lead.state, "masked");
-  // team-c: eight items are shown but under the reliability size: an insufficient sample, with its count shown
-  assert.equal(c.points[1].lead.state, "insufficient_sample");
+  assert.deepEqual([b.points[3].lead, b.points[3].cycle, b.points[3].items], Array(3).fill({ state: "masked", threshold: 5 }));
+  for (const point of [b.points[1], b.points[2]]) {
+    assert.deepEqual([point.lead, point.cycle, point.items], [{ state: "value", value: 20, items: 45 }, { state: "value", value: 6, items: 40 }, { state: "value", value: 40 }]);
+  }
+  // team-c: eight items are shown but under the reliability size: an insufficient sample, with its count shown. The lead side holds 13 (5 without
+  // a commitment, D15: 8 and 8 would mask it), so its median is a value
+  assert.deepEqual(c.points[1].lead, { state: "value", value: 29, items: 13 });
   assert.equal(c.points[1].cycle.state, "insufficient_sample");
   assert.deepEqual(c.points[1].items, { state: "value", value: 8 });
 });
@@ -74,31 +78,13 @@ test("a masked cell of the served answer holds no value: nothing of the masked c
   assert.doesNotMatch(JSON.stringify(masquee), /"value"/);
 });
 
-test("on real data the contract's servirTableau gives the reduced form: dataset code, medians and states kept, no count", () => {
-  assert.equal(reduitEnMode(MODE_REEL), true);
-  assert.equal(reduitEnMode(MODE_SYNTHETIQUE), false);
-  const complete = reponseComplete();
-  const reduite = reponseServie(MODE_REEL);
-  assert.equal(reduite.dataset, "real");
-  assert.equal(reduite.teams.length, complete.teams.length);
-  const equipes: ReadonlyArray<{ points: ReadonlyArray<{ quarter: string; lead: unknown; cycle: unknown }> }> = reduite.teams;
-  equipes.forEach((equipe, i) => {
-    assert.deepEqual(equipe.points.map((p) => [p.quarter, p.lead, p.cycle]), complete.teams[i].points.map((p) => [p.quarter, p.lead, p.cycle]));
-    for (const point of equipe.points) assert.equal("items" in point, false);
-  });
-  assert.doesNotMatch(JSON.stringify(reduite), /"items"/);
+test("on real data the contract's servirTableau gives the complete answer with the dataset code", () => {
+  assert.deepEqual(reponseServie(MODE_REEL), { ...reponseComplete(), dataset: "real" });
 });
 
-test("the day the counts are allowed on real data, the answer is complete again, with the dataset code", () => {
-  const autorise = { jeu: "real" as const, comptesAutorises: true };
-  assert.equal(reduitEnMode(autorise), false);
-  const complete: ReponseLeadCycle = reponseComplete();
-  assert.deepEqual(reponseServie(autorise), { ...complete, dataset: "real" });
-});
-
-test("servirTableau, reduitEnMode, servirCorps and servirPanneau are defined in the contract only: the server re-exports them, no copy", () => {
-  const contrat = readFileSync(`${RACINE}contract/src/reduction.ts`, "utf8");
-  for (const nom of ["reduitEnMode", "servirCorps", "servirTableau", "servirPanneau"]) {
+test("servirTableau, servirCorps and servirPanneau are defined in the contract only: the server re-exports them, no copy", () => {
+  const contrat = readFileSync(`${RACINE}contract/src/servir.ts`, "utf8");
+  for (const nom of ["servirCorps", "servirTableau", "servirPanneau"]) {
     assert.match(contrat, new RegExp(`export function ${nom}\\(`), nom);
     assert.doesNotMatch(readFileSync(`${RACINE}server/src/service.ts`, "utf8"), new RegExp(`function ${nom}\\b`), nom);
   }
@@ -116,12 +102,12 @@ test("a team entirely masked: every cell of its three quarters and of its pooled
   for (const point of masquee.points) {
     assert.deepEqual([point.lead, point.cycle, point.items], Array(3).fill({ state: "masked", threshold: 5 }), point.quarter);
   }
-  // the other team is not touched by the masked one: its cells are values (40 items a quarter, 120 the pooled year)
+  // the other team is not touched by the masked one: its cells are values (40 items a quarter, 120 the pooled year; 45 and 135 with a lead time)
   const lisible = parId("team-y");
   assert.ok(lisible !== undefined);
-  assert.deepEqual(lisible.points.map((p) => p.lead), Array(4).fill({ state: "value", value: 33 }));
+  assert.deepEqual(lisible.points.map((p) => p.lead), [45, 45, 45, 135].map((items) => ({ state: "value", value: 33, items })));
   assert.deepEqual(lisible.points.map((p) => p.items), [40, 40, 40, 120].map((value) => ({ state: "value", value })));
-  assert.deepEqual(lisible.points.map((p) => p.cycle), Array(4).fill({ state: "value", value: 8 }));
+  assert.deepEqual(lisible.points.map((p) => p.cycle), [40, 40, 40, 120].map((items) => ({ state: "value", value: 8, items })));
 });
 
 test("the rows of a team come from its counts per quarter: the pooled year is their sum, and each quarter has its own state", () => {
@@ -134,12 +120,12 @@ test("the rows of a team come from its counts per quarter: the pooled year is th
   ]);
   const [t1, t2, t3, annee] = (reponseCompleteDesEquipes([{ nom: "team-z", effectifs: [12, 3, 25], statistiques: { lm: 10, lp: 30, cm: 4, cp: 9 } }]).teams[0]).points;
   // 12 items: above the floor and above the reliability size of the median (10), so the median is a value
-  assert.deepEqual(t1.lead, { state: "value", value: 10 });
+  assert.deepEqual(t1.lead, { state: "value", value: 10, items: 17 });
   assert.deepEqual(t1.items, { state: "value", value: 12 });
   assert.deepEqual(t2.items, { state: "masked", threshold: 5 });
   assert.deepEqual(t3.items, { state: "value", value: 25 });
-  // the series rule of the contract: a masked quarter masks the pooled year
-  assert.deepEqual(annee.items, { state: "masked", threshold: 5 });
+  // masking-optional D15: the pooled year beside a masked quarter would give it back, so it is masked
+  assert.deepEqual([annee.lead, annee.cycle, annee.items], Array(3).fill({ state: "masked", threshold: 5 }));
 });
 
 test("the data date of the served answer is the one given, and the default one otherwise", () => {
@@ -164,12 +150,12 @@ test("the setting of the team names: off, the series carry only the identifier i
   assert.deepEqual(avec.teams.map((t) => t.teamId), avec.teams.map((t) => identifiantEquipe(String(t.team))));
 });
 
-test("real data with the names on: the reduced form keeps the name and the medians, and no count", () => {
-  const reduite = reponseDesEquipes([specComplete("team-a", { lm: 41, lp: 80, cm: 9, cp: 20 })], MODE_REEL_NOMS);
-  assert.equal(reduite.dataset, "real");
-  assert.equal(reduite.teams[0].team, "team-a");
-  assert.deepEqual(reduite.teams[0].points[0].lead, { state: "value", value: 41 });
-  assert.doesNotMatch(JSON.stringify(reduite), /"items"/);
+test("real data with the names on: the answer keeps the name, the medians and the counts", () => {
+  const reelle = reponseDesEquipes([specComplete("team-a", { lm: 41, lp: 80, cm: 9, cp: 20 })], MODE_REEL_NOMS);
+  assert.equal(reelle.dataset, "real");
+  assert.equal(reelle.teams[0].team, "team-a");
+  assert.deepEqual(reelle.teams[0].points[0].lead, { state: "value", value: 41, items: 45 });
+  assert.match(JSON.stringify(reelle), /"items"/);
   assert.equal(reponseDesEquipes([specComplete("team-a", { lm: 1, lp: 2, cm: 1, cp: 2 })], MODE_SYNTHETIQUE_NOMS).teams[0].team, "team-a");
 });
 
@@ -201,8 +187,8 @@ test("entreeCorps without options is the default rows: the options only replace 
     assert.deepEqual(entreeCorps(chart).vues.leadCycle, reponseVueLeadCycle(), chart);
   }
   const vues = entreeCorps("lead_cycle_h5").vues;
-  assert.deepEqual(vues.fileEnAttente.rows.map((l) => l.ready), [{ state: "value", value: 12 }]);
-  assert.deepEqual(vues.bloque.rows.map((l) => [l.blocked_n, l.blocked, l.share_percent]), [[{ state: "value", value: 40 }, { state: "value", value: 8 }, { state: "value", value: 20 }]]);
+  assert.deepEqual(vues.fileEnAttente.rows.map((l) => l.ready), Array(3).fill({ state: "value", value: 12 }));
+  assert.deepEqual(vues.bloque.rows.map((l) => [l.blocked_n, l.blocked, l.share_percent]), Array(3).fill([{ state: "value", value: 40 }, { state: "value", value: 8 }, { state: "value", value: 20 }]));
   assert.deepEqual(corpsReel("lead_cycle_h5", {}), corpsReel("lead_cycle_h5"));
 });
 
@@ -228,38 +214,33 @@ test("the throughput of the judged quarter: only that row changes, and the posit
   assert.deepEqual(positions(corpsDepuisVues(avec)), ["throughput_within_band", "throughput_within_band", "throughput_under_low_floor"]);
 });
 
-test("the ready queue and the blocked share of the judged quarter reach the explanations of the body, and the sentinels with them", () => {
+test("the ready queue and the blocked share of the three quarters reach the explanations of the body, and the sentinels with them", () => {
   const corps = corpsReel("lead_cycle_h5", {
     effectifs: [SENTINELLE, SENTINELLE, SENTINELLE],
     filePrete: FILE_SENTINELLE,
     blocage: { effectif: SENTINELLE, bloques: FILE_SENTINELLE, partPourcent: 30 },
   });
   const explication = (nom: string) => corps.explanations.find((e) => e.name === nom);
-  assert.deepEqual(explication("capacity")?.measure, { state: "value", value: FILE_SENTINELLE });
-  assert.deepEqual(explication("dependencies")?.measure, { state: "value", value: 30 });
+  assert.deepEqual(explication("capacity")?.measure, { state: "value", value: (FILE_SENTINELLE * 92) / 7 / SENTINELLE, items: FILE_SENTINELLE, part: SENTINELLE });
+  assert.deepEqual(explication("dependencies")?.measure, { state: "value", value: (100 * FILE_SENTINELLE) / SENTINELLE, items: 3 * SENTINELLE, part: 3 * FILE_SENTINELLE });
   assert.match(JSON.stringify(corps), new RegExp(`${SENTINELLE}`));
-  // the defaults answer 12 and 20 (40 items, 8 blocked)
-  assert.deepEqual(corpsReel("lead_cycle_h5").explanations.find((e) => e.name === "capacity")?.measure, { state: "value", value: 12 });
-  assert.deepEqual(corpsReel("lead_cycle_h5").explanations.find((e) => e.name === "dependencies")?.measure, { state: "value", value: 20 });
+  // the defaults: 12 ready items against 40 done in a quarter of 92 days, and 20 % (40 items, 8 blocked, in each quarter)
+  assert.deepEqual(corpsReel("lead_cycle_h5").explanations.find((e) => e.name === "capacity")?.measure, { state: "value", value: (12 * 92) / 7 / 40, items: 12, part: 40 });
+  assert.deepEqual(corpsReel("lead_cycle_h5").explanations.find((e) => e.name === "dependencies")?.measure, { state: "value", value: 20, items: 120, part: 24 });
   // a blocked count under the floor is masked by the contract, not kept
   const masque = corpsReel("lead_cycle_h5", { blocage: { effectif: 3, bloques: 2, partPourcent: 66 } });
   assert.deepEqual(masque.explanations.find((e) => e.name === "dependencies")?.measure, { state: "masked", threshold: 5 });
 });
 
-test("a panel served as the route does: complete on the synthetic dataset, reduced to its header and its code on real data", async () => {
+test("a panel served as the route does: complete on both datasets, with the dataset code", async () => {
   const complet = (await panneauServi("stories-inout")) as PanneauStoriesInout;
   assert.equal(complet.panel, "stories-inout");
   assert.equal(complet.scope, "product");
   assert.equal(complet.dataset, "synthetic");
   assert.deepEqual(complet.points.map((p) => p.quarter), ["2026-Q1", "2026-Q2", "2026-Q3"]);
-  // the product row of 2026-Q1 is masked with team-b's quarter (3 items created), its done count is the sum of three teams (84)
+  // team-b's quarter (3 items created) is masked, and the created count of the product row with it (masking-optional D15); done is the sum of three teams (84)
   assert.deepEqual(complet.points[0].created, { state: "masked", threshold: 5 });
   assert.deepEqual(complet.points[0].done, { state: "value", value: 84 });
   assert.deepEqual(complet.points[1].created, { state: "value", value: 90 });
-  const reduit = (await panneauServi("stories-inout", MODE_REEL)) as PanneauReduit;
-  assert.equal(reduit.dataset, "real");
-  assert.deepEqual(reduit.limits, ["reduced_form"]);
-  assert.equal(reduit.scope, "product");
-  assert.ok(!("points" in reduit) && !("total" in reduit));
-  assert.doesNotMatch(JSON.stringify(reduit), /"created"|"done"/);
+  assert.deepEqual(await panneauServi("stories-inout", MODE_REEL), { ...complet, dataset: "real" });
 });

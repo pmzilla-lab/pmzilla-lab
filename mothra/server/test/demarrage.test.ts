@@ -79,9 +79,9 @@ test("an invalid contract exits 3 with CONTRACT_INVALID", () => {
   assert.equal(acces, 0);
 });
 
-test("a contract threshold under the floor exits 3 with CONTRACT_FLOOR", () => {
+test("a contract that holds the former minimum threshold field exits 3 with CONTRACT_INVALID", () => {
   const { refus, acces } = essai(envMinimal(), { cheminContrat: contratEcrit(JSON.stringify({ minThreshold: 3, views: [VUE] })) });
-  assert.equal(refus?.code, "CONTRACT_FLOOR");
+  assert.equal(refus?.code, "CONTRACT_INVALID");
   assert.equal(refus?.sortie, 3);
   assert.equal(acces, 0);
 });

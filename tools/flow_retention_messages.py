@@ -24,6 +24,8 @@ CATALOGS = {
         "store_offsite": "copies hors site avec un dump flux trop vieux : {n}",
         "oldest": " (le plus ancien : {days} jours)",
         "offsite_age": " (âge configuré à la copie : {days} jours)",
+        "offsite_unknown": " (état de la copie hors site absent ou ancien : compte inconnu)",
+        "check_unknown": "contrôle de conservation : non concluant, état de la copie hors site absent ou ancien",
         # refus et erreurs (libellés fixes)
         "period_above_year": "Prérequis refusé : le réglage retention.period_days dépasse un an",
         "settings_refused": "Prérequis refusé : réglages invalides ({what})",
@@ -49,6 +51,8 @@ CATALOGS = {
         "store_offsite": "off-site copies holding a flow dump that is too old: {n}",
         "oldest": " (oldest: {days} days)",
         "offsite_age": " (age configured at copy time: {days} days)",
+        "offsite_unknown": " (off-site copy state absent or old: count unknown)",
+        "check_unknown": "retention check: not conclusive, off-site copy state absent or old",
         "period_above_year": "Prerequisite refused: the setting retention.period_days is above one year",
         "settings_refused": "Prerequisite refused: invalid settings ({what})",
         "settings_unreadable": "Prerequisite refused: settings file unreadable",

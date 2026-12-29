@@ -3,8 +3,8 @@
 # Règle (D6) : une suite est portable par défaut, propre au Mac seulement avec une raison vérifiée : son test ou le script qu'il lance appelle une
 # commande dont les comportements BSD et GNU diffèrent sans repli complet (Q320) ; un vrai crochet lancé par git par #!/bin/sh compte comme telle
 # (Q330 a) ; une suite dont l'outil tourne sur le Mac y reste (Q331 b). Une entrée ne quitte la liste qu'après deux rejeux verts dans le
-# conteneur, un commit par suite. Une suite mal classée coûte du temps, jamais de couverture : chaque suite passe une fois, dans le conteneur
-# ou sur le Mac. Un test de tests/run_all vérifie que chaque entrée nomme une suite existante du genre dit, une fois, avec sa raison.
+# conteneur, un commit par suite. Une suite mal classée coûte du temps, jamais de couverture : chaque suite passe dans le conteneur
+# ou sur le Mac, et dans les deux pour celles de tests/suites_both.txt. Un test de tests/run_all vérifie que chaque entrée nomme une suite existante du genre dit, une fois, avec sa raison.
 # Remplace : « toute suite shell du lanceur est propre au Mac par défaut ». Retrait : la règle tombe quand la liste est vide (suite run_all).
 
 # Suites shell du lanceur (propres au Mac ; classement R-20261102-42)
@@ -23,11 +23,14 @@ db_scripts:shell # outils BSD et bash 3.2 du Mac ; stat -f %Lp et shasum sans re
 dbtest:shell # outils BSD et bash 3.2 du Mac
 dbtest_demo:shell # même raison que dbtest : le mode --demo, testé avec un faux Docker, bash 3.2 et outils BSD du Mac
 charger_tranche1:shell # même raison que dbtest_demo : bash 3.2 et outils BSD du Mac, faux uv en tête du PATH (change mothra-public-demo-local, tranche 1, tâche 6.1)
+dbtest_empreinte:shell # même raison que dbtest : bash 3.2 et outils BSD du Mac, faux docker (change mothra-conviction-page-published-sheet-fingerprint-e2e)
+dbtest_liste_fictive:shell # même raison que dbtest : lance une copie de tools/dbtest.sh sous bash du Mac (faux docker), jamais classée portable sans deux rejeux verts dans le conteneur
 offsite_backup:shell # outils BSD et bash 3.2 du Mac ; vrai plutil
 run_worktree:shell # outils BSD et bash 3.2 du Mac ; date -j -f et date -r sans repli
 migrations_groupees:python # zsh du Mac : le geste groupé des migrations et sa simulation (change test-strategy-pinned-copy, D4)
 morning_state:shell # outils BSD et bash 3.2 du Mac
 ci_local:shell # outils BSD et bash 3.2 du Mac ; teste le script qui lance le conteneur, jamais lancé dans le conteneur
+ci_local_build:shell # même raison que ci_local : teste l'admission de build au seul run avant poussée du script qui lance le conteneur, avec un faux Docker, jamais lancé dans le conteneur (change test-strategy-run-prerequisites, D9)
 ci_local_base:shell # même raison que ci_local : teste le conteneur de la base, les phases portable et base et les places du script qui lance le conteneur, jamais lancé dans le conteneur (découpage de ci_local, R-20261204-16)
 ci_local_e2e:shell # même raison que ci_local : teste le texte intérieur, la phase e2e, le rejeu et la ligne de preuve du script qui lance le conteneur, jamais lancé dans le conteneur (découpage de ci_local, R-20261204-16)
 ci_local_phases:shell # même raison que ci_local : teste les options --base et --e2e de run --index, les phases du script intérieur et la ligne de preuve à cinq champs, jamais lancé dans le conteneur (change train-proof-time-base-e2e-phases)
@@ -36,6 +39,7 @@ ci_local_index:shell # même raison que ci_local : teste les passages d'index et
 ci_local_mesure:shell # même raison que ci_local : teste le mode mesure-masquage du script qui lance le conteneur (tâche 8.3), jamais lancé dans le conteneur
 retrait_ancien:shell # même raison que hooks : lance le vrai hook pre-push (test_pre_push_noms_main.sh, déplacé de hooks par l'arbitrage F6), outils BSD et bash 3.2 du Mac ; suite du lot de retrait de l'ancien (D10)
 fin_piege:shell # outils BSD et bash 3.2 du Mac ; les fichiers d'étape ne tournent que sur le Mac, et perl rétablit les dispositions de signaux
+fin_piege_dossier:shell # zsh et bash 3.2 du Mac ; les fichiers d'étape ne tournent que sur le Mac
 
 # Suites shell portables après deux rejeux (D6, R-20261106-2) : une ligne « # portable après deux rejeux : <suite>:shell # <rejeux> » par suite
 # sortie de la liste ci-dessus ; commentées, elles ne sont lues que par le test du classement (tests/run_all), jamais par le lanceur.
@@ -45,6 +49,7 @@ fin_piege:shell # outils BSD et bash 3.2 du Mac ; les fichiers d'étape ne tourn
 
 # Suites Python qui appellent une commande propre à macOS sans faux (inventaire, tâche 2.1)
 watch_sh:python # date -r et stat -f BSD de tools/watch.sh, lancé pour de bon par la suite
+python_projet:python # le résolveur réel tourne sur le Mac avec le vrai gestionnaire Python du compte (scénario « Mac workspace », change guard-single-python, tâche 1.1) ; uname, /bin/pwd et /bin/realpath du Mac
 forme_p_mac:python # le vrai /bin/bash 3.2 du Mac lance la chaîne exacte /bin/bash --noprofile --norc -p <enveloppe> (bash-sandbox-n2, D13, R-20261111-27 ; remplace : rien ; retrait : avec le bac à sable)
 
 # Suites Python rouges sous Linux au premier passage du conteneur (tâche 6.5, décision de l'auteur du 2026-10-20)

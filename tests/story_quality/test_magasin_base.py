@@ -19,6 +19,7 @@ RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "tools"))
 sys.path.insert(0, str(RACINE / "tests" / "db"))
 import db  # noqa: E402
+import flux_config  # noqa: E402
 import story_quality_store as store  # noqa: E402
 import test_db  # noqa: E402  (la garde des tests avec base : une seule règle)
 
@@ -60,6 +61,30 @@ class MagasinSurBaseJetable(unittest.TestCase):
 
     def compte(self, sql, params=()):
         return self.verif.execute(sql, params).fetchone()[0]
+
+    # --- change jira-flow-forbidden-list-refusal (R-1045): the quality list is completed, never emptied ----------------
+    def bans(self):
+        return sorted(r[0] for r in self.verif.execute("SELECT project FROM quality.forbidden_projects").fetchall())
+
+    def test_ban_of_the_setting_added(self):
+        self.verif.execute("DELETE FROM quality.forbidden_projects")
+        self.magasin.interdits = ("SUPX",)
+        self.magasin.enregistrer_collecte([element("PRJA-1")], {}, complet=True)
+        self.assertEqual(self.bans(), ["SUPX"])
+        self.assertEqual(self.compte("SELECT count(*) FROM quality.items WHERE key = 'PRJA-1'"), 1)
+
+    def test_ban_of_the_database_kept(self):
+        self.verif.execute("DELETE FROM quality.forbidden_projects")
+        self.verif.execute("INSERT INTO quality.forbidden_projects (project) VALUES ('SUPY')")
+        self.magasin.interdits = ("SUPX",)
+        self.magasin.enregistrer_collecte([element("PRJA-1")], {}, complet=True)
+        self.assertEqual(self.bans(), ["SUPX", "SUPY"])
+        self.assertEqual(flux_config.missing_forbidden_projects(["SUPX"], self.magasin.forbidden_bans())[0], 1)
+
+    def test_writing_role_reads_its_own_list(self):
+        self.verif.execute("DELETE FROM quality.forbidden_projects")
+        self.verif.execute("INSERT INTO quality.forbidden_projects (project) VALUES ('SUPX')")
+        self.assertEqual(list(self.magasin.forbidden_bans()), ["SUPX"])
 
     def test_collecte_complete_puis_retour(self):
         self.assertEqual(self.magasin.enregistrer_collecte([element("PROJ-1"), element("PROJ-2", ("Alpha", "Beta"))],

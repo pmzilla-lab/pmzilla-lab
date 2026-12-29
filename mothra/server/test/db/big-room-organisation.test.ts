@@ -67,10 +67,10 @@ function serveur(journal: unknown = false) {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal,
     administrateur: "admin-a",
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     organisation: { depot, motifsNoms, nomsEquipes: { ouvert: () => false, nom: () => undefined } },
     bigRoom: { depot, motifsNoms },
   };
@@ -170,7 +170,11 @@ test("a team is attached to one value stream at most: attaching it twice leaves 
   const equipe = o.equipes[0];
   assert.equal((await appeler("PUT", `${ORG}/teams/${equipe}`, "admin-a", { valueStreamId: identifiant(f2.corps) })).statut, 200);
   const lignes = (await lignesEnJson()).filter((l) => l.startsWith("") && /team/.test(l.split(" ")[0] ?? "") && !l.startsWith("big_room_") && l.includes(`"${equipe}"`));
-  assert.equal(lignes.length, 1, "the team holds more than one attachment row: " + lignes.join(" | "));
+  // mothra-bigroom-team-labels (R-1114): mothra.team_numbers holds the lasting number of the team, not an attachment; it is counted apart, one row too.
+  const numeros = lignes.filter((l) => l.startsWith("team_numbers "));
+  const attachements = lignes.filter((l) => !l.startsWith("team_numbers "));
+  assert.equal(attachements.length, 1, "the team holds more than one attachment row: " + attachements.join(" | "));
+  assert.equal(numeros.length, 1, "the team does not hold exactly one number: " + numeros.join(" | "));
 });
 
 test("Scenario \"Value stream changed later\": a team attached to a covered value stream after the creation of the release leaves the teams of the release unchanged", { skip: saut }, async () => {

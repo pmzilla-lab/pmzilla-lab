@@ -10,7 +10,9 @@ Module de bibliothèque, sans ligne de commande. flux_jira.py, dependencies_jira
 l'importent à la lecture (import tardif : psycopg n'est chargé que pour la base). Les fonctions rendent :
 
     lire_tickets_flux(settings)  ->  (tickets, found, illisibles, doublons) : les tickets du rapport de flux
-    lire_dependances(settings)   ->  le dictionnaire de la carte des dépendances (tickets, liens, colonnes, types de liens)
+    lire_dependances(settings)   ->  le dictionnaire de la carte des dépendances (tickets, liens, colonnes, types de liens) ; chaque
+                                 ticket porte son « projet » (le projet, sinon le préfixe de la clé), comme lire_tickets_flux ;
+                                 verrou du projet interdit en deux couches : SQL (_sans_interdit) puis ecarter_interdits
     lire_historique(settings)    ->  {CLÉ_MAJUSCULES: [[date ISO, départ, arrivée], ...]}, une entrée par ticket « avec historique »
     lire_maj_tickets(settings)   ->  {CLÉ_MAJUSCULES: date de dernière mise à jour du ticket ou None} (history_jira.py check)
     lire_epics(settings, motifs_exclus)  ->  un élément par épic (types d'épic des réglages), sans clé, pour `flux_jira.py epics`
@@ -34,6 +36,7 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
+import flux_config as cfg
 import history_common as commun
 
 ROLE_LECTURE = "pmzilla_flow_ro"
@@ -65,19 +68,37 @@ def ouvrir():
         conn.execute(f"SET ROLE {ROLE_LECTURE}")
     except Exception as erreur:
         conn.close()
-        raise db.ErreurBase(f"Rôle {ROLE_LECTURE} inutilisable : {' '.join(str(erreur).split())}.") from None
+        raise db.ErreurBase(f"Rôle {ROLE_LECTURE} inutilisable ({type(erreur).__name__}).") from None   # audit R-912, C-I5: never the driver's text
     return conn
 
 
+def _sans_interdit(alias: str) -> str:
+    """Fragment SQL du verrou du projet interdit (change jira-flow-forbidden-project-lock, D1) : vrai pour une ligne de flow.issues
+    (`alias`) dont ni le projet ni le préfixe de la clé n'est dans la liste `%(interdits)s` (clés en minuscules)."""
+    return (f"NOT (lower({alias}.project) = ANY(%(interdits)s) "
+            f"OR lower(regexp_replace({alias}.key, '-[0-9]+$', '')) = ANY(%(interdits)s))")
+
+
+def _cle_interdite(colonne: str) -> str:
+    """Fragment SQL : vrai quand la clé de la colonne est d'un projet interdit (préfixe avant le dernier « - » et ses chiffres)."""
+    return f"lower(regexp_replace({colonne}, '-[0-9]+$', '')) = ANY(%(interdits)s)"
+
+
+def interdits_des_reglages(settings: dict) -> tuple[str, ...]:
+    """Liste des projets interdits des réglages (D2) ; absente, vide ou illisible : arrêt avec le code 6 et la phrase, AVANT toute connexion."""
+    return cfg.forbidden_refuse(settings)
+
+
 def _lire(settings: dict, requete: str, parametres: dict | None = None):
+    interdits = [i.casefold() for i in interdits_des_reglages(settings)]          # code 6 avant la connexion
     fuseau = fuseau_export(settings)
     conn = ouvrir()
     try:
-        return list(conn.execute(requete, {"tz": fuseau.key, **(parametres or {})}))
+        return list(conn.execute(requete, {"tz": fuseau.key, "interdits": interdits, **(parametres or {})}))
     except _erreur():
         raise
     except Exception as erreur:
-        raise _erreur()(f"Lecture de la base impossible : {' '.join(str(erreur).split())}.") from None
+        raise _erreur()(f"Lecture de la base impossible ({type(erreur).__name__}).") from None   # audit R-912, C-I5
     finally:
         conn.close()
 
@@ -88,14 +109,14 @@ def noms_colonnes(settings: dict) -> dict[str, str]:
     return {champ: noms[0] for champ, noms in (settings.get("colonnes") or {}).items() if noms}
 
 
-REQUETE_TICKETS = """
+REQUETE_TICKETS = f"""
 SELECT i.key, i.project, i.type, i.status, i.status_category,
        i.created_at AT TIME ZONE %(tz)s, i.resolved_at AT TIME ZONE %(tz)s, i.status_category_changed_at AT TIME ZONE %(tz)s,
-       i.resolution, i.parent_key, t1.name,
+       i.resolution, CASE WHEN {_cle_interdite("i.parent_key")} THEN NULL ELSE i.parent_key END, t1.name,
        coalesce((SELECT array_agg(t.name ORDER BY it.position) FROM flow.issue_teams it
                  JOIN flow.teams t ON t.id = it.team_id WHERE it.issue_key = i.key), ARRAY[]::text[])
 FROM flow.issues i LEFT JOIN flow.teams t1 ON t1.id = i.team_id
-WHERE i.out_of_export_at IS NULL
+WHERE i.out_of_export_at IS NULL AND {_sans_interdit("i")}
 ORDER BY i.project, length(i.key), i.key
 """
 
@@ -104,12 +125,13 @@ ORDER BY i.project, length(i.key), i.key
 # il se lit comme un lien vers un ticket hors export, comme dans la voie CSV. Un lien dont la source est marquée disparaît.
 REQUETE_LIENS = (
     "SELECT l.source_key, l.target_key, l.link_type, l.direction FROM flow.links l "
-    "JOIN flow.issues s ON s.key = l.source_key WHERE s.out_of_export_at IS NULL"
+    "JOIN flow.issues s ON s.key = l.source_key WHERE s.out_of_export_at IS NULL "
+    f"AND NOT ({_cle_interdite('l.source_key')} OR {_cle_interdite('l.target_key')})"          # un lien dont un bout est interdit n'est pas lu (D12)
 )
 REQUETE_HISTORIQUE = (
     "SELECT i.key, tr.transitioned_at, tr.from_status, tr.to_status FROM flow.issues i "
     "LEFT JOIN flow.transitions tr ON tr.issue_key = i.key WHERE i.has_history AND i.out_of_export_at IS NULL "
-    "ORDER BY i.key, tr.transitioned_at, tr.id"
+    f"AND {_sans_interdit('i')} ORDER BY i.key, tr.transitioned_at, tr.id"
 )
 
 
@@ -140,8 +162,9 @@ def lire_tickets_flux(settings: dict) -> tuple[list[dict], dict[str, str | None]
 def lire_dependances(settings: dict) -> dict:
     lignes = _lire(settings, REQUETE_TICKETS)
     tickets = {}
-    for cle, _, typ, etat, categorie, cree, resolu, debut, motif, parent, equipe, _ in lignes:
+    for cle, projet, typ, etat, categorie, cree, resolu, debut, motif, parent, equipe, _ in lignes:
         tickets[cle] = {
+            "projet": projet or (cle.rsplit("-", 1)[0].upper() if "-" in cle else ""),          # comme lire_tickets_flux : ecarter_interdits le lit
             "type": (typ or "").strip() or "?",
             "etat": (etat or "").strip(),
             "categorie": (categorie or "").strip().casefold(),
@@ -171,7 +194,7 @@ def lire_dependances(settings: dict) -> dict:
     }
 
 
-REQUETE_MAJ = "SELECT i.key, i.updated_at FROM flow.issues i WHERE i.out_of_export_at IS NULL"
+REQUETE_MAJ = f"SELECT i.key, i.updated_at FROM flow.issues i WHERE i.out_of_export_at IS NULL AND {_sans_interdit('i')} ORDER BY i.key"
 
 
 def lire_maj_tickets(settings: dict) -> dict[str, dt.datetime | None]:
@@ -197,25 +220,25 @@ def lire_historique(settings: dict) -> dict[str, list]:
 # Chaque requête passe par flow.issues, écarte les tickets marqués hors export et ne garde que les types d'épic des réglages. La clé ne
 # sert qu'à relier les lignes dans ce module et ne sort jamais ; le texte d'une étiquette ne sert qu'à lui trouver son rôle.
 
-REQUETE_EPICS = """
+REQUETE_EPICS = f"""
 SELECT i.key, i.project, i.type, i.status, i.created_at, i.resolved_at, i.resolution, i.has_history, t1.name
 FROM flow.issues i LEFT JOIN flow.teams t1 ON t1.id = i.team_id
-WHERE i.out_of_export_at IS NULL AND lower(i.type) = ANY(%(types)s)
+WHERE i.out_of_export_at IS NULL AND {_sans_interdit("i")} AND lower(i.type) = ANY(%(types)s)
 ORDER BY i.project, length(i.key), i.key
 """
 REQUETE_EQUIPES_EPICS = (
     "SELECT it.issue_key, t.name FROM flow.issue_teams it JOIN flow.teams t ON t.id = it.team_id "
-    "JOIN flow.issues i ON i.key = it.issue_key WHERE i.out_of_export_at IS NULL AND lower(i.type) = ANY(%(types)s) "
+    f"JOIN flow.issues i ON i.key = it.issue_key WHERE i.out_of_export_at IS NULL AND {_sans_interdit('i')} AND lower(i.type) = ANY(%(types)s) "
     "ORDER BY it.issue_key, it.position"
 )
 REQUETE_TRANSITIONS_EPICS = (
     "SELECT tr.issue_key, tr.transitioned_at, tr.from_status, tr.to_status FROM flow.transitions tr "
-    "JOIN flow.issues i ON i.key = tr.issue_key WHERE i.out_of_export_at IS NULL AND lower(i.type) = ANY(%(types)s) "
+    f"JOIN flow.issues i ON i.key = tr.issue_key WHERE i.out_of_export_at IS NULL AND {_sans_interdit('i')} AND lower(i.type) = ANY(%(types)s) "
     "ORDER BY tr.issue_key, tr.transitioned_at, tr.id"
 )
 REQUETE_PERIODES_EPICS = (
     "SELECT p.issue_key, p.label, p.added_at, p.removed_at FROM flow.issue_label_periods p "
-    "JOIN flow.issues i ON i.key = p.issue_key WHERE i.out_of_export_at IS NULL AND lower(i.type) = ANY(%(types)s) "
+    f"JOIN flow.issues i ON i.key = p.issue_key WHERE i.out_of_export_at IS NULL AND {_sans_interdit('i')} AND lower(i.type) = ANY(%(types)s) "
     "AND p.label = ANY(%(etiquettes)s) ORDER BY p.issue_key, p.added_at, p.label"
 )
 

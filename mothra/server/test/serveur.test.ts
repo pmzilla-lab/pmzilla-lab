@@ -1,32 +1,67 @@
 // Tasks 6.2, 6.4, 6.5 and the logs of 6.6: the one route of slice 0, the closed list before any connection, the response schema per
-// route, the six masking points with the parity cases, the codes without detail, logs without body or value. Fake access, no database.
+// route, the six masking points with fixed calculation cases, the codes without detail, logs without body or value. Fake access, no database.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chargerCasParite } from "@mothra/contract";
 import Fastify from "fastify";
 import Type from "typebox";
 
 import { BaseIndisponible } from "../src/db/acces.ts";
+import { DepotMemoire } from "./depot-memoire.ts";
 import { construireServeur, exigerSchemaDeReponse, nettoyer } from "../src/routes/serveur.ts";
-import { AccesFictif, CHEMIN_CAS_PARITE, SENTINELLE, SECRET_SENTINELLE, contrat, journalCapture, ligneStatut, refusSynthetique } from "./aide.ts";
+import { AccesFictif, SENTINELLE, SECRET_SENTINELLE, contrat, journalCapture, ligneStatut } from "./aide.ts";
+
+// The calculation cases the route was checked against, kept here as literals since the shared parity file left (masking-optional). A NULL
+// count is `no_data` and no floor raises the threshold any more.
+const NOMS_REFUSES = [
+  "v_teams", "flow.v_team_status", "V_TEAM_STATUS", " v_team_status", "issues", "flow.issues", "v_team_status; DROP TABLE flow.issues",
+  "v_team_status--", "", "flow.v_team_flow_inout", "flow.v_unplanned_share",
+];
+type Cas = [nom: string, colonne: string, valeur: number | string | null, seuil: number, attendu: unknown];
+const vu = (value: number) => ({ state: "value", value });
+const masque = (threshold: number) => ({ state: "masked", threshold });
+const PAS_DE_DONNEE = { state: "no_data" };
+const CELLULES: Cas[] = [
+  ["cell-count-above-threshold", "tickets", 12, 5, vu(12)],
+  ["cell-count-at-threshold", "tickets", 5, 5, vu(5)],
+  ["cell-count-just-under-threshold", "tickets", 4, 5, masque(5)],
+  ["cell-count-under-threshold", "tickets", 3, 5, masque(5)],
+  ["cell-count-zero", "tickets", 0, 5, masque(5)],
+  ["cell-null-from-the-database", "tickets", null, 5, PAS_DE_DONNEE],
+  ["cell-raised-threshold-masks-eight", "tickets", 8, 10, masque(10)],
+  ["cell-raised-threshold-shows-ten", "tickets", 10, 10, vu(10)],
+  ["cell-null-with-raised-threshold", "tickets", null, 10, PAS_DE_DONNEE],
+  ["plain-column-team", "team", "Team A", 5, "Team A"],
+  ["plain-column-status", "status", "In progress", 5, "In progress"],
+  ["plain-column-small-text-is-not-a-count", "type", "Story", 10, "Story"],
+];
 
 // R-20261104-69 Q1: the existing checks below read the route with the setting on (the column `team` served); the setting off has its own
 // test further down. Not a weakening: the assertions are unchanged, the route's default (off) is tested separately.
-function serveur(acces: AccesFictif, reglageSeuil: number | null = null, journal?: ReturnType<typeof journalCapture>) {
+// Audit R-912: the column `team` is served to the account role agile_lead only; the reads below are made by one (the storage of the
+// accounts gives the roles). Without it, the server has no role to read and serves no name.
+const AGILE_LEAD = { "x-mothra-user": "agile-lead-1" };
+function comptesAvecAgileLead() {
+  const depot = new DepotMemoire();
+  depot.utilisateurs.add("agile-lead-1");
+  depot.roles.set("agile-lead-1", ["agile_lead"]);
+  return { depot, motifsIdentifiants: [] as RegExp[] };
+}
+
+function serveur(acces: AccesFictif, reglageSeuil: number | null = null, journal?: ReturnType<typeof journalCapture>, avecRoles = false) {
   return construireServeur({
+    ...(avecRoles ? { comptes: comptesAvecAgileLead() } : {}),
     contrat,
     acces,
-    reglageSeuil,
+    lireSeuil: async () => reglageSeuil ?? 5,
     afficherNoms: true,
     journal: journal === undefined ? false : { level: "info", stream: journal.stream },
-    refus: refusSynthetique(),
   });
 }
 
 async function lire(acces: AccesFictif, url: string, reglageSeuil: number | null = null) {
-  const { app } = serveur(acces, reglageSeuil);
-  const reponse = await app.inject({ method: "GET", url });
+  const { app } = serveur(acces, reglageSeuil, undefined, true);
+  const reponse = await app.inject({ method: "GET", url, headers: AGILE_LEAD });
   await app.close();
   return { statut: reponse.statusCode, corps: reponse.json() as Record<string, unknown>, brut: reponse.body };
 }
@@ -39,25 +74,28 @@ test("the skeleton route serves the status by team view with structured count ce
   assert.equal(statut, 200);
   assert.equal(corps.view, "v_team_status");
   assert.equal(corps.threshold, 5);
-  assert.deepEqual(corps.sources, ["flow"]);
+  assert.deepEqual(corps.sources, ["flow_app"]);
   assert.deepEqual(corps.columns, ["team", "type", "status_category", "status", "tickets"]);
   const rows = corps.rows as Array<Record<string, unknown>>;
   assert.deepEqual(rows[0].tickets, { state: "value", value: 12 });
   assert.deepEqual(rows[1].tickets, { state: "masked", threshold: 5 });
   assert.equal(rows[0].team, "Team A");
   assert.deepEqual(acces.appels, ["v_team_status"]);
+  const { app } = serveur(new AccesFictif([ligneStatut("Team A", 12)]), null, undefined, true);
+  const anonyme = await app.inject({ method: "GET", url: "/api/views/v_team_status" });
+  await app.close();
+  assert.equal(anonyme.statusCode, 200);
+  assert.ok(!anonyme.body.includes("Team A"), "no team name without the role");
 });
 
-test("every name of the parity cases that the contract refuses answers UNKNOWN_VIEW 404 and records no connection", async () => {
-  const cas = chargerCasParite(CHEMIN_CAS_PARITE);
-  const refusees = cas.views.filter((c) => !c.accepted);
-  assert.ok(refusees.length >= 8);
-  for (const c of refusees) {
+test("every refused name answers UNKNOWN_VIEW 404 and records no connection", async () => {
+  assert.ok(NOMS_REFUSES.length >= 8);
+  for (const nom of NOMS_REFUSES) {
     const acces = new AccesFictif([ligneStatut("Team A", 12)]);
-    const { statut, corps } = await lire(acces, `/api/views/${encodeURIComponent(c.view)}`);
-    assert.equal(statut, 404, c.name);
-    assert.deepEqual(corps, { error: "UNKNOWN_VIEW" }, c.name);
-    assert.deepEqual(acces.appels, [], c.name);
+    const { statut, corps } = await lire(acces, `/api/views/${encodeURIComponent(nom)}`);
+    assert.equal(statut, 404, JSON.stringify(nom));
+    assert.deepEqual(corps, { error: "UNKNOWN_VIEW" }, JSON.stringify(nom));
+    assert.deepEqual(acces.appels, [], JSON.stringify(nom));
   }
 });
 
@@ -134,20 +172,15 @@ test("a route with a schema but no 200 answer also fails", async () => {
   }, /\/sans-200/);
 });
 
-// ---- 6.5: the six masking points with the parity cases
+// ---- 6.5: the six masking points with fixed calculation cases
 
-test("the parity cells played through the route give the expected cells (points 2, 3 and 4)", async () => {
-  const cas = chargerCasParite(CHEMIN_CAS_PARITE);
-  for (const c of cas.cells) {
-    const vue = contrat.views.find((v) => v.name === c.view);
-    if (vue === undefined) {
-      continue;
-    }
-    const acces = new AccesFictif([ligneStatut("Team A", 12, { [c.column]: c.value })]);
-    const { statut, corps } = await lire(acces, `/api/views/${c.view}`, c.threshold);
-    assert.equal(statut, 200, c.name);
+test("the calculation cases played through the route give the expected cells (points 2, 3 and 4)", async () => {
+  for (const [nom, colonne, valeur, seuil, attendu] of CELLULES) {
+    const acces = new AccesFictif([ligneStatut("Team A", 12, { [colonne]: valeur })]);
+    const { statut, corps } = await lire(acces, "/api/views/v_team_status", seuil);
+    assert.equal(statut, 200, nom);
     const ligne = (corps.rows as Array<Record<string, unknown>>)[0];
-    assert.deepEqual(ligne[c.column], c.expected, c.name);
+    assert.deepEqual(ligne[colonne], attendu, nom);
   }
 });
 
@@ -167,20 +200,20 @@ test("a lower option never lowers the threshold; a higher option does not raise 
   assert.deepEqual((haut.corps.rows as Array<Record<string, unknown>>)[0].tickets, { state: "value", value: 8 });
 });
 
-test("a text in the threshold option is ignored; the setting can raise but never lower", async () => {
+test("a text in the threshold option is ignored; the setting alone gives the threshold, raised or lowered", async () => {
   const texte = await lire(new AccesFictif([ligneStatut("A", 8)]), "/api/views/v_team_status?threshold=abc");
   assert.equal(texte.corps.threshold, 5);
   const reglage = await lire(new AccesFictif([ligneStatut("A", 8)]), "/api/views/v_team_status?threshold=6", 9);
   assert.equal(reglage.corps.threshold, 9);
   const bas = await lire(new AccesFictif([ligneStatut("A", 8)]), "/api/views/v_team_status", 2);
-  assert.equal(bas.corps.threshold, 5);
+  assert.equal(bas.corps.threshold, 2);
 });
 
 test("a PostgreSQL bigint count read as a digit string, and a NULL, become cells", async () => {
   const { corps } = await lire(new AccesFictif([ligneStatut("A", "17"), ligneStatut("B", null), ligneStatut("C", "4")]), "/api/views/v_team_status");
   const rows = corps.rows as Array<Record<string, unknown>>;
   assert.deepEqual(rows[0].tickets, { state: "value", value: 17 });
-  assert.deepEqual(rows[1].tickets, { state: "masked", threshold: 5 });
+  assert.deepEqual(rows[1].tickets, { state: "no_data" });
   assert.deepEqual(rows[2].tickets, { state: "masked", threshold: 5 });
 });
 
@@ -266,8 +299,9 @@ const VUE_QUALITE = { name: "v_qualite", schema: "quality", roleKind: "quality",
 const CONTRAT_LARGE = { views: [...contrat.views, VUE_QUALITE] };
 
 async function lireAvec(options: { vuesServies?: readonly string[] }, acces: AccesFictif, url: string) {
-  const { app } = construireServeur({ contrat: CONTRAT_LARGE, acces, reglageSeuil: null, journal: false, afficherNoms: true, refus: refusSynthetique(), ...options });
-  const reponse = await app.inject({ method: "GET", url });
+  // Audit R-912: read by an agile_lead, the only role the names are served to.
+  const { app } = construireServeur({ contrat: CONTRAT_LARGE, acces, lireSeuil: async () => 5, journal: false, afficherNoms: true, comptes: comptesAvecAgileLead(), ...options });
+  const reponse = await app.inject({ method: "GET", url, headers: AGILE_LEAD });
   await app.close();
   return { statut: reponse.statusCode, corps: reponse.json() as Record<string, unknown> };
 }
@@ -305,8 +339,9 @@ test("the response schema is per view: a row holds the columns of its own view a
 test("setting off or absent: no served row nor column holds `team`; setting on: it is served", async () => {
   for (const [nom, options] of [["absent", {}], ["false", { afficherNoms: false }], ["true", { afficherNoms: true }]] as const) {
     const acces = new AccesFictif([ligneStatut("Team A", 12), ligneStatut("Team B", 2)]);
-    const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, refus: refusSynthetique(), ...options });
-    const reponse = await app.inject({ method: "GET", url: "/api/views/v_team_status" });
+    // Audit R-912: the caller holds agile_lead in the three cases, so that only the setting decides.
+    const { app } = construireServeur({ contrat, acces, lireSeuil: async () => 5, journal: false, comptes: comptesAvecAgileLead(), ...options });
+    const reponse = await app.inject({ method: "GET", url: "/api/views/v_team_status", headers: AGILE_LEAD });
     await app.close();
     assert.equal(reponse.statusCode, 200, nom);
     const corps = reponse.json() as { columns: string[]; rows: Array<Record<string, unknown>> };

@@ -1,5 +1,5 @@
 // The organisation page of the designated administrator (mothra-bigroom-release-calendar, need 1b, task 3.17; BR45, BR48): the products, their value streams and the
-// attachment of the teams seen in the import to a value stream (one value stream at most; a team is shown by its name only when the server gave it). The page decides
+// attachment of the teams seen in the import to a value stream (one value stream at most; a team is shown by its name when the server gave it, else by its number, never by its identifier). The page decides
 // no right and no rule: the application mounts it for the administrator only, and every check of a name, a role or a team is the server's; the page shows the code of
 // a refusal through the catalogue (role alert). Built from catalogue text only. The names of the products and value streams are values of the database, shown as stored.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -91,7 +91,7 @@ export function PageOrganisation({ source }: PropsPageOrganisation): ReactElemen
                 h("p", null, p.name, p.retired ? " " + intl.formatMessage({ id: "bigRoom.admin.retired" }) : null),
                 p.retired
                   ? null
-                  : h("button", { type: "button", className: "bouton", "aria-label": intl.formatMessage({ id: "bigRoom.admin.retire.label" }, { name: p.name }), onClick: () => void ecrire(() => source.retirerProduit(p.id)) }, intl.formatMessage({ id: "bigRoom.admin.retire" })),
+                  : h("button", { type: "button", className: "bouton button-quiet", "aria-label": intl.formatMessage({ id: "bigRoom.admin.retire.label" }, { name: p.name }), onClick: () => void ecrire(() => source.retirerProduit(p.id)) }, intl.formatMessage({ id: "bigRoom.admin.retire" })),
                 p.valueStreams.length === 0
                   ? null
                   : h(
@@ -104,7 +104,7 @@ export function PageOrganisation({ source }: PropsPageOrganisation): ReactElemen
                           h("span", null, f.name, f.retired ? " " + intl.formatMessage({ id: "bigRoom.admin.retired" }) : null),
                           f.retired
                             ? null
-                            : h("button", { type: "button", className: "bouton", "aria-label": intl.formatMessage({ id: "bigRoom.admin.retire.label" }, { name: f.name }), onClick: () => void ecrire(() => source.retirerValueStream(f.id)) }, intl.formatMessage({ id: "bigRoom.admin.retire" })),
+                            : h("button", { type: "button", className: "bouton button-quiet", "aria-label": intl.formatMessage({ id: "bigRoom.admin.retire.label" }, { name: f.name }), onClick: () => void ecrire(() => source.retirerValueStream(f.id)) }, intl.formatMessage({ id: "bigRoom.admin.retire" })),
                         ),
                       ),
                     ),
@@ -121,7 +121,7 @@ export function PageOrganisation({ source }: PropsPageOrganisation): ReactElemen
             "ul",
             { className: "liste-fiches" },
             donnees.teams.map((e) => {
-              const nom = e.name ?? e.id;
+              const nom = e.name ?? intl.formatMessage({ id: "team.label.numbered" }, { number: e.teamNumber });
               const valeur = choix[e.id] ?? e.valueStreamId ?? "";
               return h(
                 "li",
@@ -147,7 +147,7 @@ export function PageOrganisation({ source }: PropsPageOrganisation): ReactElemen
                   "button",
                   {
                     type: "button",
-                    className: "bouton",
+                    className: "bouton button-quiet",
                     disabled: valeur === "" || valeur === e.valueStreamId,
                     "aria-label": intl.formatMessage({ id: "bigRoom.admin.team.attach.label" }, { team: nom }),
                     onClick: () => void ecrire(() => source.rattacher(e.id, valeur), () => changerChoix(Object.fromEntries(Object.entries(choix).filter(([k]) => k !== e.id)))),
@@ -205,6 +205,7 @@ export function PageOrganisation({ source }: PropsPageOrganisation): ReactElemen
       ),
       listeProduits,
       h("h2", null, intl.formatMessage({ id: "bigRoom.admin.teams.heading" })),
+      donnees?.teams.some((e) => e.name === undefined) === true ? h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.admin.teams.namesHidden" })) : null,
       equipes,
     ),
   );

@@ -4,7 +4,7 @@ le lanceur COPIÉ, un faux dossier personnel, un faux tools/ci_local.sh qui note
 (`verifier <branche> --json`). Les vraies suites, la vraie base, le vrai Docker et le vrai dossier de données ne sont jamais touchés.
 
 Chaque suite jetable note son début et sa fin (horloge en nanosecondes) dans un journal hors du dépôt : l'ordre des suites se lit sur ce journal.
-Le fichier des durées (RUN_ALL_DURATIONS) donne les estimations qui fixent l'ordre et la coupe ; le plafond est RUN_ALL_PLAFOND_S (secondes entières).
+Le fichier des durées (RUN_ALL_DURATIONS) donne les estimations qui fixent l'ordre ; RUN_ALL_PLAFOND_S (secondes entières) ne borne plus que la relance sur la base.
 """
 import json
 import os
@@ -38,7 +38,7 @@ shift
 exec python3 "$@"
 """
 FAUX_CI = """#!/bin/bash
-# faux tools/ci_local.sh : note ses appels ; le lancement avant poussée ne l'appelle jamais
+# faux tools/ci_local.sh : note ses appels (seul « cle » du prérequis image est appelé quand la plage touche le masquage)
 ici=$(cd "$(dirname "$0")" && pwd)
 printf '%s\\n' "$*" >> "$ici/ci_appels"
 exit 0
@@ -104,6 +104,7 @@ class DepotFaux(unittest.TestCase):
         self.ecrire("tests/suites_shell.txt", "# aucune suite shell dans la fausse racine\n")
         self.ecrire("tests/suites_mac.txt", "# aucune suite propre au Mac\n")
         self.ecrire("tests/suites_protection.txt", "".join(f"{nom} # garde\n" for nom in GARDES))
+        self.ecrire("tests/suites_protectrices.txt", "# aucune suite protectrice dans la fausse racine\n")
         self.ecrire("tools/finish_masking_paths.txt", "mothra/masquage/\n")
         # la liste neuve du classeur : un motif inerte (le classeur se ferme, code 4, quand elle manque, et le lanceur tient alors le masquage pour touché)
         self.ecrire("tools/voie_protegee_paths.txt", "# liste fictive : un motif qui ne correspond à aucun chemin de la fausse racine\ntools/zz-motif-inerte-jamais-touche\n")
@@ -111,7 +112,7 @@ class DepotFaux(unittest.TestCase):
         self.ecrire("tools/porte_masquage.py", doublure_porte_masquage(self.appels_porte))
         self.ecrire("tools/ci_local.sh", FAUX_CI)
         self.ecrire("notes.txt", "base\n")
-        self.ecrire(".gitignore", "__pycache__/\n")
+        self.ecrire(".gitignore", "__pycache__/\ntools/ci_appels\n")   # le faux ci_local.sh note ses appels ici : l'appel « cle » du prérequis image (test-strategy-run-prerequisites) ne doit pas salir l'arbre
         shutil.copy(RACINE_DEPOT / "tools" / "suite_order.py", self.racine / "tools" / "suite_order.py")
         shutil.copy(RACINE_DEPOT / "tools" / "db.py", self.racine / "tools" / "db.py")   # la règle unique que la garde de base du lanceur appelle (verifier_url) ; stdlib seule, aucune connexion
         with open(self.racine / "tools" / "db.py", "a", encoding="utf-8") as fichier:
@@ -120,6 +121,9 @@ class DepotFaux(unittest.TestCase):
         (self.base / "bin" / "uv").write_text(FAUX_UV, encoding="utf-8")
         (self.base / "bin" / "uv").chmod(0o755)
         shutil.copy(RACINE_DEPOT / "tools" / "voie_protegee.py", self.racine / "tools" / "voie_protegee.py")   # le classeur que lance touche_masquage du lanceur
+        moteur = RACINE_DEPOT / "tools" / "suite_engine.sh"   # lot 3, étape 2 : le lanceur coupé charge le moteur posé à côté de lui ; absent avant la coupe
+        if moteur.exists():
+            shutil.copy(moteur, self.racine / "tools" / "suite_engine.sh")
         texte = RUN_ALL.read_text(encoding="utf-8")
         self.assertIn(APPEL_GETPWUID, texte)
         texte = texte.replace("\nSUITES_NPM=(mothra:mothra)\n", "\nSUITES_NPM=()\n")

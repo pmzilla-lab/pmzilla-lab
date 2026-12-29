@@ -54,6 +54,7 @@ class ExportEnBase(aide.AvecBase, Base):
         connexion = db.connect(self.url_base, password=aide.MOT_DE_PASSE)
         self.connexions.append(connexion)
         connexion.execute("SET ROLE pmzilla_flow")
+        connexion.commit()                    # the role holds for the session: a later rollback does not cancel it
         # Le rôle se lit ici, sur la connexion ouverte : l'export ferme le magasin (donc la connexion) dans son « finally ».
         self.roles.append(connexion.execute("SELECT current_user").fetchone()[0])
         return flow_raw.MagasinBase(self.enveloppe(connexion))
@@ -64,6 +65,26 @@ class ExportEnBase(aide.AvecBase, Base):
 
     def fichiers(self):
         return sorted(p.name for p in self.exports.glob("*")) if self.exports.exists() else []
+
+    def test_writing_role_reads_its_own_list(self):          # change jira-flow-forbidden-list-refusal (R-1045)
+        self.conn.execute("DELETE FROM flow.forbidden_projects")
+        self.conn.execute("INSERT INTO flow.forbidden_projects (project) VALUES ('SUPX')")
+        self.conn.commit()
+        self.assertEqual(list(self.ouvrir().forbidden_bans()), ["SUPX"])
+
+    def test_export_writes_under_import_role(self):          # change jira-flow-forbidden-list-refusal (R-1045)
+        roles_at_write = []                   # asked of the database just before the write, after the bans were read
+        write = flow_raw.MagasinBase.enregistrer
+
+        def spy(store, **run):
+            roles_at_write.append(store.conn.execute("SELECT current_user").fetchone()[0])
+            return write(store, **run)
+
+        with mock.patch.object(flow_raw.MagasinBase, "enregistrer", spy):
+            code, output = self.lancer("export")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(roles_at_write, ["pmzilla_flow"])
+        self.assertEqual(self.compte("raw_runs"), 1)
 
     def test_un_export_ecrit_le_passage_les_visites_et_les_instantanes(self):
         code, sortie = self.lancer("export")
@@ -105,8 +126,11 @@ class ExportEnBase(aide.AvecBase, Base):
 
     def test_echec_de_la_validation_ne_laisse_ni_passage_ni_fichier(self):
         self.enveloppe = ConnexionQuiEchoueALaValidation
-        code, sortie = self.lancer("export")
+        with mock.patch.object(flow_raw.MagasinBase, "enregistrer", autospec=True,
+                               side_effect=flow_raw.MagasinBase.enregistrer) as write:
+            code, sortie = self.lancer("export")
         self.assertEqual(code, 1, sortie)
+        write.assert_called_once()            # the failure comes from validating the write, not from an earlier read
         self.assertEqual((self.compte("raw_runs"), self.compte("raw_issue_snapshots")), (0, 0))
         self.assertEqual(self.fichiers(), [])
 

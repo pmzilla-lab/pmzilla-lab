@@ -13,7 +13,7 @@ from test_gh_issue import Base, rm
 class SansJalon(Base):
     def setUp(self):
         super().setUp()
-        self.add_feature(1, status="Todo")
+        self.add_feature(1, status="Backlog")
         self.st = self.load()
         self.ouverte = self.add_issue("R-1/u1", "R-1 · Ouverte", ["type:task", "owner:user"], milestone="Hydra")
         self.fermee = self.add_issue("R-1/g1", "R-1 · Fermée", ["type:task", "owner:user"], state="closed", milestone="Hydra")
@@ -77,7 +77,7 @@ class SansJalon(Base):
     # --- feature fermée (décision R-20261103-36, Q7) -------------------------------------------------------------------
 
     def test_feature_fermee_garde_son_jalon_code_7(self):
-        f = self.add_feature(2, state="closed", status="Done", done_on="2026-10-01")
+        f = self.add_feature(2, state="closed", status="Delivered", done_on="2026-10-01")
         t = self.add_issue("R-2/u1", "R-2 · Étape", ["type:task", "owner:user"], state="closed", milestone="Hydra")
         self.st = self.load()
         self.st["sub"][str(f["number"])] = [t["number"]]
@@ -92,7 +92,7 @@ class SansJalon(Base):
         self.assertEqual(self.jalon_de(t["number"]), "Hydra")
 
     def test_feature_fermee_sans_jalon_code_7_aussi(self):
-        self.add_feature(2, state="closed", status="Done", milestone=None, done_on="2026-10-01")
+        self.add_feature(2, state="closed", status="Delivered", milestone=None, done_on="2026-10-01")
         code, _, err = self.run_cli("edit", "R-2", "--no-milestone")
         self.assertEqual(code, 7, err)      # la fermée est refusée avant tout, comme les autres commandes d'écriture sur une issue fermée
         self.assertEqual(self.calls(writes_only=True), [])

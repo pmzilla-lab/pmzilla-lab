@@ -131,11 +131,11 @@ test.describe("sheet path under the roles: lead-a, lead-b, guest-a", () => {
 
     // Review: guest-a and lead-a (no reviewer role) are refused by the guard; lead-b reviews.
     for (const intrus of [INVITE, REDACTEUR]) {
-      const refus = await request.post(`${fiche}/review`, { headers: en(intrus) });
+      const refus = await request.post(`${fiche}/review`, { headers: en(intrus), data: { managementQuestion: "predictability", ...complement } });
       expect(refus.status(), intrus).toBe(403);
       expect(await refus.json(), intrus).toEqual({ error: "ROLE_REQUIRED" });
     }
-    const relecture = await request.post(`${fiche}/review`, { headers: en(RELECTEUR) });
+    const relecture = await request.post(`${fiche}/review`, { headers: en(RELECTEUR), data: { managementQuestion: "predictability", ...complement } });
     expect(relecture.status()).toBe(200);
     const relue = (await relecture.json()) as { state: string; verdict: string };
     expect(relue.state).toBe("reviewed");

@@ -23,6 +23,7 @@ import json
 from decimal import Decimal
 
 import flow_delivery
+import flux_config
 
 LOT = 500
 LOT_CLES = 2000
@@ -213,6 +214,11 @@ def empreinte_version(contenu: dict) -> str:
     return hashlib.sha256(json.dumps(contenu, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def read_forbidden_bans(conn) -> list[str]:
+    """The project bans of the flow schema, read in the current transaction."""
+    return [row[0] for row in conn.execute("SELECT project FROM flow.forbidden_projects").fetchall()]
+
+
 class MagasinBase:
     """Magasin de la couche brute dans la base, sous le rôle d'import (connexion ouverte par l'appelant). Une erreur de la base
     remonte telle quelle : l'appelant n'en affiche que le type."""
@@ -220,6 +226,13 @@ class MagasinBase:
     def __init__(self, conn):
         self.conn = conn
         self.sans_type = 0          # après un enregistrement avec types_equipes : équipes rencontrées dont la colonne du type est nulle
+
+    def forbidden_bans(self) -> list[str]:
+        """The project bans of the flow schema; the read transaction is closed at once."""
+        try:
+            return read_forbidden_bans(self.conn)
+        finally:
+            self.conn.rollback()
 
     def enregistrer(self, *, genre: str, nb_requetes: int, toutes: bool, vus: list[str], instantanes: dict[str, dict],
                     types_equipes: dict[str, str | None] | None = None, versions: dict[str, dict] | None = None,
@@ -347,7 +360,93 @@ COLONNES_COMPARAISON = ("project", "type", "status", "status_category", "created
                         "status_category_changed_at", "story_points", "updated_at", "parent_key")
 
 
-def _derniers_instantanes(cur) -> dict[str, dict]:
+class Verrou:
+    """Verrou du projet interdit (change jira-flow-forbidden-project-lock, D1 et D11) de la dérivation, de la reconstruction et de l'amorçage :
+    la règle partagée de flux_config sur les tickets et sur les références (parent, bouts de lien). Un ticket interdit est écarté entier ; un
+    parent ou un bout de lien interdit d'un ticket gardé est retiré. Rien n'est supprimé ni modifié dans la base : les lignes interdites déjà
+    stockées sont seulement ignorées, la couche brute reste telle quelle. `tickets` et `references` : ce qui a été écarté, comptes seulement."""
+
+    def __init__(self, interdits=()):
+        self.interdits = tuple(interdits)
+        self.tickets: set[str] = set()
+        self.references: set[tuple] = set()
+
+    def interdit(self, cle, projet=None) -> bool:
+        return flux_config.is_forbidden(cle, self.interdits) or flux_config.is_forbidden(projet, self.interdits)
+
+    def parent(self, cle: str, parent):
+        """Le parent d'un ticket gardé, ou None s'il est interdit (compté)."""
+        if parent and self.interdit(parent):
+            self.references.add((cle, "parent", str(parent)))
+            return None
+        return parent
+
+    def liens(self, cle: str, liens):
+        """Les liens d'un ticket gardé sans ceux dont un bout est interdit (comptés) ; None reste None (liens non suivis). Un lien rend
+        la clé de l'autre bout sous « target » (instantané) ; la clé de ce ticket est `cle`."""
+        if liens is None:
+            return None
+        gardes = []
+        for lien in liens:
+            if self.interdit(lien.get("target")):
+                self.references.add((cle, "lien", repr(sorted(lien.items(), key=str))))
+            else:
+                gardes.append(lien)
+        return gardes
+
+    def instantanes(self, instantanes: dict[str, dict]) -> dict[str, dict]:
+        """Les derniers instantanés sans les tickets interdits, avec parents et liens interdits retirés."""
+        if not self.interdits:
+            return instantanes
+        gardes = {}
+        for cle, snap in instantanes.items():
+            if self.interdit(cle, snap.get("project")):
+                self.tickets.add(cle)
+                continue
+            gardes[cle] = {**snap, "parent_key": self.parent(cle, snap.get("parent_key")), "links": self.liens(cle, snap.get("links"))}
+        return gardes
+
+    def vivant(self, vivant: dict[str, dict]) -> dict[str, dict]:
+        """Les lignes vivantes sans les tickets interdits ; chez un ticket gardé, un parent ou un lien interdit déjà stocké n'est pas lu
+        (il ne ferait pas écart avec l'instantané filtré, donc rien ne serait supprimé ni modifié)."""
+        if not self.interdits:
+            return vivant
+        gardes = {}
+        for cle, ligne in vivant.items():
+            if self.interdit(cle, ligne.get("project")):
+                continue
+            ligne["parent_key"] = None if (ligne.get("parent_key") and self.interdit(ligne["parent_key"])) else ligne.get("parent_key")
+            ligne["links"] = {lien for lien in ligne["links"] if not self.interdit(lien[0])}
+            gardes[cle] = ligne
+        return gardes
+
+    def complete_forbidden_list(self, cur) -> bool:
+        """Complète la liste des projets interdits de flow avec celle des réglages, dans la transaction en cours (celle de l'import) ;
+        aucune interdiction n'est retirée. Rien n'est écrit dans une table de tickets. Elle n'est écrite que quand une interdiction des
+        réglages manque en base (comparaison sur les clés sans espaces ni casse : l'index unique de la base les confond) : un import sans
+        changement n'écrit rien. Rend vrai quand une interdiction a été ajoutée."""
+        if not self.interdits:
+            return False
+        stored = {row[0].strip().casefold() for row in cur.execute("SELECT project FROM flow.forbidden_projects").fetchall()}
+        missing = [ban for ban in self.interdits if ban.strip().casefold() not in stored]
+        if not missing:
+            return False
+        cur.executemany("INSERT INTO flow.forbidden_projects (project) VALUES (%s) ON CONFLICT DO NOTHING", [(ban,) for ban in missing])
+        return True
+
+    def ligne(self, language: str) -> str:
+        return flux_config.forbidden_line(len(self.tickets), len(self.references), language)
+
+    def sql_sans_interdits(self, colonne_cle: str = "key", colonne_projet: str = "project") -> tuple[str, list]:
+        """Fragment SQL (et ses deux paramètres) qui laisse hors d'un UPDATE ou d'un décompte les lignes interdites déjà stockées."""
+        bas = [i.strip().casefold() for i in self.interdits]
+        if not bas:
+            return "", []
+        return (f" AND NOT (lower({colonne_projet}) = ANY(%s::text[]) OR lower(regexp_replace({colonne_cle}, '-[0-9]+$', '')) = ANY(%s::text[]))",
+                [bas, bas])
+
+
+def _derniers_instantanes(cur, verrou: "Verrou | None" = None) -> dict[str, dict]:
     instantanes = {}
     for ligne in cur.execute(SQL_DERNIERS_COMPLETS).fetchall():
         instantanes[ligne[0]] = dict(zip(("issue_key",) + COLONNES_COMPARAISON + ("teams",), ligne))
@@ -364,7 +463,7 @@ def _derniers_instantanes(cur) -> dict[str, dict]:
     for cle, livraison in cur.execute(SQL_DERNIERES_LIVRAISONS).fetchall():
         if cle in instantanes:
             instantanes[cle]["delivery"] = livraison
-    return instantanes
+    return verrou.instantanes(instantanes) if verrou is not None else instantanes
 
 
 def _date_de_sortie(texte) -> dt.date | None:
@@ -398,7 +497,7 @@ def _complete(version: tuple) -> tuple:
     return tuple(version) + (None,) * (4 - len(version))
 
 
-def _vivant(cur) -> dict[str, dict]:
+def _vivant(cur, verrou: "Verrou | None" = None) -> dict[str, dict]:
     vivant = {}
     for ligne in cur.execute(SQL_VIVANT).fetchall():
         entree = dict(zip(("key",) + COLONNES_COMPARAISON + ("team",), ligne))
@@ -419,7 +518,7 @@ def _vivant(cur) -> dict[str, dict]:
         for ligne in cur.execute(sql).fetchall():
             if ligne[0] in vivant:
                 vivant[ligne[0]]["livraison"][genre].add(tuple(ligne))
-    return vivant
+    return verrou.vivant(vivant) if verrou is not None else vivant
 
 
 def _a_comparer(vivant: dict | None, snap: dict) -> dict | None:
@@ -429,7 +528,7 @@ def _a_comparer(vivant: dict | None, snap: dict) -> dict | None:
     return {**vivant, "links": vivant["links"] if snap["links"] is not None else None}
 
 
-def reconstruire(conn, appliquer: bool = False) -> dict:
+def reconstruire(conn, appliquer: bool = False, verrou: "Verrou | None" = None) -> dict:
     """Compare l'état reconstruit depuis le dernier instantané de chaque ticket aux tables vivantes (tickets, équipes par ticket,
     liens) ; avec `appliquer`, écrit les différences en UNE transaction. Rend {"compares", "changeraient", "champs": {nom: n},
     "modifies"}. Lève Refus avant toute écriture si la couche brute est vide ou si des tickets stockés n'ont aucun instantané.
@@ -437,10 +536,10 @@ def reconstruire(conn, appliquer: bool = False) -> dict:
     supprime aucune équipe ; ne lit pas le référentiel d'organisation."""
     cur = conn.cursor()
     try:
-        instantanes = _derniers_instantanes(cur)
-        if not instantanes:
+        instantanes = _derniers_instantanes(cur, verrou)
+        if not instantanes and not (verrou is not None and verrou.tickets):
             raise Refus("raw_empty")
-        vivant = _vivant(cur)
+        vivant = _vivant(cur, verrou)
         sans_instantane = sum(1 for cle in vivant if cle not in instantanes)
         if sans_instantane:
             raise Refus("no_snapshot", n=sans_instantane)
@@ -457,6 +556,8 @@ def reconstruire(conn, appliquer: bool = False) -> dict:
         if appliquer and a_changer:
             _appliquer(cur, [(instantanes[cle], diff) for cle, diff in a_changer], vivant)
             resultat["modifies"] = len(a_changer)
+        if appliquer and verrou is not None:
+            verrou.complete_forbidden_list(cur)
         conn.commit()
         return resultat
     except BaseException:
@@ -580,7 +681,7 @@ def part_absents_depassee(candidats: int, total: int, seuil_pourcent: float) -> 
 
 
 def deriver(conn, *, appliquer: bool = True, marquer_absents: bool = False, seuil_pourcent: float = 20.0,
-            retention_jours: int | None = None, maintenant: dt.datetime | None = None) -> dict:
+            retention_jours: int | None = None, maintenant: dt.datetime | None = None, verrou: "Verrou | None" = None) -> dict:
     """Dérive les tables courantes (tickets, équipes par ticket, liens, marques « sorti de l'export ») de la couche brute, en UNE
     transaction (database-only, D4). Sans état « appliqué » : l'import compare le DERNIER instantané de chaque ticket aux lignes
     vivantes (comme `reconstruire`, sans refuser les tickets stockés qui n'ont pas d'instantané : ils restent tels quels) et les
@@ -598,8 +699,8 @@ def deriver(conn, *, appliquer: bool = True, marquer_absents: bool = False, seui
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
     cur = conn.cursor()
     try:
-        instantanes = _derniers_instantanes(cur)
-        vivant = _vivant(cur)
+        instantanes = _derniers_instantanes(cur, verrou)
+        vivant = _vivant(cur, verrou)
         limite = maintenant - dt.timedelta(days=retention_jours) if retention_jours is not None else None
         gardes = {cle: snap for cle, snap in instantanes.items() if limite is None or snap["resolved_at"] is None
                   or snap["resolved_at"] >= limite}
@@ -618,7 +719,8 @@ def deriver(conn, *, appliquer: bool = True, marquer_absents: bool = False, seui
         resultat.update(deriver_versions(cur))          # références de version (jira-delivery-fields) : après les tickets, dans la transaction
         passage = cur.execute("SELECT id, all_queries FROM flow.raw_runs WHERE kind = 'export' ORDER BY id DESC LIMIT 1").fetchone()
         if passage is not None:
-            vus = [cle for (cle,) in cur.execute("SELECT issue_key FROM flow.raw_run_sightings WHERE run_id = %s", (passage[0],)).fetchall()]
+            vus = [cle for (cle,) in cur.execute("SELECT issue_key FROM flow.raw_run_sightings WHERE run_id = %s", (passage[0],)).fetchall()
+                   if verrou is None or not verrou.interdit(cle)]          # une ligne interdite déjà stockée n'est ni marquée ni modifiée
             for lot in _par_lots(vus, LOT_CLES):
                 resultat["revenus"] += cur.execute("UPDATE flow.issues SET out_of_export_at = NULL "
                                                    "WHERE key = ANY(%s::text[]) AND out_of_export_at IS NOT NULL", (lot,)).rowcount
@@ -631,20 +733,24 @@ def deriver(conn, *, appliquer: bool = True, marquer_absents: bool = False, seui
                     raise RefusDerivation("incomplete_set", "partial_run")          # le dernier passage est un passage --query
                 if not vus:
                     raise RefusDerivation("empty_export")
-                candidats = cur.execute("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL AND NOT (key = ANY(%s::text[]))",
-                                        (vus,)).fetchone()[0]
-                total = cur.execute("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL").fetchone()[0]
+                sans, parametres = verrou.sql_sans_interdits() if verrou is not None else ("", [])
+                candidats = cur.execute("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL AND NOT (key = ANY(%s::text[]))" + sans,
+                                        (vus, *parametres)).fetchone()[0]
+                total = cur.execute("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL" + sans, parametres).fetchone()[0]
                 if part_absents_depassee(candidats, total, seuil_pourcent):
                     raise RefusDerivation("absent_share_exceeded", absents=candidats, stockes=total)
                 resultat["marques"] = cur.execute("UPDATE flow.issues SET out_of_export_at = %s "
-                                                  "WHERE out_of_export_at IS NULL AND NOT (key = ANY(%s::text[]))",
-                                                  (maintenant, vus)).rowcount
+                                                  "WHERE out_of_export_at IS NULL AND NOT (key = ANY(%s::text[]))" + sans,
+                                                  (maintenant, vus, *parametres)).rowcount
         elif marquer_absents:
             raise RefusDerivation("incomplete_set")          # aucun passage : l'ensemble complet n'existe pas
         resultat["rien"] = ((passage is None and not a_changer and not resultat["versions_ecrites"])
                             or (not a_changer and not resultat["marques"] and not resultat["revenus"]
                                 and not resultat["disparus_revus"] and not resultat["versions_ecrites"]))
         if appliquer:
+            if verrou is not None:
+                if verrou.complete_forbidden_list(cur):          # D3 : la liste de la base est complétée par celle des réglages, dans la transaction de l'import
+                    resultat["rien"] = False          # une écriture est validée : « aucun nouveau passage » serait faux
             conn.commit()
         else:
             conn.rollback()
@@ -654,7 +760,7 @@ def deriver(conn, *, appliquer: bool = True, marquer_absents: bool = False, seui
         raise
 
 
-def amorcer(conn) -> int:
+def amorcer(conn, verrou: "Verrou | None" = None) -> int:
     """Écrit, en UNE transaction, un instantané d'amorçage construit depuis la ligne vivante de chaque ticket stocké qui n'en a
     aucun, rattaché à un passage de genre seed. L'instantané porte les noms d'équipe des tables vivantes et aucun identifiant.
     Ne remplace ni ne double jamais un instantané existant. Rend le nombre d'instantanés écrits (0 : rien n'est écrit, pas de passage)."""
@@ -662,6 +768,13 @@ def amorcer(conn) -> int:
     try:
         existants = {cle for (cle,) in cur.execute("SELECT DISTINCT issue_key FROM flow.raw_issue_snapshots").fetchall()}
         vivant = _vivant(cur)
+        if verrou is not None:          # une ligne interdite sans instantané est comptée, jamais amorcée ; ni son parent ni ses liens interdits
+            verrou.tickets |= {cle for cle, ligne in vivant.items() if cle not in existants and verrou.interdit(cle, ligne.get("project"))}
+            for cle, ligne in vivant.items():
+                if cle not in existants and not verrou.interdit(cle, ligne.get("project")):
+                    verrou.parent(cle, ligne.get("parent_key"))
+                    verrou.liens(cle, [{"target": cible, "type": type_, "direction": sens} for cible, type_, sens in ligne["links"]])
+            vivant = verrou.vivant(vivant)
         manquants = [cle for cle in vivant if cle not in existants]
         if not manquants:
             conn.rollback()

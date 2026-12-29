@@ -15,11 +15,12 @@ interface EtatJeton {
 const ETATS = jetons.states as Record<string, EtatJeton>;
 
 // The token of each verdict the service can return, and the class that carries its colour.
-const JETON_VERDICT: Record<VerdictOuEchantillon, { jeton: string; classe: string }> = {
+const JETON_VERDICT: Record<VerdictOuEchantillon | "masked", { jeton: string; classe: string }> = {
   confirmed: { jeton: "verdict-confirmed", classe: "fiche-verdict fiche-verdict-confirmed" },
   refuted: { jeton: "verdict-refuted", classe: "fiche-verdict fiche-verdict-refuted" },
   not_settled: { jeton: "verdict-not-settled", classe: "fiche-verdict fiche-verdict-not-settled" },
   insufficient_sample: { jeton: "state-insufficient", classe: "fiche-verdict fiche-verdict-insufficient" },
+  masked: { jeton: "state-masked", classe: "fiche-verdict fiche-verdict-insufficient" },
 };
 
 export interface PresentationVerdict {
@@ -36,9 +37,11 @@ export function presentationVerdict(verdict: string): PresentationVerdict {
     const neutre = ETATS[JETON_VERDICT.insufficient_sample.jeton];
     return { cle: "fiche.verdict.unknown", icone: neutre.icon, contour: neutre.outline, classes: JETON_VERDICT.insufficient_sample.classe };
   }
-  const { jeton, classe } = JETON_VERDICT[verdict as VerdictOuEchantillon];
+  const { jeton, classe } = JETON_VERDICT[verdict as VerdictOuEchantillon | "masked"];
   const etat = ETATS[jeton];
-  return { cle: etat.label, icone: etat.icon, contour: etat.outline, classes: classe };
+  // The label of the state `state-masked` names a masked figure; a masked verdict says that the verdict is not possible (masking-optional D16).
+  const cle = verdict === "masked" ? "conviction.badge.masked" : etat.label;
+  return { cle, icone: etat.icon, contour: etat.outline, classes: classe };
 }
 
 // The label key and the icon of the insufficient sample, for the cells that show it (a share, a measure of the method face).

@@ -1,0 +1,8 @@
+Bash(uv run *releve_forme*)
+Bash(python *releve_forme*)
+Bash(python3 *releve_forme*)
+Bash(uv run --script *releve_forme*)
+Edit(~/.pmzilla-lab/gestes-delegues.tsv)
+Edit(//Users/*/.pmzilla-lab/gestes-delegues.tsv)
+Edit(~/PMZilla-Lab/portables-mac/preuve-lourde.tsv)
+Edit(//Users/*/PMZilla-Lab/portables-mac/preuve-lourde.tsv)

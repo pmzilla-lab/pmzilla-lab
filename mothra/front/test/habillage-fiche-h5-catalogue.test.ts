@@ -63,13 +63,13 @@ test("the page holds the stability table in each state of D17: values, a masked 
   assert.doesNotMatch(html, /barre-parts|<svg|data-marqueur|class="composition/);
 });
 
-test("the page holds the hypothesis 5 sheet pages, one per display state and per case, on the complete and the reduced answer", () => {
+test("the page holds the hypothesis 5 sheet pages, one per display state and per case, on the synthetic and the real dataset", () => {
   const html = section("Sheet pages computed by the contract (hypothesis 5)");
   for (const cas of CAS_H5) {
-    for (const forme of ["synthetic dataset", "real data, reduced form"]) assert.ok(html.includes(`<figcaption>sheet page h5 ${cas}, ${forme}</figcaption>`), `page de fiche absente : ${cas}, ${forme}`);
+    for (const forme of ["synthetic dataset", "real data"]) assert.ok(html.includes(`<figcaption>sheet page h5 ${cas}, ${forme}</figcaption>`), `page de fiche absente : ${cas}, ${forme}`);
   }
   for (const titre of [
-    "sheet page h5 confirmed, published, real data, reduced form (French)",
+    "sheet page h5 confirmed, published, real data (French)",
     "sheet page h5 throughput_masked, synthetic dataset (French)",
     "sheet page h5 draft without effect nor cause",
     "sheet page h5 reviewed",
@@ -86,8 +86,9 @@ test("the page holds the hypothesis 5 sheet pages, one per display state and per
   // The reason of a masked throughput is told under its badge; the published sheet is one pill with a lock.
   assert.ok(html.includes('data-raison="throughput_masked"') && html.includes(catalogues.en["fiche.reason.throughput_masked"]));
   assert.ok(html.includes('class="statut-fiche statut-publiee"') && html.includes('data-icone="lock"'));
-  // No count, no name of the invented team, no waiting on any of these pages.
-  assert.doesNotMatch(html, /Equipe Temoin Zeta|7919/);
+  // The item count next to the figures (masking-optional D7); no name of the invented team, no waiting on any of these pages.
+  assert.match(html, /data-effectif="7919"/);
+  assert.doesNotMatch(html, /Equipe Temoin Zeta/);
   assert.doesNotMatch(html, /barre-parts|data-barre|data-marqueur|class="composition|cache-visuel|part-attente|part-travail|data-chiffre="(wait|work)"/);
 });
 

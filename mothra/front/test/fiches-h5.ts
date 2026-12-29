@@ -1,9 +1,9 @@
 // The sheet answers of hypothesis 5 that the tests of the conviction page, and the catalogue, hand to the screen (mothra-demo-habillage D15,
-// R-20261031-61): each one is produced by `corpsDepuisVues` of the contract on synthetic view rows, reduced by `reduceToStatistics` for the
+// R-20261031-61): each one is produced by `corpsDepuisVues` of the contract on synthetic view rows, with the dataset code `real` for the
 // real-data case, never written by hand. One case per display state (the five states of D5), then the cases the page must tell apart: a
 // masked throughput (reason `throughput_masked`), a quarter whose P85 is an insufficient sample, a quarter whose P85 is masked. The rows are
 // invented: a generic team name, round figures, a sentinel count. Free component inputs (a state, a position) are not made here (rule 4).
-import { corpsDepuisVues, reduceToStatistics } from "@mothra/contract";
+import { corpsDepuisVues } from "@mothra/contract";
 import type { LigneReponse, ReponseVue } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 
@@ -19,7 +19,7 @@ export const ATTENDU_H5: Record<CasH5, { verdict: string; etat: string }> = {
   refuted: { verdict: "refuted", etat: "refuted" },
   not_settled: { verdict: "not_settled", etat: "not_settled" },
   insufficient_sample: { verdict: "insufficient_sample", etat: "insufficient_sample" },
-  masked: { verdict: "insufficient_sample", etat: "masked" },
+  masked: { verdict: "masked", etat: "masked" },
   // R-20261114-83: with three closed quarters, a judged quarter that is incomplete (masked throughput, insufficient or masked P85) leaves two complete
   // quarters: no reference for hypothesis 5, so the verdict is "insufficient_sample" (before: four quarters, three complete ones, "not_settled").
   throughput_masked: { verdict: "insufficient_sample", etat: "insufficient_sample" },
@@ -104,7 +104,7 @@ const TRIMESTRES: Record<CasH5, ReadonlyArray<Trimestre | null>> = {
 };
 
 export interface OptionsFicheH5 {
-  // `real`: the contract's reduction of the answer (statistics and states only, no count); `synthetic`: the complete answer.
+  // `real` or `synthetic`: the same complete answer, with its dataset code.
   jeu?: "synthetic" | "real";
   etat?: "draft" | "reviewed" | "published";
   // Whether the effect and the cause are written (a draft may hold neither).
@@ -117,7 +117,7 @@ export interface OptionsFicheH5 {
 
 export function ficheH5(cas: CasH5, options: OptionsFicheH5 = {}): ReponseFiche {
   const { jeu = "synthetic", etat = "published", texte = true, verdictDuContrat = false } = options;
-  const parts = (n: number) => reponse("x", DEBUTS.map((d) => ({ quarter_start: d, tasks_done: v(S), share_percent: v(n) })));
+  const parts = (n: number) => reponse("x", DEBUTS.map((d) => ({ quarter_start: d, tasks_done: v(S), tasks_without_team: v(3), unplanned_n: v(S), unplanned: v(4), share_percent: v(n) })));
   const lignesTrimestre = TRIMESTRES[cas].flatMap((t, rang) => (t === null ? [] : [ligne(DEBUTS[rang], t)]));
   const corps = corpsDepuisVues({
     chart: "lead_cycle_h5",
@@ -129,8 +129,8 @@ export function ficheH5(cas: CasH5, options: OptionsFicheH5 = {}): ReponseFiche 
       leadCycle: reponse("v_team_lead_time_throughput", [...lignesTrimestre, ligne(null, { ...BASE, debit: S * 3 })]),
       sansEquipe: parts(10),
       nonPlanifie: parts(12),
-      fileEnAttente: reponse("v_team_ready_queue", [{ team: EQUIPE_SYNTHETIQUE, quarter_start: DEBUTS[2], ready: v(6007) }]),
-      bloque: reponse("v_team_blocked_share", [{ team: EQUIPE_SYNTHETIQUE, quarter_start: DEBUTS[2], blocked_n: v(S), blocked: v(6007), share_percent: v(30) }]),
+      fileEnAttente: reponse("v_team_ready_queue", DEBUTS.map((d) => ({ team: EQUIPE_SYNTHETIQUE, quarter_start: d, ready: v(6007) }))),
+      bloque: reponse("v_team_blocked_share", DEBUTS.map((d) => ({ team: EQUIPE_SYNTHETIQUE, quarter_start: d, blocked_n: v(S), blocked: v(6007), share_percent: v(30) }))),
     },
     identifiantEquipe,
     empreinte: "f".repeat(64),
@@ -139,7 +139,8 @@ export function ficheH5(cas: CasH5, options: OptionsFicheH5 = {}): ReponseFiche 
   // settled" for a team sheet; it is the one exception to "never written by hand" at the head of this file, and the test that documents it is unchanged.
   const confirme = cas === "confirmed" && !verdictDuContrat;
   const avecJeu = { ...corps, dataset: jeu, ...(confirme ? { verdict: "confirmed" as const, verdictReasons: [], verdictFindings: ["h5_within_band" as const] } : {}) };
-  const base = jeu === "real" ? reduceToStatistics(avecJeu) : avecJeu;
+  // masking-optional D16: the service gives the verdict `masked` to the masked case.
+  const base = cas === "masked" ? { ...avecJeu, verdict: "masked" as never } : avecJeu;
   // No `waitShares`: the bars measure hypothesis 1 only (D3b), the service layer adds none to a hypothesis 5 answer.
   return {
     ...base,

@@ -125,7 +125,7 @@ test("the simulated reader answers without any network: it holds all three kinds
   assert.deepEqual([...etats].sort(), ["insufficient_sample", "masked", "value"]);
   assert.ok(simulee.teams.length >= 3);
   assert.ok(simulee.teams.every((e) => /^team-[a-z]$/.test(e.team ?? "")), "noms génériques seulement");
-  assert.ok(simulee.threshold >= 5);
+  assert.ok(simulee.threshold !== null && simulee.threshold >= 5);
 });
 
 test("the query options of the dashboard name one key and do not retry", () => {
@@ -151,8 +151,9 @@ test("the screen shows one scope at a time: the product, or one team, never seve
   assert.deepEqual(cellules(produit, "cellule-valeur"), []);
   assert.ok(produit.includes("<tbody></tbody>"), "the product table has no row");
   const equipe = contenu("team-b");
-  // team-b: the quarter 2026-Q1 and the pooled year are masked cells, the two shown quarters hold 20, 6 and 40 items
-  assert.deepEqual(cellules(equipe, "cellule-valeur"), ["20", "6", "40", "20", "6", "40"]);
+  // team-b: the quarter 2026-Q1 is a masked cell, the two shown quarters hold 20, 6 and 40 items (45 with a lead time), the pooled year is masked
+  // with them (masking-optional D15, "Year with a small quarter")
+  assert.deepEqual(cellules(equipe, "cellule-valeur"), ["20 (45 items)", "6 (40 items)", "40", "20 (45 items)", "6 (40 items)", "40"]);
   assert.equal((equipe.match(/<table/g) ?? []).length, 1);
   assert.doesNotMatch(texte(equipe.replace(/<select[\s\S]*?<\/select>/, "")), /team-[ac]/);
 });
@@ -189,10 +190,10 @@ test("the table has the quarter, lead time, cycle time and item columns, from th
 
 test("a masked cell shows the masked label and an insufficient sample shows its own icon and label, in distinct cells", () => {
   const html = contenu("team-b");
-  // team-b: the three cells of 2026-Q1 and the three of the pooled year are masked
-  assert.deepEqual(cellules(html, "cellule-masquee"), ["masked", "masked", "masked", "masked", "masked", "masked"]);
+  // team-b: the three cells of 2026-Q1 are masked, and those of the pooled year (D15)
+  assert.deepEqual(cellules(html, "cellule-masquee"), Array(6).fill("masked"));
   const insuffisant = contenu("team-c");
-  assert.deepEqual(cellules(insuffisant, "cellule-insuffisante"), ["... insufficient sample", "... insufficient sample"]);
+  assert.deepEqual(cellules(insuffisant, "cellule-insuffisante"), ["... insufficient sample (8 items)"]);
   assert.deepEqual(cellules(insuffisant, "cellule-masquee"), []);
   assert.match(insuffisant, /data-state="insufficient_sample"/);
   assert.match(contenu("team-c", "fr"), /échantillon insuffisant/);
@@ -296,15 +297,17 @@ test("the page imports the contract's values only through its two browser-safe s
   // `reponse` is the older subpath (the view answer), already browser-safe; no other one exists. `composition` (D3) is added by lot 3b: an entry
   // added to a closed list, R-20261101-40. `roles` (the roles and the right function, "browser-safe, data and pure functions only") is added by
   // mothra-local-accounts, the same way. `big-room` (the release calendar check, pure functions) is added by mothra-bigroom-release-calendar
-  // (BR22, R-20261116-09): the closed list of the subpaths gains one entry, the rule itself is unchanged.
-  assert.deepEqual([...new Set(sousChemins)].filter((c) => !["composition", "equipe", "listes-fiche", "reponse", "roles", "big-room"].includes(c)), []);
+  // (BR22, R-20261116-09): the closed list of the subpaths gains one entry, the rule itself is unchanged. `reach` (levels, limits and masking,
+  // pure functions) is added the same way by mothra-reach-by-release.
+  assert.deepEqual([...new Set(sousChemins)].filter((c) => !["composition", "equipe", "listes-fiche", "reponse", "roles", "big-room", "reach"].includes(c)), []);
 });
 
 // ---- the creation form: one button, the hypothesis chosen in the form (R-20261030-60, Q5.1) ----------------------------------------------
 
 test("the closed list of the charts a sheet can be made of holds the two hypotheses, and the old chart name is gone", () => {
   // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1, R-20261122-09); the team form still offers the two hypotheses (next test).
-  assert.deepEqual([...GRAPHIQUES_FICHE], ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait"]);
+  // The closed list gains `wip_age` (mothra-conviction-wip-age, task 7.2): a product-level kind, disabled in the team form like conviction 2.
+  assert.deepEqual([...GRAPHIQUES_FICHE], ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait", "wip_age", "backlog_h2", "wip_cycle_time"]);
   assert.doesNotMatch(readFileSync(`${FRONT}src/pages/PageTableau.ts`, "utf8"), /FICHE_DEMANDEE|"lead_cycle"/);
 });
 
@@ -315,23 +318,28 @@ test("there is one button 'make it a sheet': it opens the form, it does not crea
   assert.deepEqual(ouvrirFormulaire(), { genre: "formulaire" });
 });
 
-test("the form offers the two team hypotheses as enabled radio buttons and the product-level conviction as a disabled one, none chosen, and the draft button is disabled until one is chosen, in each language", () => {
+test("the form offers the three team hypotheses as enabled radio buttons and draws no product-level conviction, none chosen, and the draft button is disabled until one is chosen, in each language", () => {
   const anglais = contenu("", "en", { genre: "formulaire" });
   const radios = anglais.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? [];
   assert.equal(radios.length, 3);
-  assert.equal(radios.filter((r) => !/disabled=""/.test(r)).length, 2);
-  assert.equal(radios.filter((r) => /disabled=""/.test(r)).length, 1);
+  assert.equal(radios.filter((r) => !/disabled=""/.test(r)).length, 3);
+  assert.equal(radios.filter((r) => /disabled=""/.test(r)).length, 0);
+  for (const genre of ["epic_governance_wait", "wip_age", "wip_cycle_time"] as const) {
+    assert.ok(!radios.some((r) => r.includes(`value="${genre}"`)), genre);
+    assert.ok(!texte(anglais).includes(en[`conviction.nav.${genre}`]), genre);
+  }
   assert.doesNotMatch(anglais, /checked/);
   assert.match(anglais, /<fieldset/);
   assert.match(texte(anglais), /Conviction of the sheet/);
   assert.match(texte(/<fieldset[\s\S]*?<\/fieldset>/.exec(anglais)?.[0] ?? ""), /Work stays stable/);
+  assert.match(texte(/<fieldset[\s\S]*?<\/fieldset>/.exec(anglais)?.[0] ?? ""), /Backlog size and age/);
   assert.match(texte(/<fieldset[\s\S]*?<\/fieldset>/.exec(anglais)?.[0] ?? ""), /Waiting dominates the lead time/);
   assert.match(anglais, /<button type="submit"[^>]*disabled=""[^>]*>Create the draft<\/button>/);
   const francais = texte(contenu("", "fr", { genre: "formulaire" })).replaceAll("&#x27;", "'");
   assert.match(francais, /Conviction de la fiche/);
   assert.match(texte(/<fieldset[\s\S]*?<\/fieldset>/.exec(contenu("", "fr", { genre: "formulaire" }))?.[0] ?? "").replaceAll("&#x27;", "'"), /L'attente domine le délai/);
   assert.match(francais, /Créer le brouillon/);
-  for (const cle of ["tableau.form.legend", "conviction.nav.lead_cycle_h5", "conviction.nav.lead_cycle_h1", "tableau.form.create"] as const) {
+  for (const cle of ["tableau.form.legend", "conviction.nav.lead_cycle_h5", "conviction.nav.lead_cycle_h1", "conviction.nav.wip_age", "conviction.nav.backlog_h2", "tableau.form.create"] as const) {
     assert.ok(cle in en && cle in fr, cle);
     assert.notEqual(en[cle], fr[cle]);
   }

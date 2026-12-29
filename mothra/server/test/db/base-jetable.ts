@@ -11,9 +11,12 @@
 //   - dataset: tests/mothra_donnees/jeu_synthetique.py (its own guard, role pmzilla_flow, refuses a copy of real data).
 // The files that use this helper run one after the other (--test-concurrency=1 in the server test script): the role pmzilla_mothra_views is
 // shared by the whole server (its password, its LOGIN, and the CREATE ROLE of the migrations), so two databases at once would collide.
-// Both run through `uv run --no-project --with psycopg[binary] python`, with a minimal environment built here (never the process one).
+// Both run through `uv run --no-project --with psycopg[binary] --with pyyaml python` (pyyaml: the migrations read the flow configuration), with a minimal environment built here (never the process one).
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import pg from "pg";
@@ -56,7 +59,7 @@ function masquer(texte: string, secret: string): string {
 }
 
 function etape(nom: string, args: string[], env: Record<string, string>, secretSuper: string): void {
-  const fait = spawnSync("uv", ["run", "--no-project", "--with", "psycopg[binary]", "python", "-B", ...args], {
+  const fait = spawnSync("uv", ["run", "--no-project", "--with", "psycopg[binary]", "--with", "pyyaml", "python", "-B", ...args], {
     cwd: RACINE,
     env,
     encoding: "utf8",
@@ -90,6 +93,9 @@ export interface OptionsBaseJetable {
   tranche1?: boolean;
   // Loads the demo profile alone (jeu_synthetique.py --profil demo; mothra-public-demo-complete-dataset, DD3): no witness team. Default false.
   demo?: boolean;
+  // jira-flow-forbidden-project-lock (task 1.8): plants the rows of the fictitious forbidden project SUPX after the dataset
+  // (tests/mothra_donnees/supx.py). Default false. The list of forbidden projects (SUPX) is always given to the migrations.
+  avecSupx?: boolean;
 }
 
 export async function creerBaseJetable(
@@ -155,8 +161,16 @@ export async function creerBaseJetable(
       DBTEST_PORT: String(port),
       PMZILLA_LAB_DB_SECURITY_BIN: "false",   // the real keychain is never asked (the command fails, the password variable is used)
     });
+    // The lock migration loads the forbidden list from the flow configuration: a fake file listing the fictitious SUPX only.
+    const dossierReglages = mkdtempSync(join(tmpdir(), "mothra-reglages-"));
+    const fichierReglages = join(dossierReglages, "flux.yaml");
+    writeFileSync(fichierReglages, "forbidden_projects: [SUPX]\n");
+    enfant.PMZILLA_LAB_FLOW_CONFIG = fichierReglages;
     etape("migrations", ["tools/db.py", "migrate"], enfant, motDePasseSuper);
     etape("jeu synthétique", options.demo === true ? ["-I", "tests/mothra_donnees/jeu_synthetique.py", "--profil", "demo"] : ["-I", options.tranche1 === true ? "tests/mothra_donnees/tranche1.py" : "tests/mothra_donnees/jeu_synthetique.py"], enfant, motDePasseSuper);
+    if (options.avecSupx === true) {
+      etape("projet interdit fictif", ["-I", "tests/mothra_donnees/supx.py"], enfant, motDePasseSuper);
+    }
     // Hex only: safe in a literal. The password of the view role is set just before use, on this throwaway server only. It goes in clear in
     // ALTER ROLE (random value, container destroyed), whereas tools/db.py computes the SCRAM fingerprint client side: acceptable here.
     await admin((c) => c.query(`ALTER ROLE "${ROLE_DES_VUES}" LOGIN PASSWORD '${secret}'`));

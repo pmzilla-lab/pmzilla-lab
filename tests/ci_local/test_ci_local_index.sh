@@ -61,14 +61,16 @@ for mode in --index --travail; do
   verifie "ci_local --delai-suite 1200 $mode : code 0, le conteneur des suites reçoit RUN_ALL_SUITE_TIMEOUT=1200 (un seul --env), la sortie dit « délai par suite 1200 s »" "$([ $code -eq 0 ] && [ "$(cible_run | grep -o -- 'RUN_ALL_SUITE_TIMEOUT=1200' | wc -l | tr -d ' ')" -eq 1 ] && grep -q 'délai par suite 1200 s' "$tmp/s"; echo $?)"
 done
 remise; FAUX_PASSAGE=rejeu_vert lance run --delai-suite 1800 --travail alpha
-verifie "ci_local --delai-suite 1800 (le double du défaut du lanceur) : admis" "$([ $code -eq 0 ] && cible_run | grep -q 'RUN_ALL_SUITE_TIMEOUT=1800'; echo $?)"
+verifie "ci_local --delai-suite 1800 (sous la borne) : admis" "$([ $code -eq 0 ] && cible_run | grep -q 'RUN_ALL_SUITE_TIMEOUT=1800'; echo $?)"
+remise; FAUX_PASSAGE=rejeu_vert lance run --delai-suite 2400 --travail alpha
+verifie "ci_local --delai-suite 2400 (le double du défaut du lanceur) : admis" "$([ $code -eq 0 ] && cible_run | grep -q 'RUN_ALL_SUITE_TIMEOUT=2400'; echo $?)"
 remise; FAUX_PASSAGE=rejeu_vert lance run --travail alpha
 verifie "ci_local sans l'option : aucun RUN_ALL_SUITE_TIMEOUT dans les arguments, aucune ligne « délai par suite »" "$([ $code -eq 0 ] && ! grep -q 'RUN_ALL_SUITE_TIMEOUT' "$FAUX_LOG" && ! grep -q 'délai par suite' "$tmp/s"; echo $?)"
 remise; RUN_ALL_SUITE_TIMEOUT=77 FAUX_PASSAGE=rejeu_vert lance run --travail alpha
 verifie "ci_local : la variable RUN_ALL_SUITE_TIMEOUT de l'appelant ne passe pas sans l'option" "$([ $code -eq 0 ] && ! grep -q 'RUN_ALL_SUITE_TIMEOUT' "$FAUX_LOG"; echo $?)"
 remise; FAUX_PASSAGE=phases_e2e lance run --delai-suite 600 --travail
 verifie "ci_local --delai-suite sans suite (passage complet) : le conteneur des suites reçoit la valeur, la base non" "$([ $code -eq 0 ] && [ "$(grep -c 'RUN_ALL_SUITE_TIMEOUT=600' "$FAUX_LOG")" -eq 1 ] && ! grep '^docker create' "$FAUX_LOG" | grep -q 'RUN_ALL_SUITE_TIMEOUT'; echo $?)"
-for forme in "0" "abc" "-5" "1801" "01" "1.5" "" "9999999999999999999"; do
+for forme in "0" "abc" "-5" "2401" "01" "1.5" "" "9999999999999999999"; do
   remise; lance run --delai-suite "$forme" --travail alpha
   verifie "ci_local : « --delai-suite '$forme' » refusé (code 2, usage de l'option), aucun appel à Docker" "$([ $code -eq 2 ] && grep -q -- '--delai-suite' "$tmp/s" && [ ! -s "$FAUX_LOG" ]; echo $?)"
 done
@@ -409,6 +411,16 @@ remise; CLAUDECODE=1 lance cle --commit HEAD
 verifie "ci_local cle --commit : permis en session (lecture seule), comme cle" "$([ $code -eq 0 ] && grep -Eq "$hex64" "$tmp/s"; echo $?)"
 remise; lance cle
 verifie "ci_local cle sans --commit : inchangé (HEAD, Docker interrogé, phrase « image de la clé … »)" "$( { [ $code -eq 0 ] || [ $code -eq 5 ]; } && grep -Eq 'image de la clé [0-9a-f]{12} (présente|absente)' "$tmp/s" && [ "$(n_appels 'docker info')" -ge 1 ]; echo $?)"
+
+# --- fix/outils-figes-delai (revue d'Argus sur d0ae98ac2) : la borne de --delai-suite se lit dans tests/run_all.sh du dépôt (DELAI_DEFAUT), pas par le repli de 1200
+# Le faux lanceur porte DELAI_DEFAUT=1000 : la borne est 2000 ; 2001 refusé, 2000 admis (rouge tant que borne_delai_suite est appelée avant que RACINE_DEPOT soit posée)
+nouveau_depot
+printf '#!/bin/bash\nDEPS="${RUN_ALL_DEPS---with numpy --with pyyaml}"\nDELAI_DEFAUT=1000   # faux défaut du test\n' > "$depot/tests/run_all.sh"
+( cd "$depot" && git add -A && git commit -q -m "faux lanceur à défaut 1000" )
+remise; FAUX_PASSAGE=rejeu_vert lance run --delai-suite 2001 --travail alpha
+verifie "ci_local --delai-suite 2001 avec DELAI_DEFAUT=1000 dans le lanceur du dépôt : refusé (code 2, usage de l'option), aucun appel à Docker" "$([ $code -eq 2 ] && grep -q -- '--delai-suite' "$tmp/s" && [ ! -s "$FAUX_LOG" ]; echo $?)"
+remise; FAUX_PASSAGE=rejeu_vert lance run --delai-suite 2000 --travail alpha
+verifie "ci_local --delai-suite 2000 avec DELAI_DEFAUT=1000 (le double du défaut lu) : admis, le conteneur reçoit RUN_ALL_SUITE_TIMEOUT=2000" "$([ $code -eq 0 ] && cible_run | grep -q 'RUN_ALL_SUITE_TIMEOUT=2000'; echo $?)"
 
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

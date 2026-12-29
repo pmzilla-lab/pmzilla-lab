@@ -575,3 +575,14 @@ The edition manifest SHALL declare the identity block on the README include rule
 - **THEN** the README rule declares the identity block and the brand assets folder is excluded
 
 Source: tests/build_edition/test_blocs_identite.py (test_manifeste_reel)
+
+### Requirement: Forbidden-project part of the publication check
+The system SHALL add to the publication check a part that reports every forbidden key, alone or in a ticket key, in any non-binary file of the tree, with "forbidden project in", the path and the line, never the value, and exit code 7 (not publishable). An unreadable list SHALL make the check unable to run (design D7); the generator SHALL NOT rewrite a tracked text.
+
+#### Scenario: Forbidden key in a tracked file
+- **WHEN** a test configuration lists SUPX and a tracked file of the tree holds SUPX-12
+- **THEN** the generator exits with code 7, prints the path and line with "forbidden project in" and no SUPX string, and the tree is kept under the not-publishable name
+
+#### Scenario: Unreadable forbidden list
+- **WHEN** the path variable of the tests points to a flow configuration that cannot be read
+- **THEN** the check cannot run, the staging tree is deleted, and the tracked file is not rewritten

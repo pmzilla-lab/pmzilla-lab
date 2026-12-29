@@ -64,6 +64,7 @@ e2e_secrets() { # mots de passe aléatoires des deux rôles : posés dans la bas
 
 e2e_migrer() { # la migration du verrou du projet interdit lit la liste des réglages : un fichier fictif (SUPX seul) de l'arbre prouvé, jamais Flux-Lab/flux.yaml
   local reglages=tests/mothra_donnees/reglages_fictifs.yaml
+  [ -f "$reglages" ] || { echo "e2e : fichier de réglages fictifs absent de l'arbre prouvé, migrations refusées" >&2; return 1; }
   if [ -n "${E2E_CMD_MIGRER:-}" ]; then env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" "$E2E_CMD_MIGRER"
   else env "${E2E_RETRAIT_BASE[@]}" "${E2E_VARIABLES_BASE[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" uv run tools/db.py migrate; fi
 }
@@ -164,10 +165,18 @@ e2e_demarrer_serveur() { # E2E_SERVEUR_PID ; le serveur ne lit que le port, le j
   # seules commandes des migrations et du chargeur quand l'appelant le donne dans E2E_VARIABLES_BASE.
   # Sa sortie d'erreur passe sur la sortie standard (2>&1), pour que son refus de démarrage apparaisse dans le rapport du conteneur (seul le stdout
   # passe par tee dans la CI locale). Remplace : rien. Retrait : permanent.
+  # Mode des noms (change mothra-conviction-page-published-sheet-fingerprint-e2e, D2, D3) : E2E_MODE_NOMS = affiches (défaut : MOTHRA_SHOW_TEAM_NAMES=true) ou
+  # defaut (la variable n'est pas passée : le défaut du produit, pas une valeur explicite) ; toute autre valeur : refus, rien n'est lancé.
+  local noms=()
+  case "${E2E_MODE_NOMS:-affiches}" in
+    affiches) noms=(MOTHRA_SHOW_TEAM_NAMES=true) ;;
+    defaut) noms=() ;;
+    *) echo "e2e : mode des noms refusé"; return 1 ;;
+  esac
   if [ -n "${E2E_CMD_SERVEUR:-}" ]; then
     ( PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS="$E2E_SECRET_VUES" PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA="$E2E_SECRET_STOCKAGE" \
         exec env "${E2E_RETRAIT_SERVEUR[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_PORT="$E2E_PORT_SERVEUR" \
-        MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" MOTHRA_SHOW_TEAM_NAMES=true \
+        MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" ${noms[@]+"${noms[@]}"} \
         MOTHRA_SENSITIVE_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/noms-sensibles.txt" \
         MOTHRA_BIG_ROOM_MODEL_FILE="$E2E_RACINE/mothra/server/exemples/big-room-modele-demo.json" \
         MOTHRA_HOLIDAY_CALENDARS_FILE="$E2E_RACINE/mothra/server/exemples/big-room-feries-exemple.json" \
@@ -175,7 +184,7 @@ e2e_demarrer_serveur() { # E2E_SERVEUR_PID ; le serveur ne lit que le port, le j
   else
     ( cd mothra/server && PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS="$E2E_SECRET_VUES" PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA="$E2E_SECRET_STOCKAGE" \
         exec env "${E2E_RETRAIT_SERVEUR[@]}" DBTEST_PORT="$E2E_PORT_BASE" \
-        MOTHRA_PORT="$E2E_PORT_SERVEUR" MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" MOTHRA_SHOW_TEAM_NAMES=true \
+        MOTHRA_PORT="$E2E_PORT_SERVEUR" MOTHRA_DATASET=synthetic MOTHRA_DB_NAME=pmzilla MOTHRA_ADMIN_USER=admin-a MOTHRA_PYTHON="$E2E_MOTHRA_PYTHON" ${noms[@]+"${noms[@]}"} \
         MOTHRA_SENSITIVE_NAMES_FILE="$E2E_RACINE/mothra/server/test/listes/noms-sensibles.txt" \
         MOTHRA_BIG_ROOM_MODEL_FILE="$E2E_RACINE/mothra/server/exemples/big-room-modele-demo.json" \
         MOTHRA_HOLIDAY_CALENDARS_FILE="$E2E_RACINE/mothra/server/exemples/big-room-feries-exemple.json" \
@@ -186,10 +195,11 @@ e2e_demarrer_serveur() { # E2E_SERVEUR_PID ; le serveur ne lit que le port, le j
 
 e2e_attendre_serveur() { # 0 : NOTRE serveur écoute ; 1 : il n'écoute pas, ou il s'est arrêté alors que le port répond (phrases dites ici)
   local ecoute=0 i=0
-  while [ "$i" -lt "$E2E_ATTENTE" ]; do
+  # Une dernière sonde après la dernière seconde d'attente (E2E_ATTENTE secondes écoulées, pas E2E_ATTENTE - 1) : sans délai fixe avant la première sonde, le serveur lancé en arrière-plan peut ne pas encore avoir démarré.
+  while [ "$i" -le "$E2E_ATTENTE" ]; do
     if e2e_sonde_serveur; then ecoute=1; break; fi
     kill -0 "$E2E_SERVEUR_PID" 2>/dev/null || break
-    i=$((i + 1)); sleep 1
+    i=$((i + 1)); [ "$i" -le "$E2E_ATTENTE" ] && sleep 1
   done
   if [ "$ecoute" -ne 1 ]; then echo "Le serveur Mothra n'écoute pas (arrêté ou trop lent) ; voir sa sortie ci-dessus"; return 1; fi
   # La sonde a répondu : encore faut-il que ce soit NOTRE serveur (le port a été vérifié libre avant, mais le serveur a pu sortir aussitôt).
@@ -203,11 +213,15 @@ e2e_passe() { # tests/run_e2e.sh de l'arbre, sans variable PMZILLA_LAB_DB_* (run
   # E2E_SORTIE_PASSE (R-20261103-6, Q1) : quand l'appelant la pose (ci/passage.sh), la sortie de la passe est aussi gardée dans ce fichier, pour que la
   # phase e2e lise « N passed » de Playwright ; le code rendu reste celui de la passe. Sans elle (dbtest), rien ne change. Remplace : rien.
   # Retrait : permanent, tant que la phase e2e de ci/passage.sh compte les tests lancés.
+  # E2E_PROJET (design D3, D5) : le projet Playwright de la passe, chromium par défaut ; la seconde passe pose empreinte et E2E_SORTIE_AJOUT=1 (la sortie s'ajoute
+  # au fichier, D6). MOTHRA_E2E_PROJET est posé après e2e_retraits (les variables MOTHRA_* de l'appelant sont retirées avant).
+  local tee_ajout=()
+  [ "${E2E_SORTIE_AJOUT:-0}" = "1" ] && tee_ajout=(-a)
   if [ -n "${E2E_SORTIE_PASSE:-}" ]; then
-    env "${E2E_RETRAIT[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_E2E_URL="http://127.0.0.1:$E2E_PORT_SERVEUR" bash "${E2E_CMD_PASSE:-tests/run_e2e.sh}" 2>&1 | tee "$E2E_SORTIE_PASSE"
+    env "${E2E_RETRAIT[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_E2E_URL="http://127.0.0.1:$E2E_PORT_SERVEUR" MOTHRA_E2E_PROJET="${E2E_PROJET:-chromium}" bash "${E2E_CMD_PASSE:-tests/run_e2e.sh}" 2>&1 | tee ${tee_ajout[@]+"${tee_ajout[@]}"} "$E2E_SORTIE_PASSE"
     return "${PIPESTATUS[0]}"
   fi
-  env "${E2E_RETRAIT[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_E2E_URL="http://127.0.0.1:$E2E_PORT_SERVEUR" bash "${E2E_CMD_PASSE:-tests/run_e2e.sh}"
+  env "${E2E_RETRAIT[@]}" DBTEST_PORT="$E2E_PORT_BASE" MOTHRA_E2E_URL="http://127.0.0.1:$E2E_PORT_SERVEUR" MOTHRA_E2E_PROJET="${E2E_PROJET:-chromium}" bash "${E2E_CMD_PASSE:-tests/run_e2e.sh}"
 }
 
 e2e_arreter_serveur() { # idempotent : appelée à la fin de la chaîne et, par dbtest, au nettoyage (Ctrl+C compris)
@@ -260,7 +274,32 @@ e2e_enchainer() { # la chaîne complète, dans l'ordre : migrations, jeu synthé
   if [ "$vert" -eq 1 ] && ! kill -0 "$E2E_SERVEUR_PID" 2>/dev/null; then
     echo "Le serveur Mothra s'est arrêté pendant la passe : passe en échec, aucune preuve"; vert=0; rc=1
   fi
+  if [ "$vert" -ne 1 ]; then e2e_clore; E2E_CAUSE="passe"; E2E_RC=$rc; return 1; fi
+  # Garde « au moins un test lancé » (R-20261103-6) pour la passe principale seule : quand l'appelant garde la sortie (E2E_SORTIE_PASSE), la seconde passe ajoutera la sienne
+  # et ci/passage.sh ne lira plus que le dernier « N passed » ; une passe principale de code 0 sans test lancé ne doit donc pas être sauvée par la seconde.
+  # La garde ne lit que la sortie écrite par cette passe : passe remplacée (E2E_CMD_PASSE) et fichier absent, rien à lire.
+  if [ -n "${E2E_SORTIE_PASSE:-}" ] && { [ -z "${E2E_CMD_PASSE:-}" ] || [ -e "$E2E_SORTIE_PASSE" ]; }; then
+    local ntests
+    ntests=$(tr -d '\r' < "$E2E_SORTIE_PASSE" | sed $'s/\033\\[[0-9;]*[A-Za-z]//g' | grep -aoE '[0-9]+ passed' | tail -1 | grep -aoE '[0-9]+')
+    if [ "${ntests:-0}" -le 0 ]; then
+      echo "La passe de bout en bout est de code 0 mais aucun test n'a été lancé : passe en échec, aucune preuve"; e2e_clore; E2E_CAUSE="aucun test lancé"; E2E_RC=1; return 1
+    fi
+  fi
+  # Seconde passe (change mothra-conviction-page-published-sheet-fingerprint-e2e, D3, D4, D6) : même port, même base, même bundle, serveur relancé sans MOTHRA_SHOW_TEAM_NAMES
+  # (le défaut du produit), passe du projet empreinte. Serveur muet : cause serveur ; passe rouge ou serveur mort : cause « passe empreinte ».
+  e2e_arreter_serveur
+  # Pas de délai fixe : kill puis wait ont rendu le processus mort, son socket est fermé ; on le vérifie (port libre) avant de relancer, sinon la sonde répondrait pour l'ancien serveur.
+  if e2e_sonde_serveur; then echo "Le port du serveur Mothra répond encore après son arrêt : seconde passe refusée"; E2E_CAUSE="serveur"; E2E_RC=1; e2e_clore; return 1; fi
+  echo; echo "=== serveur Mothra (mode des noms par défaut) ==="
+  E2E_MODE_NOMS=defaut e2e_demarrer_serveur
+  if ! e2e_attendre_serveur; then E2E_CAUSE="serveur"; E2E_RC=1; e2e_clore; return 1; fi
+  echo; echo "=== passe de bout en bout (empreinte) ==="
+  E2E_PROJET=empreinte E2E_SORTIE_AJOUT=1 e2e_passe; rc=$?
+  vert=0; [ "$rc" -eq 0 ] && vert=1
+  if [ "$vert" -eq 1 ] && ! kill -0 "$E2E_SERVEUR_PID" 2>/dev/null; then
+    echo "Le serveur Mothra s'est arrêté pendant la passe empreinte : passe en échec, aucune preuve"; vert=0; rc=1
+  fi
   e2e_clore
-  if [ "$vert" -ne 1 ]; then E2E_CAUSE="passe"; E2E_RC=$rc; return 1; fi
+  if [ "$vert" -ne 1 ]; then E2E_CAUSE="passe empreinte"; E2E_RC=$rc; return 1; fi
   return 0
 }

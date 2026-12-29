@@ -69,9 +69,9 @@ function serveur(fichierModele: string | null) {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     administrateur: "admin-a",
     organisation: { depot, motifsNoms, nomsEquipes: { ouvert: () => false, nom: () => undefined } },
     bigRoom: { depot, motifsNoms, fichierModele, fichierFeries: FICHIER_FERIES },

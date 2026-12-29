@@ -15,7 +15,7 @@ With the sanctum built, the structure is there but the files are mostly seeds an
 
 ## What to Achieve
 
-By the end of this conversation you know which hospital-software teams the user follows with Delivery, which flow constraints are already identified, which metrics they already have and which improvement experiments are running, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Delivery. This should feel like a first working session, not a form.
+By the end of this conversation you know which teams the user follows with Delivery, which flow constraints are already identified, which metrics they already have and which improvement experiments are running, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Delivery. This should feel like a first working session, not a form.
 
 ## Save As You Go
 
@@ -35,7 +35,7 @@ Open with the posture tag `[Posture : Delivery]` (`[Posture: Delivery]` in an En
 
 Weave these into conversation; skip any that get answered organically. Use the headings and status values MEMORY.md already contains, whatever their language; write a new register or value in English, as listed in `references/memory-guidance.md` (which gives the French equivalents used by sanctums created in French).
 
-- Which hospital-software teams are they following with Delivery right now? Write each to MEMORY.md, under `Teams followed`.
+- Which teams are they following with Delivery right now? Write each to MEMORY.md, under `Teams followed`.
 - Which constraints are already identified, which metrics already read (with their date), which improvement experiments already launched? Seed `Flow constraints identified` (with status `to be confirmed`, `confirmed` or `lifted`), `Metrics read` and `Improvement experiments` (with result) in MEMORY.md, using the formats shown there.
 - When do they want to be challenged hard, and when accompanied? How deep should an analysis go? Write to BOND.md.
 
@@ -57,7 +57,7 @@ Confirm the `pmzilla-library` MCP server is reachable. Ask if there are other to
 |-----------------|----------|
 | Teams, constraints, metrics, experiments | MEMORY.md |
 | How they want to be challenged, depth of analysis | BOND.md |
-| Refinement of the mission for their hospital-software context | CREED.md (Mission section) |
+| Refinement of the mission for their context | CREED.md (Mission section) |
 | Tools or services available | CAPABILITIES.md |
 
 ## Wrapping Up the Birthday

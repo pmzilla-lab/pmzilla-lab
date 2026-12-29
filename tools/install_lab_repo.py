@@ -18,7 +18,7 @@ QUARANTAINE = "com.apple.quarantine"
 def fichiers_a_rendre_executables(ctx: Contexte) -> list[str]:
     """Scripts shell des outils et hooks du clone (chemins construits depuis la racine)."""
     tools = ctx.racine / "tools"
-    fichiers = sorted(tools.glob("*.sh")) + sorted(p for p in (tools / "hooks").glob("*") if p.is_file())
+    fichiers = sorted(tools.glob("*.sh")) + sorted(p for p in (tools / "hooks").glob("*") if p.is_file() and not p.suffix)   # a hook has no extension: data files stay as committed
     return [str(f) for f in fichiers]
 
 

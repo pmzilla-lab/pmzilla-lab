@@ -2,6 +2,11 @@
 """PMZilla Lab : convertisseur déterministe d'une revue d'Argus vers le JSON que lit l'enveloppe de poussée (change review-json-converter, design D1 à D4).
 
     python3 -I tools/revue_vers_json.py <revue> <arbre> --sortie FICHIER [--repo DOSSIER]
+    python3 -I tools/revue_vers_json.py <revue> <arbre> --role-lecture <nom> --migration <fichier> --relations <a,b> --sortie FICHIER [--repo DOSSIER]
+
+Mode rôle de lecture (change migrer-enveloppe, point N5) : mêmes contrôles de la revue, seul un `passe` sans constat produit le fichier de la revue du rôle (ligne 1 `revue : forme=role-lecture ;
+modele=opus ; sommet=<SHA-256 du fichier de migration> ; verdict=passe ; bloquants=0`, ligne 2 `relations : <relations triées, séparées par ", ">`) ; le dossier est créé au propriétaire seul, le fichier en 0600 ;
+un refus (code 6) ne crée rien ; un nom hors modèle, une migration absente ou des relations hors modèle : code 2.
 
 Exemple :
 
@@ -23,6 +28,7 @@ Codes :
 Bibliothèque standard seulement. Remplace : l'écriture à la main du JSON de la revue. Retrait : avec le juge.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -43,6 +49,8 @@ NATURES = ("bug", "faille", "code-mort", "garde-affaiblie")
 TAILLE_MAX = 65536
 PREFIXE = "revue vers json : "
 HEX40 = re.compile(r"[0-9a-f]{40}")
+NOM_ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+RELATION = re.compile(r"[A-Za-z0-9_.]+")
 
 
 class Refus(Exception):
@@ -135,19 +143,22 @@ def convertir(revue, arbre, depot):
 
 
 def ecrire(sortie, contenu):
-    """Écriture atomique : fichier temporaire du même dossier, puis renommage. Refus `fichier` si l'écriture échoue ; rien ne reste."""
+    """Écriture atomique : fichier temporaire du même dossier, puis renommage (JSON pour un dictionnaire, texte tel quel pour une chaîne). Refus `fichier` si l'écriture échoue ; rien ne reste."""
     dossier = os.path.dirname(os.path.abspath(sortie))
     temporaire = None
     try:
         if not os.path.isdir(dossier):
             # le dossier des revues (<données>/revue-poussee) : créé ici, au propriétaire seul, par le seul écrivain (change test-strategy-simple-push, D8)
-            os.makedirs(os.path.dirname(dossier), exist_ok=True)
+            os.makedirs(os.path.dirname(dossier), mode=0o700, exist_ok=True)
             os.mkdir(dossier, 0o700)
             os.chmod(dossier, 0o700)
         descripteur, temporaire = tempfile.mkstemp(prefix=".revue-vers-json-", dir=dossier)
         with os.fdopen(descripteur, "w", encoding="utf-8") as flux:
-            json.dump(contenu, flux, ensure_ascii=False, indent=2)
-            flux.write("\n")
+            if isinstance(contenu, str):
+                flux.write(contenu)
+            else:
+                json.dump(contenu, flux, ensure_ascii=False, indent=2)
+                flux.write("\n")
         os.replace(temporaire, sortie)
         temporaire = None
     except OSError:
@@ -160,12 +171,33 @@ def ecrire(sortie, contenu):
                 pass
 
 
+def _revue_du_role(nom, migration, relations):
+    """Le texte de la revue du rôle de lecture ; ValueError (usage) pour un nom, une migration ou des relations hors modèle. Le sommet est le SHA-256 du fichier de migration, calculé ici."""
+    if not NOM_ROLE.fullmatch(nom or ""):
+        raise ValueError("nom")
+    try:
+        if os.path.islink(migration) or not os.path.isfile(migration):
+            raise ValueError("migration")
+        with open(migration, "rb") as flux:
+            empreinte = hashlib.sha256(flux.read()).hexdigest()
+    except OSError:
+        raise ValueError("migration")
+    liste = sorted(r.strip() for r in relations.split(",") if r.strip())
+    if not liste or any(not RELATION.fullmatch(r) for r in liste):
+        raise ValueError("relations")
+    return ("revue : forme=role-lecture ; modele=opus ; sommet=" + empreinte + " ; verdict=passe ; bloquants=0\n"
+            "relations : " + ", ".join(liste) + "\n")
+
+
 def main(argv):
     analyseur = _Analyseur(prog="revue_vers_json.py", add_help=False)
     analyseur.add_argument("revue")
     analyseur.add_argument("arbre")
     analyseur.add_argument("--sortie", required=True)
     analyseur.add_argument("--repo", default=".")
+    analyseur.add_argument("--role-lecture")
+    analyseur.add_argument("--migration")
+    analyseur.add_argument("--relations")
     try:
         args = analyseur.parse_args(argv)
     except SystemExit:
@@ -174,8 +206,33 @@ def main(argv):
     if not HEX40.fullmatch(args.arbre):
         print(PREFIXE + "usage : l'arbre est 40 hexadécimaux minuscules", file=sys.stderr)
         return 2
+    role = args.role_lecture is not None
+    if role:
+        try:
+            if args.migration is None or args.relations is None:
+                raise ValueError("arguments")
+            texte_role = _revue_du_role(args.role_lecture, args.migration, args.relations)
+            # Un seul contrat de nom (N13) : le fichier porte le nom de la migration sans .sql, celui que lit migrer.sh (<donnees>/migrer/revue-role/<migration>.md).
+            nom_fichier = os.path.basename(args.migration).removesuffix(".sql") + ".md"
+            if args.sortie.endswith("/"):
+                # Forme dossier : le fichier y est écrit sous le nom du contrat.
+                args.sortie = os.path.join(args.sortie, nom_fichier)
+            elif os.path.basename(args.sortie) != nom_fichier:
+                raise ValueError("sortie")
+        except ValueError:
+            print(PREFIXE + "usage : --role-lecture <nom> --migration <fichier> --relations <a,b> --sortie <dossier>/<migration sans .sql>.md", file=sys.stderr)
+            return 2
+    elif args.migration is not None or args.relations is not None:
+        print(PREFIXE + "usage : --migration et --relations vont avec --role-lecture", file=sys.stderr)
+        return 2
     try:
         contenu = convertir(args.revue, args.arbre, args.repo)
+        if role:
+            if contenu["verdict"] != "vert":
+                raise Refus("verdict")
+            ecrire(args.sortie, texte_role)
+            print(PREFIXE + "vert (rôle de lecture)")
+            return 0
         ecrire(args.sortie, contenu)
     except Refus as refus:
         print(PREFIXE + "refus : " + refus.cause, file=sys.stderr)

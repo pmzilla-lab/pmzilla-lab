@@ -242,6 +242,9 @@ class MagasinMemoire:
     """La base fictive de la collecte : tickets, transitions, périodes et passages « history » (protocole de history_store)."""
 
     def __init__(self):
+        # Reading of the project bans (change jira-flow-forbidden-list-refusal): None means "the same as the settings".
+        self.bans: list[str] | None = None
+        self.bans_error: Exception | None = None
         self.stock: dict[str, dict] = {}                       # clé -> ticket (cle, projet, type, cree, resolu, maj, a_historique, equipes, etat)
         self.transitions: dict[str, list] = {}                 # clé -> [(instant, départ, arrivée)] sans doublon
         self.periodes = {"etiquettes": {}, "versions": {}}     # nature -> clé -> {(valeur, début): fin} ; « sprints » et « actifs » s'ajoutent à la première écriture
@@ -254,6 +257,15 @@ class MagasinMemoire:
         self.ferme = False
         self.horloge = lambda: dt.datetime.now(dt.timezone.utc)
         self.ecritures = 0                                     # nombre d'appels à enregistrer qui ont abouti
+
+    def forbidden_bans(self) -> list[str]:
+        if self.bans_error is not None:
+            raise self.bans_error
+        if self.bans is not None:
+            return list(self.bans)
+        import flux_config
+        import history_jira
+        return list(flux_config.forbidden_from_file(history_jira.CONFIG_FILE) or ())
 
     def tickets(self) -> list[dict]:
         return [{k: v for k, v in t.items() if k != "etat"} | {"equipes": list(t["equipes"])} for t in self.stock.values()]

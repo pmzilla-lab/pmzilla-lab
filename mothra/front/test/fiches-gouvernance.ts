@@ -1,8 +1,8 @@
 // The sheet answers of conviction 2 (the governance wait) that the tests of its page, and the catalogue, hand to the screen (the convictions Jira of
-// Mothra, #695, slice 0, task 5.1): each one is produced by `corpsGouvernance` of the contract on synthetic rows of the view, reduced by
-// `reduceToStatistics` for the real-data case, never written by hand. One case per display state, and the case the mapping makes not comparable.
+// Mothra, #695, slice 0, task 5.1): each one is produced by `corpsGouvernance` of the contract on synthetic rows of the view, with the
+// dataset code of the case, never written by hand. One case per display state, and the case the mapping makes not comparable.
 // Invented figures, round or sentinel counts, no status name, no team. Free component inputs are not made here.
-import { corpsGouvernance, reduceToStatistics } from "@mothra/contract";
+import { corpsGouvernance } from "@mothra/contract";
 import type { LigneReponse, ReponseVue } from "@mothra/contract";
 
 import type { ReponseFiche } from "../src/api/fiche.ts";
@@ -50,7 +50,7 @@ export interface OptionsFicheGouvernance {
   etat?: "draft" | "reviewed" | "published";
   // A validation date inside the window gives the state "not comparable" with its reason.
   mappingValidatedOn?: string | null;
-  // The three counts of the relation: the default holds the sentinels, so that a reduced page can be searched for them.
+  // The three counts of the relation: the default holds the sentinels, so that a page can be searched for them.
   comptes?: { passes?: ReturnType<typeof v> | typeof M; tronques?: ReturnType<typeof v> | typeof M };
 }
 
@@ -87,7 +87,7 @@ export function ficheGouvernance(cas: CasGouvernance, options: OptionsFicheGouve
   });
   const confirme = cas === "confirmed" && mappingValidatedOn === "2025-03-10";
   const avecJeu = { ...corpsNeuf, dataset: jeu, ...(confirme ? { verdict: "confirmed" as const, verdictReasons: [] } : {}) };
-  const base = jeu === "real" ? reduceToStatistics(avecJeu) : avecJeu;
+  const base = avecJeu;
   return {
     ...base,
     id: "fiche-gouvernance-1",

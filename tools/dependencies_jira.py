@@ -171,8 +171,21 @@ def verifier_usage(args: argparse.Namespace, t: Messages) -> None:
             sys.exit(2)
 
 
+def ecarter_interdits(data: dict, interdits) -> dict:
+    """Second verrou du projet interdit (change jira-flow-forbidden-project-lock, D1 et D12), sur ce que le lecteur a rendu : un ticket d'un projet
+    interdit est écarté, un parent interdit est vidé, un lien dont un bout est interdit est retiré AVANT que le moindre libellé de projet soit
+    calculé. Rien n'est compté ni écrit : la sortie est celle de la base sans ces lignes."""
+    garde = {cle: ({**ticket, "parent": ""} if cfg.is_forbidden(ticket.get("parent"), interdits) else ticket)
+             for cle, ticket in data["tickets"].items()
+             if not (cfg.is_forbidden(cle, interdits) or cfg.is_forbidden(ticket.get("projet"), interdits))}          # la clé, puis le projet du ticket (D1)
+    liens = [lien for lien in data["liens"] if not (cfg.is_forbidden(lien[0], interdits) or cfg.is_forbidden(lien[1], interdits))]
+    return {**data, "tickets": garde, "liens": liens}
+
+
 def lire_donnees(args: argparse.Namespace, settings: dict, t: Messages) -> dict:
-    """Tickets et liens lus dans le schéma flow de la base (rôle en lecture seule ; import tardif de flow_store)."""
+    """Tickets et liens lus dans le schéma flow de la base (rôle en lecture seule ; import tardif de flow_store). La liste des projets interdits
+    est lue d'abord : absente, vide ou illisible, arrêt avec le code 6 et la phrase de D2, avant toute lecture."""
+    interdits = cfg.forbidden_refuse(settings, args.language)
     try:
         import flow_store
         data = flow_store.lire_dependances(settings)
@@ -180,6 +193,7 @@ def lire_donnees(args: argparse.Namespace, settings: dict, t: Messages) -> dict:
         if type(erreur).__name__ != "ErreurBase":
             raise
         sys.exit(t("db_unreachable", detail=str(erreur)))
+    data = ecarter_interdits(data, interdits)
     data["fichiers"] = [t("source_name")]
     return data
 

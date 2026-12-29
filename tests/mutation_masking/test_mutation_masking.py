@@ -457,6 +457,7 @@ class DepotReel(unittest.TestCase):
 
     def test_le_lanceur_de_tests_ne_nomme_pas_l_outil(self):
         self.assertNotIn("mutation_masking.py", (RACINE / "tests" / "run_all.sh").read_text(encoding="utf-8"))
+        self.assertNotIn("mutation_masking.py", (RACINE / "tools" / "suite_engine.sh").read_text(encoding="utf-8"))
         self.assertEqual([p for p in (RACINE / "tests").rglob("mutation_masking.py")], [])
 
     def test_bibliotheque_standard_seulement(self):

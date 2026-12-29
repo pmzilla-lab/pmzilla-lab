@@ -42,10 +42,11 @@ class Constat1SousXargs(Base):
     """Sous xargs (et find -exec), les arguments viennent de l'entrée : git et docker sont refusés ; sans sous-commande lisible aussi."""
 
     def test_git_sous_xargs(self):
-        self.refuse("A2", ("echo push | xargs git", "xargs git", "xargs -n1 git status", "echo x | xargs git log", "find . -name x -exec git rm {} ;"))
+        # guard-radical-removal, D1 et H-11 : la clé A2 est retirée ; une sous-commande lue de l'entrée ou d'une variable peut être push, la clé est A1
+        self.refuse("A1", ("echo push | xargs git", "xargs git", "xargs -n1 git status", "echo x | xargs git log", "find . -name x -exec git rm {} ;"))
 
     def test_git_sans_sous_commande_lisible(self):
-        self.refuse("A2", ("git $SOUS", 'git "$SOUS" origin'))
+        self.refuse("A1", ("git $SOUS", 'git "$SOUS" origin'))
 
     def test_docker_sous_xargs(self):
         self.refuse("G", ("echo x | xargs docker", "xargs docker run alpine", "xargs docker compose up", "xargs docker-compose up", "find . -exec docker rm {} ;"))
@@ -68,7 +69,8 @@ class Constat2BinairesGit(Base):
 
     def test_autres_binaires(self):
         self.refuse("A6-config", ("git-config user.name x", "git-config --add alias.x y"))
-        self.refuse("A2", ("git-update-ref refs/heads/x HEAD", "git-receive-pack /depot", "git-upload-pack /depot", "git-foo"))
+        # guard-radical-removal, D1 et H-7 : la clé A2 est retirée ; ces binaires passent sous une configuration conforme (le cas du chemin des crochets déplacé est dans test_cles_retirees.py)
+        self.passe(("git-update-ref refs/heads/x HEAD", "git-receive-pack /depot", "git-upload-pack /depot", "git-foo"))
 
     def test_la_forme_voisine_passe(self):
         self.passe(("git-log --oneline", "git-status", "git-config --get user.name", "git-diff HEAD"))
@@ -77,7 +79,7 @@ class Constat2BinairesGit(Base):
 class Constat3XcrunEtLaunchctl(Base):
     def test_xcrun_deplie_comme_env(self):
         self.refuse("A1", ("xcrun git push", "xcrun -sdk macosx git push", "xcrun --sdk macosx git push", "xcrun -toolchain x git push origin"))
-        self.refuse("A2", ("xcrun git foo",))
+        self.passe(("xcrun git foo",))   # guard-radical-removal, D1 : la clé A2 est retirée (le cas du chemin des crochets déplacé est dans test_cles_retirees.py)
         self.refuse("A4", ("xcrun security find-generic-password", "xcrun -sdk macosx security x"))
         self.refuse("G", ("xcrun docker run -v /:/h alpine",))
 
@@ -111,9 +113,12 @@ class Constat4OptionsQuiLancent(Base):
     def test_reglage_de_commande_deja_refuse(self):
         self.refuse("A6-reglage", ("git -c core.sshCommand=/x fetch", "git -c core.pager=/x log", "git -c core.fsmonitor=/x status"))
 
+    def test_no_index_is_refused(self):
+        self.refuse("A6-no-index", ("git grep -l --no-index foo",))
+
     def test_la_forme_voisine_passe(self):
         self.passe(("git rebase main", "git rebase -i main", "git rebase --continue", "git rebase --abort", "git grep -n foo", "git grep -e foo -- tools",
-                    "git grep -l --no-index foo", "git fetch origin", "git fetch --all", "git fetch --prune origin", "git --exec-path", "git log --exclude=x"))
+                    "git fetch origin", "git fetch --all", "git fetch --prune origin", "git --exec-path", "git log --exclude=x"))
 
 
 class ValeurSepareeDUneLettreAValeur(Base):
@@ -134,29 +139,34 @@ class ValeurSepareeDUneLettreAValeur(Base):
 
 class Constat5DossierCourant(Base):
     def commandes_vers_l_espace(self):
-        return (f"cd {self.a.espace} && git restore x", f'cd "$HOME/PMZilla-Lab/workspace" && git restore x', f"cd -P {self.a.espace} && git restore x",
-                f"cd -L {self.a.espace} && git restore x", f"cd -e -P {self.a.espace} && git restore x", f"cd -- {self.a.espace} && git restore x")
+        # guard-radical-removal, D1 (cas hors table, enquête du 21/12) : ces cas testent le suivi de cd, pushd et popd, pas la clé A3 retirée ; la sonde `git restore x`
+        # devient la redirection de la classe C `echo x > tools/hooks/pre-commit`, mêmes cibles et mêmes dossiers, refusée ou admise comme avant.
+        return (f"cd {self.a.espace} && echo x > tools/hooks/pre-commit", f'cd "$HOME/PMZilla-Lab/workspace" && echo x > tools/hooks/pre-commit',
+                f"cd -P {self.a.espace} && echo x > tools/hooks/pre-commit", f"cd -L {self.a.espace} && echo x > tools/hooks/pre-commit",
+                f"cd -e -P {self.a.espace} && echo x > tools/hooks/pre-commit", f"cd -- {self.a.espace} && echo x > tools/hooks/pre-commit")
 
     def test_cd_saute_ses_options_et_home_est_connue(self):
-        self.refuse("A3", self.commandes_vers_l_espace(), cwd=self.a.wt)
+        self.refuse("C", self.commandes_vers_l_espace(), cwd=self.a.wt)
 
     def test_seule_home_est_connue(self):
-        self.refuse("A3", ('cd "$PWD" && git restore x', 'cd $OLDPWD && git restore x', 'cd "$CLAUDE_PROJECT_DIR" && git restore x',
-                           'cd "$TMPDIR" && git restore x', "cd - && git restore x"), cwd=self.a.wt)
+        self.refuse("C", ('cd "$PWD" && echo x > tools/hooks/pre-commit', 'cd $OLDPWD && echo x > tools/hooks/pre-commit',
+                          'cd "$CLAUDE_PROJECT_DIR" && echo x > tools/hooks/pre-commit', 'cd "$TMPDIR" && echo x > tools/hooks/pre-commit',
+                          "cd - && echo x > tools/hooks/pre-commit"), cwd=self.a.wt)
 
     def test_un_cd_vers_un_dossier_connu_hors_des_arbres_passe(self):
-        self.passe((f"cd {self.a.wt} && git restore x", f'cd "$HOME" && git restore x', "cd && git restore x", f"cd -P {self.a.autre} && git restore x"),
-                   cwd=self.a.espace)
+        self.passe((f"cd {self.a.wt} && echo x > tools/hooks/pre-commit", f'cd "$HOME" && echo x > tools/hooks/pre-commit', "cd && echo x > tools/hooks/pre-commit",
+                    f"cd -P {self.a.autre} && echo x > tools/hooks/pre-commit"), cwd=self.a.espace)
 
     def test_pushd_est_suivi(self):
-        self.refuse("A3", (f"pushd {self.a.espace} && git restore x", f"pushd {self.a.espace} >/dev/null; git restore x"), cwd=self.a.wt)
+        self.refuse("C", (f"pushd {self.a.espace} && echo x > tools/hooks/pre-commit", f"pushd {self.a.espace} >/dev/null; echo x > tools/hooks/pre-commit"), cwd=self.a.wt)
 
     def test_popd_revient_au_dossier_d_avant(self):
-        self.passe((f"pushd {self.a.espace} >/dev/null; popd >/dev/null; git restore x",), cwd=self.a.wt)
-        self.refuse("A3", (f"pushd {self.a.wt} >/dev/null; popd >/dev/null; git restore x",), cwd=self.a.espace)
+        self.passe((f"pushd {self.a.espace} >/dev/null; popd >/dev/null; echo x > tools/hooks/pre-commit",), cwd=self.a.wt)
+        self.refuse("C", (f"pushd {self.a.wt} >/dev/null; popd >/dev/null; echo x > tools/hooks/pre-commit",), cwd=self.a.espace)
 
     def test_pushd_ou_popd_inconnu(self):
-        self.refuse("A3", ("popd && git restore x", "pushd && git restore x", "pushd +1 && git restore x", 'pushd "$X" && git restore x'), cwd=self.a.wt)
+        self.refuse("C", ("popd && echo x > tools/hooks/pre-commit", "pushd && echo x > tools/hooks/pre-commit", "pushd +1 && echo x > tools/hooks/pre-commit",
+                          'pushd "$X" && echo x > tools/hooks/pre-commit'), cwd=self.a.wt)
 
     def test_les_redirections_suivent_les_memes_cd(self):
         self.refuse("C", (f"cd -P {self.a.espace} && echo x > tools/hooks/pre-commit", f"pushd {self.a.espace} && echo x > .claude/settings.json"), cwd=self.a.wt)
@@ -188,8 +198,8 @@ class Constat6Redirections(Base):
 
 
 class Constat7CiblesInconnues(Base):
-    def test_ecriture_git_dont_l_arbre_est_inconnu(self):
-        self.refuse("A3", ('cd "$X" && git commit -m x', 'git -C "$(pwd)" add x', 'git -C "$X" restore y', 'cd $(mktemp -d) && git add x'), cwd=self.a.wt)
+    # guard-radical-removal, D1 (cas hors table) : l'écriture git dont l'arbre est inconnu n'est plus refusée (clé A3 retirée) ; les quatre commandes sont des cas admis
+    # de test_cles_retirees.py (RestaurerDansLEspace.test_arbre_inconnu). Les deux cas voisins ci-dessous restent.
 
     def test_lecture_git_dont_l_arbre_est_inconnu_passe(self):
         self.passe(('cd "$X" && git status', 'git -C "$(pwd)" log', 'git -C "$X" diff'), cwd=self.a.wt)
@@ -237,8 +247,8 @@ class Constat9VariablesPoseesSansEgal(Base):
                                     "for GIT_DIR in a b; do echo x; done", "select GIT_DIR in a b; do break; done", "declare GIT_DIR", "typeset GIT_DIR",
                                     "local GIT_DIR", "readonly GIT_DIR", "export GIT_DIR", "export -n GIT_DIR", "mapfile GIT_DIR", "read HOME",
                                     "read XDG_CONFIG_HOME"))
-        self.refuse("E", ("read PMZILLA_GH", "printf -v CI_LOCAL_PREUVES_INDEX %s x", "for PMZILLA_SKIP_GREEN_CHECK in 1; do :; done", "export FINISH_LOCK_TOKEN",
-                          "declare DB_BACKUP_SAUVEGARDES", "local CLAUDECODE"))
+        # guard-radical-removal, D2 : trois variables de cette liste sont retirées de la classe E (cas admis de test_cles_retirees.py, VariablesRetirees) ; les autres gardent leur refus
+        self.refuse("E", ("read PMZILLA_GH", "declare DB_BACKUP_SAUVEGARDES", "local CLAUDECODE"))
         self.refuse("B-variable", ("printf -v GH_TOKEN %s x", "read GH_HOST", "export GH_CONFIG_DIR"))
 
     def test_la_forme_voisine_passe(self):

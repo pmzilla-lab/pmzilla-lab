@@ -5,7 +5,7 @@
 """
 PMZilla Lab : lecteur de la file de travail.
 
-La file est dans les issues du dépôt privé (remote origin), lue par `gh` en lecture seule (change github-roadmap, design D14 à D16) :
+La file est dans les issues du dépôt des tickets (tickets_repository des réglages), lue par `gh` en lecture seule (change github-roadmap, design D14 à D16) :
 `check`, `next --budget 2h [--milestone M]`, `batch --milestone M`, `status`, `show R-<n>` et `reminder --session-hook`. Un instantané de la
 dernière lecture réussie est écrit dans le dossier de données (hors dépôt, $PMZILLA_LAB_DATA, défaut ~/.pmzilla-lab) et sert quand
 GitHub est injoignable (code 5 sans instantané) ; `reminder` ne lit que lui. L'exécutable `gh` peut être remplacé par la variable
@@ -13,7 +13,7 @@ d'environnement PMZILLA_GH (tests). Code 0 : valide. Code 1 : une ligne par prob
 
 `batch --milestone M [--today AAAA-MM-JJ]` (change batch-milestone, design D2, D3 et D5) propose les features prêtes d'un jalon qui sont
 indépendantes : celles que `next` proposerait, retenues par rang sauf si leurs fichiers connus (chemins cités par le tasks.md et le
-design.md de leur change non archivé) recoupent ceux d'une feature retenue mieux classée ou d'une feature `In progress`. Il donne pour
+design.md de leur change non archivé) recoupent ceux d'une feature retenue mieux classée ou d'une feature en cours (Spec à l'attente). Il donne pour
 chacune la branche, le modèle de lancement et le genre de session (cadrage ou exécution), liste les écartées avec leur raison et les
 fichiers partagés. Lecture seule, en direct seulement. Codes : 0 (liste éventuellement vide), 1 file invalide (une ligne par problème),
 2 usage (jalon absent, inconnu ou fermé), 5 GitHub injoignable (`GitHub unreachable; a batch needs a live read`, instantané ou non).
@@ -25,16 +25,14 @@ virgules, une exclusion à jour seulement) ; la lecture est en direct, jamais l'
 combinées, liste mal formée, exclusion périmée, jalon inconnu) ; 3 et 4 garde des noms sur les notes ; 5 GitHub injoignable
 (`GitHub unreachable; a strict check needs a live read`, en mode strict) ; 6 feature fermée sans décision (aucune note écrite).
 
-`next` propose les features `Ready` et les features `Todo` de méthode `direct-prompt` ; `batch` retient aussi ces dernières (lancement d'exécution) et
-les `Todo` de méthode `openspec` sans change (lancement de cadrage), jamais un `Todo` dont le bloc nomme un change (change github-status-lifecycle,
-D11) ; aucun n'écrit un Status.
+`next` et `batch` ne proposent que les features `To do` non bloquées (`next` sans les cadrages `openspec` sans change) ; aucun
+n'écrit un Status.
 
-`check` imprime, après ses lignes de problème et avant `roadmap : file valide`, des signaux de cycle de vie lus dans le Status et dans Git en lecture
-seule (`git for-each-ref`, `git ls-tree` sur la ref locale `main`, sans fetch, entrée fermée, délai borné ; D3 à D5) :
-`roadmap : signalement : R-<n> : Status : In progress sans branche ouverte`, `... : Ready alors que le change <change> n'est pas sur main`,
-`... : Ready sans change sur main` (une `Ready` de méthode `direct-prompt` n'en lève aucun) ; Git illisible : une seule ligne
-`roadmap : signalement : branches et main illisibles ; aucun signalement de cycle`. Un signal ne change jamais le code de sortie (0, 1, 2 ou 5, décidé par
-les problèmes seuls) et le check ne corrige rien ; seuls des identifiants et des noms de change sont imprimés.
+`check` imprime, après ses lignes de problème et avant `roadmap : file valide`, des signaux lus dans le Status et dans les branches
+locales en lecture seule (`git for-each-ref`, sans fetch, entrée fermée, délai borné) :
+`roadmap : signalement : R-<n> : Status : <Spec|Code|Review> sans branche ouverte` ; Git illisible : une seule ligne
+`roadmap : signalement : branches et main illisibles ; aucun signalement de cycle`. Un signal ne change jamais le code de sortie (0, 1, 2
+ou 5, décidé par les problèmes seuls) et le check ne corrige rien. Le rang est exigé de `To do` à l'attente, jamais en Backlog.
 
 `--product mothra|pmzilla` (next, batch, status) : `mothra` garde les features étiquetées `product:mothra`, `pmzilla` celles sans label
 `product:` ; sans option, toute la file. Les blocages se calculent toujours sur toute la file. `check` accepte zéro ou un label `product:`
@@ -42,7 +40,7 @@ connu (aujourd'hui mothra) sur une feature ou une tâche et refuse un produit in
 
 `--issues-json <fichier>` (check, next, batch, status, show, release-notes ; niveau 2 du bac à sable de Bash, 7.9, R-20261109-12) : les issues et les jalons
 viennent du fichier JSON que la sous-commande `list` de l'outil d'écriture écrit par `--sortie` ; l'outil n'appelle alors jamais gh, ne
-résout pas `origin` et ne lit ni n'écrit l'instantané. Fichier absent ou mal formé : code 2. Sans l'option, rien ne change.
+lit pas les réglages du dépôt et ne lit ni n'écrit l'instantané. Fichier absent ou mal formé : code 2. Sans l'option, rien ne change.
 
 Interdit à l'outil : écrire dans GitHub, réordonner la file, calculer une date autre que la comparaison avec aujourd'hui.
 La date du jour peut être imposée avec --today AAAA-MM-JJ ou ROADMAP_TODAY (tests).
@@ -67,7 +65,7 @@ RACINE = Path(__file__).resolve().parents[1]
 PREFIXE = "roadmap : "
 
 ETATS = ("ready", "blocked", "in-progress", "done")
-THEMES = ("fiabilite", "veille", "bibliotheque", "base", "cas", "postures", "edition", "outillage")   # R-57
+THEMES = rm.THEMES
 NB_PRETS = 5
 
 
@@ -274,7 +272,8 @@ FICHIER_CACHE = "roadmap-cache.json"
 CHEMIN_REGLAGES = RACINE / rm.SETTINGS_FILE
 DELAI_GH = 60           # secondes par appel de gh (fiche W2), variable PMZILLA_GH_TIMEOUT
 DELAI_GIT = 30
-MESSAGE_ORIGIN = "usage: the origin remote is missing or is not a GitHub repository"
+MESSAGE_REPOSITORY = f"usage: tickets_repository is missing or invalid in {rm.SETTINGS_FILE}"
+IN_PROGRESS_STATUSES = rm.STARTED_STATUSES
 
 
 class Sortie(Exception):
@@ -293,6 +292,9 @@ def executable_gh() -> str:
     return os.environ.get("PMZILLA_GH") or "gh"
 
 
+MAX_REFUSAL = len("GitHub refused: ") + 200
+
+
 def message_refuse(texte: str) -> str:
     """Message d'erreur de GitHub, retenu s'il contient un identifiant personnel (propriétaire, dépôt, chemin)."""
     try:
@@ -305,7 +307,7 @@ def message_refuse(texte: str) -> str:
     if trouve:
         m = re.search(r"HTTP (\d{3})", texte)
         return f"GitHub refused: HTTP {m.group(1) if m else '?'} (message withheld)"
-    return "GitHub refused: " + texte
+    return "GitHub refused: " + rm.redact_tokens(texte)
 
 
 def jour_reel() -> datetime.date:
@@ -324,21 +326,14 @@ def delai_gh() -> float:
     return int(v) if v == int(v) else v
 
 
-def git_origin_url() -> str:
-    """URL de `origin` (lecture seule, dans la racine du dépôt) ; chaîne vide si elle manque."""
+def tickets_repository() -> tuple[str, str]:
+    """(propriétaire, dépôt) des tickets d'après les réglages. Sortie 2 s'ils manquent ; jamais de repli sur origin."""
     try:
-        p = subprocess.run(["git", "-C", str(RACINE), "remote", "get-url", "origin"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=DELAI_GIT, cwd=RACINE)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return p.stdout.strip() if p.returncode == 0 else ""
-
-
-def depot_origine() -> tuple[str, str]:
-    """(propriétaire, dépôt) d'après `origin`, par la règle de l'outil d'écriture. Sortie 2 si absent ou hors GitHub."""
-    repo = rm.repo_from_url(git_origin_url())
+        repo = rm.parse_settings(CHEMIN_REGLAGES.read_text(encoding="utf-8")).get("tickets_repository")
+    except (OSError, ValueError):
+        repo = None
     if repo is None:
-        raise Sortie(2, MESSAGE_ORIGIN)
+        raise Sortie(2, MESSAGE_REPOSITORY)
     proprietaire, _, nom = repo.partition("/")
     return proprietaire, nom
 
@@ -351,8 +346,8 @@ def appelle_gh(args: list[str]) -> str:
         raise Injoignable(str(e)) from None
     if r.returncode != 0:
         if "GraphQL:" in r.stderr:
-            raise Sortie(1, message_refuse((r.stderr.strip().splitlines() or ["?"])[0][:200]))
-        raise Injoignable(r.stderr.strip()[:200])
+            raise Sortie(1, message_refuse((r.stderr.strip().splitlines() or ["?"])[0])[:MAX_REFUSAL])      # mask, then cut
+        raise Injoignable(rm.redact_tokens(r.stderr.strip())[:200])
     return r.stdout
 
 
@@ -452,11 +447,11 @@ def lecture_directe(args, proprietaire: str, depot: str) -> tuple[list[dict], di
 
 def lecture_complete(args, banniere=print) -> tuple[list[dict], dict]:
     """(issues, jalons) en direct (instantané réécrit) ou, GitHub injoignable, depuis l'instantané avec sa ligne d'avertissement
-    (`banniere`, sur la sortie standard par défaut). Le dépôt d'origine est résolu avant toute lecture, du réseau comme de l'instantané.
-    Avec `--issues-json` : le fichier, sans origine, sans gh, sans instantané."""
+    (`banniere`, sur la sortie standard par défaut). Le dépôt des tickets est résolu avant toute lecture, du réseau comme de l'instantané.
+    Avec `--issues-json` : le fichier, sans réglage du dépôt, sans gh, sans instantané."""
     if getattr(args, "issues_json", None):
         return lecture_fichier(args.issues_json)
-    proprietaire, depot = depot_origine()
+    proprietaire, depot = tickets_repository()
     jour = jour_reel()
     try:
         issues, jalons = lecture_github(proprietaire, depot)
@@ -550,7 +545,8 @@ def analyse_github(issues: list[dict]):
                       if k in rm.DATES and not est_date(v)]
             pb += [f"{nom} : {k} : date AAAA-MM-JJ attendue" for k in champs] or [f"{nom} : block : bloc roadmap illisible"]
         if bloc is not None:
-            for p in rm.validate_block(bloc, is_open=ouvert, marker_key=nom if titre else None, theme_label=theme):
+            ranked = ouvert and i["status"] in rm.RANKED_STATUSES
+            for p in rm.validate_block(bloc, is_open=ouvert, marker_key=nom if titre else None, theme_label=theme, rank_required=ranked):
                 pb.append(f"{nom} : {p}")
             e = bloc.get("estimate")
             if isinstance(e, str) and e != "tbd" and duree(e) is None and not any(p.startswith("estimate :") for p in pb[-8:]):
@@ -577,10 +573,10 @@ def analyse_github(issues: list[dict]):
             pb.append(f"{f['id']} : Status : absent du Project")
         elif s not in rm.STATUSES:
             pb.append(f"{f['id']} : Status : valeur inconnue {s}")
-        elif f["open"] and s == "Done":
-            pb.append(f"{f['id']} : Status : Done sur une feature ouverte")
-        elif not f["open"] and not f["dropped"] and s != "Done":
-            pb.append(f"{f['id']} : Status : Done attendu sur une feature fermée, reçu {s}")
+        elif f["open"] and s in (rm.DELIVERED, rm.DROPPED):
+            pb.append(f"{f['id']} : Status : {s} sur une feature ouverte")
+        elif not f["open"] and not f["dropped"] and s != rm.DELIVERED:
+            pb.append(f"{f['id']} : Status : {rm.DELIVERED} attendu sur une feature fermée, reçu {s}")
     graphe: dict[str, list[str]] = {}
     for f in feats.values():
         graphe[f["id"]] = []
@@ -597,11 +593,7 @@ def analyse_github(issues: list[dict]):
                 f["blockers"].append(cible["id"])
     for f in feats.values():
         for b in f["blockers"]:
-            bo = feats[b]["open"]
-            if f["open"] and f["status"] in ("Ready", "In progress") and (bo or feats[b]["dropped"]):
-                pb.append(f"{f['id']} : Status : {f['status']} alors que {b} est "
-                          + ("ouverte" if bo else "fermée not planned (jamais faite, le blocage reste)"))
-            if not f["open"] and not f["dropped"] and bo:
+            if not f["open"] and not f["dropped"] and feats[b]["open"]:
                 pb.append(f"{f['id']} : state : fermée alors que {b} est ouverte")
     for cycle in cycles(graphe, set(graphe)):
         pb.append(f"{cycle[0]} : blocked_by : cycle {' -> '.join(cycle + [cycle[0]])}")
@@ -610,7 +602,7 @@ def analyse_github(issues: list[dict]):
         if j and j["state"] == "closed" and i["state"] == "open":
             pb.append(f"{ident(i)} : milestone : issue ouverte dans le jalon fermé {j['title']}")
     for f in feats.values():
-        if f["open"] and f["milestone"] == TARASQUE:
+        if f["open"] and rm.release_name(f["milestone"]) == TARASQUE:
             pb.append(f"{f['id']} : milestone : feature ouverte dans {TARASQUE}")
     for i in sous:
         cle = rm.parse_marker(i["body"]) or f"#{i['number']}"
@@ -651,7 +643,8 @@ def probleme_release(jalons: dict) -> str | None:
         return f"current_release : {e}"
     if not nom:
         return None
-    if nom == TARASQUE:
+    jalons = rm.ByRelease(jalons)
+    if rm.release_name(nom) == TARASQUE:
         return f"current_release : {TARASQUE} ne peut pas être la release courante"
     if nom not in jalons:
         return f"current_release : jalon inconnu {nom}"
@@ -663,7 +656,7 @@ def probleme_release(jalons: dict) -> str | None:
 def en_job(f: dict) -> dict:
     """La feature sous la forme d'un job de la vue (`vue`, lue par `status`) : l'état se déduit de l'ouverture et du Status (D2)."""
     b = f["block"]
-    etat = ("dropped" if f["dropped"] else "done") if not f["open"] else {"In progress": "in-progress", "Ready": "ready"}.get(f["status"], "blocked")
+    etat = ("dropped" if f["dropped"] else "done") if not f["open"] else {**dict.fromkeys(IN_PROGRESS_STATUSES, "in-progress"), rm.TODO: "ready"}.get(f["status"], "blocked")
     j = {"id": f["id"], "title": f["title"], "theme": b.get("theme", "outillage"), "depends_on": list(f["blockers"]),
          "conditions": b.get("conditions") or "", "state": etat, "estimate": b.get("estimate", "tbd"),
          "method": b.get("method", "?"), "model": b.get("model", "tbd")}
@@ -673,9 +666,28 @@ def en_job(f: dict) -> dict:
     return j
 
 
+def open_state(feats: list[dict]) -> dict:
+    """identifiant -> la feature bloque encore celles qui l'attendent : ouverte, ou fermée not planned."""
+    return {f["id"]: f["open"] or f["dropped"] for f in feats}
+
+
+def is_blocked(f: dict, blocking: dict) -> bool:
+    return any(blocking[x] for x in f["blockers"])
+
+
+def count_ready(feats: list[dict]) -> int:
+    """Features « To do » sans bloqueur en cours : la règle de `status`, `reminder`, `next`, `batch` et du résumé du matin."""
+    blocking = open_state(feats)
+    return sum(1 for f in feats if f["open"] and f["status"] == rm.TODO and not is_blocked(f, blocking))
+
+
 def vue_github(feats: list[dict], produit=None) -> dict:
     """La vue de la file, restreinte au produit demandé ; l'état des bloqueurs reste celui de toute la file."""
     jobs = [en_job(f) for f in feats]
+    blocking = open_state(feats)
+    for f, j in zip(feats, jobs):
+        if j["state"] == "ready" and is_blocked(f, blocking):
+            j["state"] = "blocked"
     etat_global = {j["id"]: j["state"] for j in jobs}
     gardes = [j for f, j in zip(feats, jobs) if du_produit(f, produit)]
     return vue([j for j in gardes if j["state"] != "done"], [j for j in gardes if j["state"] == "done"], etat_global)
@@ -699,22 +711,6 @@ def branches_locales() -> set[str] | None:
     return {l.removeprefix("refs/heads/") for l in sortie.splitlines() if l.startswith("refs/heads/")}
 
 
-def changes_sur_main() -> set[str] | None:
-    """Noms des changes dans l'arbre de la ref locale `main` (jamais l'arbre de travail) : les dossiers de `openspec/changes/` hors
-    `archive`, et pour chaque dossier `AAAA-MM-JJ-<change>` de `openspec/changes/archive/` le nom `<change>`. None si illisible (D3)."""
-    base = lit_git("ls-tree", "--name-only", "refs/heads/main", "--", "openspec/changes/")
-    archive = lit_git("ls-tree", "--name-only", "refs/heads/main", "--", "openspec/changes/archive/")
-    if base is None or archive is None:
-        return None
-    noms = {l.rsplit("/", 1)[-1] for l in base.splitlines() if l.strip()} - {"archive"}
-    for l in archive.splitlines():
-        dossier = l.rsplit("/", 1)[-1]
-        m = re.fullmatch(r"\d{4}-\d{2}-\d{2}-(.+)", dossier)    # dossier d'archive d'OpenSpec : AAAA-MM-JJ-<change>
-        if m:
-            noms.add(m.group(1))
-    return noms
-
-
 def nom_de_change_sur(nom) -> bool:
     """Un nom de change qui nomme un dossier : ni vide, ni `archive`, ni `/` ni `.` (D3)."""
     return isinstance(nom, str) and bool(nom) and nom != "archive" and "/" not in nom and "." not in nom
@@ -726,48 +722,32 @@ def branche_ouverte_pour(branches: set[str], ident_feature: str, change) -> bool
     return any(b != "main" and ((nom_de_change_sur(change) and b.rsplit("/", 1)[-1] == change) or jeton.search(b)) for b in branches)
 
 
-def signalements_cycle(feats: list[dict], branches: set[str] | None, changes_main: set[str] | None) -> list[dict]:
-    """Signaux de cycle de vie des features ouvertes, dans l'ordre donné (D4, D5) : `{"id", "kind", "change"}`, kind parmi
-    `in_progress_without_branch`, `ready_change_not_on_main`, `ready_without_change`, ou un seul `{"kind": "git_unreadable"}`."""
-    if branches is None or changes_main is None:
+def signalements_cycle(feats: list[dict], branches: set[str] | None) -> list[dict]:
+    """Signaux des features ouvertes en travail sans branche, dans l'ordre donné (D4, D5) : `{"id", "kind", "change", "status"}`,
+    ou un seul `{"kind": "git_unreadable"}`."""
+    if branches is None:
         return [{"kind": "git_unreadable"}]
     signaux = []
     for f in feats:
-        if not f["open"]:
-            continue
-        b = f["block"]
-        change = b.get("change") or None
-        if f["status"] == "In progress":
-            if not branche_ouverte_pour(branches, f["id"], change):
-                signaux.append({"id": f["id"], "kind": "in_progress_without_branch", "change": change})
-        elif f["status"] == "Ready":
-            if change:
-                if not (nom_de_change_sur(change) and change in changes_main):
-                    signaux.append({"id": f["id"], "kind": "ready_change_not_on_main", "change": change})
-            elif b.get("method") == "openspec":
-                signaux.append({"id": f["id"], "kind": "ready_without_change", "change": None})
+        change = f["block"].get("change") or None
+        if a_verifier_par_git(f) and not branche_ouverte_pour(branches, f["id"], change):
+            signaux.append({"id": f["id"], "kind": "in_progress_without_branch", "change": change, "status": f["status"]})
     return signaux
 
 
 def a_verifier_par_git(f: dict) -> bool:
-    """Une feature ouverte dont un signal de cycle se lirait dans Git : `In progress`, ou `Ready` avec un change nommé ou la méthode
-    `openspec`. Sans elle, le check ne lit pas Git et n'imprime pas la ligne « illisibles » (D4, lecture : pas de ligne sans objet)."""
-    b = f["block"]
-    return f["open"] and (f["status"] == "In progress" or (f["status"] == "Ready" and bool(b.get("change") or b.get("method") == "openspec")))
+    """Une feature ouverte en Spec, Code ou Review doit avoir une branche ; sans aucune, le check ne lit pas Git (D4)."""
+    return f["open"] and f["status"] in (rm.SPEC, rm.CODE, rm.REVIEW)
 
 
 def lignes_signaux(signaux: list[dict]) -> list[str]:
-    """Les lignes du check pour ces signaux (D4) : seulement des identifiants et des noms de change."""
-    textes = {"in_progress_without_branch": "In progress sans branche ouverte",
-              "ready_without_change": "Ready sans change sur main"}
+    """Les lignes du check pour ces signaux (D4) : seulement des identifiants et des statuts."""
     lignes = []
     for s in signaux:
         if s["kind"] == "git_unreadable":
             lignes.append(PREFIXE + "signalement : branches et main illisibles ; aucun signalement de cycle")
-        elif s["kind"] == "ready_change_not_on_main":
-            lignes.append(f"{PREFIXE}signalement : {s['id']} : Status : Ready alors que le change {s['change']} n'est pas sur main")
         else:
-            lignes.append(f"{PREFIXE}signalement : {s['id']} : Status : {textes[s['kind']]}")
+            lignes.append(f"{PREFIXE}signalement : {s['id']} : Status : {s['status']} sans branche ouverte")
     return lignes
 
 
@@ -778,7 +758,7 @@ def cmd_check_github(args) -> int:
     if release:
         pb.append(release)
     if any(a_verifier_par_git(f) for f in feats):      # sans feature à vérifier, Git n'est pas lu et aucune ligne n'est imprimée
-        signaux = lignes_signaux(signalements_cycle(feats, branches_locales(), changes_sur_main()))
+        signaux = lignes_signaux(signalements_cycle(feats, branches_locales()))
     else:
         signaux = []
     if pb:
@@ -793,21 +773,17 @@ def cmd_check_github(args) -> int:
 
 
 def proposable(f: dict, jour: datetime.date, ouvert: dict) -> str | None:
-    """Genre d'une feature proposable (D5, D11), partagé par `next` et `batch` : `ready`, `todo_direct` (Todo sans spec prévue) ou
-    `todo_framing` (Todo openspec sans change) ; None si elle est fermée, bloquée, pas encore datée ou d'un autre Status.
+    """Genre d'une feature « To do », partagé par `next` et `batch` : `ready` (change nommé), `todo_direct` (sans spec prévue) ou
+    `todo_framing` (openspec sans change) ; None si elle est fermée, bloquée, pas encore datée ou d'un autre Status.
     Les règles de jalon, de produit, de budget et de fichiers communs restent à l'appelant."""
     b = f["block"]
-    if not f["open"] or any(ouvert[x] for x in f["blockers"]) or ("not_before" in b and en_date(b["not_before"]) > jour):
+    if not f["open"] or is_blocked(f, ouvert) or ("not_before" in b and en_date(b["not_before"]) > jour):
         return None
-    if f["status"] == "Ready":
+    if f["status"] != rm.TODO:
+        return None
+    if b.get("change"):
         return "ready"
-    if f["status"] == "Todo" and b.get("change"):   # un Todo dont le bloc nomme un change n'est jamais retenu (D11)
-        return None
-    if f["status"] == "Todo" and b.get("method") == "direct-prompt":
-        return "todo_direct"
-    if f["status"] == "Todo" and b.get("method") == "openspec" and not b.get("change"):
-        return "todo_framing"
-    return None
+    return "todo_framing" if b.get("method") == "openspec" else "todo_direct"
 
 
 # --- Lot d'un jalon (change batch-milestone, design D2, D3, D5) ----------------------------------------------------
@@ -872,16 +848,16 @@ def lot(feats: list[dict], jalon: str, jour: datetime.date, arbre: Path, produit
     """(retenues, écartées, partagés) : retenues = [(feature, lancement, fichiers connus ou None)], écartées = [(feature, raison)],
     partagés = {chemin: [identifiants]}. `produit` : ne propose que les features de ce produit (les features en cours des autres
     produits comptent toujours pour les fichiers communs, les blocages se calculent sur toute la file)."""
-    ouvert = {f["id"]: f["open"] or f["dropped"] for f in feats}      # une fermée not planned reste bloquante
+    ouvert = open_state(feats)
     connus: dict[str, set[str] | None] = {}
     for f in feats:
         nom = f["block"].get("change")
         connus[f["id"]] = fichiers_connus(arbre, nom) if change_existe(arbre, nom) else None
-    en_cours = [f for f in feats if f["open"] and f["status"] == "In progress" and connus[f["id"]] is not None]
+    en_cours = [f for f in feats if f["open"] and f["status"] in IN_PROGRESS_STATUSES and connus[f["id"]] is not None]
     retenues, ecartees = [], []
     for f in feats:
         b = f["block"]
-        if proposable(f, jour, ouvert) is None or f["milestone"] != jalon or not du_produit(f, produit):
+        if proposable(f, jour, ouvert) is None or not rm.same_release(f["milestone"], jalon) or not du_produit(f, produit):
             continue
         nom = b.get("change")
         if nom and connus[f["id"]] is None:
@@ -915,13 +891,14 @@ def release_courante() -> str:
 def cmd_batch(args) -> int:
     jour = aujourdhui(args)
     fichier = bool(getattr(args, "issues_json", None))
-    proprietaire, depot = ("", "") if fichier else depot_origine()
+    proprietaire, depot = ("", "") if fichier else tickets_repository()
     try:
         issues, jalons = lecture_directe(args, proprietaire, depot)
     except Injoignable:
         raise Sortie(5, "GitHub unreachable; a batch needs a live read") from None
     if not fichier:
         ecrit_cache(issues, jour_reel(), jalons)
+    jalons = rm.ByRelease(jalons)
     if args.milestone not in jalons:
         raise Sortie(2, f"usage: unknown milestone {args.milestone}")
     if jalons[args.milestone] == "closed":
@@ -963,12 +940,12 @@ def cmd_next_github(args, budget: int, jour: datetime.date) -> int:
     feats, _, pb = etat_github(args)
     if pb:
         return sortie_invalide(pb)
-    ouvert = {f["id"]: f["open"] or f["dropped"] for f in feats}      # une fermée not planned reste bloquante
+    ouvert = open_state(feats)
     candidats = []
     for f in feats:
         if proposable(f, jour, ouvert) not in ("ready", "todo_direct"):      # `next` ne propose pas les cadrages (D11)
             continue
-        if args.milestone and f["milestone"] != args.milestone:
+        if args.milestone and not rm.same_release(f["milestone"], args.milestone):
             continue
         if not du_produit(f, getattr(args, "product", None)):
             continue
@@ -1055,7 +1032,7 @@ def decision_publique(faites, exclusions, *, issues=(), jalon="") -> DecisionPub
             cause = "unknown issue"
         elif not est_feature(i):
             cause = "not a feature"
-        elif (i["milestone"] or {}).get("title") != jalon:
+        elif not rm.same_release((i["milestone"] or {}).get("title"), jalon):
             cause = f"not in milestone {jalon}"
         elif i["state"] == "open":
             cause = "open"
@@ -1101,7 +1078,7 @@ def cmd_release_notes(args) -> int:
     exclusions = exclusions_publiques(non_publiques) if non_publiques is not None else []
     if strict:      # D4 : lecture en direct seulement, jamais l'instantané (comme `batch`)
         fichier = bool(getattr(args, "issues_json", None))
-        proprietaire, depot = ("", "") if fichier else depot_origine()
+        proprietaire, depot = ("", "") if fichier else tickets_repository()
         try:
             issues, jalons = lecture_directe(args, proprietaire, depot)
         except Injoignable:
@@ -1110,9 +1087,9 @@ def cmd_release_notes(args) -> int:
             ecrit_cache(issues, jour_reel(), jalons)
     else:
         issues, jalons = lecture_complete(args, banniere=avertit)
-    if args.milestone not in jalons:
+    if args.milestone not in rm.ByRelease(jalons):
         raise Sortie(2, f"usage: unknown milestone {args.milestone}")
-    du_jalon = [i for i in issues if (i["milestone"] or {}).get("title") == args.milestone]
+    du_jalon = [i for i in issues if rm.same_release((i["milestone"] or {}).get("title"), args.milestone)]
     types = (rm.LABEL_FEATURE, rm.LABEL_TASK, rm.LABEL_IDEA)
     feats = [i for i in du_jalon if est_feature(i)]
     faites = [i for i in feats if i["state"] == "closed" and i.get("reason", "completed") in ("completed", "")]
@@ -1163,8 +1140,8 @@ def cmd_reminder(args) -> int:
         return 0
     try:
         feats = analyse_github(cache[0])[0]
-        prets = sum(1 for f in feats if f["open"] and f["status"] == "Ready")
-        en_cours = sum(1 for f in feats if f["open"] and f["status"] == "In progress")
+        prets = count_ready(feats)
+        en_cours = sum(1 for f in feats if f["open"] and f["status"] in IN_PROGRESS_STATUSES)
         print(f"roadmap: {prets} ready, {en_cours} in progress (cache of {cache[1]})")
     except Exception:
         pass

@@ -94,12 +94,18 @@ echo "pid=$$ cwd=$(basename "$PWD") jeu=${MOTHRA_DATASET-absent} port=${MOTHRA_P
 echo "VUES=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS:-}" > "$FX/serveur-secret"
 echo "STOCKAGE=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA:-}" > "$FX/serveur-secret-stockage"
 [ "${FAUX_SERVEUR_SORT:-0}" = 1 ] && exit 0
-while :; do /bin/sleep 1; done
+# À l'arrêt (TERM), le faux serveur le note dans $FX/arrets : la sonde ne répond plus pour un serveur arrêté (la seconde passe vérifie le port libre, sans délai fixe).
+/bin/sleep 120 & s=$!
+trap 'echo arret >> "$FX/arrets"; kill "$s" 2>/dev/null; exit 0' TERM
+wait "$s"
 SCRIPT
 cat > "$fe/sonde" <<'SCRIPT'
 #!/bin/bash
 echo "sonde $1" >> "$FX/sondes"
 [ "${FAUX_SONDE_KO:-0}" = 1 ] && exit 1
+# Deux passes : un serveur lancé puis arrêté ne répond plus (arrêts >= lancements) ; FAUX_SONDE_APRES_ARRET=1 simule un port encore tenu après l'arrêt.
+lances=$(grep -c '^serveur$' "$FX/ordre" 2>/dev/null); arretes=$(wc -l < "$FX/arrets" 2>/dev/null | tr -d ' ')
+[ "${FAUX_SONDE_APRES_ARRET:-0}" != 1 ] && [ "${lances:-0}" -gt 0 ] && [ "${arretes:-0}" -ge "${lances:-0}" ] && exit 1
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   [ -s "$FX/serveur-env" ] && exit 0
   /bin/sleep 0.1
@@ -131,7 +137,10 @@ cat > "$tmp/arbre-e/tests/run_e2e.sh" <<'SCRIPT'
 echo passe >> "$FX/ordre"
 echo "port=${DBTEST_PORT:-absente} url=${MOTHRA_E2E_URL:-absente} superutilisateur=${PMZILLA_LAB_DB_PASSWORD-absent}" > "$FX/passe-env"
 # Ligne de fin du rapporteur « line » de Playwright (R-20261103-6, Q1) : FAUX_PASSE_SORTIE la remplace, vide = rien d'imprimé
-printf '%s\n' "${FAUX_PASSE_SORTIE-  7 passed (3s)}"
+# Seconde passe (projet empreinte) : FAUX_PASSE_SORTIE_EMPREINTE, à défaut FAUX_PASSE_SORTIE
+if [ "${MOTHRA_E2E_PROJET:-}" = empreinte ] && [ -n "${FAUX_PASSE_SORTIE_EMPREINTE+x}" ]; then printf '%s\n' "$FAUX_PASSE_SORTIE_EMPREINTE"; else printf '%s\n' "${FAUX_PASSE_SORTIE-  7 passed (3s)}"; fi
+# test-strategy-mac-part : FAUX_PASSE_CODE_EMPREINTE donne son propre code à la seconde passe (rouge de la seule passe empreinte)
+if [ "${MOTHRA_E2E_PROJET:-}" = empreinte ] && [ -n "${FAUX_PASSE_CODE_EMPREINTE+x}" ]; then exit "$FAUX_PASSE_CODE_EMPREINTE"; fi
 exit "${FAUX_PASSE_CODE:-0}"
 SCRIPT
 tar -cf "$tmp/arbre-e.tar" -C "$tmp/arbre-e" tests tools mothra
@@ -144,7 +153,7 @@ pw_e="pw-faux-e"   # valeur témoin du mot de passe de la base, posée par réf�
 py_e=$(cd / && uv python find 2>/dev/null) || py_e=/usr/local/bin/python3
 lance_passage_e() { # <archive> ; variables en préfixe ; sortie dans $tmp/spe, code dans $code
   rm -rf "$tmp/hp"; mkdir -p "$tmp/hp"
-  rm -f "$FX/ordre" "$FX/sql-recu" "$FX/sql-env" "$FX/sql-n" "$FX/uv-args" "$FX/serveur-env" "$FX/serveur-secret" "$FX/serveur-secret-stockage" "$FX/passe-env" "$FX/build-env" "$FX/sondes" "$FX/migrer-env" "$FX/chargeur-env"
+  rm -f "$FX/ordre" "$FX/sql-recu" "$FX/sql-env" "$FX/sql-n" "$FX/uv-args" "$FX/serveur-env" "$FX/serveur-secret" "$FX/serveur-secret-stockage" "$FX/passe-env" "$FX/build-env" "$FX/sondes" "$FX/arrets" "$FX/migrer-env" "$FX/chargeur-env"
   ( cd "$tmp" && HOME="$tmp/hp" FAUX_SONDES="$tmp/sondes" E2E_CMD_SONDE="$fe/sonde" E2E_PYTHON_IMAGE="$py_e" PATH="$fe:$fq:$fp:$PATH" PMZILLA_LAB_DB_PASSWORD="$pw_e" CI_PASSAGE_CPUS=3 bash "$tmp/interieur-e.sh" < "$1" ) > "$tmp/spe" 2>&1; code=$?
 }
 ordre_e() { tr '\n' ' ' < "$FX/ordre" 2>/dev/null; }
@@ -154,7 +163,8 @@ rouge_e() { # <cause> : la ligne rouge de la phase e2e, code 1, jamais de ligne 
 export PLAYWRIGHT_BROWSERS_PATH="$tmp/navigateurs"
 lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e : trois phases vertes : code 0, lignes portable, base puis e2e dans cet ordre" "$([ $code -eq 0 ] && grep -Eq '^ci_passage : phase e2e : verte · 7 tests · [0-9]+ s$' "$tmp/spe" && [ "$(grep -n 'phase portable : verte' "$tmp/spe" | cut -d: -f1)" -lt "$(grep -n 'phase base : verte' "$tmp/spe" | cut -d: -f1)" ] && [ "$(grep -n 'phase base : verte' "$tmp/spe" | cut -d: -f1)" -lt "$(grep -n 'phase e2e : verte' "$tmp/spe" | cut -d: -f1)" ]; echo $?)"
-verifie "ci_passage e2e : ordre des étapes : migrations, jeu synthétique, deux rôles, construction du bundle, serveur, passe" "$([ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe " ]; echo $?)"
+# Assertion modifiée (revue C6) : la chaîne lance deux passes (principale puis empreinte), l'ordre attendu porte « serveur passe » deux fois.
+verifie "ci_passage e2e : ordre des étapes : migrations, jeu synthétique, deux rôles, construction du bundle, serveur, passe, serveur (mode par défaut), passe empreinte" "$([ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe serveur passe " ]; echo $?)"
 attendu_seuils="SET ROLE pmzilla_mothra; DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'mothra.threshold_history'::regclass AND attname = 'set_by_role' AND NOT attisdropped) THEN INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by, set_by_role) VALUES ('sample_median_min_items', 5, DATE '2026-10-27', 'author-1', 'not_recorded'), ('sample_p85_min_items', 20, DATE '2026-10-27', 'author-1', 'not_recorded'); ELSE INSERT INTO mothra.threshold_history (threshold_code, value, set_on, set_by) VALUES ('sample_median_min_items', 5, DATE '2026-10-27', 'author-1'), ('sample_p85_min_items', 20, DATE '2026-10-27', 'author-1'); END IF; END \$\$; RESET ROLE;"
 # R-20261116-58 : forme conditionnelle (set_by_role = not_recorded seulement si la colonne existe, schéma après la migration 0041)
 # Q270 (R-20261101-129) : les deux seuils d'échantillon sont posés par l'appel SQL du rôle de stockage, sous ce rôle (la fonction SQL de la base jetable du passage)
@@ -180,7 +190,8 @@ echo "  1 passed (1s)"
 SCRIPT
 chmod +x "$fe/passe-heritee"
 E2E_CMD_PASSE="$fe/passe-heritee" lance_passage_e "$tmp/arbre-e.tar"
-verifie "ci_passage e2e : une E2E_CMD_PASSE héritée n'est pas lancée : la passe de l'arbre tourne (ordre sans « heritee »), la phase verte compte ses 7 tests et non le « 1 passed » du faux" "$([ "$code" -eq 0 ] && [ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe " ] && grep -Eq '^ci_passage : phase e2e : verte · 7 tests · [0-9]+ s$' "$tmp/spe"; echo $?)"
+# Assertion modifiée (revue C6) : ordre à deux passes.
+verifie "ci_passage e2e : une E2E_CMD_PASSE héritée n'est pas lancée : la passe de l'arbre tourne (ordre sans « heritee »), la phase verte compte ses 7 tests et non le « 1 passed » du faux" "$([ "$code" -eq 0 ] && [ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe serveur passe " ] && grep -Eq '^ci_passage : phase e2e : verte · 7 tests · [0-9]+ s$' "$tmp/spe"; echo $?)"
 FAUX_MIGRER_CODE=3 lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e : migrations en échec : phase rouge « migrations », rien après" "$(rouge_e migrations && [ "$(ordre_e)" = "migrer " ]; echo $?)"
 FAUX_CHARGEUR_CODE=1 lance_passage_e "$tmp/arbre-e.tar"
@@ -204,9 +215,11 @@ verifie "ci_passage e2e : image sans Chromium : phrase exacte, phase rouge « na
 PLAYWRIGHT_BROWSERS_PATH="" lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e : PLAYWRIGHT_BROWSERS_PATH absente (ancienne image) : même phase rouge" "$(rouge_e 'navigateur absent' && [ ! -e "$FX/ordre" ]; echo $?)"
 FAUX_SUITES_ROUGES="flow_store" lance_passage_e "$tmp/arbre-e.tar"
-verifie "ci_passage e2e : phase base rouge : la phase e2e est sautée (phrase), aucune étape lancée, code 1" "$([ $code -eq 1 ] && grep -qxF 'ci_passage : phase e2e : sautée (phase précédente rouge)' "$tmp/spe" && [ ! -e "$FX/ordre" ]; echo $?)"
+verifie "ci_passage e2e : phase base rouge : la phase e2e est lancée quand même (étapes et passe, ligne verte), le verdict reste rouge (code 1) et nomme la suite rouge" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase base : rouge · [0-9]+ s : flow_store$' "$tmp/spe" && grep -Eq '^ci_passage : phase e2e : verte · 7 tests · [0-9]+ s$' "$tmp/spe" && grep -q '^passe$' "$FX/ordre"; echo $?)"
 FAUX_PORTABLE_ROUGE=1 lance_passage_e "$tmp/arbre-e.tar"
-verifie "ci_passage e2e : phase portable rouge : base et e2e sautées" "$([ $code -eq 1 ] && grep -qxF 'ci_passage : phase base : sautée (phase précédente rouge)' "$tmp/spe" && grep -qxF 'ci_passage : phase e2e : sautée (phase précédente rouge)' "$tmp/spe" && [ ! -e "$FX/ordre" ]; echo $?)"
+verifie "ci_passage e2e : phase portable rouge : base et e2e lancées quand même et vertes, le verdict reste rouge (code 1)" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase portable : rouge · [0-9]+ s' "$tmp/spe" && grep -Eq '^ci_passage : phase base : verte · [0-9]+ s$' "$tmp/spe" && grep -Eq '^ci_passage : phase e2e : verte · 7 tests · [0-9]+ s$' "$tmp/spe" && grep -q '^passe$' "$FX/ordre"; echo $?)"
+FAUX_PORTABLE_ROUGE=1 FAUX_SUITES_ROUGES="flow_store" FAUX_PASSE_CODE=1 lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e : les trois phases rouges : une ligne rouge par phase, code 1, aucune phase sautée" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase portable : rouge · [0-9]+ s' "$tmp/spe" && grep -Eq '^ci_passage : phase base : rouge · [0-9]+ s : flow_store$' "$tmp/spe" && grep -Eq '^ci_passage : phase e2e : rouge · [0-9]+ s : passe$' "$tmp/spe" && ! grep -q 'sautée' "$tmp/spe"; echo $?)"
 PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-e.tar"
 verifie "ci_passage e2e : ci/passage.sh lancé sans les étapes devant lui : « phase e2e : non lancée », code inchangé (0), jamais une ligne verte pour e2e" "$([ $code -eq 0 ] && grep -qxF 'ci_passage : phase e2e : non lancée (étapes de bout en bout absentes du script intérieur)' "$tmp/spq" && ! grep -q 'phase e2e : verte' "$tmp/spq"; echo $?)"
 
@@ -221,11 +234,38 @@ FAUX_PASSE_SORTIE="  0 passed (1s)" lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e (Q1) : « 0 passed » : phase rouge « aucun test lancé »" "$(rouge_e 'aucun test lancé'; echo $?)"
 FAUX_PASSE_SORTIE="  3 skipped" lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e (Q1) : que des tests sautés : phase rouge « aucun test lancé »" "$(rouge_e 'aucun test lancé'; echo $?)"
+FAUX_PASSE_SORTIE="  3 skipped" FAUX_PASSE_SORTIE_EMPREINTE="  3 passed (1s)" lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e (revue C6/C7) : passe principale de code 0 à « 3 skipped », empreinte à « 3 passed » : rouge « aucun test lancé », aucune seconde passe lancée" "$(rouge_e 'aucun test lancé' && [ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe " ]; echo $?)"
+FAUX_SONDE_APRES_ARRET=1 lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e (revue C6) : le port répond encore après l'arrêt du premier serveur : rouge « serveur », phrase, aucune seconde passe lancée" "$(rouge_e serveur && grep -q "répond encore après son arrêt" "$tmp/spe" && [ "$(ordre_e)" = "migrer chargeur sql sql build serveur passe " ]; echo $?)"
 FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE="  7 passed (3s)" lance_passage_e "$tmp/arbre-e.tar"
 verifie "ci_passage e2e (Q1) : passe de code 1 : la cause reste « passe » (le compte ne la masque pas)" "$(rouge_e passe; echo $?)"
 lance_passage_e "$tmp/arbre-e-sans.tar"
 verifie "ci_passage e2e (Q1) : aucune spécification de bout en bout dans l'arbre : « sans objet » (phrase exacte), jamais « verte » ni « rouge », aucune étape lancée, code 0" "$([ $code -eq 0 ] && grep -qxF "ci_passage : phase e2e : sans objet (aucune spécification de bout en bout dans l'arbre)" "$tmp/spe" && ! grep -q 'phase e2e : verte' "$tmp/spe" && ! grep -q 'phase e2e : rouge' "$tmp/spe" && [ ! -e "$FX/ordre" ]; echo $?)"
 verifie "ci/passage.sh (Q1) : la règle neuve dit ce qu'elle remplace (rien) et sa condition de retrait" "$(grep -qF 'Garde du nombre de tests (R-20261103-6, Q1). Remplace : rien. Retrait : permanent, tant que la phase e2e existe.' "$PASSAGE"; echo $?)"
+
+# --- noms des tests de bout en bout rouges (test-strategy-mac-part, « The end-to-end phase names its red tests ») : une ligne par test de la liste « <n> failed », avant la ligne rouge
+noms_e2e() { grep '^ci_passage : e2e en échec : ' "$tmp/spe"; }
+nom_a='[chromium] › sheet.spec.ts:12:3 › opens the sheet'
+nom_b='[chromium] › other.spec.ts:4:1 › group › l’état é & 100 %'
+nom_emp='[empreinte] › sheet.empreinte.spec.ts:8:3 › shows no name'
+ligne_noms() { printf 'ci_passage : e2e en échec : %s\n' "$@"; }
+avant_la_ligne_rouge() { [ "$(grep -n '^ci_passage : e2e en échec : ' "$tmp/spe" | tail -1 | cut -d: -f1)" -lt "$(grep -n '^ci_passage : phase e2e : rouge' "$tmp/spe" | cut -d: -f1)" ]; }
+FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE=$'  1 failed\n    [chromium] › sheet.spec.ts:12:3 › opens the sheet\n  41 passed (3m)' lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : un test rouge : une seule ligne de nom, avant la ligne rouge « passe », code 1" "$(rouge_e passe && [ "$(noms_e2e)" = "$(ligne_noms "$nom_a")" ] && avant_la_ligne_rouge; echo $?)"
+FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE=$'\033[31m  1 failed\033[39m\n\033[31m    [chromium] › sheet.spec.ts:12:3 › opens the sheet ──────────\033[39m\r\n  41 passed (3m)' lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : couleurs, retour chariot et traits retirés : la même ligne" "$(rouge_e passe && [ "$(noms_e2e)" = "$(ligne_noms "$nom_a")" ]; echo $?)"
+FAUX_PASSE_SORTIE="  41 passed (3m)" FAUX_PASSE_SORTIE_EMPREINTE=$'  1 failed\n    [empreinte] › sheet.empreinte.spec.ts:8:3 › shows no name' FAUX_PASSE_CODE_EMPREINTE=1 lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : passe empreinte rouge après un « passed » de la passe principale : son seul nom, cause « passe empreinte »" "$(rouge_e 'passe empreinte' && [ "$(noms_e2e)" = "$(ligne_noms "$nom_emp")" ]; echo $?)"
+autres=$'[1/42] [chromium] › progress.spec.ts:1:1 › in progress\n  1) [chromium] › sheet.spec.ts:12:3 › opens the sheet ────\n\n    Error: expect failed\n\n  2 failed\n    [chromium] › sheet.spec.ts:12:3 › opens the sheet ───\n    [chromium] › other.spec.ts:4:1 › group › l’état é & 100 % ───\n  1 interrupted\n    [chromium] › interrupted.spec.ts:2:1 › cut\n  1 flaky\n    [chromium] › flaky.spec.ts:2:1 › sometimes\n  1 did not run\n  41 passed (3m)'
+FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE="$autres" lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : seuls les tests de la liste « 2 failed » (ni détail numéroté, ni progression, ni interrompu, ni instable)" "$(rouge_e passe && [ "$(noms_e2e)" = "$(ligne_noms "$nom_a" "$nom_b")" ]; echo $?)"
+FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE=$'  2 failed\n    [chromium] › sheet.spec.ts:12:3 › opens the sheet\n    [chromium] › sheet.spec.ts:12:3 › opens the sheet\n  41 passed (3m)' lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : le même test listé deux fois : une seule ligne" "$(rouge_e passe && [ "$(noms_e2e)" = "$(ligne_noms "$nom_a")" ]; echo $?)"
+FAUX_PASSE_CODE=1 FAUX_PASSE_SORTIE="Error: la passe s'est arrêtée" lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : rouge sans liste lisible : « nom illisible », cause « passe »" "$(rouge_e passe && [ "$(noms_e2e)" = "ci_passage : e2e en échec : nom illisible" ]; echo $?)"
+FAUX_PASSE_SORTIE="  42 passed (3m)" lance_passage_e "$tmp/arbre-e.tar"
+verifie "ci_passage e2e noms : phase verte : aucune ligne de nom" "$([ $code -eq 0 ] && ! grep -q '^ci_passage : e2e en échec :' "$tmp/spe"; echo $?)"
 
 # --- rejeu dans ci/passage.sh (Q220) : les suites en arguments, sans base ni phase base ou e2e
 lance_rejeu() { # <archive> <suites...> ; variables en préfixe ; sortie dans $tmp/spj

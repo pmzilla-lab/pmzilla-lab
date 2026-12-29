@@ -17,6 +17,9 @@ dossier personnel, sauf compte générique comme « node » du conteneur de la C
 Git) et de l'identifiant d'auteur du module des cas, clé `author` de `.pmzilla/cases.yaml` (local, ignoré par Git ; la
 variable d'environnement PMZILLA_LAB_CASES_AUTHOR n'est pas lue ; un fichier illisible donne le code 2). La recherche ignore la casse. Les fichiers personnels hors édition sont exclus : bibliotheque-lacunes.md, le plan de la version anglaise et les tables rondes (_bmad-output/pmzilla/table-ronde/).
 
+Seule tolérance (modes suivi et --arbre, jamais --fichier) : la phrase de copyright de l'édition, COPYRIGHT_SENTENCE,
+quand elle est exactement la dernière ligne du README.md de la racine.
+
 Sortie : le nombre d'occurrences par fichier (avec --lignes : le numéro des lignes), jamais l'identifiant ni le texte de
 la ligne. Code de sortie 0 sans occurrence, 1 sinon, 2 en cas d'erreur.
 Avec --fichier, seul ce fichier texte (suivi ou non, par exemple un message de commit) est cherché, avec les mêmes
@@ -48,6 +51,23 @@ SUFFIXES_TEXTE_IGNORES = (".png", ".jpg", ".jpeg", ".gif", ".pdf", ".ico", ".wof
 # un identifiant de l'auteur ; ignorés quand ils viennent du compte de la session ou du nom du dossier personnel, jamais
 # quand ils sont écrits dans le fichier d'identifiants locaux. Le chemin de la racine reste cherché.
 COMPTES_GENERIQUES = ("node", "root", "runner")
+# Copyright sentence of the public edition (author's decision of 26/12), tolerated only as the last line of the root
+# README.md, character for character. The holder's name is written in two halves so that this file does not hold it.
+COPYRIGHT_SENTENCE = ("© 2026 " + "edo" "nis" + ". All rights reserved. You may read this code; any other use requires "
+                      "written permission. Third-party components keep their own licenses.")
+
+
+def tolerated_line(name: str, lines: list[str]) -> int | None:
+    """Number of the one line an identifier is tolerated on, or None: the copyright sentence as the last line of the root
+    README.md. `name` is relative to the searched root; `lines` are the whole file's. Shared with tools/range_scan.py."""
+    return len(lines) if name == "README.md" and lines and lines[-1] == COPYRIGHT_SENTENCE else None
+
+
+def matching_lines(name: str, text: str, wanted: list[str]) -> list[int]:
+    """Numbers of the lines of the file `name` (path relative to the searched root) that hold an identifier."""
+    lines = text.splitlines()
+    skipped = tolerated_line(name, lines)
+    return [n for n, line in enumerate(lines, 1) if n != skipped and any(c in line.lower() for c in wanted)]
 
 
 def identifiant_auteur(racine: Path) -> str | None:
@@ -103,7 +123,7 @@ def chercher(racine: Path, exclus: tuple[str, ...], cherches: list[str] | None =
             texte = chemin.read_text(encoding="utf-8", errors="strict")
         except (OSError, UnicodeDecodeError):
             continue   # lien cassé, fichier binaire
-        lignes = [n for n, ligne in enumerate(texte.splitlines(), 1) if any(c in ligne.lower() for c in cherches)]
+        lignes = matching_lines(nom, texte, cherches)
         if lignes:
             trouves[nom] = lignes
     return trouves
@@ -138,6 +158,16 @@ def chercher_dans_les_sanctums(racine: Path, cherches: list[str] | None = None,
     return trouves
 
 
+def decoded_text(octets: bytes) -> str:
+    """Text of a file, always searched, a NUL byte included. A UTF-16 byte order mark declares the encoding."""
+    if octets.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return octets.decode("utf-16", errors="replace")
+    try:
+        return octets.decode("utf-8")
+    except UnicodeDecodeError:
+        return octets.decode("latin-1")
+
+
 def chercher_arbre(arbre: Path, racine: Path) -> dict[str, list[int]]:
     """Mode arbre : fichiers texte ordinaires de `arbre` (hors Git, sans exclusion) et sanctums de ses skills de posture
     -> numéros des lignes qui contiennent un identifiant de `racine`. Chemins relatifs à `arbre`."""
@@ -148,15 +178,19 @@ def chercher_arbre(arbre: Path, racine: Path) -> dict[str, list[int]]:
     cherches = identifiants(Path(racine))
     trouves: dict[str, list[int]] = {}
     for chemin in sorted(arbre.rglob("*")):
-        if chemin.is_symlink() or not chemin.is_file():
+        if chemin.is_dir() and not chemin.is_symlink():
             continue
-        try:
-            texte = chemin.read_text(encoding="utf-8", errors="strict")
-        except (OSError, UnicodeDecodeError):
-            continue   # fichier binaire ou illisible
-        lignes = [n for n, ligne in enumerate(texte.splitlines(), 1) if any(c in ligne.lower() for c in cherches)]
+        nom = chemin.relative_to(arbre).as_posix()
+        # audit R-912, B7: the path is judged too (line 0), and a text that is not UTF-8 is still read
+        lignes = [0] if any(c in nom.lower() for c in cherches) else []
+        if not chemin.is_symlink() and chemin.is_file():
+            try:
+                octets = chemin.read_bytes()
+            except OSError:
+                octets = b""
+            lignes += matching_lines(nom, decoded_text(octets), cherches)
         if lignes:
-            trouves[chemin.relative_to(arbre).as_posix()] = lignes
+            trouves[nom] = lignes
     trouves.update(chercher_dans_les_sanctums(Path(racine), cherches, source=arbre))
     return trouves
 

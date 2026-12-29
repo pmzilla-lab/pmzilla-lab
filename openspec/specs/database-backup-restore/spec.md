@@ -52,13 +52,13 @@ Source: tests/db_scripts/test_db_scripts.sh (db_backup : dossiers en 700 et dump
 - THEN the backup root and the dated folder are owner-only and the dumps are owner read/write only
 
 ### Requirement: An existing day's backup is never overwritten
-The system SHALL, when the dated folder already exists, report that it exists, write and delete nothing, touch neither Docker nor the notifier, and exit successfully.
+The system SHALL, when the dated database backup folder already exists, report that it exists, write and delete no database backup, touch neither Docker nor the notifier, and exit successfully.
 
 Source: tests/db_scripts/test_db_scripts.sh (db_backup : le dossier du jour n'est jamais écrasé, second passage)
 
 #### Scenario: Second pass of the day
-- WHEN the backup runs again for the same date, even with Docker unreachable and notification enabled
-- THEN it says the backup exists, exits 0, makes no Docker call and sends no notification
+- **WHEN** the backup runs again for the same date, even with Docker unreachable and notification enabled
+- **THEN** it says the backup exists, exits 0, makes no Docker call and sends no notification
 
 ### Requirement: Rotation keeps only the most recent dated backups
 The system SHALL, after a successful backup, keep a configurable number of most recent date-named backup folders (with a default), delete older ones while listing each deleted folder, and announce how many are present and kept. A folder with a label suffix after the date SHALL be neither counted nor deleted.
@@ -528,11 +528,11 @@ The system SHALL make the restore test apply the migrations, then restore the pa
 Source: tests/db_scripts/test_db_restore_test.sh (schéma quality), tests/db/test_quality_dump_coherence.py
 
 ### Requirement: A scheduled backup pass is skipped while a finish runs
-The system SHALL, in a scheduled pass, after its argument and today's-folder checks and before its marker and any Docker call, run the pilot tool's freeze check (morning-guard-light D8): on 4, print the skip line of D8 and exit 0; on 0, go on; on another code, print the unreadable-lock line and go on. It SHALL NOT notify or create its marker when it skips, read the finish lock itself, nor check in a manual pass. Replaces the 06:15 and 06:45 session rules.
+The system SHALL, in a scheduled pass, after its argument checks, the sanctum backup and the today's-folder check and before its marker and any Docker call, run the pilot tool's freeze check (morning-guard-light D8): on 4, print the skip line of D8 and exit 0; on 0, go on; on another code, print the unreadable-lock line and go on. It SHALL NOT notify or create its marker when it skips, read the finish lock itself, nor check in a manual pass. Replaces the 06:15 and 06:45 session rules.
 
 #### Scenario: Finish running at the hourly pass
 - **WHEN** a scheduled pass (notifier variable at 1) runs with no folder of today and the fake freeze check exits 4
-- **THEN** the output holds `sauvegarde planifiée sautée : une fin de branche est en cours ; nouvel essai au passage horaire`, the exit code is 0, no folder is created, no marker exists, no Docker call is made and no notification is sent
+- **THEN** the output holds `sauvegarde planifiée sautée : une fin de branche est en cours ; nouvel essai au passage horaire`, the exit code is 0, no database backup folder is created, no marker exists, no Docker call is made and no notification is sent
 
 #### Scenario: Next pass after the finish
 - **WHEN** the next scheduled pass finds that the fake freeze check exits 0
@@ -549,3 +549,37 @@ The system SHALL, in a scheduled pass, after its argument and today's-folder che
 #### Scenario: Day already backed up
 - **WHEN** today's folder exists and the fake freeze check would exit 4
 - **THEN** the freeze check is not called, the output says the backup exists, and the exit code is 0
+
+### Requirement: The scheduled database backup saves the sanctum first
+The system SHALL, in a scheduled pass, run the sanctum backup after its argument checks and before the today's-folder exit, the freeze check and any Docker call, so that the sanctum is saved even when the database is stopped or already saved. The output of the sanctum backup SHALL go to the output of the pass. A manual pass SHALL NOT run it.
+
+#### Scenario: Normal scheduled pass
+- **WHEN** a scheduled pass runs with a fictitious sanctum of 3 files, a ready database and no backup of the day
+- **THEN** the backups folder holds the sanctum backup and the database backup of the day, and the exit code is 0
+
+#### Scenario: Database stopped
+- **WHEN** a scheduled pass runs with the database container stopped and no backup of the day
+- **THEN** the sanctum backup of the day holds the 3 files, no database backup folder exists, and the exit code is 2
+
+#### Scenario: Database already saved
+- **WHEN** a scheduled pass runs, the database backup of the day exists and the sanctum backup does not
+- **THEN** the sanctum backup of the day is created, the database backup is unchanged, no Docker call is made and the exit code is 0
+
+#### Scenario: Day already saved for both
+- **WHEN** a scheduled pass runs and both backups of the day exist
+- **THEN** both are unchanged, the output holds no sanctum failure line, no notification is sent and the exit code is 0
+
+#### Scenario: Manual database backup
+- **WHEN** the database backup runs without the notifier setting
+- **THEN** no sanctum backup is created
+
+### Requirement: A sanctum failure never changes the database backup
+The system SHALL, when the sanctum backup fails in a scheduled pass, write `Sauvegarde du sanctum en échec` with its code in the output and go on. The exit code, the notification and the files of the database backup SHALL be those of the same pass without the sanctum failure.
+
+#### Scenario: Sanctum missing, database saved
+- **WHEN** a scheduled pass runs with no sanctum folder and a ready database
+- **THEN** the output holds `Sauvegarde du sanctum en échec (code 2)`, the database backup of the day is complete, no notification is sent and the exit code is 0
+
+#### Scenario: Both in failure
+- **WHEN** a scheduled pass runs with no sanctum folder and the database container stopped
+- **THEN** the output holds the sanctum failure line, the exit code is 2, and the single notification names the stopped container, not the sanctum

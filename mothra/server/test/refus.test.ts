@@ -10,11 +10,12 @@ import type { CodeDemarrageBase, CodeRefus } from "../src/refus.ts";
 const ATTENDU: Record<CodeRefus | CodeDemarrageBase, number> = {
   CONTRACT_MISSING: 3,
   CONTRACT_INVALID: 3,
-  CONTRACT_FLOOR: 3,
   NOT_LOOPBACK: 4,
   SESSION_WITHOUT_THROWAWAY_DB: 4,
   DATASET_MISMATCH: 4,
   ADMIN_UNKNOWN: 4,
+  // masking-optional (design D5): the start on real data without a controlling terminal (entry added to the list, nothing removed).
+  ACCESS_KEY_NO_TERMINAL: 4,
   SECRET_MISSING: 5,
   SETTING_MISSING: 5,
   SETTING_INVALID: 5,

@@ -7,16 +7,13 @@ import { createElement as h, Fragment, useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 import { useIntl } from "react-intl";
 import { estPointSansDonnees } from "@mothra/contract/reponse";
-import type { GraphiqueDeFiche, PointDeFiche, PointSansDonnees, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { SheetChart, PointDeFiche, PointSansDonnees, ReponseLeadCycle } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
-
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 import { adresseConviction } from "../api/adresse.ts";
-import { ecrireDerniereFiche, lireDerniereFiche } from "../api/derniereFiche.ts";
 import type { Droits } from "../api/comptes.ts";
 import { RefusFiche } from "../api/fiche.ts";
 import type { ModificationFiche, RefusTexte } from "../api/fiche.ts";
-import type { StockageIdentifiant } from "../api/identifiant.ts";
 import { optionsLeadCycle } from "../api/leadCycle.ts";
 import type { CreerFiche, SourceLeadCycle } from "../api/leadCycle.ts";
 import { cleErreur, ErreurApi, estCodeErreur } from "../api/vue.ts";
@@ -30,14 +27,16 @@ import { cleEquipe, libelleEquipe, ordreEquipes } from "../composants/libelleEqu
 import { Mentions, MENTIONS_CYCLE_TIME } from "../composants/FicheMentions.ts";
 import { Graphique } from "../composants/Graphique.ts";
 import { SectionPanneaux } from "../composants/PanneauxProduit.ts";
+import { BacklogPanel } from "../composants/BacklogPanel.ts";
 import { TableauLeadCycle } from "../composants/TableauLeadCycle.ts";
+import { longDate } from "../i18n/dates.ts";
 import { filtrerParPlage, plageEffective, SANS_FILTRES, trimestresDisponibles } from "../api/filtres.ts";
 import type { FiltresEcran } from "../api/filtres.ts";
 import type { SourcePanneaux } from "../api/panneaux.ts";
 
 // The closed list of the charts a sheet can be made of (R-20261030-58, plan 18.4 Q3): one hypothesis per sheet, chosen in the form.
 // The list is the contract's (subpath `./listes-fiche`, browser-safe): no copy.
-export const GRAPHIQUES_FICHE = GRAPHIQUES_DE_FICHE;
+export const GRAPHIQUES_FICHE = SHEET_CHARTS;
 // The scope of the screen: "" is the product, anything else is a team name.
 const PRODUIT = "";
 
@@ -49,12 +48,6 @@ export type EtatFiche =
   // The service refused a written text: the form stays open and shows the label of the reason (never the refused value).
   | { genre: "texte_refuse"; refus: RefusTexte }
   | { genre: "erreur"; code: string };
-
-// The last sheet of a kind kept by this browser (D11, R-20261101-125 Q258 (a)): the one read of the browser memory, beside its one write below,
-// both in this page. The application hands this function to the conviction page, which calls it only when its address holds no identifier.
-export function fichePrecedenteRetenue(genre: GraphiqueDeFiche, memoire?: StockageIdentifiant): string | undefined {
-  return memoire === undefined ? lireDerniereFiche(genre) : lireDerniereFiche(genre, memoire);
-}
 
 // The only button opens the creation form; no draft is created before the hypothesis is chosen (R-20261030-60, Q5.1).
 export function ouvrirFormulaire(): EtatFiche {
@@ -74,15 +67,13 @@ function cleDe(serie: { team?: string; teamId: string } | undefined): string | u
 }
 
 // The management question, the effect and the cause are optional in the draft: a request without them carries none of the three fields.
-// A draft just made is remembered for its conviction (D11): the opaque identifier only, in `memoire` (the browser's by default; a test gives
-// its own).
+// Nothing of the draft is kept in the browser: the list of the published sheets replaces the memory of the last sheet (R-1112).
 export async function ouvrirBrouillon(
   creer: CreerFiche,
   portee: string,
   dataDate: string,
-  graphique: GraphiqueDeFiche,
+  graphique: SheetChart,
   champs: ModificationFiche = {},
-  memoire?: StockageIdentifiant,
   identifiant?: string,
 ): Promise<EtatFiche> {
   // A sheet states the date of its data (design D29): no date, no request.
@@ -91,7 +82,6 @@ export async function ouvrirBrouillon(
   if (portee === PRODUIT) return { genre: "equipe_requise" };
   try {
     const brouillon = await creer({ chart: graphique, scope: codePortee(portee, identifiant), dataDate, ...champs });
-    ecrireDerniereFiche(graphique, brouillon.id, memoire);
     return { genre: "brouillon", id: brouillon.id };
   } catch (echec) {
     // A refusal of the service is shown through the catalogue (the detail of a refused text, or the label of a known code). Any other
@@ -106,7 +96,7 @@ export async function ouvrirBrouillon(
 
 // The teams in the order of every selector (`ordreEquipes`: the identifiers with the setting off, the names with it on): an order that depends
 // on no figure, so the screen ranks no team. The keys of the screen, with the label `libelleEquipe` gives.
-function equipesTriees(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): Array<{ cle: string; libelle: string }> {
+function equipesTriees(reponse: ReponseLeadCycle): Array<{ cle: string; libelle: string }> {
   return ordreEquipes(reponse.teams.map((e) => e.teamId), reponse).flatMap((identifiant) =>
     reponse.teams.filter((e) => e.teamId === identifiant).map((e) => ({ cle: cleEquipe(e), libelle: libelleEquipe(identifiant, reponse) })),
   );
@@ -115,12 +105,12 @@ function equipesTriees(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): Arr
 // The first team of the list shown (R-20261104-69 Q2, author's decision): the order of every selector, `ordreEquipes` (the identifiers with the
 // setting off, the alphabetical order of the names with it on), an order that depends on no figure. The one function for the bar's default,
 // the address that asks for the product and the fallback of the panel.
-function premiereEquipe(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): { team?: string; teamId: string } | undefined {
+function premiereEquipe(reponse: ReponseLeadCycle): { team?: string; teamId: string } | undefined {
   const premier = ordreEquipes(reponse.teams.map((e) => e.teamId), reponse).at(0);
   return reponse.teams.find((e) => e.teamId === premier);
 }
 
-function pointsDe(reponse: ReponseLeadCycle | ReponseLeadCycleReduite, portee: string): readonly (PointDeFiche | PointSansDonnees)[] {
+function pointsDe(reponse: ReponseLeadCycle, portee: string): readonly (PointDeFiche | PointSansDonnees)[] {
   return reponse.teams.find((e) => cleEquipe(e) === portee)?.points ?? reponse.product;
 }
 
@@ -133,31 +123,24 @@ export function toutEstMasque(points: readonly (PointDeFiche | PointSansDonnees)
 }
 
 interface PropsContenu {
-  // The complete answer (synthetic dataset) or the reduced one (real data, D34): the points of the second carry no count.
-  reponse: ReponseLeadCycle | ReponseLeadCycleReduite;
+  reponse: ReponseLeadCycle;
   portee: string;
   surPortee: (portee: string) => void;
   fiche: EtatFiche;
   surFaire: () => void;
   // The form's submit: the hypothesis chosen, and the optional fields written.
-  surCreer: (graphique: GraphiqueDeFiche, champs: ModificationFiche) => void;
+  surCreer: (graphique: SheetChart, champs: ModificationFiche) => void;
   // Whether the answer comes from a simulated source: the only condition of the "simulated data" notice.
   simulee: boolean;
   // The filter bar of the second screen (task 31.3): when given, it takes the place of the scope selector of this panel and the panel carries
   // the cycle time mention (task 37.2). Absent: the panel is the one of slice 1, unchanged.
   barre?: ReactElement;
   // The hypothesis the open draft was made for: with the draft's identifier, it gives the link to the conviction page (D6).
-  genreBrouillon?: GraphiqueDeFiche;
+  genreBrouillon?: SheetChart;
   // The kinds whose conviction page is shipped: the link to the page is offered only for one of them (injectable, a test gives its own list).
-  convictionsLivrees?: readonly GraphiqueDeFiche[];
+  convictionsLivrees?: readonly SheetChart[];
   // Whether the creation of a sheet is offered (create_sheet allowed to the caller); by default it is.
   creationOfferte?: boolean;
-}
-
-// The date of the data in the language of the page; a date that does not parse is shown as received.
-function dateLisible(dataDate: string, formater: (date: Date) => string): string {
-  const date = new Date(dataDate);
-  return Number.isNaN(date.getTime()) ? dataDate : formater(date);
 }
 
 export function ContenuTableau({
@@ -170,7 +153,7 @@ export function ContenuTableau({
   simulee,
   barre,
   genreBrouillon,
-  convictionsLivrees = GRAPHIQUES_DE_FICHE, // R-20261103-24 Q4 (b): the contract's list, `CONVICTIONS_LIVREES` is removed
+  convictionsLivrees = SHEET_CHARTS, // R-20261103-24 Q4 (b): the contract's list, `CONVICTIONS_LIVREES` is removed
   creationOfferte = true,
 }: PropsContenu): ReactElement {
   const intl = useIntl();
@@ -205,7 +188,7 @@ export function ContenuTableau({
           { className: "tableau-date" },
           intl.formatMessage(
             { id: "tableau.dataDate" },
-            { date: dateLisible(reponse.dataDate, (d) => intl.formatDate(d, { dateStyle: "long", timeZone: "UTC" })) },
+            { date: longDate(intl, reponse.dataDate) },
           ),
         ),
     // Audit #629, A-10 point 13: the button is next to the chart it makes a sheet of, in the head of the block, under the date line.
@@ -230,7 +213,7 @@ export function ContenuTableau({
       ),
     // R-20261108-03 Q9 (a): the sentence names a team, so it shows only when the current scope is a team, never the product.
     courante !== PRODUIT && toutEstMasque(points) ? h("p", { role: "note", className: "tableau-date", "data-etat": "all-masked" }, intl.formatMessage({ id: "tableau.allMasked" })) : null,
-    h(Graphique, { points, idTableau, idSeuil }),
+    h(Graphique, { points, idTableau, idSeuil: reponse.threshold === null ? undefined : idSeuil }),
     h(TableauLeadCycle, { points, seuil: reponse.threshold, id: idTableau, idSeuil }),
     // The cycle time starts at the entry into the ready segment: the mention is next to the times, never only on a method face (D35).
     barre === undefined ? null : h("p", { className: "tableau-date" }, h(Mentions, { codes: MENTIONS_CYCLE_TIME })),
@@ -240,33 +223,46 @@ export function ContenuTableau({
 
 // The labels of the two convictions, by literal key (the catalogue test finds every key used in the sources): the name of the menu, the one
 // name of each conviction (R-20261109-08 Q1 (a)).
-const LIBELLES_HYPOTHESE: Record<GraphiqueDeFiche, "conviction.nav.lead_cycle_h5" | "conviction.nav.lead_cycle_h1" | "conviction.nav.epic_governance_wait"> = {
+const LIBELLES_HYPOTHESE: Record<SheetChart, "conviction.nav.lead_cycle_h5" | "conviction.nav.lead_cycle_h1" | "conviction.nav.epic_governance_wait" | "conviction.nav.wip_age" | "conviction.nav.backlog_h2" | "conviction.nav.wip_cycle_time"> = {
   lead_cycle_h5: "conviction.nav.lead_cycle_h5",
   lead_cycle_h1: "conviction.nav.lead_cycle_h1",
   epic_governance_wait: "conviction.nav.epic_governance_wait",
+  wip_age: "conviction.nav.wip_age",
+  backlog_h2: "conviction.nav.backlog_h2",
+  wip_cycle_time: "conviction.nav.wip_cycle_time",
 };
 
 // The kinds of a product-level sheet (the convictions Jira of Mothra, #695, design D2): they are not made from the team form (its choice asks for a
 // team) and, on real data, they are not served (D9, 404). Replaces: nothing. Removal: with the creation of a product sheet from its own screen (task 5.2).
-export const GENRES_DE_PORTEE_PRODUIT: readonly GraphiqueDeFiche[] = ["epic_governance_wait"];
+// The WIP-age conviction (change mothra-conviction-wip-age, task 7.2) joins them. The team form does not draw them, and their empty conviction page invites to no creation.
+export const GENRES_DE_PORTEE_PRODUIT: readonly SheetChart[] = ["epic_governance_wait", "wip_age", "wip_cycle_time"];
 
 // The creation form: a choice of the hypothesis, none chosen at first; the draft button stays disabled until one is chosen.
 // On real data the sheet of hypothesis 5 is not offered (author's decision R-20261031-19, Q48 (a): F-H5 is not validated by the oracle). The
 // code `dataset` comes from the service. Removal: with the author's decision of 12 November (R-20261031-18), with the server's refusal.
 // The form still draws a kind that is served but not offered, disabled with its reason (D18, lot 3d): never hidden, never enabled.
-export function graphiquesOfferts(reel: boolean): readonly GraphiqueDeFiche[] {
+// The kinds offered on real data: a copy of the contract's closed list, which the front cannot import at run time (closed list of the
+// browser-safe subpaths); a unit test keeps the two equal, and the server's gate is the authority.
+export const OFFERED_ON_REAL_DATA: readonly SheetChart[] = ["lead_cycle_h1"];
+
+// The kinds closed on real data whose published sheets stay readable there: a copy of the contract's list, held equal by a unit test (R-1117).
+// Provisional: removed by R-1123.
+export const PUBLISHED_ONLY_ON_REAL_DATA: readonly SheetChart[] = ["backlog_h2"];
+
+export function graphiquesOfferts(reel: boolean): readonly SheetChart[] {
   const equipe = GRAPHIQUES_FICHE.filter((g) => !GENRES_DE_PORTEE_PRODUIT.includes(g));
-  return reel ? equipe.filter((g) => g !== "lead_cycle_h5") : equipe;
+  return reel ? equipe.filter((g) => OFFERED_ON_REAL_DATA.includes(g)) : equipe;
 }
 
-// The reason shown under a kind that is served and not offered (the only such kind is hypothesis 5, on real data), by literal key.
-const RAISON_NON_OFFERTE = "tableau.form.h5RealUnavailable";
-// The reason shown under a kind of the product level, which the team form never offers.
-const RAISON_NIVEAU_PRODUIT = "tableau.form.productLevelReason";
+// The reason shown under a kind that is drawn and not offered on real data, by literal key: hypothesis 2 has the message of its panel (R-1117),
+// hypothesis 5 its own.
+function reasonNotOffered(chart: SheetChart): "tableau.backlog.unavailable" | "tableau.form.h5RealUnavailable" {
+  return PUBLISHED_ONLY_ON_REAL_DATA.includes(chart) ? "tableau.backlog.unavailable" : "tableau.form.h5RealUnavailable";
+}
 
 // The kind the form asks the service for: the one chosen, when a team is chosen and the kind is offered; otherwise nothing is asked. The
 // decision of the form, so that no request is ever made for a disabled choice (D18, Q48 (a)).
-export function demandeDeFiche(choix: GraphiqueDeFiche | null, sansEquipe: boolean, reel: boolean): GraphiqueDeFiche | undefined {
+export function demandeDeFiche(choix: SheetChart | null, sansEquipe: boolean, reel: boolean): SheetChart | undefined {
   if (choix === null || sansEquipe || !graphiquesOfferts(reel).includes(choix)) return undefined;
   return choix;
 }
@@ -277,14 +273,14 @@ function FormulaireFiche({
   reel,
   refus,
 }: {
-  surCreer: (graphique: GraphiqueDeFiche, champs: ModificationFiche) => void;
+  surCreer: (graphique: SheetChart, champs: ModificationFiche) => void;
   sansEquipe: boolean;
   reel: boolean;
   refus?: RefusTexte;
 }): ReactElement {
   const intl = useIntl();
   const nom = useId();
-  const [choix, changerChoix] = useState<GraphiqueDeFiche | null>(null);
+  const [choix, changerChoix] = useState<SheetChart | null>(null);
   const [valeurs, changerValeurs] = useState<ValeursChamps>(() => valeursVides(intl.locale));
   const envoyer = (evenement: FormEvent<HTMLFormElement>): void => {
     evenement.preventDefault();
@@ -306,11 +302,8 @@ function FormulaireFiche({
               h("input", { id: `${nom}-${graphique}`, type: "radio", name: nom, value: graphique, checked: choix === graphique, onChange: () => changerChoix(graphique) }),
               intl.formatMessage({ id: LIBELLES_HYPOTHESE[graphique] }),
             )
-          : h(ChoixDesactive, { key: graphique, nom, valeur: graphique, libelle: LIBELLES_HYPOTHESE[graphique], raison: RAISON_NON_OFFERTE }),
+          : h(ChoixDesactive, { key: graphique, nom, valeur: graphique, libelle: LIBELLES_HYPOTHESE[graphique], raison: reasonNotOffered(graphique) }),
       ),
-      // The convictions of the product level are drawn as disabled choices with their reason, never offered and never hidden: they are made
-      // from their own page, never for a team (R-20261124-61 F3, R-20261124-63 (1)).
-      GENRES_DE_PORTEE_PRODUIT.map((graphique) => h(ChoixDesactive, { key: graphique, nom, valeur: graphique, libelle: LIBELLES_HYPOTHESE[graphique], raison: RAISON_NIVEAU_PRODUIT })),
     ),
     h(ChampsFiche, { valeurs, surChangement: changerValeurs, refus }),
     sansEquipe ? h("p", { className: "tableau-date" }, intl.formatMessage({ id: "tableau.form.teamRequired" })) : null,
@@ -329,11 +322,11 @@ function PanneauFiche({
 }: {
   fiche: EtatFiche;
   simulee: boolean;
-  surCreer: (graphique: GraphiqueDeFiche, champs: ModificationFiche) => void;
+  surCreer: (graphique: SheetChart, champs: ModificationFiche) => void;
   sansEquipe: boolean;
   reel: boolean;
-  genreBrouillon?: GraphiqueDeFiche;
-  convictionsLivrees: readonly GraphiqueDeFiche[];
+  genreBrouillon?: SheetChart;
+  convictionsLivrees: readonly SheetChart[];
 }): ReactElement | null {
   const intl = useIntl();
   if (fiche.genre === "aucune") return null;
@@ -358,7 +351,7 @@ function PanneauFiche({
 }
 
 // The identifier of the team the framework shows: the one of the address when the answer holds it, else the first team. Without any team: none.
-function choisirEquipeEffective(reponse: ReponseLeadCycle | ReponseLeadCycleReduite | undefined, demandee: string | undefined): string | undefined {
+function choisirEquipeEffective(reponse: ReponseLeadCycle | undefined, demandee: string | undefined): string | undefined {
   if (reponse === undefined) return undefined;
   return demandee !== undefined && reponse.teams.some((e) => e.teamId === demandee) ? demandee : premiereEquipe(reponse)?.teamId;
 }
@@ -371,7 +364,7 @@ interface PropsPage {
   filtres?: FiltresEcran;
   surFiltres?: (filtres: FiltresEcran) => void;
   // The kinds whose conviction page is shipped (the shell's list); by default the closed list of `convictions.ts`.
-  convictionsLivrees?: readonly GraphiqueDeFiche[];
+  convictionsLivrees?: readonly SheetChart[];
   // The rights function of the caller (the shell's): the creation of a sheet is offered only when it allows create_sheet. Absent: the offer is
   // unchanged, the server stays the authority.
   droits?: Droits;
@@ -383,7 +376,7 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
   const requete = useQuery(optionsLeadCycle(source.lire));
   const [portee, changerPortee] = useState(PRODUIT);
   const [fiche, changerFiche] = useState<EtatFiche>({ genre: "aucune" });
-  const [genreBrouillon, changerGenreBrouillon] = useState<GraphiqueDeFiche | undefined>(undefined);
+  const [genreBrouillon, changerGenreBrouillon] = useState<SheetChart | undefined>(undefined);
   const dataDate = requete.data?.dataDate ?? "";
   // Inside the framework there is no product option (R-20261031-61, Q110 a): the screen opens on the first team in the neutral order of the
   // opaque identifier, and an address that asks for the product (or for an unknown identifier) falls back to it. The sheet is made for it.
@@ -391,10 +384,10 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
   const porteeUtilisee = panneaux === undefined ? portee : (cleDe(requete.data?.teams.find((e) => e.teamId === equipeEffective)) ?? PRODUIT);
   const creationOfferte = droits === undefined || droits("create_sheet");
   const faire = (): void => changerFiche(ouvrirFormulaire());
-  const creerBrouillon = (graphique: GraphiqueDeFiche, champs: ModificationFiche): void => {
+  const creerBrouillon = (graphique: SheetChart, champs: ModificationFiche): void => {
     // A draft just made is remembered for its conviction by `ouvrirBrouillon` (D11): the identifier only.
     const identifiant = requete.data?.teams.find((e) => cleEquipe(e) === porteeUtilisee)?.teamId;
-    void ouvrirBrouillon(creer, porteeUtilisee, dataDate, graphique, champs, undefined, identifiant).then((etat) => {
+    void ouvrirBrouillon(creer, porteeUtilisee, dataDate, graphique, champs, identifiant).then((etat) => {
       changerGenreBrouillon(graphique);
       changerFiche(etat);
     });
@@ -451,6 +444,7 @@ export function PageTableau({ source, panneaux, filtres = SANS_FILTRES, surFiltr
       }),
       // No quarter offered (no team in the answer): no panel, so no request without bounds (A-83).
       plage.from === undefined || plage.to === undefined ? null : h(SectionPanneaux, { lire: panneaux.lire, filtres: effectifs }),
+      panneaux.readBacklog === undefined || plage.from === undefined || plage.to === undefined ? null : h(BacklogPanel, { read: panneaux.readBacklog, filters: effectifs }),
     );
   }
   return h(

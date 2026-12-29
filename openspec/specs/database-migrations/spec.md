@@ -325,3 +325,25 @@ The system SHALL, in the status command, compare through a service function the 
 #### Scenario: Unreadable tag
 - **WHEN** the compose file has no readable tag for the database image
 - **THEN** the exit code is 1 with the unreadable-version error
+
+### Requirement: The runner loads the forbidden list with the view lock migration
+The system SHALL, in `tools/db.py migrate`, in the transaction of the view lock migration, fill the forbidden list tables of `flow` and `quality` from `forbidden_projects` (design D4), the migration file holding no value, and SHALL print no key. A missing, empty or unreadable list SHALL be refused with exit code 6 and the phrase of design D2, the lock migration not applied.
+
+#### Scenario: List loaded with the lock
+- **WHEN** `db.py migrate` runs on the throwaway database with a test configuration listing SUPX
+- **THEN** after the run the list tables of `flow` and `quality` hold SUPX only, the guarded views already leave out the SUPX rows, and the output holds no SUPX string
+
+#### Scenario: List missing at migration
+- **WHEN** `db.py migrate` runs with a test configuration without `forbidden_projects` and the lock migration is pending
+- **THEN** the exit code is 6 with the phrase of design D2, the lock migration is not recorded as applied, and the list tables do not exist
+
+### Requirement: Only the migrate command line falls back on the default flow configuration
+The system SHALL keep the fallback on the default flow configuration of the content root only in the command line `tools/db.py migrate` (design D4, P1). Every library call of the migration runner SHALL require an explicit forbidden list from its caller, SHALL NOT read the default flow configuration, and SHALL refuse a missing list with exit code 6 and the phrase of design D2 before any connection.
+
+#### Scenario: Library call without a list
+- **WHEN** a test calls the migration runner as a library, without a list, under a fake content root whose default flow configuration is a marker listing another fictitious project
+- **THEN** the exit code is 6 with the phrase of design D2, the marker configuration is not read, and no list table holds the marker project
+
+#### Scenario: Library call with an explicit list
+- **WHEN** a test calls the migration runner as a library with the explicit list SUPX, under the same fake content root
+- **THEN** the list tables of `flow` and `quality` hold SUPX only and never the marker project

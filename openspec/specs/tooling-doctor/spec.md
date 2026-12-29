@@ -378,3 +378,26 @@ Source: to be covered by tests/doctor (test_job.py; change remove-dashboard, tas
 #### Scenario: Exit code of the doctor
 - **WHEN** the recorded doctor run finds one problem
 - **THEN** the wrapper exits 1, and no dashboard tool was called
+
+### Requirement: Sanctum backup age
+The system SHALL report in warning, in a check `sanctum-backup`, a newest plain dated sanctum backup older than a configurable age (default 1 day), or the absence of any, and ok otherwise. It SHALL read the date in the folder name only, never enter a backup, ignore labelled and unfinished folders, and never give the problem level.
+
+#### Scenario: Backup of yesterday
+- **WHEN** today is 2026-03-10 and the newest plain sanctum backup is dated 2026-03-09
+- **THEN** the check is ok
+
+#### Scenario: Backup two days old
+- **WHEN** today is 2026-03-10 and the newest plain sanctum backup is dated 2026-03-08
+- **THEN** the check is a warning that says 2 days, and with no other finding the exit code is 0
+
+#### Scenario: No backup at all
+- **WHEN** the backups folder is absent or holds no sanctum backup
+- **THEN** the check is a warning with the reason `never`
+
+#### Scenario: Labelled and unfinished folders ignored
+- **WHEN** today is 2026-03-10, the newest plain sanctum backup is dated 2026-03-07, and a labelled backup and an unfinished copy are dated 2026-03-10
+- **THEN** the check is a warning that says 3 days
+
+#### Scenario: Content never read
+- **WHEN** a fictitious sanctum backup folder of the day cannot be opened by the user
+- **THEN** the check is ok, and no name of a file of the backup appears in the output or the state file

@@ -21,8 +21,10 @@ RUN apt-get update \
 # uv copié de son image officielle ; étiquette = version d'uv du Mac de l'auteur (uv --version, 2026-10-20) ; montée en 0.13.6 le 2026-11-02 (lot A, R-20261102-4), puis en 0.13.7 le 2026-11-04 (R-20261104-64, mises à jour groupées avec Node 26.13.0), puis en 0.13.8 le 2026-11-16 (#778, R-20261116-26).
 COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /uvx /usr/local/bin/
 
-# CLI OpenSpec (suites de la voie légère et des lecteurs OpenSpec) ; version = celle du Mac de l'auteur (openspec --version), alignée le 2026-11-02 sur 1.16.0 (lot A, R-20261102-4 ; précédemment 2026-10-22, idée #450), montée en 2.0.0 le 2026-11-16 (#735, R-20261116-22, R-20261116-53), puis en 2.3.0 (publiée le 2026-12-02 ; actions de cycle de vie de openspec/config.yaml, R-20261203-05).
-RUN npm install -g @fission-ai/openspec@2.3.0
+# CLI OpenSpec (suites de la voie légère et des lecteurs OpenSpec) ; version = celle du Mac de l'auteur (openspec --version), alignée le 2026-11-02 sur 1.16.0 (lot A, R-20261102-4 ; précédemment 2026-10-22, idée #450), montée en 2.0.0 le 2026-11-16 (#735, R-20261116-22, R-20261116-53), puis en 2.3.0 (publiée le 2026-12-02 ; actions de cycle de vie de openspec/config.yaml, R-20261203-05), puis en 2.4.1 (R-20261218-22).
+RUN npm install -g @fission-ai/openspec@2.4.1
+# Contrôle de construction : la CLI démarre sous le Node de l'image et sa version est celle du paquet installé (la version n'est écrite qu'à la ligne d'installation).
+RUN test "$(openspec --version)" = "$(node -p "require(process.argv[1]).version" "$(npm root -g)/@fission-ai/openspec/package.json")"
 
 # Python et cache uv hors du dossier personnel, lisibles par l'utilisateur non root de la base (node).
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
@@ -95,5 +97,10 @@ USER node
 RUN cd /opt/ci/npm/mothra \
  && ./node_modules/.bin/playwright install chromium \
  && test -n "$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 1 -name 'chromium*' | head -1)"
+
+# Option de GNU tar pour l'extraction de la version d'atelier par ci/passage.sh : ses dossiers sont en lecture seule (0555) et l'archive faite sur le Mac liste des fichiers d'un sous-dossier
+# après l'avoir quitté ; sans cette option, tar remet le mode du dossier trop tôt (« Cannot open: Permission denied »). Les modes sont remis à la fin : la version reste en lecture seule.
+# Posée ici et non dans ci/passage.sh, lu dans la copie figée. Remplace : rien. Retrait : quand ci/passage.sh porte l'option, ou avec le transport de la version.
+ENV TAR_OPTIONS=--delay-directory-restore
 
 WORKDIR /home/node

@@ -8,7 +8,6 @@ import { tmpdir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PLANCHER } from "@mothra/contract";
 import Type from "typebox";
 import Value from "typebox/value";
 
@@ -19,7 +18,6 @@ export type Environnement = Record<string, string | undefined>;
 export const VARIABLES = {
   hote: "MOTHRA_HOST",
   port: "MOTHRA_PORT",
-  seuil: "MOTHRA_THRESHOLD",
   jeu: "MOTHRA_DATASET",
   baseHote: "MOTHRA_DB_HOST",
   baseNom: "MOTHRA_DB_NAME",
@@ -38,10 +36,6 @@ export const VARIABLES = {
   nomsEquipes: "MOTHRA_TEAM_NAMES_FILE",
   // The team-name display (D17, D35, R-20261104-33 and -35): off by default; falls with single sign-on (R-20261104-36, N3 (a)).
   afficherNomsEquipes: "MOTHRA_SHOW_TEAM_NAMES",
-  // Audit #629, A-67 (b), R-20261107-30: the path of flux.yaml, read at start-up for its `flow_views_min_cell` only, to refuse a threshold that
-  // differs from the Python one. Optional on the synthetic dataset (absent: no comparison); required on the real one (R-20261122-39).
-  // Remplace / retrait : tombe au désherbage d'Hydra (flux.yaml source unique, MOTHRA_THRESHOLD retiré).
-  reglagesFlux: "MOTHRA_FLUX_SETTINGS_FILE",
   // The administrator (design L5, task 5.4): optional, the identifier of the user designated as administrator. Wired to the guard by task 9.1
   // (D-W2-2 applied). Removal: with single sign-on (slice 5, D18), like MOTHRA_SHOW_TEAM_NAMES. Replaces: nothing.
   admin: "MOTHRA_ADMIN_USER",
@@ -66,7 +60,6 @@ const SchemaHote = Type.String({ pattern: "^[A-Za-z0-9._:-]{1,255}$" });
 // Strict decimal form, as tests/db/garde_base_jetable.py: no sign, no space, no leading zero, 1 to 5 digits (the bound 65535 is checked after).
 const SchemaPort = Type.String({ pattern: "^[1-9][0-9]{0,4}$" });
 const SchemaNomDeBase = Type.String({ pattern: "^[a-z][a-z0-9_]{0,62}$" });
-const SchemaSeuil = Type.String({ pattern: "^[0-9]{1,9}$" });
 // The identifier pattern of `mothra.users` (the same as MOTIF_UTILISATEUR of the sheet routes, kept here so that the configuration module
 // imports no route).
 const SchemaUtilisateur = Type.String({ pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" });
@@ -79,7 +72,6 @@ export interface Configuration {
   base: { hote: string; port: number; nom: string; utilisateur: string; motDePasse: () => string };
   // The second connection: same server and database, the storage role and its own secret.
   stockage: { hote: string; port: number; nom: string; utilisateur: string; motDePasse: () => string };
-  seuil: number | null;
   // The judged names of the single source (`load_judged_names` of tools/sensitive_names.py), served by the producer at start (design L14, task 9.4):
   // the names of the list then the distinctive names of its neighbouring extract. Never empty. The identifier judge of the account routes reads
   // them and nothing else.
@@ -301,14 +293,6 @@ function secret(env: Environnement, lireFichier: LireFichier, variable: string, 
   return direct;
 }
 
-function lire(lireFichier: LireFichier, variable: string, chemin: string): string {
-  try {
-    return lireFichier(chemin);
-  } catch {
-    return invalide(variable);
-  }
-}
-
 // The two settings of the names lists, read as PATHS only (design L14, task 16.2b, R-20261115-87 S1, R-20261115-89, R-20261116-02): the server opens
 // neither file, the producer does; the existence of the neighbouring extract is read by a status call, never by an open. The list missing is
 // SETTING_MISSING; `MOTHRA_TEAM_NAMES_FILE` must designate the extract that neighbours the list (`equipes-lisibles.yaml`, in the folder of the real path
@@ -395,33 +379,11 @@ function dansListesFictives(chemin: string): boolean {
   return true;
 }
 
-// The `flow_views_min_cell` of flux.yaml, read by one regular expression, without YAML (A-67 (b)). A missing key is the floor, as in
-// `seuil_configure` of tools/flow_views.py; a value that is not a plain integer is SETTING_INVALID naming the file variable.
-// Limits of the reading by regular expression, against the YAML reader of Python: a quoted value (`"5"`) is not a plain integer, so it is
-// refused (closed); a key written twice gives the first one (Python's YAML would refuse the duplicate or keep the last); a broken YAML
-// elsewhere in the file does not stop the start-up, where Python refuses the file. In each case the effect is closed or leaks nothing:
-// the threshold read is never below the floor, and a wrong value only raises or keeps the masking.
-// Remplace / retrait : tombe au désherbage d'Hydra (flux.yaml source unique, MOTHRA_THRESHOLD retiré).
-const MOTIF_SEUIL_FLUX = /^flow_views_min_cell:[ \t]*([^\s#]*)[ \t]*(?:#.*)?$/m;
-
-function seuilDeFlux(lireFichier: LireFichier, variable: string, fichier: string): number {
-  const correspondance = MOTIF_SEUIL_FLUX.exec(lire(lireFichier, variable, fichier));
-  if (correspondance === null) {
-    return PLANCHER;
-  }
-  if (!Value.Check(SchemaSeuil, correspondance[1])) {
-    return invalide(variable);
-  }
-  return Math.max(PLANCHER, Number(correspondance[1]));
-}
-
 // Validates the whole closed list; the first failing item stops, in the fixed order below.
-// `lireFichier` reads the secret files; `lireListe` reads the two lists of names (a separate reader, so that a test that fakes the secret
-// files does not have to serve the lists).
+// `lireFichier` reads the secret files.
 export function chargerConfiguration(
   env: Environnement,
   lireFichier: LireFichier = (chemin) => readFileSync(chemin, "utf8"),
-  lireListe: LireFichier = (chemin) => readFileSync(chemin, "utf8"),
   // The run of the producer of the judged names (design L14): a parameter, as the readers of files are, its default being the real run.
   lancerProducteur: LancerProducteur = lancerLeProducteur,
   // The refused roots of the interpreter (design L14): a parameter, its default the derivation function on its defaults; a test gives roots that do
@@ -430,10 +392,6 @@ export function chargerConfiguration(
 ): Configuration {
   const hote = texte(env, VARIABLES.hote, SchemaHote, "127.0.0.1");
   const portEcoute = port(env, VARIABLES.port, "3000");
-  const reglage = present(env, VARIABLES.seuil);
-  if (reglage !== undefined && !Value.Check(SchemaSeuil, reglage)) {
-    invalide(VARIABLES.seuil);
-  }
   // The dataset setting: no default; missing is SETTING_MISSING, any other value than the two is SETTING_INVALID (the value is never echoed).
   const jeu = present(env, VARIABLES.jeu);
   if (jeu === undefined) {
@@ -478,21 +436,6 @@ export function chargerConfiguration(
     }
   }
   reglesDesListes(env);
-  // A-67 (b): when the path of flux.yaml is given, both thresholds (the setting absent counting as the floor) must be equal; the refusal names
-  // the two variables, never a value.
-  // R-20261122-39 (option C1): on the real dataset the path is required (SETTING_MISSING naming the variable), so that MOTHRA_THRESHOLD is
-  // always compared with the threshold of flux.yaml on real data; the synthetic dataset keeps the path optional.
-  // Remplace / retrait : tombe au désherbage d'Hydra (flux.yaml source unique, MOTHRA_THRESHOLD retiré).
-  const fichierFlux = present(env, VARIABLES.reglagesFlux);
-  if (fichierFlux === undefined && jeu === "real") {
-    throw new RefusDemarrage("SETTING_MISSING", VARIABLES.reglagesFlux);
-  }
-  if (fichierFlux !== undefined) {
-    const seuilFlux = seuilDeFlux(lireListe, VARIABLES.reglagesFlux, fichierFlux);
-    if (Math.max(PLANCHER, reglage === undefined ? PLANCHER : Number(reglage)) !== seuilFlux) {
-      throw new RefusDemarrage("SETTING_INVALID", `${VARIABLES.seuil} ${VARIABLES.reglagesFlux}`);
-    }
-  }
   // Last of the configuration checks: the judged names of the single source, once, before listening (design L14). Nothing is run before.
   const session = present(env, VARIABLES.marqueurSession) !== undefined;
   const nomsJuges = nomsJugesDuProducteur(env, lancerProducteur, session, racines);
@@ -501,7 +444,6 @@ export function chargerConfiguration(
     ecoute: { hote, port: portEcoute },
     base: { hote: baseHote, port: portBase, nom: baseNom, utilisateur: ROLE_DES_VUES, motDePasse: () => mot },
     stockage: { hote: baseHote, port: portBase, nom: baseNom, utilisateur: ROLE_DE_STOCKAGE, motDePasse: () => motStockage },
-    seuil: reglage === undefined ? null : Number(reglage),
     jeu: jeu as JeuDeDonnees,
     afficherNomsEquipes: noms === "true",
     bigRoom: {

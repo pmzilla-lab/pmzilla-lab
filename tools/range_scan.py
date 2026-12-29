@@ -12,6 +12,9 @@ n'existent dans aucun parent (contenu injecté ou résolution de conflit) ; les 
 côté, ou sont sur origin/main. Seules les lignes ajoutées sont lues : une ligne retirée n'est jamais une trouvaille. Le numéro de ligne est
 celui du fichier après le commit.
 
+Seule tolérance d'identifiant : la phrase de copyright, dernière ligne du README.md de la racine au commit lu
+(identifiants_personnels.tolerated_line, partagée) ; noms et secrets restent cherchés sur cette ligne.
+
 Ce qui est lu : les lignes ajoutées de chaque commit (secrets, noms et identifiants, quelle que soit la taille du fichier : aucune limite,
 comme le crochet pre-commit ; R-20261107-33 point 1), le chemin de chaque fichier que le commit ajoute, copie ou modifie, le message
 complet de chaque commit (lu sous le codec déclaré et sous UTF-8, trouvailles réunies) et chaque nom de branche donné (plus le nom du sommet quand
@@ -338,8 +341,12 @@ def _lire_commit(repo, sha, regles, rapport):
             for trouvaille in acceptees:
                 rapport.accepted_examples.append({"commit": sha, "file": affiche, "line": paquet[0][0] + trouvaille.line - 1,
                                                   "family": trouvaille.family})
+        lignes = contenu.decode("utf-8", errors="replace").split("\n")   # the file at this commit, in Git's line numbers
+        if lignes[-1] == "":
+            lignes.pop()
+        toleree = identifiants_personnels.tolerated_line(chemin, lignes)
         for numero, texte in ajoutees:
-            for nature, present in (("name", regles.nom(texte)), ("identifier", regles.identifiant(texte))):
+            for nature, present in (("name", regles.nom(texte)), ("identifier", numero != toleree and regles.identifiant(texte))):
                 if present:
                     rapport.findings.append({"kind": nature, "where": "line", "commit": sha, "file": affiche, "line": numero,
                                              "family": None, "branch_index": None})

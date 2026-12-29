@@ -20,7 +20,11 @@ const REPONSE: ReponseVue = reponseVueServie();
 
 test("the fake answer of these tests is a well-formed answer of the contract, and a malformed one is refused by its schema", () => {
   assert.equal(Value.Check(SchemaReponseVue, REPONSE), true);
-  assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, threshold: 4 }), false);
+  // masking-optional D3, D6: no threshold, or a whole number from 2 to 20.
+  assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, threshold: null }), true);
+  assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, threshold: 4 }), true);
+  assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, threshold: 1 }), false);
+  assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, threshold: 21 }), false);
   assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, columns: [{ name: "team" }] }), false);
   assert.equal(Value.Check(SchemaReponseVue, { ...REPONSE, rows: [{ tickets: { state: "masked", threshold: 5, value: 3 } }] }), false);
 });
@@ -39,9 +43,9 @@ function lecteurSimule(): { lire: LecteurVue; appels: string[] } {
 test("each API error code is shown as its translated message, in both languages, and never as the code", () => {
   const attendus: Record<string, [string, string]> = {
     UNKNOWN_VIEW: ["This view is not available.", "Cette vue n'est pas disponible."],
-    DATABASE_UNAVAILABLE: ["The data is temporarily unavailable.", "Les données sont momentanément indisponibles."],
+    DATABASE_UNAVAILABLE: ["The data is temporarily unavailable.Retry", "Les données sont momentanément indisponibles.Réessayer"],
     SERVER_UNREACHABLE: ["The server cannot be reached. Check that it is running, then retry.Retry", "Le serveur est injoignable. Vérifiez qu'il est démarré, puis réessayez.Réessayer"],
-    INTERNAL: ["Something went wrong.", "Une erreur s'est produite."],
+    INTERNAL: ["Something went wrong.Retry", "Une erreur s'est produite.Réessayer"],
     NOT_FOUND: ["This page does not exist.", "Cette page n'existe pas."],
     BUNDLE_MISSING: ["The application is not built yet.", "Application non construite pour le moment."],
     SELF_REVIEW_REFUSED: ["You cannot review your own sheet.", "Vous ne pouvez pas relire votre propre fiche."],
@@ -50,6 +54,7 @@ test("each API error code is shown as its translated message, in both languages,
     UNKNOWN_USER: ["Unknown user.", "Utilisateur inconnu."],
     NOT_AUTHOR: ["Only the author of the draft can complete it.", "Seul l'auteur du brouillon peut le compléter."],
     NOT_DRAFT: ["This sheet is reviewed: a change would cancel the review.", "Cette fiche est relue : une modification annulerait la relecture."],
+    SHEET_CHANGED: ["This sheet changed since you read it: read it again before reviewing it.", "Cette fiche a changé depuis votre lecture : relisez-la avant de la valider."],
     EFFECT_OR_CAUSE_MISSING: ["Review refused: write the effect and the cause first.", "Relecture refusée : écrivez d'abord l&#x27;effet et la cause."],
     NO_MANAGEMENT_QUESTION: ["Review refused: choose the management question first.", "Relecture refusée : choisissez d'abord la question de direction."],
     INVALID_REQUEST: ["This request is not valid.", "Cette demande n'est pas valide."],
@@ -57,6 +62,7 @@ test("each API error code is shown as its translated message, in both languages,
     THRESHOLDS_NOT_SET: ["No sheet: a threshold this sheet reads is not set yet.", "Pas de fiche : un seuil que lit cette fiche n'est pas encore fixé."],
     DATA_DATE_OUT_OF_RANGE: ["The data date must be today or earlier, in the current quarter (UTC).", "La date des données doit être aujourd'hui ou antérieure, dans le trimestre en cours (UTC)."],
     DATA_DATE_STALE: ["The data date is no longer in the current quarter: create a new sheet.", "La date des données n'est plus dans le trimestre en cours : créez une nouvelle fiche."],
+    ACCESS_KEY_REQUIRED: ["Open the address shown in the Terminal at start-up.", "Ouvrez l'adresse affichée dans le Terminal au démarrage."],
     ROLE_REQUIRED: ["Your account does not hold the role this action requires.", "Votre compte n'a pas le rôle que demande cette action."],
     UNKNOWN_ACCOUNT: ["This account does not exist.", "Ce compte n'existe pas."],
     ACCOUNT_EXISTS: ["An account with this identifier already exists.", "Un compte porte déjà cet identifiant."],
@@ -113,7 +119,7 @@ test("the reader turns an error body into its code, and anything else into INTER
   assert.equal(await code((async () => { throw new TypeError("network"); }) as unknown as typeof fetch), "SERVER_UNREACHABLE");
 });
 
-test("a declared view is checked with its own schema: a count cell holding 3, a measure that is not a cell and a foreign column are refused", async () => {
+test("a declared view is checked with its own schema: a count cell holding 3 is accepted; a negative count, a measure that is not a cell and a foreign column are refused", async () => {
   const repondre = (corps: unknown) => (async () => new Response(JSON.stringify(corps), { status: 200 })) as unknown as typeof fetch;
   const refuse = async (corps: unknown, vue: string): Promise<boolean> => {
     try {
@@ -124,12 +130,15 @@ test("a declared view is checked with its own schema: a count cell holding 3, a 
     return false;
   };
   const ligne = REPONSE.rows[0];
-  // a count under the floor, shown as a value cell: refused (the generic union alone would accept it since the measure cell exists)
-  assert.equal(await refuse({ ...REPONSE, rows: [{ ...ligne, tickets: { state: "value", value: 3 } }] }, "v_team_status"), true);
+  // masking-optional D3: a small count is shown; a count stays a whole number of 0 or more (the generic union alone would accept a measure).
+  assert.equal(await refuse({ ...REPONSE, rows: [{ ...ligne, tickets: { state: "value", value: 3 } }] }, "v_team_status"), false);
+  assert.equal(await refuse({ ...REPONSE, rows: [{ ...ligne, tickets: { state: "value", value: -1 } }] }, "v_team_status"), true);
+  assert.equal(await refuse({ ...REPONSE, rows: [{ ...ligne, tickets: { state: "value", value: 3.5 } }] }, "v_team_status"), true);
   // The view v_team_lead_time_throughput as the route serves it, from the synthetic rows of the contract module (first row: team-a, 2026-Q1).
   const debit = reponseVueServie("v_team_lead_time_throughput", lignesLeadCycle());
   assert.equal(await refuse(debit, "v_team_lead_time_throughput"), false);
-  assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], throughput: { state: "value", value: 3 } }] }, "v_team_lead_time_throughput"), true);
+  assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], throughput: { state: "value", value: 3 } }] }, "v_team_lead_time_throughput"), false);
+  assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], throughput: { state: "value", value: 3.5 } }] }, "v_team_lead_time_throughput"), true);
   assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], lead_median_days: 3.5 }] }, "v_team_lead_time_throughput"), true);
   assert.equal(await refuse({ ...debit, rows: [{ ...debit.rows[0], extra: "x" }] }, "v_team_lead_time_throughput"), true);
 });

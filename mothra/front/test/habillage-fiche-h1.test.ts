@@ -1,7 +1,7 @@
 // Lot 3b of mothra-demo-habillage, phase A (tasks 6.0, 6.2, 6.3): the sheet status, the competing explanations, the hypothesis 1 sheet page and
 // the demonstration screen (the published sheet on real data, in its reduced form), in the fallback of design D4 (R-20261101-34: no bar and no
 // composition chart, the verdict, the ratios and the thresholds as text). Every sheet answer comes from `corpsDepuisVues` on synthetic view rows,
-// reduced by `reduceToStatistics` for real data (D15, test/fiches-h1.ts); the free inputs of a component are written here. The bars, the
+// with the dataset code `real` for real data (D15, test/fiches-h1.ts); the free inputs of a component are written here. The bars, the
 // composition chart and their tests (task 6.1) come with phase B, once lot 1b is on main.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,15 +10,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 
 import { servirTableau, tableauLeadCycle } from "@mothra/contract";
-import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { ReponseLeadCycle } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
+import type { SheetChart } from "@mothra/contract/listes-fiche";
 
 import { Application } from "../src/Application.ts";
 import { adresseConviction, convictionDuHash } from "../src/api/adresse.ts";
 import type { ExplicationFiche, ReponseFiche } from "../src/api/fiche.ts";
-import { CLE_DERNIERE_FICHE } from "../src/api/derniereFiche.ts";
 import { optionsFiche } from "../src/api/ficheLecture.ts";
 import { lireFicheHttp } from "../src/api/http.ts";
 import { optionsLeadCycle } from "../src/api/leadCycle.ts";
@@ -58,13 +57,13 @@ const ATTENDU: Record<CasH1, { verdict: string; etat: string }> = {
   refuted: { verdict: "refuted", etat: "refuted" },
   not_settled: { verdict: "not_settled", etat: "not_settled" },
   insufficient_sample: { verdict: "insufficient_sample", etat: "insufficient_sample" },
-  masked: { verdict: "insufficient_sample", etat: "masked" },
+  masked: { verdict: "masked", etat: "masked" },
   not_comparable: { verdict: "refuted", etat: "refuted" },
 };
 
 // ---- the answers come from the contract (D15) ------------------------------------------------------------------------------------
 
-test("the sheet answers of the tests come from the contract: one per case, the verdict is the service's, the real form carries no count", () => {
+test("the sheet answers of the tests come from the contract: one per case, the verdict is the service's, the real dataset gives the same answer with its code", () => {
   for (const cas of CAS_H1) {
     const synthetique = ficheH1(cas);
     assert.equal(synthetique.verdict, ATTENDU[cas].verdict, cas);
@@ -72,11 +71,8 @@ test("the sheet answers of the tests come from the contract: one per case, the v
     assert.equal(synthetique.dataset, "synthetic");
     const reelle = ficheH1(cas, { jeu: "real" });
     assert.equal(reelle.dataset, "real");
-    assert.ok(reelle.method.limits.includes("reduced_form"), cas);
-    assert.equal(JSON.stringify(reelle).includes('"items"'), false, cas);
-    assert.equal(JSON.stringify(reelle).includes("7919"), false, cas);
+    assert.deepEqual(reelle, { ...synthetique, dataset: "real" }, cas);
   }
-  assert.equal(ficheH1("confirmed", { jeu: "real" }).method.coverage, undefined);
   // The rows whose ratios would confirm: the contract itself gives "not settled" to a team sheet (the ban of D20, unplanned work not measurable
   // for a team, D33). The case "confirmed" sets the verdict on those rows to exercise the display state; this is the only hand-set field.
   const duContrat = ficheH1("confirmed", { verdictDuContrat: true });
@@ -228,7 +224,7 @@ test("an insufficient sample and a masked sheet show their sentence alone: no ke
 test("the full form shows the waiting and the work of the pooled year; where the two medians cannot be compared it says so, never a corrected number", () => {
   const html = fiche(ficheH1("confirmed"));
   assert.match(html, /data-chiffre="wait"[\s\S]*?<span[^>]*data-state="value">30 d<\/span>/);
-  assert.match(html, /data-chiffre="work"[\s\S]*?<span[^>]*data-state="value">10 d<\/span>/);
+  assert.match(html, /data-chiffre="work"[\s\S]*?<span[^>]*data-state="value">10 d<span class="mesure-effectif" data-effectif="7919">[^<]*<\/span><\/span>/);
   assert.ok(texte(html).includes(en["conviction.figure.wait"].replace("{period}", en["tableau.quarter.pooledYear"])));
   assert.ok(texte(html).includes(en["conviction.footer.waitDefinition"]));
   const incomparable = fiche(ficheH1("not_comparable"));
@@ -254,7 +250,7 @@ test("the insets are the real fields of the sheet: the question, and the effect 
   assert.ok(texte(sansQuestion).includes(en["fiche.form.question.none"]));
 });
 
-test("the competing explanations of the sheet read the same on the full and the reduced form, with states and reasons only", () => {
+test("the competing explanations of the sheet read the same on both datasets, with states and reasons only", () => {
   const complete = fiche(ficheH1("confirmed"));
   const reduite = fiche(ficheH1("confirmed", { jeu: "real" }));
   // The mention of the current links goes with the dependencies when the answer carries the measure (écart #16): the rest is the same.
@@ -305,7 +301,7 @@ test("the context line names the team once, by its opaque identifier, in one fun
   const attendu = en["conviction.context"]
     .replace("{from}", `Q${debut.quarter} ${debut.year}`)
     .replace("{to}", `Q${fin.quarter} ${fin.year}`)
-    .replace("{date}", "Oct 5, 2026");
+    .replace("{date}", "October 5, 2026");
   // Q2 (a), R-20261101-126: "Team {team}", the identifier coming from `libelleEquipe` only.
   assert.ok(texte(html).includes(attendu.replace("{scope}", en["conviction.scope.team"].replace("{team}", IDENTIFIANT_OPAQUE))), attendu);
   assert.ok(texte(fiche(f, {}, "fr")).includes(fr["conviction.scope.team"].replace("{team}", IDENTIFIANT_OPAQUE)));
@@ -370,7 +366,7 @@ test("a sheet opened by its address with no dashboard answer in memory shows the
 
 // The answer as the service layer serves it (`servirTableau`): with the setting off (`avecNom` false, the default) the series carry no `team`;
 // with it on they carry the witness name (R-20261104-36 N1 (a), R-20261104-62).
-function reponseTableau(jeu: "synthetic" | "real", avecNom = false): ReponseLeadCycle | ReponseLeadCycleReduite {
+function reponseTableau(jeu: "synthetic" | "real", avecNom = false): ReponseLeadCycle {
   const val = (v: number) => ({ state: "value" as const, value: v });
   const ligne = (debut: string | null) => ({
     team: EQUIPE_SYNTHETIQUE,
@@ -384,7 +380,7 @@ function reponseTableau(jeu: "synthetic" | "real", avecNom = false): ReponseLead
   const debuts = ["2026-01-01", "2026-04-01", "2026-07-01"];      // the three closed quarters (R-20261114-49)
   const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows: [...debuts.map(ligne), ligne(null)], sources: ["flow"] };
   const base = tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
-  return servirTableau(base, { jeu, comptesAutorises: false, afficherNoms: avecNom });
+  return servirTableau(base, { jeu, afficherNoms: avecNom });
 }
 
 function nouveauClient(): QueryClient {
@@ -422,49 +418,23 @@ async function application(f: ReponseFiche, props: PropsApplication = {}, langue
   );
 }
 
-test("the demonstration screen: the published sheet on real data in its reduced form, opened by its address, under one real-data banner", async () => {
+test("the demonstration screen: the published sheet on real data, opened by its address, under one real-data banner", async () => {
   const f = ficheH1("confirmed", { jeu: "real" });
   const html = await application(f);
   assert.equal((html.match(/class="banniere"/g) ?? []).length, 1);
   assert.match(html, /data-jeu="real"/);
   assert.doesNotMatch(html, /data-jeu="synthetic"/);
-  assert.ok(texte(html).includes(texte(en["banner.realReduced"])));
+  assert.ok(texte(html).includes(texte(en["banner.real"])));
   assert.match(html, /<h1[^>]*>“Most of the lead time is spent waiting, not working\.”<\/h1>/);
   assert.ok(texte(html).includes(en["fiche.status.publishedLine"].replace("{date}", "November 2, 2026").replace("{number}", String(f.method.version))));
   // Q6 (a): the reminder that the verdict is computed stands beside the badge.
   assert.ok(texte(html).includes(en["fiche.verdict.computed"]));
   assert.ok(html.indexOf('class="badge') < html.indexOf('class="verdict-calcule"') && html.indexOf('class="verdict-calcule"') < html.indexOf('class="statut-fiche'));
-  // Q7 (a): no link to the detail by quarter on the reduced form.
-  assert.doesNotMatch(html, /See the detail by quarter/);
+  // The complete answer on real data offers the detail by quarter.
+  assert.match(html, /See the detail by quarter/);
   assert.match(html, /class="badge[^"]*" data-etat="confirmed"/);
   // The page is the sheet of the address: the draft memory is not asked for.
   assert.equal((html.match(/class="gabarit-fiche"/g) ?? []).length, 1);
-});
-
-test("the reduced sheet shows the median and P85 ratios and the two thresholds as ratios, and the two medians of the pooled year as key figures", () => {
-  const f = ficheH1("confirmed", { jeu: "real" });
-  const html = fiche(f);
-  // The ratios carry the "×" of the catalogue (the same as the thresholds), not a bare number (écart #8).
-  const rapportEn = (valeur: string): string => en["conviction.bar.ratio"].replace("{ratio, number}", valeur);
-  assert.ok(html.includes(`data-state="value">${rapportEn("4")}</span>`));
-  assert.match(html, /data-rapport="median"[\s\S]*?<dd><span[^>]*data-state="value">Lead time over cycle time: 4×<\/span>/);
-  assert.match(html, /data-rapport="p85"[\s\S]*?<dd><span[^>]*data-state="value">Lead time over cycle time: 4×<\/span>/);
-  assert.ok(texte(html).includes(en["fiche.measure.median_ratio"]) && texte(html).includes(en["fiche.measure.p85_ratio"]));
-  assert.ok(texte(html).includes(en["conviction.marker.refutation"].replace("{ratio, number}", "1.5")));
-  assert.ok(texte(html).includes(en["conviction.marker.confirmation"].replace("{ratio, number}", "3")));
-  assert.match(html, /data-chiffre="lead_median"[\s\S]*?data-state="value">40 d<\/span>/);
-  assert.match(html, /data-chiffre="cycle_median"[\s\S]*?data-state="value">10 d<\/span>/);
-  // The labels are the measures' own; the period is said once, by the line "Pooled year" (écart #6).
-  assert.match(html, /data-chiffre="lead_median"[\s\S]*?<p class="chiffre-libelle">Median lead time<\/p>/);
-  assert.match(html, /data-chiffre="cycle_median"[\s\S]*?<p class="chiffre-libelle">Median cycle time<\/p>/);
-  assert.equal((texte(html).match(new RegExp(en["tableau.quarter.pooledYear"], "g")) ?? []).length, 1);
-  assert.doesNotMatch(texte(html), /Median lead time, pooled year|Median cycle time, pooled year/);
-  assert.ok(texte(html).includes(en["fiche.mention.cycle_time_includes_ready_queue"]), "the cycle time mention is next to the figures");
-  // The ratios and the thresholds come from the answer: the refuted case shows its own.
-  const refutee = fiche(ficheH1("refuted", { jeu: "real" }));
-  assert.match(refutee, /data-rapport="median"[\s\S]*?data-state="value">Lead time over cycle time: 1\.2×<\/span>/);
-  const francais = fiche(f, {}, "fr");
-  assert.ok(texte(francais).includes(fr["conviction.marker.confirmation"].replace("{ratio, number}", "3")));
 });
 
 // R-20261102-71 (1): the markers are read from `waitShares.markers` (field `ratio`); without `waitShares`, no marker (fallback of D4).
@@ -479,21 +449,7 @@ test("without waitShares the sheet shows no threshold marker, and the other figu
   }
 });
 
-test("the reduced sheet shows no count, no waiting in days, no composition and no statistic the reduced form does not carry", () => {
-  for (const cas of CAS_H1) {
-    const html = fiche(ficheH1(cas, { jeu: "real" }), { methodeOuverte: true });
-    assert.doesNotMatch(html, /7919|7,919|7 919/, cas);
-    assert.doesNotMatch(texte(html), /days of waiting|Composition of the median lead time/, cas);
-    // R-20261103-3 : en phase B (tâche 6.3, R-20261101-20 et -33), <svg et les barres sont permis ; le graphique de composition et toute
-    // attente en jours restent interdits, et les deux barres (médiane et P85) doivent être présentes.
-    assert.doesNotMatch(html, /data-chiffre="(wait|work)"|<canvas|class="composition|ligne-axe|cache-visuel|data-forme="ligne"/, cas);
-    assert.match(html, /data-barre="median"/, cas);
-    assert.match(html, /data-barre="p85"/, cas);
-    assert.ok(!texte(html).includes(en["conviction.footer.waitDefinition"]), cas);
-  }
-});
-
-test("the method face is one click away, closed at first, with the reduced form and the coverage state, and without the synthetic notice", () => {
+test("the method face is one click away, closed at first, with the coverage, and without the synthetic notice", () => {
   const f = ficheH1("confirmed", { jeu: "real" });
   const fermee = fiche(f);
   assert.doesNotMatch(fermee, /fiche-methode/);
@@ -501,8 +457,9 @@ test("the method face is one click away, closed at first, with the reduced form 
   const ouverte = fiche(f, { methodeOuverte: true });
   assert.match(ouverte, /aria-expanded="true"/);
   assert.match(ouverte, /fiche-methode/);
-  assert.ok(texte(ouverte).includes(en["fiche.limit.reduced_form"]));
-  assert.match(ouverte, /data-etat-couverture="coverage_(sufficient|insufficient|masked)"/);
+  assert.doesNotMatch(ouverte, /data-limite="reduced_form"/);
+  assert.doesNotMatch(texte(ouverte), /reduced form/i);
+  assert.ok(texte(ouverte).includes(en["fiche.method.coverage"]));
   assert.ok(texte(fiche(ficheH1("confirmed"), { methodeOuverte: true })).includes(en["fiche.method.title"]));
   assert.doesNotMatch(fiche(ficheH1("confirmed"), { methodeOuverte: true }), /fiche-jeu-synthetique/);
 });
@@ -523,13 +480,13 @@ test("without the bars of lot 1b the page draws no bar and no composition chart,
 // ---- the page: which sheet, the empty state, a sheet of another kind, the existing route only --------------------------------------
 
 async function pageDe(
-  conviction: { genre: GraphiqueDeFiche; id?: string },
+  conviction: { genre: SheetChart; id?: string },
   lire: (id: string) => Promise<ReponseFiche>,
   props: Partial<Parameters<typeof PageConviction>[0]> = {},
   prechauffer = true,
 ): Promise<string> {
   const client = nouveauClient();
-  const id = conviction.id ?? props.fichePrecedente?.(conviction.genre);
+  const id = conviction.id;
   // The answer is put in the query cache before the render, as the entry of the bundle would have read it; `prechauffer: false` leaves the cache
   // empty, so that a reader called by the page itself is counted.
   if (id !== undefined && prechauffer) await client.prefetchQuery(optionsFiche(lire, id));
@@ -555,19 +512,21 @@ test("without an identifier and without a remembered sheet the page shows the st
   assert.ok(texte(sansLecteur).includes(en["conviction.empty"]));
 });
 
-test("the remembered sheet is used only when the address holds no identifier, and the address wins", async () => {
+// Changed by mothra-conviction-published-sheets: requirement REMOVED "The browser remembers the last sheet of each conviction until a list route
+// exists"; requirement "The conviction page opens on the conviction and its verdict" (the address identifier, else the list, else empty).
+test("no sheet is remembered: a memory given by a caller is not read, and the address identifier is", async () => {
   const f = ficheH1("confirmed");
   const lue: string[] = [];
   const lire = async (id: string) => {
     lue.push(id);
     return { ...f, id };
   };
-  const memoire = (): string => "fiche-memorisee";
-  const sans = await pageDe({ genre: "lead_cycle_h1" }, lire, { fichePrecedente: memoire });
-  assert.match(sans, /class="badge/);
-  assert.deepEqual(lue, ["fiche-memorisee"]);
-  lue.length = 0;
-  const avec = await pageDe({ genre: "lead_cycle_h1", id: "fiche-adresse" }, lire, { fichePrecedente: memoire });
+  const memoire = { fichePrecedente: (): string => "fiche-memorisee" } as unknown as Partial<Parameters<typeof PageConviction>[0]>;
+  const sans = await pageDe({ genre: "lead_cycle_h1" }, lire, memoire);
+  assert.ok(texte(sans).includes(en["conviction.empty"]));
+  assert.doesNotMatch(sans, /class="badge/);
+  assert.deepEqual(lue, []);
+  const avec = await pageDe({ genre: "lead_cycle_h1", id: "fiche-adresse" }, lire, memoire);
   assert.match(avec, /class="badge/);
   assert.deepEqual(lue, ["fiche-adresse"]);
 });
@@ -652,26 +611,26 @@ test("the page calls the existing route of the sheet and no other: one GET of th
   assert.deepEqual(appels, [`GET /api/sheets/${f.id}`]);
 });
 
-// ---- the last sheet kept by the browser (D11, R-20261101-125 Q258 (a)) -------------------------------------------------------------
+// ---- the value kept by an earlier version (mothra-conviction-published-sheets, "Remembered sheet") -----------------------------------
 
-test("the conviction page opened without an identifier shows the last sheet kept by the browser, read through the dashboard page's one access", async () => {
+// Changed by mothra-conviction-published-sheets: requirement REMOVED "The browser remembers the last sheet of each conviction until a list route
+// exists" ("A value stored by an earlier version is erased and never read").
+test("the conviction page opened without an identifier erases the sheet kept by an earlier version and does not open it", async () => {
   const f = ficheH1("confirmed", { jeu: "real" });
-  const stockage = { getItem: (cle: string) => (cle === CLE_DERNIERE_FICHE ? JSON.stringify({ fiches: { lead_cycle_h1: f.id } }) : null), setItem: () => undefined, removeItem: () => undefined };
+  const effacees: string[] = [];
+  const stockage = { getItem: () => JSON.stringify({ fiches: { lead_cycle_h1: f.id } }), setItem: () => undefined, removeItem: (cle: string) => void effacees.push(cle) };
   const globale = globalThis as unknown as { window?: unknown };
   const avant = globale.window;
   globale.window = { location: { hash: "" }, localStorage: stockage };
   try {
     const html = await application(f, { convictionInitiale: { genre: "lead_cycle_h1" } });
-    assert.match(html, /class="badge[^"]*" data-etat="confirmed"/);
-    assert.match(html, /data-etat-fiche="published"/);
-    assert.doesNotMatch(texte(html), new RegExp(en["conviction.empty"].slice(0, 20)));
+    assert.doesNotMatch(html, /class="badge|data-etat-fiche/);
+    assert.ok(texte(html).includes(en["conviction.empty"]));
   } finally {
     if (avant === undefined) delete globale.window;
     else globale.window = avant;
   }
-  // Without anything kept, the same address gives the empty state.
-  const vide = await application(f, { convictionInitiale: { genre: "lead_cycle_h1" } });
-  assert.ok(texte(vide).includes(en["conviction.empty"]));
+  assert.ok(effacees.includes("mothra-derniere-fiche"), "the stored value is erased");
 });
 
 // ---- the address (R-20261101-121 Q239, R-20261101-63, Q189) ---------------------------------------------------------------------------
@@ -684,7 +643,8 @@ test("the address of the page is the kind and the opaque identifier, nothing els
   assert.equal(convictionDuHash(`#/conviction/lead_cycle_h1/${EQUIPE_SYNTHETIQUE}`), undefined);
   const html = await application(ficheH1("confirmed", { jeu: "real" }));
   const adresses = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-  assert.ok(adresses.every((a) => !a.includes("?") && !a.includes(EQUIPE_SYNTHETIQUE)), adresses.join(" "));
+  const detail = `#/tableau?team=${IDENTIFIANT_OPAQUE}&amp;from=2026-Q1&amp;to=2026-Q3`;      // the one link with a filter, by the opaque identifier
+  assert.ok(adresses.every((a) => (a === detail || !a.includes("?")) && !a.includes(EQUIPE_SYNTHETIQUE)), adresses.join(" "));
   for (const fichier of ["src/pages/PageConviction.ts", "src/composants/FicheConviction.ts"]) {
     assert.doesNotMatch(readFileSync(`${FRONT}${fichier}`, "utf8"), /location|history\./, `${fichier} writes no address`);
   }
@@ -700,7 +660,7 @@ test("the hypothesis 1 entry has aria-current on its page and no state marker; t
   for (const jeu of ["synthetic", "real"] as const) {
     const html = await application(ficheH1("confirmed", { jeu }));
     const nav = /<nav[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-    assert.deepEqual([...nav.matchAll(DANS_NAV)].map((m) => m[1]), jeu === "synthetic" ? ["lead_cycle_h5", "lead_cycle_h1", "epic_governance_wait"] : ["lead_cycle_h1"], jeu); // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1)
+    assert.deepEqual([...nav.matchAll(DANS_NAV)].map((m) => m[1]), jeu === "synthetic" ? ["lead_cycle_h5", "lead_cycle_h1", "wip_age", "backlog_h2", "wip_cycle_time"] : ["lead_cycle_h1", "backlog_h2"], jeu); // R-835 task 4.1: no entry for `epic_governance_wait`, its body is not computed; R-20261116-09: `wip_age` (mothra-conviction-wip-age, task 7.2)
     assert.match(nav, /<a href="#\/conviction\/lead_cycle_h1" class="nav-entree nav-entree-courante" aria-current="page">/);
     assert.doesNotMatch(nav, /nav-pastille|data-etat|role="img"|badge/);
     if (jeu === "synthetic") assert.match(html, /href="#\/conviction\/lead_cycle_h5"/);
@@ -763,12 +723,13 @@ test("no plain bar title and no per-state inset key is in a catalogue, nor the t
     for (const cle of ["conviction.meaning.title", "conviction.notSaying.title", "conviction.question.title"]) assert.equal(cle in catalogue, false, `${cle} ${langue}`);
   }
   // R-20261116-09: the closed list gains `epic_governance_wait` (the convictions Jira of Mothra, #695, tranche 0, task 4.1, R-20261122-09).
-  assert.deepEqual([...GRAPHIQUES_DE_FICHE].sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"]);
+  // and `wip_age` (mothra-conviction-wip-age, task 7.2).
+  assert.deepEqual([...SHEET_CHARTS].sort(), ["backlog_h2", "epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5", "wip_age", "wip_cycle_time"]);
 });
 
-test("the link to the detail by quarter is on the complete form only, and the footer holds the masking threshold, no line of the hypothesis served (R-20261109-08 Q2 (a)) and no threshold line (A-16 (a))", () => {
+test("the link to the detail by quarter is on both datasets, and the footer holds the masking threshold, no line of the hypothesis served (R-20261109-08 Q2 (a)) and no threshold line (A-16 (a))", () => {
   const html = fiche(ficheH1("confirmed", { jeu: "real" }), { seuilMasquage: 5 });
-  assert.doesNotMatch(html, /See the detail by quarter/, "the detail is in days: not on the reduced form (Q7 (a))");
+  assert.match(html, /See the detail by quarter/);
   assert.match(fiche(ficheH1("confirmed"), { seuilMasquage: 5 }), new RegExp(`<a class="lien" href="#/tableau\\?team=${IDENTIFIANT_OPAQUE}&amp;from=2026-Q1&amp;to=2026-Q3">See the detail by quarter</a>`));
   assert.ok(texte(html).includes(en["conviction.footer.masking"].replace("{threshold}", "5")));
   const pied = /<footer[\s\S]*<\/footer>/.exec(html)?.[0] ?? "";
@@ -826,7 +787,7 @@ test("a state ruled out is told apart from the neutral pill by an outline and a 
   const page = fiche(ficheH1("confirmed"));
   assert.doesNotMatch(page, /<h3/);
   const niveaux = [...page.matchAll(/<h([1-6])/g)].map((m) => Number(m[1]));
-  assert.deepEqual(niveaux, [1, 2, 2, 2, 2]);
+  assert.deepEqual(niveaux, [1, 2, 2, 2, 2, 2]);
 });
 
 test("the management question starts with a capital in the catalogue (A-14); the style rule on the first letter stays", () => {

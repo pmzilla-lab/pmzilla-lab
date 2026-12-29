@@ -6,8 +6,8 @@ _Four registers, nothing else. Compact lines, linked by identifier (P = problem,
 
 _Register headings and status values: if this file already has some, keep them as they are, in whatever language; new ones are written in English, as below (see `references/memory-guidance.md`)._
 
-## Hospital-software teams and products
-_Hospital-software teams and products. Format: `team or product — one-line context — last session`_
+## Teams and products
+_Teams and products. Format: `team or product — one-line context — last session`_
 
 ## Framed problems
 _Framed problems. Format: `P<n> | team or product | one-sentence statement | users concerned | remaining unknowns | date`_

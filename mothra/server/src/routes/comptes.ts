@@ -20,7 +20,7 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import Type from "typebox";
 
 import { BaseIndisponible } from "../db/acces.ts";
-import type { CompteStocke, DepotComptes, DepotUtilisateurs } from "../fiches/depot.ts";
+import type { CompteStocke, DepotComptes, DepotContests, DepotUtilisateurs, SheetStore } from "../fiches/depot.ts";
 import { EN_TETE_UTILISATEUR, MOTIF_UTILISATEUR } from "./fiches.ts";
 import { estAdministrateurDesigne, nettoyer } from "./serveur.ts";
 
@@ -56,7 +56,26 @@ const gererErreur = (erreur: FastifyError, requete: FastifyRequest, reponse: Fas
   return reponse.code(500).send({ error: "INTERNAL" });
 };
 
-export function enregistrerComptes(instance: FastifyInstance, options: OptionsComptes, administrateur: string | null): void {
+// The part of the sheet storage that says which identifiers the sheets still hold.
+export type CitingSheets = Pick<SheetStore, "lister" | "lire"> & Partial<DepotContests>;
+
+const STORED_STATES = ["draft", "reviewed", "published", "replaced"] as const;
+
+// Authority over a sheet is the equality of the identifier, and a deleted account leaves its identifier in the sheets: an identifier still
+// held by a sheet or a contest is not given to a new account.
+async function identifierCited(sheets: CitingSheets, identifier: string): Promise<boolean> {
+  for (const state of STORED_STATES) {
+    for (const { id } of await sheets.lister(state, null)) {
+      const sheet = await sheets.lire(id);
+      if (sheet !== null && [sheet.createdBy, sheet.reviewedBy, sheet.published?.publishedBy].includes(identifier)) return true;
+      const contests = (await sheets.listContests?.(id)) ?? [];
+      if (contests.some((contest) => contest.contester === identifier)) return true;
+    }
+  }
+  return false;
+}
+
+export function enregistrerComptes(instance: FastifyInstance, options: OptionsComptes, administrateur: string | null, sheets?: CitingSheets): void {
   const { depot, motifsIdentifiants } = options;
   // Refusal by default (as the sheet routes, task 5.3): a storage without the roles or the account functions would leave the routes without source.
   for (const fonction of FONCTIONS_REQUISES) {
@@ -132,6 +151,7 @@ export function enregistrerComptes(instance: FastifyInstance, options: OptionsCo
       if (roles.includes(ROLE_REFUSE_DANS_HYDRA)) return refuser(requete, reponse, 422, "ROLE_REFUSED_IN_HYDRA");
       if (identifiantRefuse(id)) return refuser(requete, reponse, 422, "IDENTIFIER_REFUSED");
       try {
+        if (sheets !== undefined && (await identifierCited(sheets, id))) return refuser(requete, reponse, 409, "ACCOUNT_EXISTS");
         const compte = await depot.creerCompte(id, roles);
         if (compte === null) return refuser(requete, reponse, 409, "ACCOUNT_EXISTS");
         return vue(compte);

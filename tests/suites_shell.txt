@@ -4,6 +4,7 @@
 # Le sélecteur (tools/select_suites.py) et les tests de tests/run_all et de tests/correspondance_suites lisent la même liste.
 # Commentaires (« # ») et lignes vides permis. Interprète : sh, bash ou zsh. Le nom est celui que le lanceur et tests/suites_mac.txt emploient.
 
+tests/ci_local/test_build_run_avant_poussee.sh ci_local_build bash
 tests/ci_local/test_ci_local.sh ci_local bash
 tests/ci_local/test_ci_local_arret.sh ci_local_arret bash
 tests/ci_local/test_ci_local_base.sh ci_local_base bash
@@ -15,7 +16,10 @@ tests/db_scripts/test_charger_tranche1.sh charger_tranche1 bash
 tests/db_scripts/test_db_scripts.sh db_scripts bash
 tests/db_scripts/test_dbtest.sh dbtest bash
 tests/db_scripts/test_dbtest_demo.sh dbtest_demo bash
+tests/db_scripts/test_dbtest_empreinte.sh dbtest_empreinte bash
+tests/db_scripts/test_dbtest_liste_fictive.sh dbtest_liste_fictive bash
 tests/evals_auto/test_evals_auto.sh evals_auto sh
+tests/fin_piege/test_dossier_etapes.sh fin_piege_dossier bash
 tests/fin_piege/test_fin_piege.sh fin_piege bash
 tests/hooks/test_commit_msg.sh commit-msg sh
 tests/hooks/test_echec_ferme.sh echec-ferme sh

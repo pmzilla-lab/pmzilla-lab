@@ -60,7 +60,7 @@ test("A-85 : le conteneur défilant du tableau générique est atteignable au cl
 });
 
 test("A-85 : le conteneur défilant d'un panneau du produit est atteignable au clavier", async () => {
-  // R-20261115-63 : le panneau est servi par le contrat sur le seul trimestre 2026-Q1 (créées masquées par D3, 84 finies pour le produit).
+  // R-20261115-63 : le panneau est servi par le contrat sur le seul trimestre 2026-Q1 (90 créées, 84 finies pour le produit).
   const panneau = (await panneauServi("stories-inout", MODE_SYNTHETIQUE, { team: undefined, from: "2026-Q1", to: "2026-Q1" })) as PanneauStoriesInout;
   const html = rendre(h(VuePanneau, { reponse: panneau, demandee: "product" }), "en");
   assert.match(html, /<div(?=[^>]*class="tableau-conteneur")(?=[^>]*tabindex="0")(?=[^>]*role="region")(?=[^>]*aria-label="Data table")[^>]*>/); // R-20261214-06 : atteignable au clavier (A-85) ET nommé (4.1.2)

@@ -86,7 +86,7 @@ export function ligneCorrespond(motifs: readonly RegExp[], ligne: string): boole
   return motifs.some((m) => m.test(ligne) || m.test(lue));
 }
 
-// The check, in the order of the design: key, e-mail address, name of the lists, length. The result never holds the text nor the value
+// The check, in the order of the design: key, e-mail address (not read on an over-long text), name of the lists, length. The result never holds the text nor the value
 // that matched. `motifs` come from `motifsDeNoms` over the two lists the server loaded at start-up.
 // The check of a free name (ADR 0011): the key, e-mail and names of the lists as for a written text, then the bound `limite` counted in Unicode
 // characters after trimming. The result never holds the text; `count` and `limit` come with `too_long` only.
@@ -105,9 +105,10 @@ export function verifierTexteEcrit(texte: string, motifs: readonly RegExp[]): Re
   // Key and e-mail: the raw text OR the normalised text (same reason as `ligneCorrespond`).
   // Replaces: the comparison on the normalised text alone. Removal: permanent, normalisation alone loses the word boundaries.
   if (CLE.test(propre) || CLE.test(lue)) return { ok: false, reason: "ticket_key" };
-  if (COURRIEL.test(propre) || COURRIEL.test(lue)) return { ok: false, reason: "email" };
-  if (ligneCorrespond(motifs, propre)) return { ok: false, reason: "sensitive_name" };
+  // The e-mail pattern costs the square of the length: it never reads an over-long text, refused below as too long.
   const compte = [...propre].length;
+  if (compte <= TEXTE_LONGUEUR_MAX && (COURRIEL.test(propre) || COURRIEL.test(lue))) return { ok: false, reason: "email" };
+  if (ligneCorrespond(motifs, propre)) return { ok: false, reason: "sensitive_name" };
   if (compte > TEXTE_LONGUEUR_MAX) return { ok: false, reason: "too_long", count: compte, max: TEXTE_LONGUEUR_MAX };
   return { ok: true };
 }

@@ -82,11 +82,11 @@ function fiche(chart: "lead_cycle_h1" | "lead_cycle_h5", trimestres: Array<Opts 
     leadCycle: reponse("v_team_lead_time_throughput", rows),
     sansEquipe: reponse(
       "v_task_without_team_share",
-      DEBUTS.map((d) => ({ quarter_start: d, tasks_done: c(30), share_percent: c(10) })),
+      DEBUTS.map((d) => ({ quarter_start: d, tasks_done: c(30), tasks_without_team: c(3), share_percent: c(10) })),
     ),
     nonPlanifie: reponse(
       "v_unplanned_share",
-      DEBUTS.map((d) => ({ quarter_start: d, unplanned_n: c(30), share_percent: c(12) })),
+      DEBUTS.map((d) => ({ quarter_start: d, unplanned_n: c(30), unplanned: c(4), share_percent: c(12) })),
     ),
     fileEnAttente: reponse("v_team_ready_queue", [{ team: EQUIPE, quarter_start: DEBUTS[2], ready: c(12) }]),
     bloque: reponse("v_team_blocked_share", [{ team: EQUIPE, quarter_start: DEBUTS[2], blocked_n: c(30), blocked: c(9), share_percent: c(30) }]),
@@ -106,13 +106,18 @@ function fiche(chart: "lead_cycle_h1" | "lead_cycle_h5", trimestres: Array<Opts 
 
 const TROIS: Opts[] = [{}, {}, {}];      // three quarters since R-20261114-49 (renamed from QUATRE, rename only)
 
+// masking-optional D16: the service, not the contract's body constructor, gives the verdict `masked` when masking alone keeps one from being given.
+const served = (f: ReturnType<typeof fiche>) => ({ ...f, verdict: "masked" }) as unknown as ReturnType<typeof fiche>;
+// The display state takes the verdict alone; the old second argument (a masked term) is passed to show that it changes nothing.
+const display = etatAffichage as unknown as (verdict: string, maskedTerm: boolean) => string;
+
 test("values: median lead time 36 and cycle time 10 give 26 days of waiting, 10 of work and shares summing to 100", () => {
   const r = compositionConviction(fiche("lead_cycle_h1", TROIS, { lm: 36, cm: 10 }));
   assert.equal(r.measured.quarter, "pooled_year");
   assert.equal(r.measured.state, "value");
   assert.deepEqual(r.measured.waitDays, { state: "value", value: 26 });
-  assert.deepEqual(r.measured.workDays, { state: "value", value: 10 });
-  assert.deepEqual(r.measured.leadDays, { state: "value", value: 36 });
+  assert.deepEqual(r.measured.workDays, { state: "value", value: 10, items: 25 });
+  assert.deepEqual(r.measured.leadDays, { state: "value", value: 36, items: 25 });
   // R-20261101-43: the shares of the measured period moved to partsDAttente (parts-attente.test.ts, same expected value).
 });
 
@@ -125,21 +130,21 @@ test("quarters: one entry per point of the chart, in order, with waiting, work a
   );
   assert.equal(r.quarters.length, 3);
   assert.deepEqual(r.quarters[0].waitDays, { state: "value", value: 5 });
-  assert.deepEqual(r.quarters[0].workDays, { state: "value", value: 10 });
+  assert.deepEqual(r.quarters[0].workDays, { state: "value", value: 10, items: 30 });
 });
 
 // R-20261101-43: the tests of the markers (adopted thresholds as shares, a threshold of 1 or under, a threshold of 0 or under) moved to
 // parts-attente.test.ts, on `waitShares`.
 
 test("masked lead time: waiting and lead time are the masked cell with its threshold, no number", () => {
-  const r = compositionConviction(fiche("lead_cycle_h1", TROIS, { lm: "m" }));
+  const r = compositionConviction(served(fiche("lead_cycle_h1", TROIS, { lm: "m" })));
   assert.equal(r.measured.state, "masked");
   assert.deepEqual(r.measured.waitDays, { state: "masked", threshold: 5 });
   assert.deepEqual(r.measured.leadDays, { state: "masked", threshold: 5 });
 });
 
 test("masked cycle time: waiting and work are the masked cell with threshold 5, in a quarter too", () => {
-  const r = compositionConviction(fiche("lead_cycle_h1", [{}, { cm: "m" }, {}], { cm: "m" }));
+  const r = compositionConviction(served(fiche("lead_cycle_h1", [{}, { cm: "m" }, {}], { cm: "m" })));
   assert.deepEqual(r.measured.waitDays, { state: "masked", threshold: 5 });
   assert.deepEqual(r.measured.workDays, { state: "masked", threshold: 5 });
   assert.equal(r.quarters[1].state, "masked");
@@ -156,7 +161,7 @@ test("one median insufficient: no waiting is served for the quarter, the visible
   assert.deepEqual(r.measured.leadDays, { state: "insufficient_sample" });
   assert.equal(r.quarters[1].state, "insufficient_sample");
   assert.deepEqual(r.quarters[1].waitDays, { state: "insufficient_sample" });
-  assert.deepEqual(r.quarters[1].leadDays, { state: "value", value: 15 });
+  assert.deepEqual(r.quarters[1].leadDays, { state: "value", value: 15, items: 30 });
 });
 
 test("a P85 too short (15 items) with both medians visible: the service gives not settled (p85_insufficient_sample), figures are served", () => {
@@ -171,7 +176,7 @@ test("a P85 too short (15 items) with both medians visible: the service gives no
 test("Q121: insufficient sample with one median visible (lead 36 days): the state is insufficient_sample and no figure is served", () => {
   const f = fiche("lead_cycle_h1", TROIS, { ctN: 7, lm: 36, cm: 10 });
   assert.equal(f.verdict, "insufficient_sample");
-  assert.deepEqual(f.chart?.pooledYear?.lead, { state: "value", value: 36 });
+  assert.deepEqual(f.chart?.pooledYear?.lead, { state: "value", value: 36, items: 25 });
   const r = compositionConviction(f);
   assert.equal(r.state, "insufficient_sample");
   assert.equal(r.measured.state, "insufficient_sample");
@@ -181,7 +186,7 @@ test("Q121: insufficient sample with one median visible (lead 36 days): the stat
 });
 
 test("Q121: a masked state serves only the masked cell, never a visible term", () => {
-  const r = compositionConviction(fiche("lead_cycle_h1", TROIS, { lm: "m" }));
+  const r = compositionConviction(served(fiche("lead_cycle_h1", TROIS, { lm: "m" })));
   assert.equal(r.state, "masked");
   assert.deepEqual(r.measured.workDays, { state: "masked", threshold: 5 });
 });
@@ -222,10 +227,11 @@ test("display state: the service's verdict on a measured period, for a refuted a
   assert.equal(compositionConviction(haute).state, "not_settled");
 });
 
-test("display state: insufficient sample with a masked pooled-year median is masked, without a masked term it stays insufficient", () => {
+test("display state: the verdict of the service, never deduced from a masked pooled-year median (D16: Short sample with a masked term)", () => {
   const masquee = fiche("lead_cycle_h1", TROIS, { lm: "m" });
   assert.equal(masquee.verdict, "insufficient_sample");
-  assert.equal(compositionConviction(masquee).state, "masked");
+  assert.equal(compositionConviction(masquee).state, "insufficient_sample");
+  assert.equal(compositionConviction(served(masquee)).state, "masked");
   const courte = fiche("lead_cycle_h1", TROIS, { ltN: 7, ctN: 7 });
   assert.equal(courte.verdict, "insufficient_sample");
   const r = compositionConviction(courte);
@@ -236,15 +242,15 @@ test("display state: insufficient sample with a masked pooled-year median is mas
 
 test("display state: the five values, from the pure function", () => {
   for (const v of ["confirmed", "refuted", "not_settled", "insufficient_sample"]) {
-    assert.equal(etatAffichage(v, false), v);
-    assert.equal(etatAffichage(v, true), v === "insufficient_sample" ? "masked" : v);
+    assert.equal(display(v, false), v);
+    assert.equal(display(v, true), v);
   }
   assert.equal(verifierEtatAffichage("masked"), "masked");
 });
 
 test("display state: a state outside the five gives the message", () => {
   assert.throws(() => verifierEtatAffichage("almost"), { message: "état d'affichage inconnu : almost" });
-  assert.throws(() => etatAffichage("bogus", false), { message: "état d'affichage inconnu : bogus" });
+  assert.throws(() => etatAffichage("bogus"), { message: "état d'affichage inconnu : bogus" });
 });
 
 test("hypothesis 5: the measured period is the judged quarter (no waitShares: parts-attente.test.ts)", () => {
@@ -256,11 +262,11 @@ test("hypothesis 5: the measured period is the judged quarter (no waitShares: pa
   assert.deepEqual(r.measured.waitDays, { state: "value", value: 5 });
 });
 
-test("hypothesis 5: insufficient sample with a masked cycle time in the judged quarter is masked", () => {
+test("hypothesis 5: a masked cycle time in the judged quarter does not turn the display state into masked, the verdict of the service does (D16)", () => {
   const f = fiche("lead_cycle_h5", [null, {}, { cm: "m" }]);
   assert.equal(f.verdict, "insufficient_sample");
-  const r = compositionConviction(f);
-  assert.equal(r.state, "masked");
+  assert.equal(compositionConviction(f).state, "insufficient_sample");
+  assert.equal(compositionConviction(served(f)).state, "masked");
 });
 
 // Lot 1b (R-20261101-05, Q140, design D3): `axisShare`, the lead time of a quarter over the largest lead time among the quarters whose lead
@@ -290,7 +296,7 @@ test("axisShare: a masked quarter has none and does not enter the largest", () =
 
 test("axisShare: a quarter whose lead time is an insufficient sample has none, and does not enter the largest", () => {
   const r = compositionConviction(fiche("lead_cycle_h1", [{ lm: 20, cm: 10 }, { ltN: 7, lm: 90, cm: 10 }, { lm: 40, cm: 10 }]));
-  assert.deepEqual(r.quarters[1].leadDays, { state: "insufficient_sample" });
+  assert.deepEqual(r.quarters[1].leadDays, { state: "insufficient_sample", items: 7 });
   assert.equal(r.quarters[1].axisShare, undefined);
   assert.equal(r.quarters[0].axisShare, 50);
   assert.equal(r.quarters[2].axisShare, 100);

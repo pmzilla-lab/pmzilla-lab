@@ -3,7 +3,7 @@
 // holds is checked, anything else is dropped (a team name is not an identifier, an unknown parameter is not read), and the quarters
 // the screen offers are those of the dashboard's own answer, never deduced from a clock.
 // Replaces: nothing. Removal: with the end of the exception F12 (review of task 44.1), if the filters leave the dashboard.
-import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { ReponseLeadCycle } from "@mothra/contract";
 import { libelle } from "@mothra/contract/composition";
 import { MOTIF_IDENTIFIANT_EQUIPE, porteeDeScope } from "@mothra/contract/equipe";
 
@@ -83,7 +83,7 @@ function estTrimestre(etiquette: string): boolean {
 
 // The quarters the answer of the dashboard holds, oldest first, each once: the ones the bar offers. The product line of the real answer is
 // empty (the view has no product row), so the quarters are read from the series of the teams too; the pooled-year point is not a quarter.
-export function trimestresDisponibles(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): string[] {
+export function trimestresDisponibles(reponse: ReponseLeadCycle): string[] {
   const equipes: ReadonlyArray<{ points: ReadonlyArray<{ quarter: string }> }> = reponse.teams;
   const etiquettes = [...reponse.product.map((point) => point.quarter), ...equipes.flatMap((equipe) => equipe.points.map((point) => point.quarter))];
   return [...new Set(etiquettes.filter(estTrimestre))].sort();
@@ -91,7 +91,7 @@ export function trimestresDisponibles(reponse: ReponseLeadCycle | ReponseLeadCyc
 
 // The answer of the dashboard reduced to the quarters of the range: points are kept or dropped, none is altered. The pooled-year point is
 // not a quarter: the range never removes it.
-export function filtrerParPlage<R extends ReponseLeadCycle | ReponseLeadCycleReduite>(reponse: R, from: string | undefined, to: string | undefined): R {
+export function filtrerParPlage<R extends ReponseLeadCycle>(reponse: R, from: string | undefined, to: string | undefined): R {
   const garder = <P extends { quarter: string }>(points: readonly P[]): P[] =>
     points.filter((point) => !estTrimestre(point.quarter) || dansPlage(point.quarter, from, to));
   return {

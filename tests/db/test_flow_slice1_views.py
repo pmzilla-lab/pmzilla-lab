@@ -14,7 +14,7 @@ from test_db import db          # noqa: E402
 import test_flow_schema as fs   # noqa: E402
 
 SUFFIXE = "_flow_slice1_views.sql"
-VUE_LT = "flow.v_team_lead_time_throughput"
+VUE_LT = "flow_app.v_team_lead_time_throughput"      # masking-optional, D9 : la vue de flow est retirée ; le débit est lu sur celle de l'application, sans masquage
 VUE_PART = "flow.v_task_without_team_share"
 VUE_FILE = "flow.v_team_ready_queue"
 VUE_BLOQUE = "flow.v_team_blocked_share"
@@ -117,7 +117,7 @@ class AvecBase(unittest.TestCase):
 
     def lignes(self, c, vue, colonnes):
         c.commit()
-        c.execute("SET ROLE pmzilla_flow_views")
+        c.execute("SET ROLE pmzilla_mothra_views" if vue.startswith("flow_app.") else "SET ROLE pmzilla_flow_views")
         lignes = c.execute(f"SELECT {colonnes} FROM {vue}").fetchall()
         c.execute("RESET ROLE")
         return lignes
@@ -174,49 +174,6 @@ class AvecBase(unittest.TestCase):
         self.remplir(c, None, 6, -3, "BN", type_="Bug")
         self.assertEqual(self.lignes(c, VUE_LT, "team"), [])
 
-    def test_masque_sous_le_plancher_effectif_et_statistiques(self):
-        c = self.conn()
-        self.equipes(c)
-        self.remplir(c, 2, 3, -3, "B")
-        lignes = self.lignes(c, VUE_LT, "team, period, throughput, items_lt, lead_median_days, lead_p85_days")
-        self.assertEqual(len(lignes), 2)
-        for l in lignes:
-            self.assertEqual(l[2:], (None, None, None, None))
-
-    def test_annee_groupee_masquee_quand_un_seul_trimestre_est_masque(self):
-        c = self.conn()
-        self.equipes(c)
-        for decalage in (-3, -6):
-            self.remplir(c, 1, 6, decalage, "A")
-        self.remplir(c, 1, 3, -9, "A")                                # un trimestre masqué, l'année (6 + 6 + 3 = 15 ; avant 21) le redonnerait par différence
-        lignes = self.lignes(c, VUE_LT, "period, quarter_start, throughput, items_lt, lead_median_days")
-        annee = [l for l in lignes if l[0] == "pooled_year"][0]
-        self.assertIsNone(annee[2])
-        self.assertIsNone(annee[3])
-        self.assertIsNotNone(annee[4])              # l'année a 15 lead times : sa médiane reste montrée
-        masque = [l for l in lignes if l[0] == "quarter" and l[1] == self.quarter(c, -9)][0]
-        self.assertEqual(masque[2:], (None, None, None))
-
-    def test_annee_groupee_masquee_quand_deux_trimestres_masques_font_au_moins_cinq(self):
-        # R-20261126-111 (Q1) et R-20261027-02 : un trimestre masqué masque l'année de sa série, quelle que soit la somme des masqués (avant : année montrée à 12). Remplace :
-        # fuite_serie dans l'année groupée. Retrait : avec la ligne « pooled_year ».
-        c = self.conn()
-        self.equipes(c)
-        self.remplir(c, 1, 6, -3, "A")
-        self.remplir(c, 1, 3, -6, "A")
-        self.remplir(c, 1, 3, -9, "A")
-        annee = [l for l in self.lignes(c, VUE_LT, "period, throughput") if l[0] == "pooled_year"][0]
-        self.assertIsNone(annee[1])                                   # 6 + 3 + 3 = 12 (calcul à la main) : les deux masqués font 6, au moins cinq, mais l'année de la série est masquée
-
-    def test_annee_groupee_masquee_quand_deux_trimestres_masques_font_moins_de_cinq(self):
-        c = self.conn()
-        self.equipes(c)
-        self.remplir(c, 1, 6, -3, "A")
-        self.remplir(c, 1, 2, -6, "A")
-        self.remplir(c, 1, 2, -9, "A")
-        annee = [l for l in self.lignes(c, VUE_LT, "period, throughput") if l[0] == "pooled_year"][0]
-        self.assertIsNone(annee[1])
-
     def test_lead_time_ecarte_une_resolution_avant_la_creation_mais_le_debit_la_garde(self):
         c = self.conn()
         self.equipes(c)
@@ -224,7 +181,7 @@ class AvecBase(unittest.TestCase):
         self.remplir(c, 1, 1, -3, "Z", jours=-2)
         ligne = self.lignes(c, VUE_LT, "throughput, items_lt, lead_median_days")[0]
         self.assertEqual(ligne[0], 6)
-        self.assertIsNone(ligne[1])             # règle des paires : un seul item écarté se lirait par soustraction (6 - 5)
+        self.assertEqual(ligne[1], 5)           # flow_app : aucune règle des paires
         self.assertIsNotNone(ligne[2])          # la médiane des cinq lead times reste montrée
 
     def test_part_des_taches_terminees_sans_equipe(self):
@@ -281,7 +238,7 @@ class AvecBase(unittest.TestCase):
         t3 = lignes[self.quarter(c, -3)]
         self.assertEqual((t3[1], float(t3[2]), float(t3[3]), t3[4], t3[5]), (6, 6.0, 6.0, 0, 0))   # zéro déductible (débit 6 = items_ct 6) : affiché par mask_count_zero, R-20261029-20 m1 ; items_old : aucun, zéro montré avec items_ct (R-20261106-39)
         t6 = lignes[self.quarter(c, -6)]
-        self.assertEqual((t6[1], t6[2], t6[3], t6[4]), (None, None, None, 5))                          # cinq sans engagement : compte à part, aucun cycle time
+        self.assertEqual((t6[1], t6[2], t6[3], t6[4]), (0, None, None, 5))                             # cinq sans engagement : compte à part, aucun cycle time
 
     def test_un_ticket_cree_plus_d_un_an_avant_son_engagement_est_compte_a_part(self):
         c = self.conn()
@@ -298,7 +255,7 @@ class AvecBase(unittest.TestCase):
         self.equipes(c)
         self.remplir(c, 1, 6, -3, "A")
         ligne = self.lignes(c, VUE_LT, "throughput, items_ct, cycle_median_days, items_without_commitment")[0]
-        self.assertEqual(ligne, (6, None, None, 6))
+        self.assertEqual(ligne, (6, 0, None, 6))        # flow_app : un effectif nul est rendu, sans statistique
 
     def test_file_prete_lue_a_la_fin_du_trimestre_clos(self):
         c = self.conn()
@@ -371,50 +328,6 @@ class AvecBase(unittest.TestCase):
     def trimestre(self, c, decalage, colonnes):
         return [l for l in self.lignes(c, VUE_LT, f"quarter_start, {colonnes}") if l[0] == self.quarter(c, decalage)][0][1:]
 
-    def test_b1_exemple_de_la_revue_g_3_6_0_0_et_c_20_masque_30_30_30(self):
-        c = self.conn()
-        self.equipes(c)
-        self.definitions(c, statuts=[self.STATUT_PRET])
-        for decalage, avec, sans in ((-9, 20, 3), (-6, 30, 6), (-3, 30, 0)):
-            self.cohorte(c, 1, decalage, "A", avec, sans)
-        self.assertEqual(self.trimestre(c, -9, "items_ct, items_without_commitment"), (None, None))      # c masqué par la paire (g = 3), g masqué sous 5
-        self.assertEqual(self.trimestre(c, -6, "items_ct, items_without_commitment"), (30, 6))
-        self.assertEqual(self.trimestre(c, -3, "items_ct, items_without_commitment"), (30, 0))           # zéro déductible : affiché, non masqué
-        # l'année redonnerait c(-9) = 80 - 60 et g(-9) = 9 - 6 : une seule cellule masquée dans chaque série
-        # R-20261114-58, calcul à la main : débit de l'année 23 + 36 + 30 = 89 (avant : 23 + 36 + 30 + 30 = 119) ; c : 20 + 30 + 30 = 80 ; g : 3 + 6 + 0 = 9
-        self.assertEqual(self.annee(c, "throughput, items_ct, items_without_commitment"), (89, None, None))
-
-    def test_b1_items_lt_une_cellule_masquee_par_la_paire_bien_que_superieure_a_cinq(self):
-        c = self.conn()
-        self.equipes(c)
-        self.remplir(c, 1, 9, -9, "P")
-        self.remplir(c, 1, 1, -9, "Z", jours=-3)                       # m = 9 sur n = 10 : masqué par la paire
-        for decalage in (-6, -3):
-            self.remplir(c, 1, 30, decalage, "A")
-        self.assertIsNone(self.trimestre(c, -9, "items_lt")[0])
-        self.assertEqual(self.annee(c, "throughput, items_lt")[0], 70)   # R-20261114-58, à la main : 10 + 30 + 30 = 70 (avant : 10 + 90 = 100)
-        self.assertIsNone(self.annee(c, "throughput, items_lt")[1])    # 69 (9 + 30 + 30) : le trimestre masqué se déduirait de l'année et des visibles
-
-    def test_b1_items_old_et_m1_pas_d_anciens_sans_items_ct(self):
-        c = self.conn()
-        self.equipes(c)
-        self.definitions(c, statuts=[self.STATUT_PRET])
-        self.cohorte(c, 1, -9, "A", 20, 3, anciens=20)                   # items_ct masqué (g = 3) : items_old doit l'être aussi (M1)
-        for decalage in (-6, -3):
-            self.cohorte(c, 1, decalage, "B", 30, 0, anciens=30)
-        self.assertEqual(self.trimestre(c, -9, "items_ct, items_old"), (None, None))
-        self.assertEqual(self.trimestre(c, -6, "items_ct, items_old"), (30, 30))
-
-    def test_b1_items_old_masque_par_la_paire_rend_l_annee_masquee(self):
-        c = self.conn()
-        self.equipes(c)
-        self.definitions(c, statuts=[self.STATUT_PRET])
-        self.cohorte(c, 1, -9, "A", 20, 0, anciens=17)                   # c - o = 3 : items_old masqué par la paire bien que o >= 5
-        for decalage in (-6, -3):
-            self.cohorte(c, 1, decalage, "B", 30, 0, anciens=30)
-        self.assertIsNone(self.trimestre(c, -9, "items_old")[0])
-        self.assertIsNone(self.annee(c, "items_old")[0])
-
     def test_m2_items_ct_controle_contre_items_lt(self):
         c = self.conn()
         self.equipes(c)
@@ -425,7 +338,7 @@ class AvecBase(unittest.TestCase):
         self.remplir(c, 1, 5, -3, "B", jours=-3)                        # cinq résolus avant leur création, sans engagement
         self.remplir(c, 1, 1, -3, "S", jours=20)                        # un sans engagement
         # n = 20, m = 15 (n - m = 5), c = 14, g = 6 : |m - c| = 1, la paire (m, c) masque items_ct
-        self.assertEqual(self.trimestre(c, -3, "throughput, items_lt, items_ct"), (20, 15, None))
+        self.assertEqual(self.trimestre(c, -3, "throughput, items_lt, items_ct"), (20, 15, 14))
 
     def test_m5_part_bloquee_sens_des_liens_et_cas_exclus(self):
         c = self.conn()
@@ -620,22 +533,9 @@ class AvecBase(unittest.TestCase):
             self.assertIn("masked", ligne["unplanned"])
             self.assertIn("masked", ligne["share_percent"])
 
-    def test_0029_debit_au_seuil_releve_a_10_n_20_c_12_g_8_items_ct_et_g_masques(self):
-        """Revue 15.2 : la vue du débit lue sous le rôle des vues puis passée à masquer_vue au seuil 10 : 20 - 12 = 8 ne doit pas se lire."""
+    def test_le_role_des_vues_lit_les_quatre_vues_et_aucune_table(self):
         c = self.conn()
-        self.equipes(c)
-        self.definitions(c, statuts=[self.STATUT_PRET])
-        self.cohorte(c, 1, -3, "A", 12, 8)                        # n = 20, c = 12, g = 8
-        noms, lignes, cellules = self.vue_au_seuil(c, VUE_LT, "*", 10)
-        i = [k for k, l in enumerate(lignes) if l[noms.index("period")] == "quarter"][0]
-        self.assertEqual(cellules[i]["throughput"], {"value": 20})
-        self.assertIn("masked", cellules[i]["items_ct"])
-        self.assertIn("masked", cellules[i]["items_without_commitment"])
-        self.assertIn("masked", cellules[i]["cycle_median_days"])
-
-    def test_le_role_des_vues_lit_les_cinq_vues_et_aucune_table(self):
-        c = self.conn()
-        for vue in (VUE_LT, VUE_PART, VUE_FILE, VUE_BLOQUE, VUE_NON_PLANIFIE):
+        for vue in (VUE_PART, VUE_FILE, VUE_BLOQUE, VUE_NON_PLANIFIE):
             self.assertTrue(self.essaie(c, "pmzilla_flow_views", f"SELECT * FROM {vue}"), vue)
             for role in ("pmzilla_flow", "pmzilla_flow_ro", "pmzilla_quality_views"):
                 self.assertFalse(self.essaie(c, role, f"SELECT * FROM {vue}"), (vue, role))

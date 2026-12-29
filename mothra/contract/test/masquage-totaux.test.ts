@@ -7,11 +7,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PLANCHER, cellule, partDeDebitEnCorrection, totalDePlage } from "../src/index.ts";
+import { cellule, partDeDebitEnCorrection, totalDePlage } from "../src/index.ts";
 import type { Cellule, PeriodeCompte } from "../src/index.ts";
 
+// The threshold of the cases: a value given by the caller, no longer a floor of the code.
+const PLANCHER = 5;
 const v = (n: number): Cellule => cellule(n, PLANCHER);
-const m = (seuil = PLANCHER): Cellule => cellule(null, seuil);
+const m = (seuil = PLANCHER): Cellule => ({ state: "masked", threshold: seuil });
 const masquee = (seuil: number): Cellule => ({ state: "masked", threshold: seuil });
 
 // ---- totalDePlage ------------------------------------------------------------------------------------------------------------------
@@ -47,7 +49,7 @@ test("totalDePlage: a masked period outside the range does not mask the total", 
   assert.deepEqual(totalDePlage(donnees, "2026-Q2", "2026-Q3"), { state: "value", value: 17 });
 });
 
-test("totalDePlage: the masked total carries the highest threshold met, and never less than the floor", () => {
+test("totalDePlage: the masked total carries the highest threshold met, and its own when it is the only one", () => {
   const donnees: PeriodeCompte[] = [
     { period: "2026-Q1", count: m(10) },
     { period: "2026-Q2", count: m(7) },

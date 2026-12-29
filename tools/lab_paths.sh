@@ -14,8 +14,12 @@
 # Codes de sortie : 0 dossiers posés, 78 dossier de contenu introuvable ou PMZILLA_LAB_WORKSPACE sur un dossier absent.
 # Ce fichier ne change ni les options du shell appelant ni son dossier courant.
 
+# Shell that reads this file, decided on BASH_SOURCE, which bash sets itself and zsh does not: ZSH_VERSION may be exported
+# into a bash script's environment (defect 1226-170).
+if [ -n "${BASH_SOURCE[0]:-}" ]; then _lp_shell=bash; else _lp_shell=zsh; fi
+
 # Chemin de ce fichier, lien suivi (bash : BASH_SOURCE ; zsh : %x).
-if [ -n "${ZSH_VERSION:-}" ]; then
+if [ "$_lp_shell" = zsh ]; then
   _lp_fichier=$(eval 'printf %s "${(%):-%x}"')
 else
   _lp_fichier=${BASH_SOURCE[0]}
@@ -98,6 +102,7 @@ lab_paths_local_file() {
     bmad_replacements) _lp_resultat ".pmzilla/remplacements-bmad.tsv" ;;
     personal_identifiers) _lp_resultat ".pmzilla/identifiants.txt" ;;
     product_versions) _lp_resultat "Flux-Lab/versions-produit.txt" PMZILLA_LAB_PRODUCT_VERSIONS ;;
+    flow_settings) _lp_resultat "Flux-Lab/flux.yaml" PMZILLA_LAB_FLOW_CONFIG ;;
     local_context) _lp_resultat ".pmzilla/contexte.md" ;;
     cases_author) _lp_resultat ".pmzilla/cases.yaml" ;;
     *) return 2 ;;
@@ -123,10 +128,10 @@ lab_paths_print() {
 
 # Lancé directement (et non sourcé) : écrit les huit dossiers.
 _lp_execute=0
-if [ -n "${ZSH_VERSION:-}" ]; then
+if [ "$_lp_shell" = zsh ]; then
   case "${ZSH_EVAL_CONTEXT:-}" in *:file*|file*) ;; *) _lp_execute=1 ;; esac
 elif [ "${BASH_SOURCE[0]}" = "$0" ]; then
   _lp_execute=1
 fi
 if [ "$_lp_execute" = 1 ]; then lab_paths_print; exit $?; fi
-unset _lp_execute
+unset _lp_execute _lp_shell

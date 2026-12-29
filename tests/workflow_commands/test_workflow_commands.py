@@ -5,11 +5,17 @@ l'affaire du hook pre-commit. Aucun accès extérieur.
     python3 -m unittest discover -s tests/workflow_commands -v
 """
 import re
+import sys
 import unittest
 from pathlib import Path
 
 COMMANDES = Path(__file__).resolve().parents[2] / ".claude" / "commands"
 NOMS = ("implement", "close", "add-books", "next", "start", "batch", "doctor", "pilot")
+def arbre_public() -> bool:
+    """True in the generated public tree (the edition manifest is not published), where the book converter is not provided."""
+    return not (Path(__file__).resolve().parents[2] / "edition" / "manifest.yaml").is_file()
+
+
 # Contrôles d'en-tête : /audit s'y ajoute (son corps a ses propres règles, vérifiées plus bas).
 NOMS_EN_TETE = NOMS + ("audit",)
 
@@ -84,6 +90,8 @@ class Commandes(unittest.TestCase):
         for nom in NOMS:
             corps = lire(nom)[1]
             for motif in CORPS_COMMUNS + CORPS_PAR_COMMANDE[nom]:
+                if arbre_public() and nom == "add-books" and motif == "convert_books":   # converter not provided: nothing to forbid
+                    continue
                 with self.subTest(commande=nom, motif=motif):
                     self.assertIn(motif, corps, f"{nom}.md ne nomme pas « {motif} »")
 
@@ -366,10 +374,18 @@ class Commandes(unittest.TestCase):
         """D15 : `NAME=value git commit` est refusé par le classificateur de permissions."""
         prefixe = re.compile(r"\b[A-Z][A-Z0-9_]*=\S*\s+git\s+commit\b")
         racine = COMMANDES.parents[1]
-        fichiers = [COMMANDES / f"{n}.md" for n in NOMS_EN_TETE] + [racine / "CLAUDE.md"]
+        fichiers = [COMMANDES / f"{n}.md" for n in NOMS_EN_TETE]
         for f in fichiers:
             with self.subTest(fichier=f.name):
                 self.assertIsNone(prefixe.search(f.read_text(encoding="utf-8")), f"{f.name} : affectation avant git commit")
+        # groupe 0 de guard-claude-md-split (revue 9a196ca3b, F1) : le texte des consignes se lit imports dépliés, jamais le fichier brut (le texte déplacé par le geste y serait invisible)
+        sys.path.insert(0, str(racine / "tools"))
+        try:
+            from decoupe_consignes import texte_assemble
+        finally:
+            sys.path.remove(str(racine / "tools"))
+        with self.subTest(fichier="CLAUDE.md (texte assemblé)"):
+            self.assertIsNone(prefixe.search(texte_assemble(racine / "CLAUDE.md")), "CLAUDE.md assemblé : affectation avant git commit")
         self.assertIsNotNone(prefixe.search("PMZILLA_NO_EVALS=1 git commit -m x"))
 
     def test_les_commandes_de_commit_disent_git_commit_seul_sans_le_mode_apres_commit(self):

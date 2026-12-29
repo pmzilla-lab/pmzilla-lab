@@ -42,7 +42,9 @@ test("the generic answer holds cells and plain values, nothing nested, nothing e
   assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, rows: [{ a: { x: 1 } }] }), false);
   assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, rows: [{ n: { state: "masked", threshold: 5, value: 3 } }] }), false);
   assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, extra: 1 }), false);
-  assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, threshold: 4 }), false);
+  assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, threshold: null }), true);
+  assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, threshold: 2 }), true);
+  assert.equal(Value.Check(SchemaReponseVue, { ...EXEMPLE, threshold: 1 }), false);
 });
 
 test("the per-view schema holds the columns of the view and nothing else, a count column only as a cell", () => {
@@ -52,6 +54,13 @@ test("the per-view schema holds the columns of the view and nothing else, a coun
   assert.equal(Value.Check(schema, { ...EXEMPLE, rows: [{ a: "x", n: 12 }] }), false);
   assert.equal(Value.Check(schema, { ...EXEMPLE, rows: [{ a: "x", n: { state: "value", value: 12 }, b: "y" }] }), false);
   assert.equal(Value.Check(schema, { ...EXEMPLE, rows: [{ a: "x" }] }), false);
+});
+
+test("Small counts shown: the per-view schema accepts 0 and 4 and a cell without data", () => {
+  const schema = schemaReponseDeVue(VUE);
+  for (const n of [{ state: "value", value: 0 }, { state: "value", value: 4 }, { state: "no_data" }]) {
+    assert.equal(Value.Check(schema, { ...EXEMPLE, threshold: null, rows: [{ a: "x", n }] }), true, JSON.stringify(n));
+  }
 });
 
 test("the published file of the answer schema lists the same required fields as the schema", () => {

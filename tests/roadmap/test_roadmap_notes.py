@@ -31,14 +31,14 @@ def idee(number, titre="Une idée", *, state="OPEN", milestone=None, labels=None
 
 def faite(n, titre="Travail", *, jour="2026-10-01", theme="outillage", milestone="Hydra", raison="COMPLETED", **kw):
     """Feature fermée du jalon, avec sa raison de fermeture."""
-    noeud = feature(n, titre, state="CLOSED", status="Done", milestone=milestone, theme=theme, bloc={"done_on": jour}, **kw)
+    noeud = feature(n, titre, state="CLOSED", status="Delivered", milestone=milestone, theme=theme, bloc={"done_on": jour}, **kw)
     noeud["stateReason"] = raison
     return noeud
 
 
 class TestIdees(Base):
     def base(self):
-        return [feature(1), feature(2, blocked_by=[101], status="Todo")]
+        return [feature(1), feature(2, blocked_by=[101], status="To do")]
 
     def test_check_ignore_les_idees(self):
         self.depot(*self.base(), idee(900), idee(901, "Autre idée", state="CLOSED"), idee(902, "Avec jalon", milestone="Hydra"))
@@ -80,7 +80,7 @@ class TestIdees(Base):
 
 def abandonnee(n, titre="Remplacée", **kw):
     """Feature fermée « not planned » (close-feature --reason) : ni Status Done ni done_on."""
-    noeud = feature(n, titre, state="CLOSED", status=kw.pop("status", "In progress"), **kw)
+    noeud = feature(n, titre, state="CLOSED", status=kw.pop("status", "Code"), **kw)
     noeud["stateReason"] = "NOT_PLANNED"
     return noeud
 
@@ -101,23 +101,24 @@ class TestFermeeNotPlanned(Base):
         self.depot(faux)
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
-        self.assertIn("Done attendu", sortie)
+        self.assertIn("Delivered attendu", sortie)
 
     def test_check_signale_la_dependante_ready_ou_en_cours(self):
+        # decision of 22/12: no status problem any more; the dependent stays blocked and is never proposed
         self.depot(*self.base())
         code, sortie, _ = self.lance("check")
-        self.assertEqual(code, 1)
-        self.assertIn("R-2 : Status : Ready alors que R-1 est fermée not planned", sortie)
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("R-2 |", self.lance("next", "--budget", "8h", "--today", "2026-10-12")[1])
 
     def test_next_ne_propose_pas_la_dependante(self):
-        self.depot(abandonnee(1), feature(2, status="Todo", blocked_by=[101]), feature(3))
+        self.depot(abandonnee(1), feature(2, status="To do", blocked_by=[101]), feature(3))
         code, sortie, _ = self.lance("next", "--budget", "8h", "--today", "2026-10-12")
         self.assertEqual(code, 0, sortie)
         self.assertIn("R-3 |", sortie)
         self.assertNotIn("R-2 |", sortie)
 
     def test_status_ne_compte_pas_comme_faite_et_garde_le_blocage(self):
-        self.depot(abandonnee(1), feature(2, status="Todo", blocked_by=[101]))
+        self.depot(abandonnee(1), feature(2, status="Backlog", blocked_by=[101]))
         code, sortie, _ = self.lance("status")
         self.assertEqual(code, 0, sortie)
         self.assertIn("done 0", sortie)
@@ -130,7 +131,7 @@ class TestFermeeNotPlanned(Base):
         self.assertNotIn("dropped", self.lance("status")[1])
 
     def test_show_dit_not_planned(self):
-        self.depot(abandonnee(1), feature(2, status="Todo", blocked_by=[101]))
+        self.depot(abandonnee(1), feature(2, status="To do", blocked_by=[101]))
         self.assertIn("R-1 (fermée not planned)", self.lance("show", "R-2")[1])
 
 
@@ -156,14 +157,14 @@ class TestNotesBase(Base):
 class TestNotesSelection(TestNotesBase):
     def test_themes_ordre_et_prefixe(self):
         self.depot(
-            faite(1, "Zèbre", jour="2026-10-03", theme="veille"),
+            faite(1, "Zèbre", jour="2026-10-03", theme="protection"),
             faite(2, "Alpha", jour="2026-10-01", theme="base"),
             faite(3, "Bravo", jour="2026-10-01", theme="base"),
             faite(4, "Premier du thème", jour="2026-09-20", theme="base"),
             faite(5, "Outil", jour="2026-10-02", theme="outillage"))
         code, sortie, erreur = self.notes()
         self.assertEqual(code, 0, erreur)
-        self.assertEqual(sortie, "## base\n\n- Premier du thème\n- Alpha\n- Bravo\n\n## outillage\n\n- Outil\n\n## veille\n\n- Zèbre\n")
+        self.assertEqual(sortie, "## base\n\n- Premier du thème\n- Alpha\n- Bravo\n\n## outillage\n\n- Outil\n\n## protection\n\n- Zèbre\n")
         self.assertEqual(erreur, "")
         self.assertNotIn("R-", sortie)
 
@@ -236,7 +237,7 @@ class TestNotesSelection(TestNotesBase):
 
 class TestNotesGarde(TestNotesBase):
     def test_nom_sensible_refuse(self):
-        self.depot(faite(1, "Propre", theme="base"), faite(2, f"Avec {NOM} dedans", theme="veille"))
+        self.depot(faite(1, "Propre", theme="base"), faite(2, f"Avec {NOM} dedans", theme="protection"))
         code, sortie, erreur = self.notes()
         self.assertEqual((code, sortie), (3, ""))
         self.assertIn("refused: sensitive name in notes, line 7; nothing was printed", erreur)

@@ -148,7 +148,9 @@ class Controle(Espace):
         self.etat_hors_site(0)
         self.assertEqual(self.lancer("check")[0], 0)
         self.statut.unlink()
-        self.assertEqual(self.lancer("check")[0], 0)
+        code, sortie, _, _ = self.lancer("check", "--language", "en")          # R-912 C-C2 : état inconnu, jamais propre
+        self.assertNotEqual(code, 0, sortie)
+        self.assertNotIn("nothing out of rule", sortie)
 
     def test_l_ancien_cache_compte_une_fois_quel_que_soit_son_contenu(self):
         """Le fichier de cache d'historique est un fichier laissé, compté une fois (non entrée par entrée), sans être lu."""

@@ -42,7 +42,7 @@ function envAvecInterprete(extra: Record<string, string | undefined> = {}) {
 
 function refus(env: Record<string, string | undefined>, lancer: LancerProducteur): RefusDemarrage {
   try {
-    chargerConfiguration(env, undefined, undefined, lancer);
+    chargerConfiguration(env, undefined, lancer);
   } catch (erreur) {
     assert.ok(erreur instanceof RefusDemarrage, "a start refusal was expected");
     return erreur;
@@ -52,14 +52,14 @@ function refus(env: Record<string, string | undefined>, lancer: LancerProducteur
 
 test("the names of the producer are kept in the validated configuration, one per line, empty lines dropped", () => {
   const { lancer, lancements } = coureur({ etat: "termine", code: 0, sortie: "Alpha Un\nBeta\n\nGamma\n" });
-  const config = chargerConfiguration(envAvecInterprete(), undefined, undefined, lancer);
+  const config = chargerConfiguration(envAvecInterprete(), undefined, lancer);
   assert.deepEqual(config.nomsJuges, ["Alpha Un", "Beta", "Gamma"]);
   assert.equal(lancements.length, 1, "the producer runs once");
 });
 
 test("the launch is fixed: the checked real path of MOTHRA_PYTHON, -I -X utf8, the producer and the real path of the list, an empty environment", () => {
   const { lancer, lancements } = coureur({ etat: "termine", code: 0, sortie: "Alpha\n" });
-  chargerConfiguration(envAvecInterprete(), undefined, undefined, lancer);
+  chargerConfiguration(envAvecInterprete(), undefined, lancer);
   const lancement = lancements[0];
   assert.equal(lancement.fichier, realpathSync(process.execPath));
   assert.deepEqual(lancement.arguments, ["-I", "-X", "utf8", PRODUCTEUR, realpathSync(LISTE_SENSIBLE_FICTIVE)]);
@@ -71,7 +71,7 @@ test("the launch is fixed: the checked real path of MOTHRA_PYTHON, -I -X utf8, t
 
 test("a session start passes the session marker alone, so that the producer's session refusal still holds", () => {
   const { lancer, lancements } = coureur({ etat: "termine", code: 0, sortie: "Alpha\n" });
-  chargerConfiguration(envAvecInterprete({ CLAUDECODE: "1" }), undefined, undefined, lancer);
+  chargerConfiguration(envAvecInterprete({ CLAUDECODE: "1" }), undefined, lancer);
   assert.deepEqual(lancements[0].environnement, { CLAUDECODE: "1" });
 });
 

@@ -18,7 +18,9 @@ Jamais une clé, une équipe, une personne, un critère désactivé, une raison 
 Réponse attendue : {"verdicts": [{"criterion": <code>, "verdict": met|not_met|not_applicable|undetermined, "feedback": <texte>}]}. Une
 réponse qui n'a pas cette forme, nomme un critère inconnu ou le répète, porte un verdict hors liste ou (en coaching) un retour trop long
 est refusée : tous les critères de l'élément sont alors stockés « undetermined » et le refus est compté. Un critère absent d'une réponse
-valide est stocké « undetermined ». Les champs en trop sont ignorés ; l'audit ne garde jamais de texte du moteur.
+valide est stocké « undetermined ». Les champs en trop sont ignorés ; l'audit ne garde jamais de texte du moteur. Une réponse non
+terminée (coupée à la limite de sortie ou refusée par le moteur : `stop_reason` présent et différent de end_turn) est comptée comme
+refusée et rien n'est enregistré : l'élément repart au lancement suivant.
 
 Porte de suspension (change patient-data-detection, design D6 et D8) : un envoi réel (`analyse`, essai exclu, échantillon compris, `coach` par équipe
 ou par clés, `--show` et essai exclus) s'arrête avec le code 3 et la phrase « suspended » tant qu'aucune levée n'est enregistrée à la version
@@ -60,6 +62,8 @@ from yaml_strict import ErreurConfig  # noqa: E402
 ENGINE_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 VERDICTS = ("met", "not_met", "not_applicable", "undetermined")
+REASONING_MARGIN_TOKENS = 8192     # added to max_tokens: room for the engine's own reasoning on top of the JSON answer
+SLOWEST_TOKENS_PER_SECOND = 50     # the answer is not streamed: the wait must cover a full-length answer at this speed
 
 demander = input                 # remplacé par les tests ; la réponse n'est comparée qu'au mot de confirmation
 nouvel_alea = random.Random      # remplacé par les tests (graine fixe) pour le tirage de l'échantillon
@@ -238,6 +242,33 @@ def ouvrir_magasin():
         raise Arret(1, "db_unreachable") from None
 
 
+def lire_interdits() -> tuple[str, ...]:
+    """Projets interdits des réglages de flux (design D2 et D9), lus par le lecteur commun de flux_config ; absents, vides ou illisibles :
+    arrêt avec le code 6 et la phrase, avant toute lecture du texte stocké."""
+    try:
+        interdits = flux_config.forbidden_list(hj.reglages())
+    except ErreurConfig:
+        interdits = None
+    if interdits is None:
+        raise Arret(6, "forbidden_list_missing")
+    return interdits
+
+
+def elements_gardes(magasin, t, saisies=()) -> tuple[list[dict], tuple[str, ...]]:
+    """Éléments stockés SANS ceux d'un projet interdit (règle de D1, design D9) : jamais dans l'échantillon, l'estimation, un lot ni une
+    requête au moteur. Les clés interdites tapées (`coach --keys`) sont écartées aussi (rendues dans le second élément du couple : les
+    clés restantes). Un seul décompte, des tickets distincts, écrit une fois (la ligne de D2, sans clé). Hors de la base, rien n'est écrit."""
+    interdits = lire_interdits()
+    elements = base(magasin.elements)
+    gardes = [e for e in elements if not flux_config.is_forbidden(e["key"], interdits)]
+    ecartes = {e["key"].strip().casefold() for e in elements} - {e["key"].strip().casefold() for e in gardes}
+    restantes = tuple(k for k in saisies if not flux_config.is_forbidden(k.strip(), interdits))
+    ecartes |= {k.strip().casefold() for k in saisies if flux_config.is_forbidden(k.strip(), interdits)}
+    if ecartes:
+        print(flux_config.forbidden_line(len(ecartes), 0, t.language))
+    return gardes, restantes
+
+
 def empreinte_surcouche(surcouche: dict) -> str:
     return hashlib.sha256(json.dumps(surcouche, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
@@ -340,7 +371,7 @@ def construire_requete(contexte: Contexte, genre: str, textes: tuple, coaching: 
                + f'\n</pasted_content id="{identifiant}">')
     return {
         "model": contexte.moteur["model"],
-        "max_tokens": 60 + len(criteres) * ((maximum // 3 + 40) if coaching else 40),
+        "max_tokens": 60 + len(criteres) * ((maximum // 3 + 40) if coaching else 40) + REASONING_MARGIN_TOKENS,
         "system": SYSTEME_COACHING.replace("{n}", str(maximum)) if coaching else SYSTEME_AUDIT,
         "messages": [{"role": "user", "content": message}],
     }
@@ -390,15 +421,18 @@ def borne_reponse(requete: dict) -> int:
     return 8192 + 16 * int(requete["max_tokens"])
 
 
-def envoyer(requete: dict, cle: str, delai) -> str | None:
-    """Texte de la réponse du moteur, ou None si le corps n'a pas la forme attendue ou dépasse la borne. Lève ErreurMoteur (type ou code
+def envoyer(requete: dict, cle: str, delai) -> tuple[str | None, bool]:
+    """(texte de la réponse du moteur, réponse terminée). Texte None si le corps n'a pas la forme attendue ou dépasse la borne. Non
+    terminée : `stop_reason` présent et différent de end_turn. Lève ErreurMoteur (type ou code
     HTTP seulement). Aucune redirection n'est suivie (la clé ne part jamais ailleurs qu'à ENGINE_URL) : un 3xx est une erreur. Aucun
-    mandataire ni fichier .netrc de l'environnement n'est pris (trust_env désactivé)."""
+    mandataire ni fichier .netrc de l'environnement n'est pris (trust_env désactivé). The wait is `delai`, raised when needed to
+    cover the output limit sent."""
     borne = borne_reponse(requete)
+    wait = max(delai, requete["max_tokens"] / SLOWEST_TOKENS_PER_SECOND)
     try:
         with requests.Session() as session:
             session.trust_env = False
-            with session.post(ENGINE_URL, json=requete, timeout=delai, allow_redirects=False, stream=True, headers={
+            with session.post(ENGINE_URL, json=requete, timeout=wait, allow_redirects=False, stream=True, headers={
                     "x-api-key": cle, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}) as r:
                 if r.status_code != 200:
                     raise ErreurMoteur(f"HTTP {r.status_code}")
@@ -406,13 +440,15 @@ def envoyer(requete: dict, cle: str, delai) -> str | None:
                 for morceau in r.iter_content(chunk_size=65536):
                     corps += morceau
                     if len(corps) > borne:
-                        return None
+                        return None, True
     except requests.RequestException as erreur:
         raise ErreurMoteur(type(erreur).__name__) from None
     try:
-        return "".join(b.get("text", "") for b in json.loads(corps)["content"] if isinstance(b, dict) and b.get("type") == "text")
+        document = json.loads(corps)
+        finished = document.get("stop_reason") in (None, "end_turn")
+        return "".join(b.get("text", "") for b in document["content"] if isinstance(b, dict) and b.get("type") == "text"), finished
     except (ValueError, KeyError, TypeError, AttributeError):
-        return None
+        return None, True
 
 
 CLOTURE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
@@ -448,10 +484,12 @@ def lire_reponse(texte, codes: list[str], coaching: bool, maximum: int) -> tuple
     return resultat, False
 
 
-def analyser(contexte: Contexte, genre: str, textes: tuple, coaching: bool) -> tuple[dict, bool]:
-    """Un élément : requête, appel, lecture. Lève ErreurMoteur."""
+def analyser(contexte: Contexte, genre: str, textes: tuple, coaching: bool) -> tuple[dict | None, bool]:
+    """Un élément : requête, appel, lecture. Résultat None pour une réponse non terminée : rien à enregistrer. Lève ErreurMoteur."""
     requete = construire_requete(contexte, genre, textes, coaching)
-    reponse = envoyer(requete, contexte.cle, contexte.moteur["timeout_seconds"])
+    reponse, finished = envoyer(requete, contexte.cle, contexte.moteur["timeout_seconds"])
+    if not finished:
+        return None, True
     codes = [c["code"] for c in criteres_du_genre(contexte, genre)]
     return lire_reponse(reponse, codes, coaching, int(contexte.moteur["feedback_max_chars"]))
 

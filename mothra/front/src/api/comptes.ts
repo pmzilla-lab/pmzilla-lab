@@ -2,8 +2,8 @@
 // four account routes, and the one place where the front asks the contract's right function whether an action is allowed. The front never decides
 // a right itself and keeps no role beyond the screen: the answer of `/api/me` lives in the query cache of the screen only, and the server's answer
 // stays the authority. An account is `{ id, roles, admin }` and nothing else; a refusal is a code of the catalogue, never a text of the server.
-import { ROLES, roleAutorise } from "@mothra/contract/roles";
-import type { Action, Role } from "@mothra/contract/roles";
+import { DROIT_REQUIS, ROLES, roleAutorise } from "@mothra/contract/roles";
+import type { Action, ActionPetitsNombres, Role } from "@mothra/contract/roles";
 
 import { corpsJson, envoyer, EN_TETE_UTILISATEUR, objet, refusDe } from "./http.ts";
 import type { Utilisateur } from "./http.ts";
@@ -33,9 +33,15 @@ export interface SourceComptes {
 }
 
 // Whether the caller's roles allow an action: the contract's function, asked here and nowhere else in the front. No known caller allows nothing.
-export type Droits = (action: Action) => boolean;
+export type Droits = (action: Action | ActionPetitsNombres) => boolean;
 export function droitsDe(moi: Moi | undefined): Droits {
   return (action) => moi !== undefined && roleAutorise(moi.roles, action, moi.admin);
+}
+
+// The account role the contract's right table asks for an action; none for an action open to any known user (mothra-bigroom-role-notice D4).
+export function requiredRole(action: Action): Role | undefined {
+  const required = DROIT_REQUIS[action];
+  return required === "any_known_user" ? undefined : required;
 }
 
 function estRole(valeur: unknown): valeur is Role {

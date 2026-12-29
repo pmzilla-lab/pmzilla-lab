@@ -355,9 +355,10 @@ export function attachmentSignal(entree: {
   return { signal: arrondi(Math.abs(judgedShare - reference)) > thresholdPoints ? "raised" : "not_raised", reasons: [] };
 }
 
-// Unplanned work (D33): no team field on defects, so a team's sheet reads "not measurable" with the reason `defects_without_team`;
-// the product-level measure keeps the state its own data gave. Once defects carry a team the caller must give the team's state: a
-// team sheet with `defectsCarryTeam` and no `teamState` is an error, never a silent default.
+// Unplanned work (mothra-slice-2, design D6): a team's state is judged only when the coverage of the defects' team field reaches the threshold
+// frozen by the author; with no threshold, a masked or absent coverage or one under it, "not measurable" with
+// `defects_team_coverage_insufficient`. The product-level measure keeps the state its own data gave. A team sheet with no `teamState` is an
+// error, never a silent default.
 export interface Explication {
   name: "unplanned_work" | "capacity" | "dependencies";
   state: EtatExplication;
@@ -366,20 +367,59 @@ export interface Explication {
 
 export function unplannedWorkExplanation(entree: {
   scope: "team" | "product";
-  defectsCarryTeam: boolean;
+  coverage?: { state: "value"; value: number } | { state: "masked"; threshold?: number };
+  coverageThreshold?: number;
   productState: EtatExplication;
   teamState?: EtatExplication;
+  teamReason?: string;
 }): Explication {
   if (entree.scope === "team") {
-    if (!entree.defectsCarryTeam) {
-      return { name: "unplanned_work", state: "not_measurable", reason: "defects_without_team" };
-    }
     if (entree.teamState === undefined) {
-      throw new Error("travail non planifié : les défauts portent une équipe, l'état de l'équipe est obligatoire");
+      throw new Error("travail non planifié : l'état de l'équipe est obligatoire");
     }
-    return { name: "unplanned_work", state: entree.teamState };
+    const { coverage, coverageThreshold } = entree;
+    if (
+      coverageThreshold === undefined ||
+      coverage === undefined ||
+      coverage.state !== "value" ||
+      arrondi(coverage.value) < arrondi(coverageThreshold)
+    ) {
+      return { name: "unplanned_work", state: "not_measurable", reason: "defects_team_coverage_insufficient" };
+    }
+    return { name: "unplanned_work", state: entree.teamState, ...(entree.teamReason === undefined ? {} : { reason: entree.teamReason }) };
   }
   return { name: "unplanned_work", state: entree.productState };
+}
+
+// Verdict of hypothesis 2 (mothra-slice-2, design D3): one team's backlog at the last closed quarter end. A masked count or one under the median
+// reliability size is "insufficient sample" before any threshold is read. A masked, zero or full share is never estimated: "refuted" only when the count is
+// under the lower size bound. Values equal to a threshold or a bound are "not settled". Then the cap of the competing explanations.
+export interface H2Input {
+  backlog: {
+    count: { state: "value"; value: number } | { state: "masked"; threshold?: number };
+    shareOverYear: { state: "value"; value: number } | { state: "masked"; threshold?: number };
+  };
+  thresholds: { h2_size: number; h2_size_lower: number; h2_age: number; h2_age_lower: number };
+  medianMinItems: number;
+  explanations: Explication[];
+}
+
+export function h2Verdict(entree: H2Input): { verdict: VerdictOuEchantillon; reasons: RaisonVerdict[] } {
+  const { count, shareOverYear } = entree.backlog;
+  const t = entree.thresholds;
+  let raw: VerdictOuEchantillon;
+  if (count.state !== "value" || count.value < entree.medianMinItems) {
+    raw = "insufficient_sample";
+  } else if (shareOverYear.state !== "value" || shareOverYear.value <= 0 || shareOverYear.value >= 100) {
+    // A zero or full share is judged as a masked one, by the function itself (R-20261222-130).
+    raw = count.value < t.h2_size_lower ? "refuted" : "insufficient_sample";
+  } else {
+    const share = arrondi(shareOverYear.value);
+    if (count.value < t.h2_size_lower || share < arrondi(t.h2_age_lower)) raw = "refuted";
+    else raw = count.value > t.h2_size && share > arrondi(t.h2_age) ? "confirmed" : "not_settled";
+  }
+  const { verdict, reasons } = verdictFinal({ raw, explanations: entree.explanations, readsThroughput: false, attachment: "not_raised" });
+  return { verdict, reasons };
 }
 
 export interface RaisonVerdict {

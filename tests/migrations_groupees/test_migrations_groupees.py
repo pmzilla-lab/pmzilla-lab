@@ -16,6 +16,7 @@ Interface imposée au script (frontière avec la branche de la copie épinglée 
     « migration en échec : <fichier> » et le dossier des sauvegardes (DB_BACKUP_SAUVEGARDES) imprimés ;
   - en mode à blanc (ETAPE_A_BLANC=1) toute lecture de la base passe par `faire` (la simulation ne voit aucune sortie) : voir test_simulation.
 """
+import json
 import os
 import shutil
 import signal
@@ -192,6 +193,33 @@ class Refus(Cas):
         code, _ = self.b.lancer(args=("--vite",))
         self.assertEqual(code, 2)
         self.assertEqual(self.b.lire_ordre(), [])
+
+
+class OrphanedTee(Cas):
+    """Night red of 24/12: a tee that never sees end of file must not keep the caller's output open. The fake tee copies normally, then stays alive."""
+
+    def test_refusal_returns_within_seconds_when_tee_never_ends(self):
+        self.b._bin("tee", '/usr/bin/tee "$@"; exec sleep 300\n')
+
+        def probe(command, env, answer):
+            p = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            try:
+                output, _ = p.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                output = None
+            finally:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)   # own group: the fake tee never survives the test
+                except (ProcessLookupError, PermissionError):
+                    pass
+            if output is None:
+                p.communicate(timeout=15)
+                self.fail("the gesture did not release its output within 15 s: tee outlives it")
+            return p.returncode, output
+
+        code, output = self.b.lancer(sonde=probe, CLAUDECODE="1")
+        self.assertEqual(code, 3, output)
+        self.assertIn("code 3 (ÉCHEC)", output)
 
 
 class RienEnAttente(Cas):
@@ -405,6 +433,28 @@ class SortiesDesOutilsRelayees(Cas):
                 self.assertIn(f"étape en échec : {nom}", sortie)
                 self.verifie(sortie)
                 self.sans_application()
+
+
+class MessagesDeLaRepetitionAuJournal(Cas):
+    """Décision de l'auteur (23/12, point 5) : quand la répétition échoue, ses seules lignes de message (ÉCHEC, Refus, ATTENTION, variable absente) sont gardées."""
+    MESSAGES = ("ÉCHEC : table non vide dans la copie : flow.issues",
+                "Refus : le port 49153 est celui de la vraie base.",
+                "ATTENTION : la copie pmzilla-lab-rehearsal-1-2 existe encore ; la supprimer : docker rm -f -v pmzilla-lab-rehearsal-1-2",
+                "variable absente : " + NOM_MDP + " (valeur jamais affichée)")
+    AUTRES = ("DETAIL:  Key (nom)=(VALEUR-LIGNE-1234) already exists.", "  flow.issues 1234",
+              "connexion postgresql://postgres:" + MDP_URL + "@127.0.0.1:5432/pmzilla")
+
+    def test_repetition_en_echec_seules_les_lignes_de_message_vont_a_l_ecran_et_au_journal(self):
+        self.b.ecrire_scn("rehearsal_up.out", "\n".join(self.MESSAGES + self.AUTRES) + "\n")
+        self.b.code("rehearsal_up", 1)
+        code, sortie = self.b.lancer()
+        self.assertEqual(code, 1, sortie)
+        for texte, lieu in ((sortie, "sortie"), (self.b.journaux(), "journal")):
+            for message in self.MESSAGES:
+                self.assertIn(message, texte, f"message absent de {lieu}")
+            for parasite in ("VALEUR-LIGNE-1234", "flow.issues 1234", MDP_URL, "postgresql://"):
+                self.assertNotIn(parasite, texte, f"{parasite} dans {lieu}")
+        self.sans_application()
 
 
 class InterruptionSansTraceBrute(Cas):
@@ -758,6 +808,99 @@ class RepetitionRecoitLaListe(Cas):
         self.assertEqual(self._args_repetition(), [f"up --migrations-attente {M1} {M2}"], sortie)
 
 
+ATTENTE_REELLE = ("0055_forbidden_project_lock.sql", "0056_flow_t3_suites_trimestres.sql", "0057_releve_ro_role.sql", "0058_flow_wip_flow_weekly.sql")
+ROLE_ABSENT = "Rôle pmzilla_releve_ro : problème : absent de la base"   # forme figée par tests/db/test_restaurer_sans_parallelisme.py
+PG_OK = "pg_search : ok (0.0.0)"
+
+
+def statut(attente=ATTENTE_REELLE, problemes=(ROLE_ABSENT,), pg=PG_OK, compte=None):
+    """Sortie de « db.py status » : migrations en attente, lignes de rôles, pg_search, état final (compte des problèmes)."""
+    n = compte if compte is not None else len(problemes) + ("problème" in pg)
+    lignes = ["Appliquée  : 0054_ancienne.sql", *(f"En attente : {m}" for m in attente), "Rôle pmzilla_flow : ok", *problemes, pg,
+              "État : aucun problème." if not n else f"État : {n} problème(s)."]
+    return "\n".join(lignes) + "\n"
+
+
+class RoleDeReleveAbsentAvant0057(Cas):
+    """B1 d'Argus (apres-nuit-verte) : avant 0057, db.py status sort en 3 pour le seul rôle pmzilla_releve_ro absent, que 0057 crée.
+    Ce cas précis seul est admis (0057 en attente, aucun autre problème) ; le code 3 n'est jamais ignoré en bloc."""
+
+    def setUp(self):
+        super().setUp()
+        for nom in ATTENTE_REELLE:
+            (self.b.pinned / "db" / "migrations" / nom).write_text(f"-- Schéma touché : flow.\nSELECT 'CONTENU-{nom}';\n", encoding="utf-8")
+
+    def avant(self, sortie, code=3):
+        self.b.ecrire_scn("db_status.out", sortie)
+        self.b.code("db_status", code)
+        self.b.ecrire_scn("db_status.out2", statut(attente=(), problemes=()))
+
+    def refuse_avant_application(self, code, sortie):
+        self.assertEqual(code, 1, sortie)
+        self.sans_application()
+
+    def test_le_seul_role_absent_avec_0057_en_attente_va_jusqu_a_l_application(self):
+        self.avant(statut())
+        code, sortie = self.b.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("appliquées : 4", sortie)
+        self.assertIn("db migrate", self.b.lire_ordre())
+
+    def test_autre_probleme_en_plus_arrete(self):
+        self.avant(statut(problemes=(ROLE_ABSENT, "Rôle pmzilla_mothra : problème : absent de la base")))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_autre_role_absent_seul_arrete(self):
+        self.avant(statut(problemes=("Rôle pmzilla_mothra : problème : absent de la base",)))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_autre_probleme_du_role_de_releve_arrete(self):
+        self.avant(statut(problemes=("Rôle pmzilla_releve_ro : problème : mot de passe rangé mais connexion interdite",)))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_role_absent_sans_0057_en_attente_arrete(self):
+        self.avant(statut(attente=("0058_flow_wip_flow_weekly.sql",)))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_probleme_de_pg_search_en_plus_arrete(self):
+        self.avant(statut(pg="pg_search : problème : extension absente"))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_compte_de_problemes_superieur_aux_lignes_reconnues_arrete(self):
+        self.avant(statut(compte=2))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_autre_code_que_3_arrete(self):
+        self.avant(statut(), code=1)
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_nouveau_probleme_a_la_relecture_avant_application_arrete(self):
+        self.avant(statut())
+        self.b.ecrire_scn("db_status.out.2", statut(problemes=(ROLE_ABSENT, "Rôle pmzilla_mothra : problème : absent de la base")))
+        self.refuse_avant_application(*self.b.lancer())
+
+    def test_role_encore_absent_apres_l_application_reste_non_conforme(self):
+        self.avant(statut())
+        self.b.ecrire_scn("db_status.out2", statut(attente=()))
+        self.b.ecrire_scn("db_status.code.3", "3")   # troisième lecture : l'état final
+        code, sortie = self.b.lancer()
+        self.assertEqual(code, 6, sortie)
+
+
+# The public edition ships this script with a workshop.json made from a template: this class does not depend on either settings file.
+# The product's own file test_product_simulation.py runs the tool as a user would, with the real workshop.json.
+REGLAGES_SIMULATION = {"password_prefix": NOM_MDP,
+                       "password_variables": [NOM_MDP, NOM_MDP + "_PMZILLA_FLOW", NOM_MDP + "_PMZILLA_FLOW_VIEWS"],
+                       "launcher_process": "tests/run_all.sh",
+                       "container_filters": ["pmzilla-ci-", "pmzilla-lab-test-db"],
+                       "container_label": "conteneur de preuve ou de dbtest",
+                       "rehearsal_script": "db_rehearsal.sh",
+                       "clearance_tool": "tools/clearance_masquage.py",
+                       "image_file": "docker-compose.yml",
+                       "throwaway_server": "pmzilla-lab-simulation"}
+APPEL_SIMULATION = "import json, sys; sys.path.insert(0, sys.argv[1]); import simulation_geste as s; sys.exit(s.simuler(sys.argv[2], json.loads(sys.argv[3])))"
+
+
 class Simulation(unittest.TestCase):
     def test_la_simulation_dit_verte_sur_le_script(self):
         self.assertTrue(SCRIPT.exists(), "tools/etapes/migrations_groupees.zsh absent")
@@ -768,7 +911,8 @@ class Simulation(unittest.TestCase):
                 (fauxbin / nom).write_text(corps, encoding="utf-8")
                 (fauxbin / nom).chmod(0o755)
             env = {"PATH": f"{fauxbin}:{PATH_SYSTEME}", "HOME": tempfile.gettempdir(), "LC_ALL": "C"}
-            r = subprocess.run(["python3", "-I", str(RACINE / "tools" / "simulation_geste.py"), str(SCRIPT)], capture_output=True, text=True, env=env, timeout=180)
+            r = subprocess.run(["python3", "-I", "-B", "-c", APPEL_SIMULATION, str(RACINE / "tools"), str(SCRIPT), json.dumps(REGLAGES_SIMULATION)],
+                               capture_output=True, text=True, env=env, timeout=180)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("simulation : verte", r.stdout)
 

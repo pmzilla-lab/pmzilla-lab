@@ -7,7 +7,7 @@
 la liste des noms sensibles (par défaut Flux-Lab/noms-sensibles.txt sous la racine de contenu, résolue par lab_paths.local_file ; un nom
 par ligne, hors Git ; lignes vides et lignes commençant par # ignorées). Les noms distinctifs de l'extrait des équipes voisin de la liste
 (equipes-lisibles.yaml, assemblé par sensitive_names.names_with_extract) s'y ajoutent ; absent ou illisible, il ne change rien. Affiche le fichier et la
-ligne, jamais le nom. Tous les fichiers indexés sont examinés, quelle que soit leur
+ligne, jamais le nom (une ligne déclarée dans le fichier des exceptions, chemin et empreinte, est acceptée : sensitive_names.is_accepted_line, R-1105). Tous les fichiers indexés sont examinés, quelle que soit leur
 extension, sauf les binaires (octet nul), et en entier quelle que soit leur taille (A-44 de #629, R-20261107-30 point 6 : plus de passage des fichiers de plus de 1 Mo). Sans ce fichier, le hook refuse le commit en le disant (jamais de passage silencieux,
 cas d'un worktree) ; si la liste est vide, il avertit que le garde-fou est inactif sans bloquer. Il avertit aussi, sans jamais bloquer ni imprimer
 l'entrée, de chaque ligne de la liste qui est un mot courant (règle de tools/sensitive_names.py) : « la ligne N de la liste des noms sensibles est un mot courant ».
@@ -41,7 +41,7 @@ Garde-fou des secrets (change pre-commit-secret-scan, D2 à D8), après les troi
 tools/secret_scan.py est importé (échec : « recherche de secrets impossible (<type d'erreur>) », commit refusé, aucune variable ne lève ce
 refus) ; sous CLAUDECODE, un changement indexé de la liste des exemples déclarés
 (tools/secret_scan_exemples.txt) est refusé ; la liste est lue dans l'index (mal formée : refus, le garde-fou échoue fermé). Puis une seule
-passe sur les fichiers indexés (ajoutés, copiés, modifiés) : chaque blob est lu une fois ; binaire (octet nul) : ignoré ; sinon les secrets
+passe sur les fichiers indexés (ajoutés, copiés, modifiés, changés de type) : le nom du fichier est jugé, puis chaque blob est lu une fois ; binaire (octet nul) : ignoré ; sinon les secrets
 sont cherchés quelle que soit la taille (« secret possible dans <fichier>, ligne <n> (<famille>) », jamais la valeur ni la ligne ; un exemple
 déclaré, chemin et empreinte, est accepté et dit), puis les noms quand la liste est chargée, quelle que soit la taille du fichier. La liste des noms absente
 refuse toujours, après l'impression des secrets ; la liste vide avertit sans sauter la recherche de secrets.
@@ -189,10 +189,14 @@ def main():
         print("pre-commit : garde-fou des noms inactif : liste vide", file=sys.stderr)
 
     # sans détection des renommages : un fichier renommé apparaît ajouté (A) et son contenu est examiné (relecture 4.1 du 2026-10-20)
-    fichiers = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z").decode().split("\0")
+    fichiers = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z").decode().split("\0")
     secret_trouve = False
     nom_trouve = False
-    for f in filter(None, fichiers):
+    for k, f in enumerate(filter(None, fichiers), 1):
+        # Audit R-912, B3: a file name is judged too, before the binary skip; a path holding a name is never printed.
+        if motifs is not None and sensitive_names.path_matches(motifs, f) and not sensitive_names.is_accepted_line(f, f):
+            print(f"pre-commit : nom sensible dans le chemin du fichier indexé n°{k}", file=sys.stderr)
+            nom_trouve = True
         octets = git("show", f":{f}")   # le blob, lu une seule fois (D2)
         if b"\0" in octets:  # binaire détecté par son contenu, pas par l'extension
             continue
@@ -211,7 +215,7 @@ def main():
         # A-44 (classe D de #629, R-20261107-30 point 6) : tout fichier est examiné en entier pour les noms, quelle que soit sa taille.
         # Remplace : le passage « dépasse 1 Mo, non examiné » (signalé sans blocage). Retrait : permanent.
         for numero, ligne in enumerate(contenu.splitlines(), 1):
-            if sensitive_names.line_matches(motifs, ligne):
+            if sensitive_names.line_matches(motifs, ligne) and not sensitive_names.is_accepted_line(f, ligne):
                 print(f"pre-commit : nom sensible dans {f}, ligne {numero}", file=sys.stderr)
                 nom_trouve = True
     if secret_trouve:

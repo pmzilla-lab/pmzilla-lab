@@ -108,6 +108,13 @@ test.describe("panels: one per hypothesis", () => {
       // A count panel is a table, the chart's equivalent; masked cells are shown as the catalogue label, never a number.
       await expect(section.getByRole("table")).toBeVisible();
     }
+    // The fifth panel of the screen, hypothesis 2 (mothra-slice-2), in the same filter bar.
+    const backlog = page.locator('section.panneau[data-panel="backlog_h2"]');
+    await expect(backlog.getByRole("heading", { name: "Backlog size and age" })).toBeVisible();
+    await expect(backlog.getByRole("table")).toBeVisible();
+    // "The panel `backlog_h2` naming hypothesis 2": same line as the other panels. The wording follows theirs (tester's hypothesis, the spec gives none).
+    await expect(backlog.locator("[data-hypothesis]")).toHaveAttribute("data-hypothesis", "h2");
+    await expect(backlog.locator("[data-hypothesis]")).toHaveText("Serves the question: backlog size and age");
     // The panels of hypothesis 3 are product level: asked with a team, they say they are shown for the product.
     for (const panneau of PANNEAUX) {
       const signal = page.locator(`section.panneau[data-panel="${panneau.code}"] [data-signal="served_scope_differs"]`);
@@ -124,7 +131,9 @@ test.describe("panels: one per hypothesis", () => {
     await ouvrir(page, "#/tableau");
     await page.locator('select[name="team"]').selectOption(equipes[equipes.length - 1]);
     const codes = await page.locator("section.panneau").evaluateAll((noeuds) => noeuds.map((n) => n.getAttribute("data-panel")));
-    expect(codes).toEqual(PANNEAUX.map((p) => p.code));
+    // The backlog panel of hypothesis 2 comes after them (mothra-slice-2, spec "The backlog size and age panel serves hypothesis 2"); it is read on
+    // GET /api/dashboards/backlog_age, not on a panel route, so it is not in PANNEAUX.
+    expect(codes).toEqual([...PANNEAUX.map((p) => p.code), "backlog_h2"]);
   });
 });
 

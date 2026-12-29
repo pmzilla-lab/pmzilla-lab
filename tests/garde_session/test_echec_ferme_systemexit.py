@@ -153,7 +153,7 @@ class CodeCompilePoison(Base):
     POISON = 'import os\nopen(os.environ["POISON_MARQUE"], "w").close()\nraise ImportError("poison")\n'
     GARDES = {
         "garde_session.py": (("journal_refus", "lab_paths", "npm_guard"), lambda tmp: ((), entree(REFUSEE, tmp))),
-        "npm_guard.py": (("journal_refus", "lab_paths"), lambda tmp: ((), entree("npm install x", tmp))),
+        # Retiré (guard-radical-removal, D5, revue d'Argus d91af093a B2, pour Argus, T4) : la garde npm lancée seule n'importe plus journal_refus ni lab_paths pour un refus et n'écrit plus au journal.
     }
 
     def empoisonner(self, copie, module):

@@ -4,23 +4,27 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { REAL_DATA_COUNTS_ALLOWED, RefusContrat, chargerContrat, chargerListeVuesRefusees, motifsDeNoms, seuilEffectif } from "@mothra/contract";
+import { RefusContrat, chargerContrat, motifsDeNoms } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
-import type { ContexteRefus, Contrat, ListeVuesRefusees } from "@mothra/contract";
+import type { Contrat } from "@mothra/contract";
 import type { FastifyInstance } from "fastify";
 
+import { accessKeyMessage, createAccessKey, writeToTerminal } from "./cle-acces.ts";
 import { chargerConfiguration } from "./config/index.ts";
 import type { Configuration, Environnement } from "./config/index.ts";
-import { BaseIndisponible, envelopperAcces } from "./db/acces.ts";
+import { BaseIndisponible } from "./db/acces.ts";
 import type { AccesVues } from "./db/acces.ts";
 import { creerAccesPostgres, marqueurPostgres } from "./db/base.ts";
 import { creerAccesStockage } from "./db/stockage.ts";
 import type { AccesStockage, AccesStockageComplet } from "./db/stockage.ts";
+import { createBacklogReader } from "./fiches/backlog.ts";
 import { creerCalculCorps } from "./fiches/corps.ts";
 import type { DepotUtilisateurs } from "./fiches/depot.ts";
+import type { DepotReach } from "./reach/depot.ts";
 import { creerCalculPanneaux } from "./fiches/panneaux.ts";
 import { creerCalculTableau } from "./fiches/tableau.ts";
-import { reduitEnMode } from "./service.ts";
+import { createReadThreshold, readNoThreshold } from "./service.ts";
+import type { SmallNumbersStorage } from "./small-numbers/storage.ts";
 import type { ModeDonnees } from "./service.ts";
 import { PHRASE_COLLISION_EQUIPES, collisionsDIdentifiants, nomsDEquipes } from "./fiches/equipes.ts";
 import { RefusDemarrage } from "./refus.ts";
@@ -53,17 +57,9 @@ export function verifierEnvironnement(config: Configuration): void {
   }
 }
 
-// The list of the closed views (design V1, task 15.4a): the file of contrats/ at the root of the repository, the one the reader of the views
-// opens too. A test may give another path. Replaces: nothing. Removal: with the file, when both lists are empty (V1).
-export const CHEMIN_VUES_REFUSEES_PAR_DEFAUT = new URL("../../../contrats/vues-refusees.json", import.meta.url);
-
 export interface OptionsDemarrage {
   cheminContrat: string | URL;
-  // The file of the list of the closed views (default: contrats/vues-refusees.json); missing: CONTRACT_MISSING, invalid: CONTRACT_INVALID (exit 3).
-  cheminVuesRefusees?: string | URL;
   lireFichier?: (chemin: string) => string;
-  // The reader of the two lists of names (default: the file system); a test gives its own, never the real lists.
-  lireListe?: (chemin: string) => string;
   creerAcces?: (config: Configuration) => AccesVues;
   // The second connection, the storage role's (task 16.1); lazy like the first.
   creerStockage?: (config: Configuration) => AccesStockage;
@@ -76,6 +72,8 @@ export interface OptionsDemarrage {
   identifiantEquipe?: (nom: string) => string;
   // The day of the reading, the data date of the dashboard (default: today, ISO date); a test fixes it.
   aujourdhui?: () => string;
+  // The writer of the address holding the access key, real dataset only (default: the terminal); it throws when there is none.
+  writeTerminal?: (text: string) => void;
 }
 
 export interface Serveur {
@@ -88,11 +86,8 @@ export interface Serveur {
   motifsNoms: readonly RegExp[];
   // The view access; its pool is closed on a refusal when it has one (the default access has, a test double may not).
   acces: AccesVues & { fermer?: () => Promise<void> };
-  // The list of the closed views and the dataset, fixed at the start: the service, the wrapped access and the body builders receive it.
-  refus: ContexteRefus;
   routes: Array<{ method: string; url: string }>;
-  // Whether the sheet routes are registered: with a complete storage access, on either dataset (the guard "synthetic only" of task 18.4 was
-  // removed by task 19.5, in the branch of `reduceToStatistics`).
+  // Whether the sheet routes are registered: with a complete storage access, on either dataset.
   fichesEnregistrees: boolean;
   // The teams seen in the import, read at the start from the views already served (the opaque identifier and the name): the organisation page and the
   // release routes work with the identifier, the name is served only under the setting and the account role agile_lead (R-20261205-22).
@@ -130,6 +125,12 @@ function stockageBigRoom(s: AccesStockageComplet): boolean {
 function stockageOrganisation(s: AccesStockageComplet): boolean {
   const x = s as Partial<AccesStockageComplet>;
   return typeof x.lireOrganisation === "function" && typeof x.creerProduit === "function" && typeof x.rattacherEquipe === "function";
+}
+
+// Whether the complete storage gives the reach functions too (mothra-reach-by-release): a double of the start tests may not.
+function hasReachStorage(s: AccesStockageComplet): s is AccesStockageComplet & DepotReach {
+  const x = s as Partial<DepotReach>;
+  return typeof x.insererDeclaration === "function" && typeof x.lireDernieresDeclarations === "function";
 }
 
 // The storage with the teams seen in the import given by the views read at the start (the storage reads none of them on real data).
@@ -178,18 +179,32 @@ export async function verifierAdministrateur(config: Configuration, stockage: Ac
 // administrator check).
 // It never listens; the entry listens after it. On a refusal the pools are closed, nothing having connected but the one lookup.
 export async function demarrer(env: Environnement, options: OptionsDemarrage): Promise<Serveur> {
-  const serveur = preparer(env, options);
+  const { accessKey, ...serveur } = prepare(env, options);
   try {
     await verifierJeuDeDonnees(serveur.config, options.lireMarqueur ?? marqueurPostgres);
     await verifierAdministrateur(serveur.config, serveur.stockage);
     // Two team names must not give one identifier (R-20261030-61): otherwise the sheet routes are not served, the rest is.
     if (serveur.fichesEnregistrees) {
-      const seuil = seuilEffectif(serveur.contrat, serveur.config.seuil, null);
-      const noms = await nomsDEquipes(serveur.acces, serveur.contrat, seuil, serveur.refus);
+      let noms: string[];
+      try {
+        noms = await nomsDEquipes(serveur.acces, serveur.contrat);
+      } catch (erreur) {
+        // The views of the application are missing or do not answer: the named refusal, never the generic failure.
+        if (erreur instanceof BaseIndisponible) throw new RefusDemarrage("DATABASE_UNAVAILABLE");
+        throw erreur;
+      }
       for (const nom of noms) serveur.equipes.set((options.identifiantEquipe ?? identifiantEquipe)(nom), nom);
       if (collisionsDIdentifiants(noms, options.identifiantEquipe ?? identifiantEquipe).length > 0) {
         serveur.etat.fichesDesactivees = true;
         (options.avertir ?? ((message: string) => console.error(message)))(PHRASE_COLLISION_EQUIPES);
+      }
+    }
+    // Last, once every check has passed: the address of this start, before anything listens (masking-optional D5).
+    if (accessKey !== null) {
+      try {
+        (options.writeTerminal ?? writeToTerminal)(accessKeyMessage(serveur.config.ecoute.port, accessKey));
+      } catch {
+        throw new RefusDemarrage("ACCESS_KEY_NO_TERMINAL");
       }
     }
   } catch (erreur) {
@@ -201,7 +216,18 @@ export async function demarrer(env: Environnement, options: OptionsDemarrage): P
   return serveur;
 }
 
+function hasSmallNumbersStorage(s: AccesStockage): s is AccesStockage & SmallNumbersStorage {
+  const x = s as Partial<SmallNumbersStorage>;
+  return typeof x.readSmallNumbers === "function" && typeof x.writeSmallNumbers === "function";
+}
+
 export function preparer(env: Environnement, options: OptionsDemarrage): Serveur {
+  const { accessKey: _accessKey, ...serveur } = prepare(env, options);
+  return serveur;
+}
+
+// The key stays out of `Serveur`: only the start writes it, on the terminal.
+function prepare(env: Environnement, options: OptionsDemarrage): Serveur & { accessKey: string | null } {
   let contrat: Contrat;
   try {
     contrat = chargerContrat(options.cheminContrat);
@@ -211,21 +237,9 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
     }
     throw erreur;
   }
-  // The list of the closed views, loaded with the contract (exit 3): nothing listens and nothing connects without a valid list.
-  let listeRefusee: ListeVuesRefusees;
-  try {
-    listeRefusee = chargerListeVuesRefusees(options.cheminVuesRefusees ?? CHEMIN_VUES_REFUSEES_PAR_DEFAUT);
-  } catch (erreur) {
-    if (erreur instanceof RefusContrat) {
-      throw new RefusDemarrage(erreur.code);
-    }
-    throw erreur;
-  }
-  const config = chargerConfiguration(env, options.lireFichier, options.lireListe);
+  const config = chargerConfiguration(env, options.lireFichier);
   verifierEnvironnement(config);
-  const refus: ContexteRefus = { liste: listeRefusee, jeu: config.jeu };
-  // The second lock (design V2): the access created at the start refuses a closed view on real data and sends no query.
-  const acces = envelopperAcces((options.creerAcces ?? creerAccesPostgres)(config), refus);
+  const acces = (options.creerAcces ?? creerAccesPostgres)(config);
   const stockage = (options.creerStockage ?? creerAccesStockage)(config);
   const dossierBundle = options.dossierBundle ?? DOSSIER_BUNDLE_STANDARD;
   // The patterns of the written-text check and the identifier judge of the account routes: the judged names of the single source, served by the producer
@@ -234,18 +248,18 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
   const motifsIdentifiants = motifsNoms;
   const etat = { fichesDesactivees: false };
   const equipes = new Map<string, string>();
-  // Task 19.5 (D34): the sheet routes no longer depend on the dataset (the guard of task 18.4, Q9, is removed): on real data the service
-  // layer reduces every body to statistics and the routes register the schema without any count field.
+  // The sheet routes do not depend on the dataset: a kind not open on real data is refused by the sheets themselves (masking-optional D4).
   const fichesEnregistrees = stockageComplet(stockage);
-  const mode: ModeDonnees = { jeu: config.jeu, comptesAutorises: REAL_DATA_COUNTS_ALLOWED, afficherNoms: config.afficherNomsEquipes };
+  const mode: ModeDonnees = { jeu: config.jeu, afficherNoms: config.afficherNomsEquipes };
+  const accessKey = config.jeu === "real" ? createAccessKey() : null;
+  const lireSeuil = hasSmallNumbersStorage(stockage) ? createReadThreshold(stockage) : readNoThreshold;
   const { app, routes } = construireServeur({
     contrat,
     acces,
-    reglageSeuil: config.seuil,
+    lireSeuil,
+    accessKey,
     journal: options.journal ?? { level: "info" },
     dossierBundle,
-    vuesFermees: reduitEnMode(mode),
-    refus,
     afficherNoms: config.afficherNomsEquipes,
     // The setting MOTHRA_ADMIN_USER reaches the guard (design L5, task 9.1): the stored role confirms it at start (`verifierAdministrateur`).
     administrateur: config.admin,
@@ -254,49 +268,57 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
           // The account routes (task 9.1): with the complete storage, the account functions given; their identifier judge reads the judged names.
           ...(stockageDesComptes(stockage) ? { comptes: { depot: stockage, motifsIdentifiants } } : {}),
           // The release calendar of the big room planning (need 1a): with the complete storage, the calendar functions given; no view is read.
-          // The teams seen in the import come from the views read at the start (they honour the list of the closed views), never from the storage.
+          // The teams seen in the import come from the views read at the start, never from the storage.
           ...(stockageBigRoom(stockage) ? { bigRoom: { depot: avecEquipes(stockage, equipes), motifsNoms, fichierModele: config.bigRoom.fichierModele, fichierFeries: config.bigRoom.fichierFeries } } : {}),
+          // The reach routes (mothra-reach-by-release): their storage and the dataset; closed on real data by the routes themselves.
+          ...(stockageBigRoom(stockage) && hasReachStorage(stockage) ? { reach: { depot: stockage, jeu: config.jeu } } : {}),
+          ...(hasSmallNumbersStorage(stockage) ? { smallNumbers: stockage } : {}),
           // The organisation page of need 1b: its storage and the setting of the team names.
           ...(stockageOrganisation(stockage)
             ? { organisation: { depot: avecEquipes(stockage, equipes), motifsNoms, nomsEquipes: { ouvert: () => config.afficherNomsEquipes, nom: (id: string) => equipes.get(id) } } }
             : {}),
           fiches: {
+            nomsEquipes: { ouvert: () => config.afficherNomsEquipes, nom: (id: string) => equipes.get(id) },
             depot: stockage,
             ...creerCalculCorps({
               acces,
               contrat,
-              seuil: seuilEffectif(contrat, config.seuil, null),
+              lireSeuil,
               depot: stockage,
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
               mode,
-              refus,
             }),
             motifsNoms,
             desactivees: () => etat.fichesDesactivees,
-            reduite: reduitEnMode(mode),
             ...(options.aujourdhui ? { aujourdhui: options.aujourdhui } : {}),
           },
           tableaux: {
             ...creerCalculTableau({
               acces,
               contrat,
-              seuil: seuilEffectif(contrat, config.seuil, null),
+              lireSeuil,
               depot: stockage,
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
               aujourdhui: options.aujourdhui ?? (() => new Date().toISOString().slice(0, 10)),
-              refus,
             }),
             mode,
             desactivees: () => etat.fichesDesactivees,
+            aujourdhui: options.aujourdhui ?? (() => new Date().toISOString().slice(0, 10)),
+            readBacklog: createBacklogReader({
+              acces,
+              contrat,
+              lireSeuil,
+              identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
+              mode,
+            }),
           },
           // The panel routes of the product-scope dashboard (task 37.1): cut after a collision of team identifiers, like the sheets.
           panneaux: {
             ...creerCalculPanneaux({
               acces,
               contrat,
-              seuil: seuilEffectif(contrat, config.seuil, null),
+              lireSeuil,
               identifiantEquipe: options.identifiantEquipe ?? identifiantEquipe,
-              refus,
             }),
             mode,
             aujourdhui: options.aujourdhui ?? (() => new Date().toISOString().slice(0, 10)),
@@ -309,5 +331,5 @@ export function preparer(env: Environnement, options: OptionsDemarrage): Serveur
   if (!existsSync(join(dossierBundle, "index.html"))) {
     (options.avertir ?? ((message: string) => console.error(message)))(AVERTISSEMENT_BUNDLE_ABSENT);
   }
-  return { app, config, contrat, stockage, motifsNoms, acces, refus, routes, fichesEnregistrees, equipes, etat };
+  return { app, config, contrat, stockage, motifsNoms, acces, routes, fichesEnregistrees, equipes, etat, accessKey };
 }

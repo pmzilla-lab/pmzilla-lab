@@ -20,6 +20,11 @@ RAISONS_EN = {
 
 _FR = {
     "change_read": "porte_masquage : change lu : {change}",
+    "change_none": "porte_masquage : change lu : aucun",
+    "applied": "porte_masquage : prédiction appliquée : {change}",
+    "applied_none": "porte_masquage : prédiction appliquée : aucune (invariant par défaut)",
+    "several_own": "porte_masquage : plusieurs changes propres dans la plage : {changes} ; aucune prédiction n'est choisie",
+    "path_read": "porte_masquage : prédiction lue à origin/main seulement : {path} ; créée par la branche, elle n'est jamais lue (sans elle, l'invariant par défaut s'applique ; une baisse du masquage reste le geste de l'auteur)",
     "conforming": "porte_masquage : conforme : {branch} (sommet {tip})",
     "refused": "porte_masquage : refusée : {branch} : {label}",
     "view": "porte_masquage : vue {view} : écart {gap} % (bande {min} à {max}) : {cause}",
@@ -34,6 +39,11 @@ _FR = {
 
 _EN = {
     "change_read": "masking_gate: change read: {change}",
+    "change_none": "masking_gate: change read: none",
+    "applied": "masking_gate: prediction applied: {change}",
+    "applied_none": "masking_gate: prediction applied: none (default invariant)",
+    "several_own": "masking_gate: several own changes in the range: {changes}; no prediction is chosen",
+    "path_read": "masking_gate: prediction read at origin/main only: {path}; created by the branch, it is never read (without it the default invariant applies; a lowering of the masking stays the author's gesture)",
     "conforming": "masking_gate: conforming: {branch} (tip {tip})",
     "refused": "masking_gate: refused: {branch}: {label}",
     "view": "masking_gate: view {view}: gap {gap} % (band {min} to {max}): {cause}",

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SchemaReponseFiche, SchemaReponseFicheReduite } from "../src/fiche-schema.ts";
+import { SchemaReponseFiche } from "../src/fiche-schema.ts";
 import { CONSTATS_DE_VERDICT } from "../src/listes-fiche.ts";
 import { chargerCasVerdict, jouerCasVerdict } from "../src/parite-verdict.ts";
 import { constatsFinaux, h1Evaluer, h1Verdict, h5Evaluer, h5Verdict } from "../src/verdict.ts";
@@ -114,13 +114,12 @@ test("the closed list holds every code the functions can give, once, and nothing
   assert.equal(new Set(CONSTATS_DE_VERDICT).size, CONSTATS_DE_VERDICT.length);
 });
 
-test("the answer schemas declare the findings as a list of codes, optional, and still refuse an undeclared field", () => {
-  for (const schema of [SchemaReponseFiche, SchemaReponseFicheReduite]) {
-    const forme = schema as unknown as { properties: Record<string, unknown>; required?: readonly string[]; additionalProperties?: unknown };
-    assert.ok("verdictFindings" in forme.properties, "verdictFindings déclaré");
-    assert.ok(!(forme.required ?? []).includes("verdictFindings"), "facultatif : une version figée plus ancienne n'en porte pas");
-    assert.equal(forme.additionalProperties, false);
-  }
+test("the answer schema declares the findings as a list of codes, optional, and still refuse an undeclared field", () => {
+  const schema = SchemaReponseFiche;
+  const forme = schema as unknown as { properties: Record<string, unknown>; required?: readonly string[]; additionalProperties?: unknown };
+  assert.ok("verdictFindings" in forme.properties, "verdictFindings déclaré");
+  assert.ok(!(forme.required ?? []).includes("verdictFindings"), "facultatif : une version figée plus ancienne n'en porte pas");
+  assert.equal(forme.additionalProperties, false);
 });
 
 test("the shared verdict cases hold the cases of the findings", () => {

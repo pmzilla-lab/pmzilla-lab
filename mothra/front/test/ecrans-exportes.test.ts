@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ecranDuHash } from "../src/Application.ts";
-import { ADRESSE_BIG_ROOM, ADRESSE_COMPTES, ADRESSE_FICHES, ADRESSE_ORGANISATION, ADRESSE_REGLAGES, adresseConviction, adresseFiche } from "../src/api/adresse.ts";
+import { ADRESSE_BIG_ROOM, ADRESSE_COMPTES, ADRESSE_FICHES, ADRESSE_ORGANISATION, ADRESSE_REACH, ADRESSE_REGLAGES, ADRESSE_SMALL_NUMBERS, adresseConviction, adresseFiche } from "../src/api/adresse.ts";
 
 async function lireListe(): Promise<readonly string[]> {
   const module = (await import("../src/ecrans.ts")) as { ECRANS?: readonly string[] };
@@ -16,15 +16,15 @@ async function lireListe(): Promise<readonly string[]> {
   return module.ECRANS as readonly string[];
 }
 
-test("the front exports its closed screen list: the nine screens (seven of slice 1, settings and organisation from main), without duplicate", async () => {
+test("the front exports its closed screen list: the twelve screens (seven of slice 1, settings and organisation from main, reach, small numbers, published sheets of R-1112), without duplicate", async () => {
   const liste = await lireListe();
-  assert.deepEqual([...liste].sort(), ["bigRoom", "comptes", "conviction", "fiche", "fiches", "organisation", "reglages", "squelette", "tableau"]);
+  assert.deepEqual([...liste].sort(), ["bigRoom", "comptes", "conviction", "fiche", "fiches", "organisation", "petitsNombres", "publishedSheets", "reach", "reglages", "squelette", "tableau"]);
   assert.equal(new Set(liste).size, liste.length, "no duplicate in the list");
 });
 
 test("every screen the address chooses is in the exported list, and every screen of the list is chosen by an address", async () => {
   const liste = await lireListe();
-  const adresses = ["#/", "#/tableau", adresseConviction("lead_cycle_h1"), adresseConviction("lead_cycle_h1", "fiche-1"), ADRESSE_FICHES, adresseFiche("fiche-1"), ADRESSE_COMPTES, ADRESSE_BIG_ROOM, ADRESSE_REGLAGES, ADRESSE_ORGANISATION];
+  const adresses = ["#/", "#/tableau", adresseConviction("lead_cycle_h1"), adresseConviction("lead_cycle_h1", "fiche-1"), ADRESSE_FICHES, adresseFiche("fiche-1"), ADRESSE_COMPTES, ADRESSE_BIG_ROOM, ADRESSE_REGLAGES, ADRESSE_ORGANISATION, ADRESSE_REACH, ADRESSE_SMALL_NUMBERS, "#/conviction-sheets/lead_cycle_h1"];
   const atteints = new Set(adresses.map((a) => ecranDuHash(a)));
   for (const ecran of atteints) assert.ok(liste.includes(ecran), "the address screen " + ecran + " is not in the list");
   for (const ecran of liste) assert.ok(atteints.has(ecran as never), "the list screen " + ecran + " is chosen by no address of this test");

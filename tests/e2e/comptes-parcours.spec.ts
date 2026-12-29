@@ -81,7 +81,7 @@ test.describe("accounts path: admin-a, lead-e, lead-a", () => {
     const fiche = BASE + "/api/sheets/" + brouillon.id;
     const complement = { effect: { text: "Work waits long before it starts.", lang: "en" }, cause: { text: "The ready queue is rarely sorted.", lang: "en" } };
     expect((await request.patch(fiche, { headers: en(REDACTEUR), data: complement })).status()).toBe(200);
-    const relecture = await request.post(fiche + "/review", { headers: en(SUR_ECRAN) });
+    const relecture = await request.post(fiche + "/review", { headers: en(SUR_ECRAN), data: { managementQuestion: "predictability", ...complement } });
     expect(relecture.status()).toBe(200);
     expect(((await relecture.json()) as { state: string }).state).toBe("reviewed");
   });

@@ -131,7 +131,7 @@ class Plage(Base):
 class LignesIllisibles(Base):
     MAUVAISES = [
         "2026-11-27T01:00:00Z\tsession\trefus",                       # trois champs
-        "2026-11-27T01:00:00Z\tsession\trefus\tA1\textra",            # cinq champs
+        "2026-11-27T01:00:00Z\tsession\trefus\tA1\tcmd\textra",       # six champs (le format 2 en a cinq : D10)
         "hier\tsession\trefus\tA1",                                   # heure
         "2026-11-27 01:00:00\tsession\trefus\tA1",                    # heure sans T ni Z
         "2026-13-27T01:00:00Z\tsession\trefus\tA1",                   # mois 13
@@ -147,6 +147,11 @@ class LignesIllisibles(Base):
         r = refus_gardes.compter_refus(self.donnees, None)
         self.assertEqual(r["total"], 1)
         self.assertEqual(r["illisibles"], [{"fichier": "refus-gardes-2026-11.tsv", "ligne": n} for n in range(2, 2 + len(self.MAUVAISES))])
+
+    def test_une_ligne_a_cinq_champs_format_2_est_comptee(self):
+        self.ecrire("2026-11", ["2026-11-27T01:00:00Z\tsession\trefus\tA1\tgit push ~"])
+        r = refus_gardes.compter_refus(self.donnees, None)
+        self.assertEqual((r["total"], r["illisibles"]), (1, []))
 
     def test_le_contenu_d_une_ligne_cassee_n_est_jamais_imprime(self):
         self.ecrire("2026-11", ["2026-11-27T01:00:00Z\tsession\trefus\tSECRET-CONTENU mot", "A\tB\tC"])

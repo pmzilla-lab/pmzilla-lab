@@ -1,5 +1,5 @@
 // Change mothra-curve-gaps, slice 2, task 3.1 (rows C1 to C4 of "Tests"; design D1, D2): the completion of the window of a team series, the schema of the gap
-// point and its reduced form. Written before the code by the tester, without reading the code. Invented team and figures, no real data.
+// point. Written before the code by the tester, without reading the code. Invented team and figures, no real data.
 // Hypotheses of the tester, to confirm and never to weaken (the design names the function and the schema, not the rest):
 //   - `completerFenetre(reponse, dataDate)` and `SchemaPointSansDonnees` are exported by the index of the contract package;
 //   - the function takes and gives a dashboard answer (ReponseLeadCycle) and leaves its argument untouched;
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import Value from "typebox/value";
 
 import { identifiantEquipe } from "../src/equipe.ts";
-import { SchemaPointSansDonnees, SchemaReponseLeadCycle, SchemaReponseLeadCycleReduite, completerFenetre, servirTableau, tableauLeadCycle } from "../src/index.ts";
+import { SchemaPointSansDonnees, SchemaReponseLeadCycle, completerFenetre, servirTableau, tableauLeadCycle } from "../src/index.ts";
 import type { ReponseLeadCycle } from "../src/index.ts";
 import type { LigneReponse, ReponseVue } from "../src/reponse.ts";
 
@@ -142,15 +142,14 @@ function avecPoint(point: unknown): unknown {
   return r;
 }
 
-test("C3 the completed answer and its gap point are valid, in the complete and in the reduced schema", () => {
+test("C3 the completed answer and its gap point are valid, on real data as well", () => {
   const complete = completerFenetre(tableau(["2026-07-01", "2027-01-01", null]), DATE);
   assert.equal(Value.Check(SchemaReponseLeadCycle, complete), true);
   assert.equal(Value.Check(SchemaPointSansDonnees, { quarter: "2026-Q4", state: "no_data" }), true);
-  const reduite = servirTableau(complete, { jeu: "real", comptesAutorises: false });
-  assert.equal(Value.Check(SchemaReponseLeadCycleReduite, reduite), true);
+  assert.equal(Value.Check(SchemaReponseLeadCycle, servirTableau(complete, { jeu: "real" })), true);
 });
 
-test("C3 a gap point that holds a count, a measure or a value is refused, in both schemas", () => {
+test("C3 a gap point that holds a count, a measure or a value is refused", () => {
   const mauvais = [
     { quarter: "2026-Q4", state: "no_data", items: { state: "value", value: 0 } },
     { quarter: "2026-Q4", state: "no_data", lead: { state: "value", value: 0 }, cycle: { state: "value", value: 0 } },
@@ -160,34 +159,32 @@ test("C3 a gap point that holds a count, a measure or a value is refused, in bot
   for (const point of mauvais) {
     const r = avecPoint(point);
     assert.equal(Value.Check(SchemaReponseLeadCycle, r), false, JSON.stringify(point));
-    assert.equal(Value.Check(SchemaReponseLeadCycleReduite, r), false, JSON.stringify(point));
     assert.equal(Value.Check(SchemaPointSansDonnees, point), false, JSON.stringify(point));
   }
 });
 
-test("C3 a point state outside the closed list is refused, in both schemas", () => {
+test("C3 a point state outside the closed list is refused", () => {
   for (const etat of ["team_absent", "zero", "unknown", "masked", "insufficient_sample"]) {
     const point = { quarter: "2026-Q4", state: etat };
     const r = avecPoint(point);
     assert.equal(Value.Check(SchemaReponseLeadCycle, r), false, etat);
-    assert.equal(Value.Check(SchemaReponseLeadCycleReduite, r), false, etat);
     assert.equal(Value.Check(SchemaPointSansDonnees, point), false, etat);
   }
 });
 
-// ---- C4: the reduced answer ------------------------------------------------------------------------------------------------------
+// ---- C4: the answer served ------------------------------------------------------------------------------------------------------
 
-test("C4 the answer reduced for real data keeps the gap point unchanged, and no point holds items", () => {
+test("C4 the answer served on real data keeps the gap point unchanged, and the counts are shown", () => {
   const complete = completerFenetre(tableau(["2026-07-01", "2027-01-01", null]), DATE);
-  assert.ok(cles(complete).has("items"), "the complete answer holds counts: the test sees what it removes");
-  const reduite = servirTableau(complete, { jeu: "real", comptesAutorises: false });
-  assert.ok(!cles(reduite).has("items"));
-  assert.deepEqual(reduite.teams[0].points.map((p) => p.quarter), [...FENETRE, "pooled_year"]);
-  assert.deepEqual(reduite.teams[0].points[1], { quarter: "2026-Q4", state: "no_data" });
+  assert.ok(cles(complete).has("items"), "the complete answer holds counts");
+  const reelle = servirTableau(complete, { jeu: "real" });
+  assert.ok(cles(reelle).has("items"));
+  assert.deepEqual(reelle.teams[0].points.map((p) => p.quarter), [...FENETRE, "pooled_year"]);
+  assert.deepEqual(reelle.teams[0].points[1], { quarter: "2026-Q4", state: "no_data" });
 });
 
 test("C4 the answer served complete on the synthetic dataset keeps the gap point as well", () => {
   const complete = completerFenetre(tableau(["2026-07-01", "2027-01-01", null]), DATE);
-  const servie = servirTableau(complete, { jeu: "synthetic", comptesAutorises: false });
+  const servie = servirTableau(complete, { jeu: "synthetic" });
   assert.deepEqual(servie.teams[0].points[1], { quarter: "2026-Q4", state: "no_data" });
 });

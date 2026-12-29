@@ -55,13 +55,13 @@ seulement_avertissements() { SORTIE=$(printf '%s\n' "$SORTIE" | grep -F "avertis
 # instant local de 2026-10-14 « HH:MM » en secondes
 instant() { date -j -f "%Y-%m-%d %H:%M" "$JOUR $1" +%s 2>/dev/null || date -d "$JOUR $1" +%s; }
 
-# Remise à zéro d'un cas : tout fait (veille terminée, 4 dumps, copie prouvée), rien ne tourne, horloge à l'heure donnée
+# Remise à zéro d'un cas : tout fait (veille terminée, 6 dumps, copie prouvée), rien ne tourne, horloge à l'heure donnée
 cas() { # HH:MM
   rm -rf "$DONNEES" "$SAUV" "$JOURNAL" "$OFF" "$ESPACE" "$TMPDIR_TEST"
   mkdir -p "$DONNEES" "$SAUV" "$OFF/offsite" "$ESPACE" "$TMPDIR_TEST"
   heure=$1
   repere termine
-  sauvegarde 5
+  sauvegarde 6
   ligne "07:20:11" "copie créée : db-$JOUR (3 fichiers, 12 Ko)"
 }
 repere() { # etat [date]
@@ -170,19 +170,29 @@ code_et "verrou tenu mais repère d'hier : le repère seul ne dit pas « commenc
 
 # --- la sauvegarde : un défaut est un avertissement ; seul le repère tenu refuse
 cas 09:00; sauvegarde 2; check
-code_et "2 dumps sur 5 : permis, avertissement sauvegarde incomplète" 0 "${AVERT}sauvegarde du jour incomplète (2 dump(s) sur 5)"
+code_et "2 dumps sur 6 : permis, avertissement sauvegarde incomplète" 0 "${AVERT}sauvegarde du jour incomplète (2 dump(s) sur 6)"
 cas 09:00; sauvegarde 2; check --language en
-code_et "2 dumps sur 5, en anglais" 0 "${AVERT_EN}today's backup incomplete (2 of 5 dumps)"
+code_et "2 dumps sur 6, en anglais" 0 "${AVERT_EN}today's backup incomplete (2 of 6 dumps)"
 # décision de l'auteur du 2026-10-21 : les schémas et le dump partiel de quality (obligatoire depuis le bloc F de R-94) ; mothra en plus (R-20261118-28 (8))
 cas 09:00; rm -rf "$SAUV/db-$JOUR"; mkdir -p "$SAUV/db-$JOUR"
-for s in knowledge cases flow mothra quality-sans-texte; do : > "$SAUV/db-$JOUR/$s.dump"; done; check
-code_et "5 dumps (quatre schémas et le dump partiel de quality) : permis" 0 "$AUTORISE"
-ne_contient_pas "5 dumps : aucun avertissement" "avertissement"
+for s in knowledge cases flow flow_app mothra quality-sans-texte; do : > "$SAUV/db-$JOUR/$s.dump"; done; check
+code_et "6 dumps (cinq schémas et le dump partiel de quality) : permis" 0 "$AUTORISE"
+ne_contient_pas "6 dumps : aucun avertissement" "avertissement"
+# masking-optional (D2) : tant que la migration de flow_app n'est pas inscrite, db_backup.sh écrit flow_app.absent et un dump de moins
+cas 09:00; sauvegarde 5; : > "$SAUV/db-$JOUR/flow_app.absent"; check
+code_et "5 dumps avec flow_app.absent : permis" 0 "$AUTORISE"
+ne_contient_pas "5 dumps avec flow_app.absent : aucun avertissement" "avertissement"
+cas 09:00; sauvegarde 4; : > "$SAUV/db-$JOUR/flow_app.absent"; check
+code_et "4 dumps avec flow_app.absent : permis, avertissement" 0 "${AVERT}sauvegarde du jour incomplète (4 dump(s) sur 5)"
+cas 09:00; sauvegarde 6; : > "$SAUV/db-$JOUR/flow_app.absent"; check
+code_et "6 dumps avec flow_app.absent : permis, avertissement : pas le nombre attendu" 0 "${AVERT}sauvegarde du jour incomplète (6 dump(s) sur 5)"
+cas 09:00; sauvegarde 5; check
+code_et "5 dumps sans flow_app.absent : permis, avertissement" 0 "${AVERT}sauvegarde du jour incomplète (5 dump(s) sur 6)"
 cas 09:00; rm -rf "$SAUV/db-$JOUR"; mkdir -p "$SAUV/db-$JOUR"
 for s in knowledge cases flow; do : > "$SAUV/db-$JOUR/$s.dump"; done; check
-code_et "3 dumps (mothra et dump partiel de quality manquants) : permis, avertissement" 0 "${AVERT}sauvegarde du jour incomplète (3 dump(s) sur 5)"
-cas 09:00; sauvegarde 6; check
-code_et "6 dumps : permis, avertissement : pas le nombre attendu" 0 "${AVERT}sauvegarde du jour incomplète (6 dump(s) sur 5)"
+code_et "3 dumps (flow_app, mothra et dump partiel de quality manquants) : permis, avertissement" 0 "${AVERT}sauvegarde du jour incomplète (3 dump(s) sur 6)"
+cas 09:00; sauvegarde 7; check
+code_et "7 dumps : permis, avertissement : pas le nombre attendu" 0 "${AVERT}sauvegarde du jour incomplète (7 dump(s) sur 6)"
 cas 09:00; rm -rf "$SAUV/db-$JOUR"; check
 code_et "aucun dossier du jour : permis, avertissement sauvegarde absente" 0 "${AVERT}sauvegarde du jour absente"
 cas 09:00; sauvegarde 4 "$HIER"; rm -rf "$SAUV/db-$JOUR"; check
@@ -192,7 +202,7 @@ code_et "dossier des sauvegardes absent : permis, avertissement dossier illisibl
 cas 09:00; rm -rf "$SAUV/db-$JOUR"; check --language en
 code_et "sauvegarde absente, en anglais" 0 "${AVERT_EN}today's backup missing"
 cas 09:00; mkdir -p "$SAUV/db-$JOUR/sous.dump"; rm -f "$SAUV/db-$JOUR/schema4.dump"; check
-code_et "un dossier nommé .dump n'est pas un dump (permis, avertissement)" 0 "${AVERT}sauvegarde du jour incomplète (4 dump(s) sur 5)"
+code_et "un dossier nommé .dump n'est pas un dump (permis, avertissement)" 0 "${AVERT}sauvegarde du jour incomplète (5 dump(s) sur 6)"
 cas 09:00; : > "$SAUV/db-$JOUR/notes.txt"; check
 code_et "un fichier qui n'est pas un dump n'est pas compté" 0 "$AUTORISE"
 ne_contient_pas "un fichier qui n'est pas un dump : aucun avertissement" "avertissement"
@@ -254,7 +264,7 @@ seulement_avertissements
 ne_contient_pas "l'avertissement ne nomme que la veille (pas la sauvegarde)" "sauvegarde"
 ne_contient_pas "l'avertissement ne nomme que la veille (pas la copie)" "copie"
 cas 09:00; rm -f "$JOURNAL"; ligne "08:15:30" "copie reportée déclarée : db-$JOUR : disque chez un tiers"; sauvegarde 2; check
-code_et "report déclaré mais sauvegarde incomplète : permis, avertissement sur la sauvegarde" 0 "${AVERT}sauvegarde du jour incomplète (2 dump(s) sur 5)"
+code_et "report déclaré mais sauvegarde incomplète : permis, avertissement sur la sauvegarde" 0 "${AVERT}sauvegarde du jour incomplète (2 dump(s) sur 6)"
 seulement_avertissements
 ne_contient_pas "l'avertissement ne nomme que la sauvegarde" "veille"
 
@@ -262,7 +272,7 @@ ne_contient_pas "l'avertissement ne nomme que la sauvegarde" "veille"
 cas 09:00; rm -f "$JOURNAL" "$DONNEES/veille-du-jour.json"; repere termine "$HIER"; sauvegarde 1; check --language en
 egal "trois avertissements, en anglais, dans l'ordre veille, sauvegarde, copie" "$AUTORISE_EN
 ${AVERT_EN}no watch run today
-${AVERT_EN}today's backup incomplete (1 of 5 dumps)
+${AVERT_EN}today's backup incomplete (1 of 6 dumps)
 ${AVERT_EN}today's off-site copy neither proven nor postponed"
 code_et "trois avertissements : le code reste 0" 0
 cas 09:00; rm -f "$JOURNAL"; repere echoue; rm -rf "$SAUV/db-$JOUR"; check
@@ -301,7 +311,7 @@ code_et "runner : veille en cours (« commence » et verrou tenu) : refusé" 1 "
 cas 09:00; rm -f "$DONNEES/veille-du-jour.json"; runner
 code_et "runner : repère de la veille absent : permis" 0 "$RUNNER_OK"
 cas 09:00; sauvegarde 2; runner
-code_et "runner : 2 dumps sur 5 (un échec possible) : permis" 0 "$RUNNER_OK"
+code_et "runner : 2 dumps sur 6 (un échec possible) : permis" 0 "$RUNNER_OK"
 cas 09:00; rm -rf "$SAUV/db-$JOUR"; runner
 code_et "runner : sauvegarde du jour absente : permis" 0 "$RUNNER_OK"
 cas 09:00; rm -rf "$SAUV"; runner
@@ -391,7 +401,7 @@ SORTIE=$( set -u; . "$script"
   MORNING_DATA="$DONNEES"; MORNING_BACKUPS="$SAUV"
   echo "veille=$(morning_watch_state) sauvegarde=$(morning_backup_state) dumps=$(morning_backup_dumps) copie=$(morning_copy_state) occupe=[$(morning_busy)] avertissements=[$(morning_warnings fr)]"
   echo "encore là" ); CODE=$?
-code_et "sourcé : les fonctions, une valeur chacune, l'appelant n'est pas quitté (réécrit : plus de décision verifie, mais occupé vide et aucun avertissement)" 0 "veille=fini sauvegarde=fini dumps=5 copie=prouvee occupe=[] avertissements=[]"
+code_et "sourcé : les fonctions, une valeur chacune, l'appelant n'est pas quitté (réécrit : plus de décision verifie, mais occupé vide et aucun avertissement)" 0 "veille=fini sauvegarde=fini dumps=6 copie=prouvee occupe=[] avertissements=[]"
 contient "encore là"; verifie "sourcer le module ne sort pas du shell de l'appelant" $?
 SORTIE=$( . "$script"; echo "$-"; pwd ); options_apres=$SORTIE
 SORTIE=$( echo "$-"; pwd ); options_avant=$SORTIE

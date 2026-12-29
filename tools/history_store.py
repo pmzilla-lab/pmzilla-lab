@@ -59,6 +59,13 @@ class MagasinHistorique:
                  "cree": cree, "resolu": resolu, "maj": maj, "a_historique": bool(historique), "equipes": list(equipes or [])}
                 for cle, projet, typ, cree, resolu, maj, historique, equipes in lignes]
 
+    def forbidden_bans(self) -> list[str]:
+        """The project bans of the flow schema; the read transaction is closed at once."""
+        try:
+            return [row[0] for row in self.conn.execute("SELECT project FROM flow.forbidden_projects").fetchall()]
+        finally:
+            self.conn.rollback()
+
     def derniere_collecte(self) -> dt.datetime | None:
         """Instant du dernier passage « history » (la dernière collecte réussie), ou None."""
         instant = self.conn.execute(SQL_DERNIERE_COLLECTE).fetchone()[0]

@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
-"""PMZilla Lab : délai de bout en bout d'un change, de la fusion de sa spec à la fusion de son code (change delivery-refusal-logs, design D8 et D9).
+"""Délai de bout en bout d'un change, de la fusion de sa spec à la fusion de son code.
 
-Bibliothèque de service du dossier de nuit (section « Délais de bout en bout ») ; pas de ligne de commande. Lectures Git seulement, par l'aide Git de ce module
+Bibliothèque de service ; pas de ligne de commande. Lectures Git seulement, par l'aide Git de ce module
 (`git`, verrous optionnels coupés, entrée fermée) ; aucune écriture, aucun réseau, aucune base.
 
     delais(ws, plage) -> dict   # plage : (début inclus, fin exclue), deux datetimes avec fuseau (méthode timestamp)
 
 Fusions de code : les fusions de premier parent de refs/heads/main dont l'heure tombe dans la plage et dont le sujet est « Merge branch '<branche>' » avec <branche> commençant par
-feat/, fix/, test/ ou chore/. Change d'une fusion, dans l'ordre : (1) le dossier openspec/changes/<change>/ (hors archive) que la fusion change par rapport à son premier parent, quand il
-n'y en a qu'un ; (2) sinon le nom de la branche sans son type ni son « -t<n> » final, quand il porte le nom d'un change dont proposal.md a été ajouté à main ; (3) sinon aucun change : la
-fusion est comptée dans « sans_change ». Fusion de la spec : le premier commit de l'historique de premier parent de main dont la différence avec son premier parent ajoute
-openspec/changes/<change>/proposal.md ; un change sans cet ajout est compté sans change. Premier commit : la plus ancienne date d'auteur des commits de la branche que le premier parent ne
+un des préfixes du projet (réglage code_branches de night_settings.json, à côté du module, lu par night_settings.py). Change d'une fusion, dans l'ordre : (1) le dossier openspec/changes/<change>/ (hors archive)
+que la fusion change par rapport à son premier parent, quand il n'y en a qu'un ; (2) sinon le nom de la branche sans son type ni son « -t<n> » final, quand il porte le nom d'un change dont proposal.md a été
+ajouté à main ; (3) sinon aucun change : la fusion est comptée dans « sans_change ». Fusion de la spec : le premier commit de l'historique de premier parent de main dont la différence avec son premier parent
+ajoute openspec/changes/<change>/proposal.md ; un change sans cet ajout est compté sans change. Premier commit : la plus ancienne date d'auteur des commits de la branche que le premier parent ne
 contient pas (elle survit à un rebase). Fusion : la date de commit de la fusion.
 
 Le dictionnaire rendu : {"fusions": [{"change", "branche", "sommet", "spec", "premier", "fusion" (secondes), "spec_premier", "premier_fusion", "spec_fusion" (heures, une décimale,
 signe gardé ; None sans premier commit)}], "sans_change": n, "medianes": {"spec_premier", "premier_fusion", "spec_fusion", "n"} ou None sans fusion appariée}. Les médianes portent
-sur les fusions appariées de la plage. DelaisImpossible quand Git échoue : la section du dossier le dit et le dossier sort avec le code 1.
-
-Remplace : le calcul à la main du délai de bout en bout (section 8 des constats du change). Retrait : avec le dossier de nuit.
+sur les fusions appariées de la plage. DelaisImpossible quand Git échoue ou quand les réglages sont refusés.
 """
 from __future__ import annotations
 
@@ -30,10 +28,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import night_settings  # noqa: E402
+
 GIT_TIMEOUT = 30
 _GIT_REMOVED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
                 "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
-TYPES_DE_CODE = ("feat/", "fix/", "test/", "chore/")
 BRANCHE_DE_FUSION = re.compile(r"^Merge branch '([^']+)'")
 SUFFIXE_TRANCHE = re.compile(r"-t\d+$")
 DOSSIER_DE_CHANGE = re.compile(r"^openspec/changes/([^/]+)/")
@@ -43,6 +42,21 @@ SECONDES_PAR_HEURE = 3600
 
 class DelaisImpossible(Exception):
     pass
+
+
+def _code_prefixes():
+    """The prefixes of the code branches of the project; DelaisImpossible when the settings are refused."""
+    try:
+        return tuple(night_settings.read()["code_branches"])
+    except night_settings.SettingsError as error:
+        raise DelaisImpossible(str(error)) from None
+
+
+def __getattr__(name):
+    # TYPES_DE_CODE is computed when first asked for: importing this module reads no setting.
+    if name == "TYPES_DE_CODE":
+        return _code_prefixes()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def git(repo, *args, timeout=GIT_TIMEOUT):
@@ -70,19 +84,20 @@ def _heures(debut, fin):
 
 def _fusions_de_code(ws, plage):
     """[(sommet complet, heure, premier parent, second parent, branche)] des fusions de code de la plage."""
-    sortie = _git(ws, "log", "refs/heads/main", "--first-parent", "--format=%H%x1f%ct%x1f%P%x1f%s")
-    trouvees = []
-    for ligne in sortie.splitlines():
-        champs = ligne.split("\x1f", 3)
-        if len(champs) != 4 or not champs[1].isdigit():
+    prefixes = _code_prefixes()
+    output = _git(ws, "log", "refs/heads/main", "--first-parent", "--format=%H%x1f%ct%x1f%P%x1f%s")
+    found = []
+    for line in output.splitlines():
+        fields = line.split("\x1f", 3)
+        if len(fields) != 4 or not fields[1].isdigit():
             continue
-        heure, parents = int(champs[1]), champs[2].split()
-        if len(parents) < 2 or not (plage[0].timestamp() <= heure < plage[1].timestamp()):
+        hour, parents = int(fields[1]), fields[2].split()
+        if len(parents) < 2 or not (plage[0].timestamp() <= hour < plage[1].timestamp()):
             continue
-        m = BRANCHE_DE_FUSION.match(champs[3])
-        if m and m.group(1).startswith(TYPES_DE_CODE):
-            trouvees.append((champs[0], heure, parents[0], parents[1], m.group(1)))
-    return trouvees
+        m = BRANCHE_DE_FUSION.match(fields[3])
+        if m and m.group(1).startswith(prefixes):
+            found.append((fields[0], hour, parents[0], parents[1], m.group(1)))
+    return found
 
 
 def _fusions_de_specs(ws):
@@ -112,10 +127,10 @@ def _change_de_la_fusion(ws, premier_parent, sommet, branche, specs):
 
 def delais(ws, plage):
     """Le dictionnaire décrit dans la docstring du module ; DelaisImpossible quand Git échoue."""
-    fusions_de_code = _fusions_de_code(ws, plage)
-    specs = _fusions_de_specs(ws) if fusions_de_code else {}
+    code_merges = _fusions_de_code(ws, plage)
+    specs = _fusions_de_specs(ws) if code_merges else {}
     mesures, sans_change = [], 0
-    for sommet, heure, premier_parent, second_parent, branche in fusions_de_code:
+    for sommet, heure, premier_parent, second_parent, branche in code_merges:
         change = _change_de_la_fusion(ws, premier_parent, sommet, branche, specs)
         if change is None or change not in specs:
             sans_change += 1

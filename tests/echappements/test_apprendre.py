@@ -124,11 +124,11 @@ class Fenetre(AvecPoussee):
 
 
 class SansApprentissage(AvecPoussee):
-    def test_scenario_plage_sous_le_code_3_n_apprend_rien(self):
+    def test_scenario_plage_sous_le_code_3_apprend_la_suite_ni_choisie_ni_lancee(self):
         self.b.repondre(self.avant, self.apres, 3)
         r = self.b.apprendre("manual")
         self.assertEqual(r.code, 0, r.texte)
-        self.assertEqual(self.b.liens(), [])
+        self.assertEqual([(p, s) for p, s, _ in self.b.liens()], [("tools/a.py", "manual")])
 
     def test_un_autre_code_du_selecteur_n_apprend_rien_et_le_dit(self):
         for code in (1, 2):

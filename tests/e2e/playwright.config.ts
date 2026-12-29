@@ -16,5 +16,9 @@ export default {
     screenshot: "off",
     video: "off",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  // Two projects (design D5): the main pass ignores the fingerprint specs, the fingerprint pass runs only them, on a server started without the team-name setting.
+  projects: [
+    { name: "chromium", testIgnore: "*.empreinte.spec.ts", use: { browserName: "chromium" } },
+    { name: "empreinte", testMatch: "*.empreinte.spec.ts", use: { browserName: "chromium" } },
+  ],
 };

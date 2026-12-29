@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { identifiantEquipe } from "@mothra/contract";
 
 import { construireServeur } from "../src/routes/serveur.ts";
-import { AccesFictif, contrat, refusSynthetique } from "./aide.ts";
+import { AccesFictif, contrat } from "./aide.ts";
+import { DepotMemoire } from "./depot-memoire.ts";
 
 const VUE = "v_team_ready_queue";
 
@@ -21,8 +22,13 @@ function equipes(): [string, string] {
 
 async function lire(rows: Array<Record<string, string | number>>, afficherNoms: boolean) {
   const acces = new AccesFictif(rows);
-  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, afficherNoms, vuesServies: [VUE], refus: refusSynthetique() });
-  const reponse = await app.inject({ method: "GET", url: `/api/views/${VUE}` });
+  // Audit R-912: the names are served to the account role agile_lead only, so the reads are made by one.
+  const depot = new DepotMemoire();
+  depot.utilisateurs.add("agile-lead-1");
+  depot.roles.set("agile-lead-1", ["agile_lead"]);
+  const comptes = { depot, motifsIdentifiants: [] };
+  const { app } = construireServeur({ contrat, acces, lireSeuil: async () => 5, journal: false, afficherNoms, vuesServies: [VUE], comptes });
+  const reponse = await app.inject({ method: "GET", url: `/api/views/${VUE}`, headers: { "x-mothra-user": "agile-lead-1" } });
   await app.close();
   assert.equal(reponse.statusCode, 200);
   return { corps: reponse.json() as { columns: string[]; rows: Array<Record<string, unknown>> }, brut: reponse.body };

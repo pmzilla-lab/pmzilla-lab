@@ -42,7 +42,8 @@ noms sensibles indisponible, bloc de réglages absent, plafond absent ou invalid
 absente, contenu de la surcouche changé sans nouvelle version, pas de terminal pour la confirmation, tous les éléments du lot bloqués
 faute de relecture d'équipe) ; 5 requête Jira refusée par la liste des lectures permises du client en lecture seule (`collect`) ; 6 requête
 ou réglage refusé par la garde du périmètre (`collect` : projets déclarés, projets refusés, ces deux réglages absents, vides ou illisibles ;
-aucun appel à Jira dans ce dernier cas). Les codes 5 et 6 n'ont aucun autre motif ; la phrase fixe est écrite en entier sur la sortie d'erreur
+aucun appel à Jira dans ce dernier cas) ou interdiction de projet de la base absente du réglage forbidden_projects (`collect` ; liste de
+la base illisible : code 1). Les codes 5 et 6 n'ont aucun autre motif ; la phrase fixe est écrite en entier sur la sortie d'erreur
 et rien n'est écrit dans le schéma quality.
 """
 from __future__ import annotations

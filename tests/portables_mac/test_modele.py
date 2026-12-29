@@ -53,8 +53,8 @@ class Modele(unittest.TestCase):
         self.assertEqual(self.donnees["Label"], ETIQUETTE)
         self.assertEqual(self.donnees["ProgramArguments"], ["/bin/bash", f"{LAB}/portables_mac.sh"])
 
-    def test_un_seul_horaire_a_1_h_00_chaque_jour(self):   # R-20261212-62 : passe avancee a 01:00 au plus tard
-        self.assertEqual(self.donnees["StartCalendarInterval"], {"Hour": 1, "Minute": 0})   # un dictionnaire, sans Weekday ni liste
+    def test_two_daily_slots_at_1_00_and_18_00(self):   # R-20261212-62 : 01:00 reste ; 18:00 ajoute (decision de l'auteur du 22/12)
+        self.assertEqual(self.donnees["StartCalendarInterval"], [{"Hour": 1, "Minute": 0}, {"Hour": 18, "Minute": 0}])   # sans Weekday : chaque jour
 
     def test_ni_lancement_a_la_charge_ni_relance_ni_intervalle(self):
         for cle in ("RunAtLoad", "KeepAlive", "StartInterval", "StartOnMount", "WatchPaths", "QueueDirectories"):

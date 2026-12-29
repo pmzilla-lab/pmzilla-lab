@@ -22,7 +22,7 @@ class FermetureApresCoup(Base):
         return self.load()["comments"]
 
     def test_commentaire_fourni_sans_la_phrase_before_the_merge(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         code, out, err = self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
         self.assertEqual(code, 0, err)
         self.assertIn("gh_issue: closed R-1", out)
@@ -33,27 +33,27 @@ class FermetureApresCoup(Base):
         self.assertNotIn("finish_branch", cs[0]["body"])
 
     def test_status_done_done_on_et_fermeture_gardes(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
-        self.assertEqual(self.status_of("R-1"), "Done")
+        self.assertEqual(self.status_of("R-1"), "Delivered")
         self.assertEqual(self.issue("R-1")["state"], "closed")
         self.assertEqual(self.issue("R-1")["state_reason"], "completed")
         self.assertEqual(rm.parse_block(self.issue("R-1")["body"])["done_on"], "2026-10-12")
 
     def test_tete_detachee_sans_phrase_non_plus(self):
         self.head = (None, "abc1234")
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
         self.assertNotIn("detached", self.comments()[0]["body"])
 
     def test_sans_l_option_comportement_inchange(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         code, _, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.comments()[0]["body"], "<!-- roadmap-close -->\nClosed on branch chore/r65-fixes, before the merge.")
 
     def test_rejeu_ne_double_pas_le_commentaire(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
         n = len(self.calls(writes_only=True))
         code, out, _ = self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
@@ -62,7 +62,7 @@ class FermetureApresCoup(Base):
         self.assertEqual(len(self.calls(writes_only=True)), n)
 
     def test_usage_les_deux_options_vont_ensemble(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.assertEqual(self.run_cli("close-feature", "R-1", "--after-merge")[0], 2)
         self.assertEqual(self.run_cli("close-feature", "R-1", "--comment-file", str(self.texte))[0], 2)
         self.assertEqual(self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte.with_name("absent.md")))[0], 2)
@@ -71,7 +71,7 @@ class FermetureApresCoup(Base):
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_garde_des_noms_sur_le_texte_fourni(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.texte.write_text(f"Couvre le travail de {NAME}.", encoding="utf-8")
         code, out, err = self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte))
         self.assertEqual(code, 3)
@@ -81,7 +81,7 @@ class FermetureApresCoup(Base):
 
     def test_apres_coup_avec_edition_public_etiquette_avant_la_fermeture(self):
         """github-status-lifecycle, tâche 3.0 (R-20261104-21, design D10)."""
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         avant = len(self.calls(writes_only=True))
         code, out, err = self.run_cli("close-feature", "R-1", "--after-merge", "--comment-file", str(self.texte),
                                       "--edition-public")
@@ -90,7 +90,7 @@ class FermetureApresCoup(Base):
         self.assertIn("gh_issue: closed R-1", out)
         self.assertIn("edition:public", sorted(l["name"] for l in self.issue("R-1")["labels"]))
         self.assertEqual((self.issue("R-1")["state"], self.issue("R-1")["state_reason"]), ("closed", "completed"))
-        self.assertEqual(self.status_of("R-1"), "Done")
+        self.assertEqual(self.status_of("R-1"), "Delivered")
         cs = self.comments()
         self.assertEqual(len(cs), 1)
         self.assertEqual(cs[0]["body"], "<!-- roadmap-close -->\nCouvre les branches déjà fusionnées : feat/a, feat/b ; idées #12 et #13.")
@@ -183,23 +183,23 @@ class StatutDUneIdee(Base):
         return next((i["status"] for i in self.load()["project"]["items"] if i["number"] == n), None)
 
     def test_statut_d_une_idee_par_diese_ou_numero(self):
-        code, out, err = self.run_cli("status", "#2", "In progress")
+        code, out, err = self.run_cli("status", "#2", "Code")
         self.assertEqual(code, 0, err)
-        self.assertIn("gh_issue: status #2 In progress", out)
-        self.assertEqual(self.statut(2), "In progress")
-        self.assertEqual(self.run_cli("status", "2", "Ready")[0], 0)
-        self.assertEqual(self.statut(2), "Ready")
+        self.assertIn("gh_issue: status #2 Code", out)
+        self.assertEqual(self.statut(2), "Code")
+        self.assertEqual(self.run_cli("status", "2", "To do")[0], 0)
+        self.assertEqual(self.statut(2), "To do")
 
     def test_rien_ecrit_dans_le_corps_ni_le_jalon_de_l_idee(self):
         avant = self.load()["issues"][1]
-        self.run_cli("status", "#2", "In progress")
+        self.run_cli("status", "#2", "Code")
         self.assertEqual(self.load()["issues"][1], avant)
         self.assertEqual([c for c in self.calls(writes_only=True) if "PATCH" in c["args"]], [])
 
     def test_meme_statut_rien_a_faire(self):
-        self.run_cli("status", "#2", "In progress")
+        self.run_cli("status", "#2", "Code")
         n = len(self.calls(writes_only=True))
-        code, out, _ = self.run_cli("status", "#2", "In progress")
+        code, out, _ = self.run_cli("status", "#2", "Code")
         self.assertIn("nothing to do", out)
         self.assertEqual(len(self.calls(writes_only=True)), n)
 
@@ -212,19 +212,19 @@ class StatutDUneIdee(Base):
         self.st = self.load()
         self.st["issues"][1]["state"] = "closed"
         self.save()
-        code, _, err = self.run_cli("status", "#2", "In progress")
+        code, _, err = self.run_cli("status", "#2", "Code")
         self.assertEqual(code, 7)
         self.assertIn("closed", err)
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_refus_de_ce_qui_n_est_pas_une_idee(self):
-        self.assertEqual(self.run_cli("status", "#1", "Ready")[0], 7)
-        self.assertEqual(self.run_cli("status", "#99", "Ready")[0], 7)
+        self.assertEqual(self.run_cli("status", "#1", "To do")[0], 7)
+        self.assertEqual(self.run_cli("status", "#99", "To do")[0], 7)
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_une_feature_garde_son_comportement(self):
-        self.assertEqual(self.run_cli("status", "R-1", "Ready")[0], 0)
-        self.assertEqual(self.status_of("R-1"), "Ready")
+        self.assertEqual(self.run_cli("status", "R-1", "To do")[0], 0)
+        self.assertEqual(self.status_of("R-1"), "To do")
 
 
 if __name__ == "__main__":

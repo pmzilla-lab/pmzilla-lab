@@ -13,7 +13,6 @@ import {
   SchemaPanneauBlockedShare,
   SchemaPanneauCorrectionShare,
   SchemaPanneauDefectsInout,
-  SchemaPanneauReduit,
   SchemaPanneauStoriesInout,
   panneauBlockedShare,
   panneauCorrectionShare,
@@ -23,10 +22,9 @@ import {
 import * as modulePanneaux from "../src/panneaux.ts";
 import type { EntreeBloque, EntreeFlux } from "../src/panneaux.ts";
 import { partDeDebitEnCorrection } from "../src/masquage-totaux-pur.ts";
-import { reduceToStatistics } from "../src/reduction.ts";
 
 const v = (n: number): Cellule => cellule(n, 5);
-const m: Cellule = cellule(null, 5);
+const m: Cellule = { state: "masked", threshold: 5 };
 // Reading on 2026-11-19: last closed quarter 2026-Q3, the three closed quarters 2026-Q1 to 2026-Q3 (R-20261114-49).
 const DATE = "2026-11-19";
 function filtres(extra: Record<string, unknown> = {}) {
@@ -180,25 +178,4 @@ test("no collection is indexed by team and any undeclared field is refused", () 
 test("a nominal answer is the dataset code when the caller sets it", () => {
   const r = panneauStoriesInout([], filtres(), DATE, 5, "synthetic");
   assert.equal(r.dataset, "synthetic");
-});
-
-test("on real data every panel goes through reduceToStatistics: no count, no share of a count", () => {
-  const lignes = T.flatMap((q) => [flux("story", q, v(10), v(20)), flux("defect", q, v(6), v(7))]);
-  const pleines = [
-    panneauStoriesInout(lignes, filtres(), DATE, 5, "real"),
-    panneauCorrectionShare(lignes, filtres(), DATE, 5, "real"),
-    panneauDefectsInout(lignes, filtres(), DATE, 5, "real"),
-    panneauBlockedShare([{ quarter: "2026-Q3", blocked: v(6), blockedN: v(20), share: { state: "value", value: 30 } }], filtres({ team: "t-07" }), DATE, 5, "real"),
-  ];
-  for (const p of pleines) {
-    const r = reduceToStatistics(p);
-    assert.equal(Value.Check(SchemaPanneauReduit, r), true);
-    assert.equal(r.panel, p.panel);
-    assert.equal(r.dataset, "real");
-    assert.deepEqual(r.limits, ["reduced_form"]);
-    assert.equal(JSON.stringify(r).includes('"value"'), false);
-    assert.equal("points" in r, false);
-    assert.equal("total" in r, false);
-    assert.deepEqual(r.mentions, p.mentions);
-  }
 });

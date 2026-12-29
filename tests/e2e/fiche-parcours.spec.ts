@@ -14,6 +14,8 @@ const BASE = process.env.MOTHRA_E2E_URL ?? "";
 // UNKNOWN_USER for an identifier the loader does not insert, and this spec fails.
 const AUTEUR = "author-synth";
 const RELECTEUR = "reviewer-synth";
+// The written content of the draft below, sent with a review request: what the reviewer read.
+const CONTENU_LU = { managementQuestion: "predictability", effect: { text: "Work waits long before it starts.", lang: "en" }, cause: { text: "The ready queue is rarely sorted.", lang: "en" } };
 const EN_TETE = "x-mothra-user";
 
 const SEUILS: Record<string, number> = {
@@ -117,7 +119,7 @@ test.describe("sheet path: draft, review, publication", () => {
       expect(lue.verdict).toBe("insufficient_sample");
 
       // The author does not review their own sheet; the reviewer does not publish it (draft or reviewed).
-      const autoRelecture = await request.post(`${fiche}/review`, { headers: autorise(AUTEUR) });
+      const autoRelecture = await request.post(`${fiche}/review`, { headers: autorise(AUTEUR), data: CONTENU_LU });
       expect(autoRelecture.status()).toBe(403);
       expect(await autoRelecture.json()).toEqual({ error: "SELF_REVIEW_REFUSED" });
       const publicationAvantRelecture = await request.post(`${fiche}/publish`, { headers: autorise(RELECTEUR) });
@@ -130,7 +132,7 @@ test.describe("sheet path: draft, review, publication", () => {
       expect(await nonRelue.json()).toEqual({ error: "NOT_REVIEWED" });
 
       // Review by the other user.
-      const relecture = await request.post(`${fiche}/review`, { headers: autorise(RELECTEUR) });
+      const relecture = await request.post(`${fiche}/review`, { headers: autorise(RELECTEUR), data: CONTENU_LU });
       expect(relecture.status()).toBe(200);
       const relue = (await relecture.json()) as { state: string; verdict: string };
       expect(relue.state).toBe("reviewed");

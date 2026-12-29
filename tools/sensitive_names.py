@@ -17,6 +17,7 @@ dont les mots de plus de trois lettres sont tous courants, jamais les entrées).
 Noms génériques (change extract-name-exclusions) : `extract_names` écarte les noms de l'extrait que la liste `noms-generiques.txt`, voisine de
 l'extrait et hors Git, reprend (égalité sans casse du nom entier). La liste des noms sensibles n'est jamais filtrée.
 """
+import hashlib
 import os
 import re
 import sys
@@ -204,12 +205,47 @@ def patterns(names) -> list:
     return _motifs(names)
 
 
+# Declared line exceptions (R-1105): a data file kept in hooks/ (protected like the hooks), not part of the public edition. Absent: no exception.
+# Malformed: the import fails, so every control that needs this module refuses.
+ACCEPTED_FILE = Path(__file__).resolve().parent / "hooks" / "sensitive_names_accepted.tsv"
+
+
+def load_accepted_lines(path=ACCEPTED_FILE) -> frozenset:
+    """(repository path, SHA-256 of the line) pairs; raises ValueError on a malformed file, never quoting it."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return frozenset()
+    pairs = set()
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 2 or not fields[0] or not re.fullmatch(r"[0-9a-f]{64}", fields[1]):
+            raise ValueError(f"exceptions file, line {number}: malformed entry")
+        pairs.add((fields[0], fields[1]))
+    return frozenset(pairs)
+
+
+ACCEPTED_LINES = load_accepted_lines()
+
+
+def is_accepted_line(path: str, line: str) -> bool:
+    """True when this line of this file (repository-relative path) is a declared exception."""
+    return (path, hashlib.sha256(line.encode("utf-8")).hexdigest()) in ACCEPTED_LINES
+
+
 def line_matches(motifs, ligne: str) -> bool:
     # Correspondance sur le texte brut OU sur le texte normalisé : la normalisation (retrait des caractères Cf) peut coller un nom à la
     # lettre voisine et lui faire perdre sa frontière de mot ; le texte brut garde celle que main refusait déjà.
     # Remplace : la comparaison sur le seul texte normalisé. Retrait : permanent, la normalisation seule fait perdre les frontières de mot.
     lue = normalize_text(ligne)
     return any(m.search(ligne) or m.search(lue) for m in motifs)
+
+
+def path_matches(motifs, path: str) -> bool:
+    """A file path or link target holds a name. In a path, "_" and "-" separate words (line_matches counts "_" as a letter)."""
+    return any(line_matches(motifs, form) for form in (path, path.replace("_", " "), re.sub(r"[_-]", " ", path)))
 
 
 # ---------------------------------------------------------------------------

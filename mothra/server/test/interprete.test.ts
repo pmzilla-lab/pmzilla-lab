@@ -65,7 +65,7 @@ function racinesDeTest(extra: Partial<{ depot: string; maison: string; temporair
 
 function refus(env: Record<string, string | undefined>, lancer: LancerProducteur, racines: readonly string[]): RefusDemarrage {
   try {
-    chargerConfiguration(env, undefined, undefined, lancer, racines);
+    chargerConfiguration(env, undefined, lancer, racines);
   } catch (erreur) {
     assert.ok(erreur instanceof RefusDemarrage, "a start refusal was expected");
     return erreur;
@@ -130,7 +130,7 @@ test("the pair (major, minor) is compared as integers against (3, 10): 3.10 and 
   const python = executable(join(dossierTemporaire(), "python"));
   for (const version of ["3.10", "3.11", "3.14", "4.0", "10.2"]) {
     const { lancer, lancements } = coureur(sondeOk(version));
-    const config = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, undefined, lancer, racinesDeTest());
+    const config = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, lancer, racinesDeTest());
     assert.deepEqual(config.nomsJuges, ["Alpha", "Beta"], version);
     assert.deepEqual(lancements.map((l) => l.fichier), [realpathSync(python), realpathSync(python)], `${version} : the probe then the producer, by the real path`);
     assert.ok(lancements[1].arguments.includes(PRODUCTEUR));
@@ -140,7 +140,7 @@ test("the pair (major, minor) is compared as integers against (3, 10): 3.10 and 
 test("the launches are fixed: the probe and the producer, their arguments, an empty environment, the repository as working folder, the bounds", () => {
   const python = executable(join(dossierTemporaire(), "python"));
   const { lancer, lancements } = coureur(sondeOk("3.12"));
-  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, undefined, lancer, racinesDeTest());
+  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, lancer, racinesDeTest());
   assert.equal(lancements.length, 2);
   const [sonde, producteur] = lancements;
   // D2 of review 12.1: the whole argument lists, word for word (the probe's constant program, the producer and the real path of the list).
@@ -153,7 +153,7 @@ test("the launches are fixed: the probe and the producer, their arguments, an em
     assert.equal(l.tailleMax, 1024 * 1024);
   }
   const session = coureur(sondeOk("3.12"));
-  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python, CLAUDECODE: "1" }), undefined, undefined, session.lancer, racinesDeTest());
+  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python, CLAUDECODE: "1" }), undefined, session.lancer, racinesDeTest());
   for (const l of session.lancements) assert.deepEqual(l.environnement, { CLAUDECODE: "1" });
 });
 
@@ -176,7 +176,7 @@ test("a symbolic link placed under a refused root that points to an interpreter 
   const lien = join(interdit, "lien-python");
   symlinkSync(cible, lien);
   const { lancer, lancements } = coureur(sondeOk("3.12"));
-  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: lien }), undefined, undefined, lancer, racinesDeTest({ depot: interdit }));
+  chargerConfiguration(envMinimal({ MOTHRA_PYTHON: lien }), undefined, lancer, racinesDeTest({ depot: interdit }));
   assert.deepEqual(lancements.map((l) => l.fichier), [realpathSync(cible), realpathSync(cible)]);
 });
 
@@ -210,7 +210,7 @@ test("the folder PMZilla-Lab itself and another of its sub-folders are not roots
   const python = executable(join(lab, "autre", "python"));
   const racines = racinesDeTest({ maison });
   const { lancer } = coureur(sondeOk("3.12"));
-  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, undefined, lancer, racines));
+  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, lancer, racines));
   assert.ok(!racines.includes(lab));
 });
 
@@ -219,7 +219,7 @@ test("an absent root refuses nothing and raises no error: a home folder without 
   const maison = dossierTemporaire();
   const racines = racinesRefusees({ depot: join(maison, "x"), maison, temporaire: join(maison, "y"), temporairesFixes: [join(maison, "z"), join(maison, "t")] });
   const { lancer } = coureur(sondeOk("3.12"));
-  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, undefined, lancer, racines));
+  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, lancer, racines));
 });
 
 test("the derivation function on its defaults gives exactly the repository root, the four lab roots under the account's home, the temporary folder, /tmp and /private/tmp", () => {
@@ -242,7 +242,7 @@ test("the order of the checks: a relative path is refused at check 2 even when t
   const { lancer, lancements } = coureur(sondeOk("3.12"));
   assert.equal(refus(envMinimal({ MOTHRA_PYTHON: "python" }), lancer, racinesDeTest()).code, "NAMES_INTERPRETER_MISSING");
   assert.equal(lancements.length, 0);
-  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, undefined, lancer, racinesDeTest()));
+  assert.doesNotThrow(() => chargerConfiguration(envMinimal({ MOTHRA_PYTHON: python }), undefined, lancer, racinesDeTest()));
 });
 
 test("a run that fails before the child starts (ENOENT, EACCES) is NAMES_INTERPRETER_MISSING after the probe, the producer double is not asked twice", () => {
@@ -279,7 +279,7 @@ test("the real launcher gives termine with the exit code, borne for the time and
 // what runs. The test process is made hostile for the time of the call and restored after.
 test("the real producer under a hostile process environment gives the judged names of a clean run, no marker is written and the invented name is absent", () => {
   const racines = racinesDeTest();
-  const propre = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: pythonDesSuites() }), undefined, undefined, undefined, racines).nomsJuges;
+  const propre = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: pythonDesSuites() }), undefined, undefined, racines).nomsJuges;
   const base = dossierTemporaire();
   const marqueur = join(base, "marqueur-python3");
   const faussePath = join(base, "bin");
@@ -296,7 +296,7 @@ test("the real producer under a hostile process environment gives the judged nam
     process.env[cle] = valeur;
   }
   try {
-    const sous = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: pythonDesSuites() }), undefined, undefined, undefined, racines).nomsJuges;
+    const sous = chargerConfiguration(envMinimal({ MOTHRA_PYTHON: pythonDesSuites() }), undefined, undefined, racines).nomsJuges;
     assert.deepEqual(sous, propre);
     assert.ok(!sous.includes("Nom-Invente-Hostile"));
     assert.equal(existsSync(marqueur), false, "the fake python3 of PATH never ran");

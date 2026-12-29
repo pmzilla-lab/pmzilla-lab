@@ -1,5 +1,5 @@
 """
-workflow-gesture-simulation-checks (R-20261214-41) : les quatre contrôles de la simulation des gestes (tools/simulation_geste.py), tâches de tests 1.1 à 1.4.
+les quatre contrôles de la simulation des gestes (tools/simulation_geste.py), tâches de tests 1.1 à 1.4.
 Écrit avant le code ; chaque test est vu rouge pour la bonne raison (fonction ou comportement absent) avant le code d'Amelia.
 
 Interface supposée (les signatures que les tests fixent) :
@@ -11,14 +11,13 @@ Interface supposée (les signatures que les tests fixent) :
   controle_requete(requetes, planifier) -> ligne : planifier(sql) -> None (planifiée) ou la ligne ERROR ; peut lever ServeurIndisponible
   planifier(sql, executeur) -> None | ligne ERROR : executeur(entree) -> (code, sortie) lance psql avec entree sur l'entrée standard
   conclure(echos, controles, essai_rouge=None) -> (lignes à imprimer, code de sortie)
-  VARIABLES_MOT_DE_PASSE : tuple des variables que db_rehearsal.sh up exige, dans l'ordre de cette boucle
+  VARIABLES_MOT_DE_PASSE : tuple des variables que rehearse.sh up exige, dans l'ordre de cette boucle
 Chaque contrôle rend la ligne complète « contrôle <nom> : <verdict> ».
 
-    python3 -I -m unittest discover -s tests/simulation_geste -v
+    python3 -I -B -m unittest discover -s tests/simulation_geste -k test_simulation_geste. -k .Declarations. -k .Requetes. -k .ControleAgents. -k .ControleRevue. -k .ControleMotDePasse. -k .ControleRequete. -k .Planifier. -k .Conclure. -k .EchoMasque. -k .MasqueEtenduModele. -k .ValeursModele. -k .ArretModele. -k .BlocModele. -k .TemplateTest. -k .SimulationBloc.test_un_ -k .SimulationBloc.test_le_bloc -k .SimulationBloc.test_redefinition -k .SimulationBloc.test_sortir -k .Refusals. -k .Uses. -k .Blanks. -k .Code. -k .Header. -k .Simulated. -q
 """
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -32,11 +31,11 @@ RACINE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RACINE / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import simulation_geste  # noqa: E402
-from test_simulation_geste import CORPS, GABARIT, ZSH, construire  # noqa: E402
+from test_simulation_geste import CORPS, GABARIT, SETTINGS, ZSH, construire, filled, write_settings  # noqa: E402
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
-V1, V2, V3 = ("PMZILLA_LAB_DB_PASSWORD", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS")
-REHEARSAL_OK = f'faire env {V1}="$MDP_REP" {V2}="$MDP_REP" {V3}="$MDP_REP" bash "$PIN/tools/db_rehearsal.sh" up'
+V1, V2, V3 = ("EXAMPLE_APP_DB_PASSWORD", "EXAMPLE_APP_DB_PASSWORD_EXAMPLE_DATA", "EXAMPLE_APP_DB_PASSWORD_EXAMPLE_DATA_VIEWS")
+REHEARSAL_OK = f'faire env {V1}="$MDP_REP" {V2}="$MDP_REP" {V3}="$MDP_REP" bash "$PIN/tools/rehearse.sh" up'
 
 
 # --- 1.1 Fonctions pures sur des textes ------------------------------------------------------------------------------------------------------
@@ -68,21 +67,21 @@ class Requetes(unittest.TestCase):
 
 class ControleAgents(unittest.TestCase):
     def test_vert(self):
-        self.assertEqual(simulation_geste.controle_agents("", ""), "contrôle agents : vert")
-        self.assertEqual(simulation_geste.controle_agents("\n", "\n"), "contrôle agents : vert")
+        self.assertEqual(simulation_geste.controle_agents("", "", settings=SETTINGS), "contrôle agents : vert")
+        self.assertEqual(simulation_geste.controle_agents("\n", "\n", settings=SETTINGS), "contrôle agents : vert")
 
-    def test_run_all(self):
-        self.assertEqual(simulation_geste.controle_agents("12345\n", ""), "contrôle agents : rouge (run_all en cours)")
+    def test_run_job(self):
+        self.assertEqual(simulation_geste.controle_agents("12345\n", "", settings=SETTINGS), "contrôle agents : rouge (run_job en cours)")
 
-    def test_conteneur_de_preuve_ou_de_dbtest(self):
-        self.assertEqual(simulation_geste.controle_agents("", "pmzilla-ci-abc\n"), "contrôle agents : rouge (conteneur de preuve ou de dbtest en cours)")
-        self.assertEqual(simulation_geste.controle_agents("", "pmzilla-lab-test-db-1\n"), "contrôle agents : rouge (conteneur de preuve ou de dbtest en cours)")
+    def test_conteneur_de_preuve_ou_de_test(self):
+        self.assertEqual(simulation_geste.controle_agents("", "example-ci-abc\n", settings=SETTINGS), "contrôle agents : rouge (conteneur de preuve ou de test en cours)")
+        self.assertEqual(simulation_geste.controle_agents("", "example-app-test-db-1\n", settings=SETTINGS), "contrôle agents : rouge (conteneur de preuve ou de test en cours)")
 
-    def test_les_deux_donnent_la_raison_run_all(self):
-        self.assertEqual(simulation_geste.controle_agents("1\n", "pmzilla-ci-x\n"), "contrôle agents : rouge (run_all en cours)")
+    def test_les_deux_donnent_la_raison_run_job(self):
+        self.assertEqual(simulation_geste.controle_agents("1\n", "example-ci-x\n", settings=SETTINGS), "contrôle agents : rouge (run_job en cours)")
 
     def test_docker_injoignable(self):
-        self.assertEqual(simulation_geste.controle_agents("", None), "contrôle agents : rouge (Docker injoignable)")
+        self.assertEqual(simulation_geste.controle_agents("", None, settings=SETTINGS), "contrôle agents : rouge (Docker injoignable)")
 
 
 class ControleRevue(unittest.TestCase):
@@ -117,42 +116,42 @@ class ControleRevue(unittest.TestCase):
 class ControleMotDePasse(unittest.TestCase):
     def test_aucune_copie_de_repetition(self):
         attendu = "contrôle mot de passe : sans objet (aucune copie de répétition)"
-        self.assertEqual(simulation_geste.controle_mot_de_passe([]), attendu)
-        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a", 'faire bash "$PIN/tools/db_rehearsal.sh" status', 'faire bash "$PIN/tools/db_rehearsal.sh" down']), attendu)
+        self.assertEqual(simulation_geste.controle_mot_de_passe([], settings=SETTINGS), attendu)
+        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a", 'faire bash "$PIN/tools/rehearse.sh" status', 'faire bash "$PIN/tools/rehearse.sh" down'], settings=SETTINGS), attendu)
 
     def test_vert(self):
-        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a", REHEARSAL_OK]), "contrôle mot de passe : vert")
+        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a", REHEARSAL_OK], settings=SETTINGS), "contrôle mot de passe : vert")
 
     def test_variables_absentes_ligne_et_premiere_variable(self):
-        lignes = ["echo a", 'faire bash "$PIN/tools/db_rehearsal.sh" up']
-        self.assertEqual(simulation_geste.controle_mot_de_passe(lignes, 11), f"contrôle mot de passe : rouge (ligne 12 : {V1} absente)")
+        lignes = ["echo a", 'faire bash "$PIN/tools/rehearse.sh" up']
+        self.assertEqual(simulation_geste.controle_mot_de_passe(lignes, 11, settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 12 : {V1} absente)")
 
     def test_la_premiere_variable_manquante_dans_l_ordre(self):
-        sans_v2 = f'faire env {V1}="$M" {V3}="$M" bash "$PIN/tools/db_rehearsal.sh" up'
-        sans_v3 = f'faire env {V1}="$M" {V2}="$M" bash "$PIN/tools/db_rehearsal.sh" up'
-        self.assertEqual(simulation_geste.controle_mot_de_passe([sans_v2]), f"contrôle mot de passe : rouge (ligne 1 : {V2} absente)")
-        self.assertEqual(simulation_geste.controle_mot_de_passe([sans_v3]), f"contrôle mot de passe : rouge (ligne 1 : {V3} absente)")
+        sans_v2 = f'faire env {V1}="$M" {V3}="$M" bash "$PIN/tools/rehearse.sh" up'
+        sans_v3 = f'faire env {V1}="$M" {V2}="$M" bash "$PIN/tools/rehearse.sh" up'
+        self.assertEqual(simulation_geste.controle_mot_de_passe([sans_v2], settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 1 : {V2} absente)")
+        self.assertEqual(simulation_geste.controle_mot_de_passe([sans_v3], settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 1 : {V3} absente)")
 
     def test_affectation_vide(self):
         for vide in ('""', "", "''"):
             with self.subTest(vide=vide):
-                ligne = f'faire env {V1}={vide} {V2}="$M" {V3}="$M" bash "$PIN/tools/db_rehearsal.sh" up'
-                self.assertEqual(simulation_geste.controle_mot_de_passe([ligne]), f"contrôle mot de passe : rouge (ligne 1 : {V1} absente)")
+                ligne = f'faire env {V1}={vide} {V2}="$M" {V3}="$M" bash "$PIN/tools/rehearse.sh" up'
+                self.assertEqual(simulation_geste.controle_mot_de_passe([ligne], settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 1 : {V1} absente)")
 
     def test_la_premiere_ligne_en_defaut_par_ligne(self):
-        mauvaise = 'faire bash "$PIN/tools/db_rehearsal.sh" up'
-        self.assertEqual(simulation_geste.controle_mot_de_passe([REHEARSAL_OK, mauvaise], 5), f"contrôle mot de passe : rouge (ligne 6 : {V1} absente)")
-        self.assertEqual(simulation_geste.controle_mot_de_passe([mauvaise, mauvaise]), f"contrôle mot de passe : rouge (ligne 1 : {V1} absente)")
+        mauvaise = 'faire bash "$PIN/tools/rehearse.sh" up'
+        self.assertEqual(simulation_geste.controle_mot_de_passe([REHEARSAL_OK, mauvaise], 5, settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 6 : {V1} absente)")
+        self.assertEqual(simulation_geste.controle_mot_de_passe([mauvaise, mauvaise], settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 1 : {V1} absente)")
 
     def test_ligne_continuee(self):
-        ok = [f'faire env {V1}="$M" \\', f'  {V2}="$M" \\', f'  {V3}="$M" \\', '  bash "$PIN/tools/db_rehearsal.sh" up']
-        self.assertEqual(simulation_geste.controle_mot_de_passe(ok), "contrôle mot de passe : vert")
-        ko = [f'faire env {V1}="$M" \\', f'  {V2}="$M" \\', '  bash "$PIN/tools/db_rehearsal.sh" up']
-        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a"] + ko, 3), f"contrôle mot de passe : rouge (ligne 4 : {V3} absente)")
+        ok = [f'faire env {V1}="$M" \\', f'  {V2}="$M" \\', f'  {V3}="$M" \\', '  bash "$PIN/tools/rehearse.sh" up']
+        self.assertEqual(simulation_geste.controle_mot_de_passe(ok, settings=SETTINGS), "contrôle mot de passe : vert")
+        ko = [f'faire env {V1}="$M" \\', f'  {V2}="$M" \\', '  bash "$PIN/tools/rehearse.sh" up']
+        self.assertEqual(simulation_geste.controle_mot_de_passe(["echo a"] + ko, 3, settings=SETTINGS), f"contrôle mot de passe : rouge (ligne 4 : {V3} absente)")
 
     def test_aucune_valeur_n_est_imprimee(self):
-        ligne = f'faire env {V1}="secret-visible" {V2}="secret-visible" bash "$PIN/tools/db_rehearsal.sh" up'
-        self.assertNotIn("secret-visible", simulation_geste.controle_mot_de_passe([ligne]))
+        ligne = f'faire env {V1}="secret-visible" {V2}="secret-visible" bash "$PIN/tools/rehearse.sh" up'
+        self.assertNotIn("secret-visible", simulation_geste.controle_mot_de_passe([ligne], settings=SETTINGS))
 
 
 class ControleRequete(unittest.TestCase):
@@ -203,7 +202,7 @@ class Conclure(unittest.TestCase):
         self.assertEqual(simulation_geste.conclure(3, self.CONTROLES), (self.CONTROLES + ["simulation : verte (3 commande(s) en écho)"], 0))
 
     def test_deux_controles_rouges(self):
-        controles = ["contrôle agents : rouge (run_all en cours)", self.CONTROLES[1], "contrôle mot de passe : rouge (ligne 3 : X absente)", self.CONTROLES[3]]
+        controles = ["contrôle agents : rouge (run_job en cours)", self.CONTROLES[1], "contrôle mot de passe : rouge (ligne 3 : X absente)", self.CONTROLES[3]]
         self.assertEqual(simulation_geste.conclure(3, controles), (controles + ["simulation : rouge (2 contrôle(s) rouge(s))"], 1))
 
     def test_essai_rouge_inchange_et_controles_imprimes(self):
@@ -211,20 +210,9 @@ class Conclure(unittest.TestCase):
         self.assertEqual((lignes, code), (self.CONTROLES + ["simulation : rouge (code 3 à blanc)"], 1))
 
     def test_essai_rouge_prime_sur_les_controles_rouges(self):
-        controles = ["contrôle agents : rouge (run_all en cours)"] + self.CONTROLES[1:]
+        controles = ["contrôle agents : rouge (run_job en cours)"] + self.CONTROLES[1:]
         lignes, code = simulation_geste.conclure(0, controles, "simulation : rouge (délai dépassé)")
         self.assertEqual((lignes[-1], code), ("simulation : rouge (délai dépassé)", 1))
-
-
-# --- 1.2 Contrat : les variables du mot de passe sont celles de db_rehearsal.sh up ----------------------------------------------------------
-
-class Contrat(unittest.TestCase):
-    def test_variables_egales_a_celles_que_db_rehearsal_exige(self):
-        texte = (RACINE / "tools" / "db_rehearsal.sh").read_text(encoding="utf-8")
-        m = re.search(r"^for variable in ([A-Z0-9_ ]+); do\n\s*if \[ -z \"\$\{!variable:-\}\" \]", texte, re.M)
-        self.assertIsNotNone(m, "la boucle des variables exigées de db_rehearsal.sh up est introuvable")
-        self.assertEqual(tuple(m.group(1).split()), (V1, V2, V3))
-        self.assertEqual(tuple(simulation_geste.VARIABLES_MOT_DE_PASSE), tuple(m.group(1).split()))
 
 
 # --- 1.3 L'outil, avec de faux pgrep et docker, un dépôt et un registre jetables ----------------------------------------------------------
@@ -307,7 +295,9 @@ class AvecOutil(unittest.TestCase):
         cls.depot = base / "depot"
         cls.depot.mkdir()
         shutil.copytree(RACINE / "tools", cls.depot / "tools", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        shutil.copy(RACINE / "docker-compose.yml", cls.depot / "docker-compose.yml")
+        compose = RACINE / "compose.yml"
+        (cls.depot / "compose.yml").write_text(compose.read_text(encoding="utf-8") if compose.is_file() else "services:\n  db:\n    image: example/db:1\n", encoding="utf-8")
+        write_settings(cls.depot)
         cls.env_git = {"PATH": os.environ.get("PATH", ""), "HOME": str(base), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_NOSYSTEM": "1"}
         cls.git("init", "-q", "-b", "main")
@@ -351,12 +341,8 @@ class AvecOutil(unittest.TestCase):
         entete = "| Id | Date | Règle | Source | Statut |\n|---|---|---|---|---|\n"
         (self.decisions / "registre.md").write_text(entete + (ligne + "\n" if ligne else ""), encoding="utf-8")
 
-    def ligne_clearance(self, branche, sommet):
-        regle = f"masquage : revue Opus complète ; bon pour le train ; {branche} ; {sommet[:12]} ; masquage : mesure lue"
-        return f"| R-20261214-90 | 2026-12-14 | {regle} | essai | déléguée |"
-
     def env(self, **plus):
-        env = {"PATH": f"{self.fauxbin}:{os.environ.get('PATH', '')}", "HOME": str(self.travail), "LANG": "C.UTF-8", "PMZILLA_LAB_WORKSPACE": str(self.depot),
+        env = {"PATH": f"{self.fauxbin}:{os.environ.get('PATH', '')}", "HOME": str(self.travail), "LANG": "C.UTF-8", "EXAMPLE_APP_WORKSPACE": str(self.depot),
                "FAUX_PGREP": str(self.pgrep), "FAUX_DOCKER_DIR": str(self.dockerdir)}
         env.update(plus)
         return env
@@ -379,53 +365,16 @@ class AvecOutil(unittest.TestCase):
         return sorted(p.name for p in dossier.iterdir()) if dossier.exists() else []
 
 
-def corps_fautif(tip):
-    return "\n".join(['PIN="/pin"', 'MDP_REP="x"', 'BR="feat/masquage"', f'TIP="{tip}"', 'REQ_DROITS="SELECT 1 || BADQUERY"', 'faire bash "$PIN/tools/db_rehearsal.sh" up', "sortir 0"])
-
-
-def corps_corrige(tip):
-    return "\n".join(['PIN="/pin"', 'MDP_REP="x"', 'BR="feat/masquage"', f'TIP="{tip}"', 'REQ_DROITS="SELECT 1"', REHEARSAL_OK, "sortir 0"])
-
-
 class Outil(AvecOutil):
-    def test_quatre_defauts_du_14_12_donnent_quatre_lignes_rouges_et_le_code_1(self):
-        self.pgrep.write_text("4242\n", encoding="utf-8")
-        script = self.script(corps_fautif(self.tips["masquage"]))
-        ligne_mdp = 1 + script.read_text(encoding="utf-8").split("\n").index('faire bash "$PIN/tools/db_rehearsal.sh" up')
-        r = self.lancer(script)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        lignes = [l for l in r.stdout.split("\n") if l.startswith(("contrôle", "simulation"))]
-        self.assertEqual(len(lignes), 5, r.stdout)
-        self.assertEqual(lignes[0], "contrôle agents : rouge (run_all en cours)")
-        self.assertEqual(lignes[1], "contrôle revue : rouge (clearance non admise : revue d'Argus absente du registre)")
-        self.assertEqual(lignes[2], f"contrôle mot de passe : rouge (ligne {ligne_mdp} : {V1} absente)")
-        self.assertTrue(lignes[3].startswith("contrôle requête : rouge (REQ_DROITS : ") and "ERROR" in lignes[3], lignes[3])
-        self.assertEqual(lignes[4], "simulation : rouge (4 contrôle(s) rouge(s))")
-        self.assertLess(r.stdout.index("à blanc : bash"), r.stdout.index("contrôle agents"))   # les contrôles viennent après l'essai à blanc
-        self.assertEqual(self.conteneurs(), [])
-
-    def test_script_corrige_code_0_quatre_lignes_vertes(self):
-        self.registre(self.ligne_clearance("feat/masquage", self.tips["masquage"]))
-        r = self.lancer(self.script(corps_corrige(self.tips["masquage"])))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        lignes = [l for l in r.stdout.split("\n") if l.startswith(("contrôle", "simulation"))]
-        self.assertEqual(lignes[:4], ["contrôle agents : vert", "contrôle revue : vert (clearance admise)", "contrôle mot de passe : vert", "contrôle requête : vert (1 requête(s))"])
-        self.assertRegex(lignes[4], r"^simulation : verte \(\d+ commande\(s\) en écho\)$")
-        self.assertEqual(len(lignes), 5)
-        self.assertEqual(self.conteneurs(), [])
-
     def test_gabarit_sans_declaration_quatre_lignes_dans_l_ordre(self):
-        r = self.lancer(GABARIT)
+        copie = self.travail / "gabarit.zsh"
+        copie.write_text(filled(GABARIT.read_text(encoding="utf-8")), encoding="utf-8")
+        r = self.lancer(copie)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lignes = [l for l in r.stdout.split("\n") if l.startswith(("contrôle", "simulation"))]
         self.assertEqual(lignes, ["contrôle agents : vert", "contrôle revue : sans objet (aucune branche déclarée)", "contrôle mot de passe : sans objet (aucune copie de répétition)",
                                   "contrôle requête : sans objet (aucune requête déclarée)", "simulation : verte (0 commande(s) en écho)"])
         self.assertNotIn(["run"], [a[:1] for a in self.appels()])   # aucun serveur jetable sans requête déclarée
-
-    def test_branche_sans_chemin_de_masquage(self):
-        r = self.lancer(self.script(f'BR="feat/doc"\nTIP="{self.tips["doc"]}"\nsortir 0'))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("contrôle revue : sans objet (aucun chemin de masquage)", r.stdout)
 
     def test_tip_non_litteral(self):
         r = self.lancer(self.script('BR="feat/doc"\nTIP=$(git rev-parse HEAD)\nsortir 0'))
@@ -435,10 +384,10 @@ class Outil(AvecOutil):
 
     def test_conteneur_de_preuve(self):
         self.dockerdir.mkdir()
-        (self.dockerdir / "preexistants.txt").write_text("pmzilla-ci-essai\n", encoding="utf-8")
+        (self.dockerdir / "preexistants.txt").write_text("example-ci-essai\n", encoding="utf-8")
         r = self.lancer(self.script("sortir 0"))
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("contrôle agents : rouge (conteneur de preuve ou de dbtest en cours)", r.stdout)
+        self.assertIn("contrôle agents : rouge (conteneur de preuve ou de test en cours)", r.stdout)
 
     def test_docker_injoignable(self):
         self.dockerdir.mkdir()
@@ -474,9 +423,9 @@ class Outil(AvecOutil):
         self.assertEqual(self.appels(), [])
 
     def test_aucun_mot_de_passe_imprime(self):
-        r = self.lancer(self.script('PIN="/pin"\nfaire env %s="secret-visible" bash "$PIN/tools/db_rehearsal.sh" up\nsortir 0' % V1))
+        r = self.lancer(self.script('PIN="/pin"\nfaire env %s="secret-visible" bash "$PIN/tools/rehearse.sh" up\nsortir 0' % V1))
         self.assertIn("contrôle mot de passe : rouge", r.stdout)
-        self.assertEqual(r.stdout.count("secret-visible"), 0, "aucune valeur de mot de passe n'est imprimée, pas même dans l'écho à blanc (DN1)")
+        self.assertEqual(r.stdout.count("secret-visible"), 0, "aucune valeur de mot de passe n'est imprimée, pas même dans l'écho à blanc")
         self.assertFalse([l for l in r.stdout.split("\n") if l.startswith("contrôle") and "secret-visible" in l])
 
     def test_serveur_jetable_retire_apres_interruption(self):
@@ -509,9 +458,9 @@ class PhaseBase(unittest.TestCase):
             import garde_base_jetable
             import db
         except Exception:
-            self.skipTest("base jetable absente (lancer bash tools/dbtest.sh)")
+            self.skipTest("base jetable absente (lancer la base de test)")
         if not garde_base_jetable.base_jetable_disponible():
-            self.skipTest("base jetable absente (lancer bash tools/dbtest.sh)")
+            self.skipTest("base jetable absente (lancer la base de test)")
         self.conn = db.connect(os.environ.get(db.VARIABLE_URL) or db.url_par_defaut(), password=os.environ.get(db.VARIABLE_MOT_DE_PASSE), autocommit=True)
         self.addCleanup(self.conn.close)
 

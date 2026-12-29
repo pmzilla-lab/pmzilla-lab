@@ -1,5 +1,6 @@
 """
-Refus fermé des huit vues dont le masquage fuit : six de D2 (R-20261116-35, -40 ; correction de D2 : change à venir, R-20261116-36) et deux de T3 (R-20261116-41).
+Refus fermé des sept vues refusées aux sessions : cinq de D2 (R-20261116-35, -40 ; correction de D2 : change à venir, R-20261116-36) et deux fermées par
+masking-optional (R-20261222-147).
 
     bash tests/run_all.sh flow_views
 
@@ -11,6 +12,7 @@ ne changent pas. Sans base : la lecture des vues est simulée ; données synthé
 import ast
 import contextlib
 import io
+import json
 import re
 import sys
 import unittest
@@ -24,9 +26,7 @@ from flow_views_messages import CATALOGS  # noqa: E402
 from test_masked_cells import COLONNES, GROS, PETIT, NOM_DISTINCTIF, lignes_de  # noqa: E402  (les colonnes et les lignes de test, sans toucher à ce fichier)
 
 REFUSEES = ("v_team_fix_version_lag", "v_team_jira_ids", "v_teams", "quality_by_product", "v_version_quality_photo",
-            "v_team_lead_time_throughput", "v_team_weekly_resolved",      # les deux dernières : T3 sur deux trimestres voisins (R-20261116-41) ; quality_by_team levée (tâche 26.7, R-20261124-48)
-            "v_team_flow_inout",                                          # fuite T13 (cause t13, R-20261126-118), levée au groupe 7
-            "v_epic_governance_wait")                                    # l'attente de gouvernance des epics, refusée dès sa création (tâche 3.1 de la conviction 2, D19, R-20261122-09)
+            "v_team_blocked_share", "v_team_open_age")      # fermées aux sessions seules (masking-optional, D9, R-20261222-147)
 SERVIES = tuple(v for v in fv.VUES if v not in REFUSEES)
 
 
@@ -52,9 +52,16 @@ def phrase_ligne(langue: str, vue: str) -> str:
 
 
 class LaListeDeclaree(unittest.TestCase):
-    def test_la_liste_declaree_est_exactement_les_neuf_vues(self):       # R-20261124-55 : sept, plus les trois du cycle, retirées avec la page (R-20261205-02) ; tâche 3.1 : plus la gouvernance ; R-20261126-118 : plus v_team_flow_inout
+    def test_la_liste_declaree_est_exactement_les_sept_vues(self):
         self.assertEqual(set(fv.VUES_MASQUAGE_NON_GARANTI), set(REFUSEES))
-        self.assertEqual(len(fv.VUES_MASQUAGE_NON_GARANTI), 9)      # 11 avant la levée de quality_by_team (R-20261124-48), 10 après, plus l'attente de gouvernance des epics (tâche 3.1) et v_team_flow_inout (R-20261126-118), moins les trois vues du cycle (R-20261205-02)
+        self.assertEqual(len(fv.VUES_MASQUAGE_NON_GARANTI), 7)
+
+    def test_les_deux_refus_de_masking_optional_portent_la_cause_d2_la_decision_et_leur_signature(self):
+        entrees = {e["view"]: e for e in json.loads((RACINE / "contrats" / "vues-refusees.json").read_text(encoding="utf-8"))["refused"]}
+        for vue, signature in (("v_team_blocked_share", ["blocked_n", "blocked", "share_percent"]),
+                               ("v_team_open_age", ["team", "status_category", "age_bucket"])):
+            with self.subTest(vue=vue):
+                self.assertEqual((entrees[vue]["cause"], entrees[vue]["decisions"], entrees[vue]["signature"]), ("d2", ["R-20261222-147"], signature))
 
     def test_chaque_vue_de_la_liste_est_une_vue_de_la_liste_fermee(self):
         for vue in fv.VUES_MASQUAGE_NON_GARANTI:
@@ -113,7 +120,7 @@ class LaCoucheDeService(unittest.TestCase):
 class LesCheminsDeService(unittest.TestCase):
     """Condition 1 de R-20261116-43 : tout chemin qui livre des cellules hors des tests passe par la couche (analyse statique des sources)."""
     OUTILS = RACINE / "tools"
-    LECTEURS = {"masquer_vue", "rendre", "lire", "lire_avec_liees", "cellules_masquees", "lignes_publiees"}
+    LECTEURS = {"masquer_vue", "rendre", "lire", "lire_avec_liees", "cellules_masquees"}
 
     @staticmethod
     def fonctions(arbre):
@@ -234,10 +241,22 @@ class LaCommandeShow(unittest.TestCase):
 
     def test_les_autres_vues_sont_servies_comme_avant(self):
         for vue in SERVIES:
+            if vue in ("v_team_backlog_age", "v_team_unplanned_share", "v_unplanned_share"):      # author's decisions of 23/12 and 26/12: refused by show on real data, served on the throwaway database (next test, test_show_real_data_unplanned.py)
+                continue
             with self.subTest(vue=vue):
                 code, sortie, erreur = lancer(["--language", "en", "show", vue])
                 self.assertEqual((code, erreur), (0, ""))
                 self.assertTrue(sortie.strip())
+
+    def test_v_team_backlog_age_is_refused_by_show_on_real_data_only(self):
+        with mock.patch.object(fv, "base_de_test_seulement", return_value=False):
+            code, sortie, erreur = lancer(["--language", "en", "show", "v_team_backlog_age"])
+        self.assertEqual((code, sortie), (fv.CODE_CLES_HORS_BASE_DE_TEST, ""))
+        self.assertIn("v_team_backlog_age", erreur)
+        with mock.patch.object(fv, "base_de_test_seulement", return_value=True):
+            code, sortie, erreur = lancer(["--language", "en", "show", "v_team_backlog_age"])
+        self.assertEqual((code, erreur), (0, ""))
+        self.assertTrue(sortie.strip())
 
     def test_show_refuse_par_les_colonnes_une_vue_servie_dont_les_colonnes_sont_celles_d_une_vue_refusee(self):
         """Condition de R-20261116-43 (revue, point 4) : la déduction par les colonnes de la ligne qui suit la lecture, dans `main`, de bout en bout."""

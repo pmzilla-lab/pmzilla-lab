@@ -47,11 +47,12 @@ TASKS = """# Tasks
 - [ ] 3.1 Run it.
 """
 
-OPTIONS = [{"id": "o1", "name": "Todo"}, {"id": "o2", "name": "Ready"}, {"id": "o3", "name": "In progress"}, {"id": "o4", "name": "Done"}]
+OPTIONS = [{"id": "o%d" % i, "name": n} for i, n in enumerate(rm.STATUSES, 1)]
+REPOSITORY = "owner-x/repo-y"      # tickets_repository of the throwaway settings, never origin
 
 
 def new_state():
-    return {"repo": "owner-x/repo-y", "issues": [], "labels": [], "comments": [],
+    return {"repo": REPOSITORY, "issues": [], "labels": [], "comments": [],
             "milestones": [{"number": 1, "title": "Hydra", "state": "open"}, {"number": 2, "title": "Namazu", "state": "open"},
                            {"number": 3, "title": "Tarasque", "state": "closed"}],
             "project": {"id": "PVT_1", "title": g.PROJECT_TITLE, "field_id": "F_1", "options": OPTIONS, "items": []}, "mode": {}}
@@ -73,6 +74,7 @@ class Base(unittest.TestCase):
         self.log_path.write_text("", encoding="utf-8")
         self.st = new_state()
         self.save()
+        self.set_release("")
         env = {"PMZILLA_GH": str(HERE / "fake_gh"), "FAKE_GH_STATE": str(self.state_path), "FAKE_GH_LOG": str(self.log_path),
                "PMZILLA_LAB_SENSITIVE_NAMES": str(self.names), "PMZILLA_LAB_WORKSPACE": str(self.root), "PMZILLA_GH_PAUSE": "0", "ROADMAP_TODAY": "2026-10-12"}
         p = mock.patch.dict(os.environ, env)
@@ -84,9 +86,6 @@ class Base(unittest.TestCase):
             self.addCleanup(q.stop)
         self.sleeps = []
         q = mock.patch.object(g, "sleep", lambda s: self.sleeps.append(s))
-        q.start()
-        self.addCleanup(q.stop)
-        q = mock.patch.object(g, "git_origin_url", lambda: "git@github.com:owner-x/repo-y.git")
         q.start()
         self.addCleanup(q.stop)
         self.head = ("chore/r65-fixes", "abc1234")      # (branche ou None en tête détachée, commit court)
@@ -175,7 +174,8 @@ class Base(unittest.TestCase):
         """Écrit le réglage de la release en cours dans la racine factice (le fichier est lu par l'outil)."""
         path = self.root / rm.SETTINGS_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"current_release: {name}\n" if name else "current_release:\n", encoding="utf-8")
+        release = f"current_release: {name}" if name else "current_release:"
+        path.write_text(f"{release}\ntickets_repository: {REPOSITORY}\nfirst_key_number: 1\n", encoding="utf-8")
 
     def milestone_writes(self):
         """Écritures PATCH qui portent un jalon : [(numéro d'issue, numéro de jalon)]."""
@@ -216,7 +216,7 @@ class Base(unittest.TestCase):
 
 class Garde(Base):
     def new(self, **sets):
-        argv = ["new-feature", "--title", "Titre", "--theme", "outillage", "--milestone", "Hydra"]
+        argv = ["new-feature", "--title", "Titre", "--theme", "outillage", "--kind", "produit"]
         for k, v in sets.items():
             argv += ["--set", f"{k}={v}"]
         return self.run_cli(*argv)
@@ -230,7 +230,7 @@ class Garde(Base):
         self.assertEqual(self.load()["issues"], [])
 
     def test_nom_dans_le_titre_casse_ignoree(self):
-        code, out, err = self.run_cli("new-feature", "--title", NAME.upper() + " plan", "--theme", "outillage", "--milestone", "Hydra")
+        code, out, err = self.run_cli("new-feature", "--title", NAME.upper() + " plan", "--theme", "outillage", "--kind", "produit")
         self.assertEqual(code, 3)
         self.assertIn("sensitive name in title, line 1", err)
         self.no_leak(out, err)
@@ -351,24 +351,28 @@ class Depot(Base):
         self.assertFalse(any(c["args"][:2] == ["repo", "view"] for c in self.calls()))
         self.assertTrue(all(any(a.startswith("repos/owner-x/repo-y/") for a in c["args"]) for c in self.calls()))
 
-    def test_formes_d_url_de_origin(self):
-        for url in ("git@github.com:owner-x/repo-y.git", "https://github.com/owner-x/repo-y.git", "https://github.com/owner-x/repo-y",
-                    "ssh://git@github.com/owner-x/repo-y.git"):
-            self.assertEqual(rm.repo_from_url(url), "owner-x/repo-y", url)
-        for url in ("", "https://example.org/a/b", "nonsense"):
-            self.assertIsNone(rm.repo_from_url(url), url)
-
     def test_pas_de_copie_locale_de_repo_from_url(self):
         src = (HERE.parents[1] / "tools" / "gh_issue.py").read_text(encoding="utf-8")
         self.assertNotIn("def repo_from_url", src)
-        self.assertIn("rm.repo_from_url", src)
+        self.assertNotIn("repo_from_url(git_origin_url", src)      # the repository is never derived from origin
 
     def test_origin_introuvable_code_2(self):
-        with mock.patch.object(g, "git_origin_url", lambda: ""):
-            code, _, err = self.run_cli("ensure-labels")
+        # the settings name no ticket repository: nothing is sent, the origin remote is no fallback
+        (self.root / rm.SETTINGS_FILE).write_text("current_release:\n", encoding="utf-8")
+        code, _, err = self.run_cli("ensure-labels")
         self.assertEqual(code, 2)
-        self.assertIn("origin", err)
+        self.assertIn("tickets_repository", err)
         self.assertEqual(self.calls(), [])
+
+    # « deleteIssueFieldValue » vide un champ d'une issue (dates, R-1064) : seul nom admis commençant par « deleteIssue »
+    SUPPRESSION_D_ISSUE = re.compile(r"deleteIssue(?!FieldValue(?!\w))")
+
+    def test_la_suppression_d_issue_reste_reconnue(self):
+        for refuse in ("deleteIssue(input: {issueId: $issue})", "deleteIssue (input:", '"deleteIssue"',
+                       "deleteIssueComment(", "deleteIssueField(", "deleteIssueFieldValues(",
+                       "deleteIssueFieldValue(input: x) { success } deleteIssue(input:"):
+            self.assertRegex(refuse, self.SUPPRESSION_D_ISSUE)
+        self.assertNotRegex("deleteIssueFieldValue(input: {issueId: $issue})", self.SUPPRESSION_D_ISSUE)
 
     def test_texte_de_l_outil_sans_suppression(self):
         import io as _io
@@ -382,9 +386,10 @@ class Depot(Base):
         texte = " ".join(gardes)
         # les docstrings d'en-tête sont des chaînes : on les retire avant de chercher les verbes interdits
         corps = texte.split('"""', 2)[-1] if '"""' in texte else texte
-        for interdit in ("/transfer", "releases", "git/refs", "git/tags", "deleteIssue", "deleteLabel", "deleteProject",
+        for interdit in ("/transfer", "releases", "git/refs", "git/tags", "deleteLabel", "deleteProject",
                          "/lock", "/pin", "lockLockable", "pinIssue", "transferIssue"):
             self.assertNotIn(interdit, corps, interdit)
+        self.assertNotRegex(corps, self.SUPPRESSION_D_ISSUE)
         suppressions = [ligne for ligne in src.splitlines() if '"DELETE"' in ligne]
         for ligne in suppressions:
             # seules suppressions : une relation « blocked by » ou un lien de sous-issue (#406), jamais une issue ni un commentaire
@@ -410,7 +415,7 @@ class Depot(Base):
 
 class Features(Base):
     def new(self, title="Une feature", **kw):
-        argv = ["new-feature", "--title", title, "--theme", kw.pop("theme", "outillage"), "--milestone", kw.pop("milestone", "Hydra")]
+        argv = ["new-feature", "--title", title, "--theme", kw.pop("theme", "outillage"), "--kind", "produit"]
         if "blocked_by" in kw:
             argv += ["--blocked-by", kw.pop("blocked_by")]
         for k, v in kw.items():
@@ -428,25 +433,26 @@ class Features(Base):
     def test_feature_creee_avec_tout(self):
         self.add_feature(5, rank=50)
         self.add_feature(6, rank=60)
-        code, out, err = self.new("Titre neuf", theme="cas", estimate="2h", method="openspec", model="opus", conditions="à voir")
+        code, out, err = self.new("Titre neuf", theme="argumentaires", estimate="2h", method="openspec", model="opus", conditions="à voir")
         self.assertEqual(code, 0, err)
         issue = self.issue("R-7")
         self.assertEqual(issue["title"], "R-7 · Titre neuf")
-        self.assertEqual(sorted(l["name"] for l in issue["labels"]), ["theme:cas", "type:feature"])
-        self.assertEqual(issue["milestone"]["title"], "Hydra")
+        self.assertEqual(sorted(l["name"] for l in issue["labels"]), ["produit", "theme:argumentaires", "type:feature"])
+        self.assertIsNone(issue["milestone"])
         block = rm.parse_block(issue["body"])
-        self.assertEqual((block["id"], block["theme"], block["estimate"], block["model"], block["rank"]), ("R-7", "cas", "2h", "opus", 70))
-        self.assertEqual(rm.validate_block(block, marker_key="R-7"), [])
+        self.assertEqual((block["id"], block["theme"], block["estimate"], block["model"]), ("R-7", "argumentaires", "2h", "opus"))
+        self.assertNotIn("rank", block)
+        self.assertEqual(rm.validate_block(block, marker_key="R-7", rank_required=False), [])
         self.assertEqual(rm.parse_marker(issue["body"]), "R-7")
-        self.assertEqual(self.status_of("R-7"), "Todo")
-        self.assertTrue({"type:feature", "theme:cas"} <= {l["name"] for l in self.load()["labels"]})
+        self.assertEqual(self.status_of("R-7"), "Backlog")
+        self.assertTrue({"type:feature", "theme:argumentaires"} <= {l["name"] for l in self.load()["labels"]})
 
     def test_nouvelle_feature_apres_r64(self):
         self.add_feature(64, state="closed", milestone="Tarasque")
         code, out, _ = self.new("Suite")
         self.assertEqual(code, 0)
         self.assertEqual(self.issue("R-65")["title"], "R-65 · Suite")
-        self.assertEqual(self.status_of("R-65"), "Todo")
+        self.assertEqual(self.status_of("R-65"), "Backlog")
 
     def test_blocked_by_a_la_creation(self):
         self.add_feature(1)
@@ -456,16 +462,16 @@ class Features(Base):
     def test_usage_theme_inconnu_et_jalon_inconnu(self):
         code, _, err = self.new(theme="nimporte")
         self.assertEqual(code, 2)
-        code, _, err = self.new(milestone="Inconnu")
-        self.assertEqual(code, 7)
-        self.assertIn("unknown milestone", err)
+        code, _, err = self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit", "--milestone", "Hydra")
+        self.assertEqual(code, 2)      # a new entry has no release
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_rang_deja_pris(self):
         self.add_feature(1, rank=10)
         code, _, err = self.new(rank=10)
-        self.assertEqual(code, 7)
-        self.assertIn("rank already used by R-1", err)
+        self.assertEqual(code, 2)      # a new entry has no rank, taken or free
+        self.assertIn("without a rank", err)
+        self.assertEqual(self.calls(writes_only=True), [])
 
     def test_edit_titre_jalon_et_bloc(self):
         self.add_feature(1)
@@ -488,8 +494,8 @@ class Features(Base):
 
     def test_edit_theme_change_l_etiquette(self):
         self.add_feature(1)
-        self.run_cli("edit", "R-1", "--set", "theme=cas")
-        self.assertEqual(sorted(l["name"] for l in self.issue("R-1")["labels"]), ["theme:cas", "type:feature"])
+        self.run_cli("edit", "R-1", "--set", "theme=argumentaires")
+        self.assertEqual(sorted(l["name"] for l in self.issue("R-1")["labels"]), ["theme:argumentaires", "type:feature"])
 
     def test_edit_identifiant_inconnu_ou_bloc_invalide(self):
         code, _, err = self.run_cli("edit", "R-99", "--title", "x")
@@ -499,16 +505,16 @@ class Features(Base):
         self.assertEqual((code, "invalid block: estimate" in err), (7, True))
 
     def test_status_en_cours_ecrit_started_on_une_fois(self):
-        self.add_feature(1, status="Ready")
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        self.add_feature(1, status="To do")
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0)
-        self.assertEqual(self.status_of("R-1"), "In progress")
+        self.assertEqual(self.status_of("R-1"), "Code")
         self.assertEqual(rm.parse_block(self.issue("R-1")["body"])["started_on"], "2026-10-12")
         with mock.patch.dict(os.environ, {"ROADMAP_TODAY": "2026-10-20"}):
-            self.run_cli("status", "R-1", "Ready")
-            self.run_cli("status", "R-1", "In progress")
+            self.run_cli("status", "R-1", "To do")
+            self.run_cli("status", "R-1", "Code")
         self.assertEqual(rm.parse_block(self.issue("R-1")["body"])["started_on"], "2026-10-12")
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertIn("nothing to do", out)
 
     def test_estimation_nulle_refusee(self):
@@ -690,18 +696,18 @@ class Sync(Base):
 
 class Fermeture(Base):
     def test_refus_tant_qu_une_sous_issue_est_ouverte(self):
-        self.add_feature(1, change="demo", status="In progress")
+        self.add_feature(1, change="demo", status="Code")
         self.run_cli("sync-tasks", "R-1")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 7)
         self.assertIn("open sub-issues remain: R-1/g2, R-1/g3, R-1/t2.2", err)
         self.assertEqual(self.issue("R-1")["state"], "open")
-        self.assertEqual(self.status_of("R-1"), "In progress")
+        self.assertEqual(self.status_of("R-1"), "Code")
 
     def test_fermeture_complete_et_debloquees(self):
-        self.add_feature(1, change="demo", status="In progress")
-        self.add_feature(2, status="Todo", blocked_by=[1])
-        self.add_feature(3, status="Todo", blocked_by=[1, 2])
+        self.add_feature(1, change="demo", status="Code")
+        self.add_feature(2, status="Backlog", blocked_by=[1])
+        self.add_feature(3, status="Backlog", blocked_by=[1, 2])
         self.run_cli("sync-tasks", "R-1")
         path = self.root / "openspec" / "changes" / "demo" / "tasks.md"
         path.write_text(TASKS.replace("- [ ]", "- [x]"), encoding="utf-8")
@@ -712,21 +718,21 @@ class Fermeture(Base):
         i = self.issue("R-1")
         self.assertEqual((i["state"], i["state_reason"]), ("closed", "completed"))
         self.assertEqual(rm.parse_block(i["body"])["done_on"], "2026-10-12")
-        self.assertEqual(self.status_of("R-1"), "Done")
+        self.assertEqual(self.status_of("R-1"), "Delivered")
         self.assertIn("unblocked: R-2", out)
         self.assertNotIn("R-3", out)
-        self.assertEqual(self.status_of("R-2"), "Todo")
+        self.assertEqual(self.status_of("R-2"), "Backlog")
         self.assertEqual(self.issue("R-2")["state"], "open")
 
     def test_feature_sans_sous_issue_se_ferme(self):
-        self.add_feature(1, status="Ready")
+        self.add_feature(1, status="To do")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
         self.assertIn("unblocked: none", out)
         self.assertIn("nothing to do", self.run_cli("close-feature", "R-1")[1])
 
     def test_refus_du_garde_avant_toute_ecriture(self):
-        self.add_feature(1, change="demo", status="In progress", conditions=f"{NAME} attend")
+        self.add_feature(1, change="demo", status="Code", conditions=f"{NAME} attend")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 3)
         self.assertEqual(self.calls(writes_only=True), [])
@@ -737,7 +743,7 @@ class Fermeture(Base):
         arch = self.root / "openspec" / "changes" / "archive" / "2026-10-11-old"
         arch.mkdir(parents=True)
         (arch / "tasks.md").write_text("# Tasks\n\n## 1. Sans tag\n\n- [x] 1.1 a\n", encoding="utf-8")
-        self.add_feature(1, change="old", status="In progress")
+        self.add_feature(1, change="old", status="Code")
         code, _, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
 
@@ -747,7 +753,7 @@ class Fermeture(Base):
 class Idempotence(Base):
     def test_etiquettes_et_jalons_deja_la(self):
         code, out, _ = self.run_cli("ensure-labels")
-        self.assertIn("created 18 label(s)", out)
+        self.assertIn("created 22 label(s)", out)
         n = len(self.calls(writes_only=True))
         self.assertIn("nothing to do", self.run_cli("ensure-labels")[1])
         self.assertEqual(len(self.calls(writes_only=True)), n)
@@ -863,7 +869,7 @@ class Idees(Base):
         self.add_feature(64)
         self.idea("Une idée")
         self.idea("R-90 : une idée au titre trompeur")
-        code, out, err = self.run_cli("new-feature", "--title", "Suite", "--theme", "outillage", "--milestone", "Hydra")
+        code, out, err = self.run_cli("new-feature", "--title", "Suite", "--theme", "outillage", "--kind", "produit")
         self.assertEqual(code, 0, err)
         self.assertIn("created R-65 (#4)", out)
 
@@ -933,7 +939,7 @@ class Reseau(Base):
         self.save()
 
     def new(self):
-        return self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra")
+        return self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit")
 
     def test_injoignable_code_5_sans_file_d_attente(self):
         self.mode(offline=True)
@@ -958,7 +964,7 @@ class Reseau(Base):
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_project_absent_ou_option_manquante_code_6(self):
-        self.st["project"]["options"] = [o for o in OPTIONS if o["name"] != "Ready"]
+        self.st["project"]["options"] = [o for o in OPTIONS if o["name"] != "To do"]
         self.save()
         code, _, err = self.new()
         self.assertEqual(code, 6)
@@ -970,7 +976,7 @@ class Reseau(Base):
 
     def test_refus_de_github_code_1_sans_texte_envoye(self):
         self.mode(reject_writes=True)
-        code, out, err = self.run_cli("new-feature", "--title", "secret-bleu", "--theme", "outillage", "--milestone", "Hydra")
+        code, out, err = self.run_cli("new-feature", "--title", "secret-bleu", "--theme", "outillage", "--kind", "produit")
         self.assertEqual(code, 1)
         self.assertIn("gh_issue: GitHub refused: gh: Validation Failed (HTTP 422)", err)
         self.no_leak(out, err, words=("secret-bleu",))
@@ -1045,7 +1051,7 @@ class Bornes(Base):
         self.save()
 
     def new(self):
-        return self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra")
+        return self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit")
 
     # --- délais, entrée standard
 
@@ -1128,7 +1134,7 @@ class Bornes(Base):
     # --- classement sans en-têtes
 
     def test_en_tetes_avec_scope_project_sur_un_404_reste_code_1(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.mode(refuse_after_writes=0)
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 1)
@@ -1137,7 +1143,7 @@ class Bornes(Base):
         self.assertNotIn("auth refresh", err)
 
     def test_refus_apres_ecritures_confirmees_ajoute_une_ligne(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.mode(refuse_after_writes=1)
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 1)
@@ -1206,7 +1212,7 @@ class Bornes(Base):
         self.assertEqual(code, 0, err)
         self.assertIn("created R-1 (#1)", out)
         self.assertEqual(self.sleeps, [1, 2])
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertEqual(len([i for i in self.load()["issues"]]), 1)
 
     def test_feature_jamais_listee_code_8_sans_seconde_creation(self):
@@ -1226,7 +1232,7 @@ class Bornes(Base):
         code, out, err = self.new()
         self.assertEqual(code, 0, err)
         self.assertEqual(self.sleeps, [1, 2])
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
 
     def test_ajout_au_project_jamais_resolu_code_1(self):
         self.seed_labels()
@@ -1328,20 +1334,30 @@ class JalonDesSousIssues(Base):
 class ReleaseEnCours(Base):
     def setUp(self):
         super().setUp()
-        self.add_feature(1, change="demo", status="Ready")
+        self.add_feature(1, change="demo", status="To do")
         self.run_cli("sync-tasks", "R-1")
 
+    def without_release(self):
+        """Since R-1065 only a ticket without a release is moved by a change of Status (author's decision of 2026-12-25)."""
+        st = self.load()
+        for issue in st["issues"]:
+            issue["milestone"] = None
+        self.st = st
+        self.save()
+
     def test_release_configuree_deplace_la_feature_et_ses_sous_issues(self):
+        self.without_release()
         self.set_release("Namazu")
-        code, out, err = self.run_cli("status", "R-1", "In progress")
+        code, out, err = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0, err)
         self.assertIn("gh_issue: moved R-1 and 4 sub-issue(s) to Namazu", out)
         self.assertEqual([self.milestone_of(k) for k in ("R-1", "R-1/g1", "R-1/g2", "R-1/t2.2", "R-1/g3")], ["Namazu"] * 5)
-        self.assertEqual(self.status_of("R-1"), "In progress")
+        self.assertEqual(self.status_of("R-1"), "Code")
 
     def test_le_deplacement_precede_le_statut(self):
+        self.without_release()
         self.set_release("Namazu")
-        self.run_cli("status", "R-1", "In progress")
+        self.run_cli("status", "R-1", "Code")
         ecritures = self.calls(writes_only=True)
         dernier_jalon = max(k for k, c in enumerate(ecritures) if "PATCH" in c["args"] and "milestone" in c["stdin"])
         statut = next(k for k, c in enumerate(ecritures) if "graphql" in c["args"] and "updateProjectV2ItemFieldValue" in c["stdin"])
@@ -1350,11 +1366,11 @@ class ReleaseEnCours(Base):
     def test_deja_dans_la_release_aucune_demande_de_deplacement(self):
         self.set_release("Hydra")
         n = len(self.milestone_writes())
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0)
         self.assertEqual(len(self.milestone_writes()), n)
         self.assertNotIn("moved", out)
-        self.assertEqual(self.status_of("R-1"), "In progress")
+        self.assertEqual(self.status_of("R-1"), "Code")
 
     def test_seules_les_sous_issues_en_retard_bougent(self):
         self.set_release("Hydra")
@@ -1363,37 +1379,47 @@ class ReleaseEnCours(Base):
         self.st = st
         self.save()
         n = len(self.milestone_writes())
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertEqual(len(self.milestone_writes()), n + 1)
         self.assertIn("moved 1 sub-issue(s) of R-1 to Hydra", out)
         self.assertEqual(self.milestone_of("R-1/g2"), "Hydra")
 
     def test_aucune_release_message_et_statut(self):
+        self.without_release()      # R-20261225-43: the setting is read only for a ticket without a release
         self.set_release("")
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0)
         self.assertIn("gh_issue: no current release; milestone unchanged", out)
-        self.assertEqual(self.status_of("R-1"), "In progress")
-        self.assertEqual(self.milestone_of("R-1"), "Hydra")
+        self.assertEqual(self.status_of("R-1"), "Code")
+        self.assertIsNone(self.milestone_of("R-1"))
 
     def test_fichier_de_reglages_absent_vaut_aucune_release(self):
-        code, out, _ = self.run_cli("status", "R-1", "In progress")
+        self.without_release()
+        code, out, _ = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0)
         self.assertIn("no current release; milestone unchanged", out)
+        (self.root / rm.SETTINGS_FILE).unlink()      # no settings file: no ticket repository, nothing is sent
+        written = len(self.calls(writes_only=True))
+        code, _, err = self.run_cli("status", "R-1", "Review")
+        self.assertEqual(code, 2, err)
+        self.assertIn("tickets_repository", err)
+        self.assertEqual(len(self.calls(writes_only=True)), written)
 
     def test_release_fermee_code_7_sans_ecriture(self):
+        self.without_release()
         self.set_release("Tarasque")
         n = len(self.calls(writes_only=True))
-        code, out, err = self.run_cli("status", "R-1", "In progress")
+        code, out, err = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 7)
         self.assertIn("gh_issue: current release Tarasque is not an open milestone; nothing was sent", err)
         self.assertEqual(len(self.calls(writes_only=True)), n)
-        self.assertEqual(self.status_of("R-1"), "Ready")
+        self.assertEqual(self.status_of("R-1"), "To do")
 
     def test_release_inconnue_code_7_sans_ecriture(self):
+        self.without_release()
         self.set_release("Absente")
         n = len(self.calls(writes_only=True))
-        code, _, err = self.run_cli("status", "R-1", "In progress")
+        code, _, err = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 7)
         self.assertIn("current release Absente is not an open milestone; nothing was sent", err)
         self.assertEqual(len(self.calls(writes_only=True)), n)
@@ -1403,14 +1429,14 @@ class ReleaseEnCours(Base):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("autre: 1\n", encoding="utf-8")
         n = len(self.calls(writes_only=True))
-        code, _, err = self.run_cli("status", "R-1", "In progress")
+        code, _, err = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 7)
         self.assertIn("is invalid; nothing was sent", err)
         self.assertEqual(len(self.calls(writes_only=True)), n)
 
     def test_les_autres_statuts_ne_lisent_pas_la_release(self):
         self.set_release("Tarasque")
-        code, _, err = self.run_cli("status", "R-1", "Todo")
+        code, _, err = self.run_cli("status", "R-1", "Backlog")
         self.assertEqual(code, 0, err)
 
 
@@ -1421,7 +1447,7 @@ class CommentaireDeCloture(Base):
         return self.load()["comments"]
 
     def test_commentaire_nomme_la_branche_avant_la_fermeture(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
         cs = self.comments()
@@ -1437,7 +1463,7 @@ class CommentaireDeCloture(Base):
         self.assertEqual((self.issue("R-1")["state"], self.issue("R-1")["state_reason"]), ("closed", "completed"))
 
     def test_deuxieme_passage_rien_a_faire_pas_de_commentaire(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1")
         n = len(self.calls(writes_only=True))
         code, out, _ = self.run_cli("close-feature", "R-1")
@@ -1446,7 +1472,7 @@ class CommentaireDeCloture(Base):
         self.assertEqual(len(self.calls(writes_only=True)), n)
 
     def test_rejeu_poste_le_commentaire_manquant_sur_une_feature_deja_fermee(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1")
         self.st = self.load()
         self.st["comments"] = []          # première exécution interrompue entre la fermeture et le commentaire
@@ -1464,12 +1490,12 @@ class CommentaireDeCloture(Base):
 
     def test_tete_detachee(self):
         self.head = (None, "abc1234")
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1")
         self.assertEqual(self.comments()[0]["body"], "<!-- roadmap-close -->\nClosed outside a branch (detached HEAD at abc1234), before the merge.")
 
     def test_commentaire_deja_present_n_est_pas_reposte(self):
-        issue = self.add_feature(1, status="In progress")
+        issue = self.add_feature(1, status="Code")
         self.st = self.load()
         self.st["comments"].append({"issue": issue["number"], "body": "<!-- roadmap-close -->\nClosed on branch autre, before the merge."})
         self.save()
@@ -1480,7 +1506,7 @@ class CommentaireDeCloture(Base):
 
     def test_garde_sur_le_commentaire_avant_toute_ecriture(self):
         self.head = (f"feat/{NAME.lower()}-x", "abc1234")
-        self.add_feature(1, change="demo", status="In progress")
+        self.add_feature(1, change="demo", status="Code")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 3)
         self.assertEqual(self.calls(writes_only=True), [])
@@ -1488,7 +1514,7 @@ class CommentaireDeCloture(Base):
         self.no_leak(out, err)
 
     def test_pas_de_commentaire_quand_une_sous_issue_reste_ouverte(self):
-        self.add_feature(1, change="demo", status="In progress")
+        self.add_feature(1, change="demo", status="Code")
         self.run_cli("sync-tasks", "R-1")
         code, _, _ = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 7)
@@ -1582,7 +1608,7 @@ class EtiquetteEditionPublique(Base):
                 if c["stdin"] and "labels" in json.loads(c["stdin"]) and not c["args"][-3].endswith("/labels")]
 
     def sous_issues_fermees(self):
-        self.add_feature(1, change="demo", status="In progress")
+        self.add_feature(1, change="demo", status="Code")
         self.run_cli("sync-tasks", "R-1")
         (self.root / "openspec" / "changes" / "demo" / "tasks.md").write_text(TASKS.replace("- [ ]", "- [x]"), encoding="utf-8")
         self.run_cli("sync-tasks", "R-1")
@@ -1609,7 +1635,7 @@ class EtiquetteEditionPublique(Base):
         self.assertIn("type:feature", self.etiquettes("R-1"))          # les étiquettes existantes sont conservées
         i = self.issue("R-1")
         self.assertEqual((i["state"], i["state_reason"]), ("closed", "completed"))
-        self.assertEqual(self.status_of("R-1"), "Done")
+        self.assertEqual(self.status_of("R-1"), "Delivered")
         ecritures = self.calls(writes_only=True)[avant:]
         etiquette = next(k for k, c in enumerate(ecritures) if c in self.requetes_etiquette())
         fermeture = next(k for k, c in enumerate(ecritures)
@@ -1619,7 +1645,7 @@ class EtiquetteEditionPublique(Base):
         self.assertEqual(len([c for c in ecritures if c in self.requetes_etiquette()]), 1)
 
     def test_feature_deja_fermee_sans_etiquette_n_ajoute_que_l_etiquette(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1")
         avant = self.issue("R-1")
         commentaires = list(self.load()["comments"])
@@ -1638,7 +1664,7 @@ class EtiquetteEditionPublique(Base):
         self.assertEqual(self.load()["comments"], commentaires)
 
     def test_etiquette_deja_presente_aucune_requete_et_rien_a_faire(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.run_cli("close-feature", "R-1", "--edition-public")
         n = len(self.calls(writes_only=True))
         code, out, err = self.run_cli("close-feature", "R-1", "--edition-public")
@@ -1648,7 +1674,7 @@ class EtiquetteEditionPublique(Base):
         self.assertEqual(self.etiquettes("R-1").count(self.ETIQUETTE), 1)
 
     def test_etiquette_presente_sur_une_feature_ouverte_aucune_requete_d_etiquette(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         self.st = self.load()
         self.st["issues"][0]["labels"].append({"name": self.ETIQUETTE})
         self.save()
@@ -1658,7 +1684,7 @@ class EtiquetteEditionPublique(Base):
         self.assertEqual(self.issue("R-1")["state"], "closed")
 
     def test_sans_l_option_aucune_requete_d_etiquette(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         code, out, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.requetes_etiquette(), [])
@@ -1666,13 +1692,13 @@ class EtiquetteEditionPublique(Base):
         self.assertEqual(self.issue("R-1")["state"], "closed")
 
     def test_le_nom_de_l_etiquette_passe_le_garde(self):
-        self.add_feature(1, status="In progress")
+        self.add_feature(1, status="Code")
         code, out, err = self.run_cli("close-feature", "R-1", "--edition-public")
         self.assertEqual(code, 0, err)
         self.assertNotIn("refused", err)
 
     def test_le_garde_refuse_avant_toute_ecriture_meme_avec_l_option(self):
-        self.add_feature(1, change="demo", status="In progress", conditions=f"{NAME} attend")
+        self.add_feature(1, change="demo", status="Code", conditions=f"{NAME} attend")
         code, out, err = self.run_cli("close-feature", "R-1", "--edition-public")
         self.assertEqual(code, 3)
         self.assertEqual(self.calls(writes_only=True), [])

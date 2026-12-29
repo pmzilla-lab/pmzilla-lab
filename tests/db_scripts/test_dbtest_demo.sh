@@ -95,7 +95,7 @@ export DBTEST_E2E_MIGRER="$tmp/e2e_migrer.sh" DBTEST_E2E_CHARGEUR="$tmp/e2e_char
 
 GIT_T="git -c user.email=t@example.org -c user.name=test"
 depot_neuf() { # dépôt Git temporaire propre : copie du script et de ses étapes
-  rm -rf "$depot" "$REC"; mkdir -p "$depot/tools" "$depot/tests/mothra_accounts"
+  rm -rf "$depot" "$REC"; mkdir -p "$depot/tools" "$depot/tests/mothra_accounts" "$depot/tests/mothra_donnees"; cp "$racine/tests/mothra_donnees/reglages_fictifs.yaml" "$depot/tests/mothra_donnees/"   # e2e_migrer lit ce fichier de l'arbre (donnée d'entrée, aucune assertion changée)
   cp "$racine/tools/dbtest.sh" "$racine/tools/e2e_steps.sh" "$racine/tools/lab_paths.sh" "$depot/tools/"; cp "$racine/docker-compose.yml" "$depot/"
   : > "$depot/tests/mothra_accounts/.gitkeep"
   printf '#!/bin/bash\nSUITES_NPM=(mothra:mothra)\nexit 0\n' > "$depot/tests/run_all.sh"

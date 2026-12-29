@@ -25,7 +25,7 @@ test("a minimal environment gives the defaults and the view-limited role", () =>
   assert.equal(config.base.port, 5432);
   assert.equal(config.base.nom, "mothra_test");
   assert.equal(config.base.motDePasse(), SECRET_SENTINELLE);
-  assert.equal(config.seuil, null);
+  assert.equal("seuil" in config, false);
   assert.equal(config.session, false);
   assert.equal(config.baseJetable, false);
 });
@@ -124,10 +124,11 @@ test("the lab connection port is kept when set, null otherwise", () => {
   assert.equal(chargerConfiguration(env).portLab, null);
 });
 
-test("the threshold setting is a non-negative integer, or SETTING_INVALID", () => {
-  assert.equal(chargerConfiguration(envMinimal({ [VARIABLES.seuil]: "8" })).seuil, 8);
-  assert.equal(refus(envMinimal({ [VARIABLES.seuil]: "-1" })).code, "SETTING_INVALID");
-  assert.equal(refus(envMinimal({ [VARIABLES.seuil]: "5.5" })).code, "SETTING_INVALID");
+// masking-optional (design D3): MOTHRA_THRESHOLD is no longer read, whatever it holds.
+test("the former threshold variable is ignored: no setting is read and no value is refused", () => {
+  for (const valeur of ["8", "-1", "5.5"]) {
+    assert.equal("seuil" in chargerConfiguration(envMinimal({ MOTHRA_THRESHOLD: valeur })), false, valeur);
+  }
 });
 
 test("a missing database name is SETTING_MISSING naming the variable", () => {

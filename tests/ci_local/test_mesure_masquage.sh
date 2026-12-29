@@ -227,5 +227,79 @@ verifie "alerte : témoin, vue « permises » dans la bande avec clé inconnue :
 # --- la mesure n'imprime plus de marque d'inconnu ni de troisième nombre : le texte intérieur lit les clés du lecteur de l'arbre
 verifie "mesure : le texte intérieur lit les clés par masked-cell-keys et n'imprime ni la marque « - » ni un troisième nombre en dur" "$(grep -qF 'masked-cell-keys' "$tmp/mesure.sh" && ! grep -qF '\3 \2 -' "$tmp/mesure.sh" && ! grep -qF '\3 \2 0' "$tmp/mesure.sh"; echo $?)"
 
+# --- masking-gate-simple-flow, tache 1.6 (spec tooling-masking-gate, scenario « Early warning on a branch named freely » ; design D5) : l'alerte precoce ne prend plus le change du nom de la branche.
+# Ecrit depuis la specification seule. Faux declare : Docker (journal des arguments) ; le texte interieur n'est pas execute ici, seule l'entree donnee au conteneur est lue (hypothese H-8 : la valeur
+# du change ne vient plus du nom de la branche ; son transport exact reste au choix du code).
+( cd "$depot" && git checkout -q main && git checkout -q -b feat/correctif-nuit && mkdir -p openspec/changes/masking-example \
+  && echo "spec" > openspec/changes/masking-example/spec.md && echo "# vues changees (nuit)" > tools/flow_views.py && git add -A && git commit -q -m "correctif libre" \
+  && git checkout -q main && git checkout -q -b fix/zz-autre-nom-t4 feat/correctif-nuit && git checkout -q main )
+remise; FAUX_MODE=base_vert lance run feat/correctif-nuit
+verifie "alerte precoce, branche nommee librement : le run part (code 0) et l'archive d'origin/main est envoyee (la branche touche le masquage)" "$([ $code -eq 0 ] && [ "$(n_appels '^docker run')" -eq 1 ] && dans_archive 1 ci-origin-main.tar; echo $?)"
+verifie "alerte precoce, branche nommee librement : le change n'est pas pris du nom de la branche (aucun CI_MASQUAGE_CHANGE=correctif-nuit dans les arguments du conteneur)" "$(! grep -qF 'CI_MASQUAGE_CHANGE=correctif-nuit' "$FAUX_LOG"; echo $?)"
+cp "$FAUX_LOG" "$tmp/log-nom-1"
+remise; FAUX_MODE=base_vert lance run fix/zz-autre-nom-t4
+verifie "alerte precoce : deux branches au meme sommet, de noms differents, recoivent la meme valeur du change dans les arguments du conteneur (le nom n'est pas lu)" "$([ "$(grep -o 'CI_MASQUAGE_CHANGE=[^ ]*' "$tmp/log-nom-1" | sort -u)" = "$(grep -o 'CI_MASQUAGE_CHANGE=[^ ]*' "$FAUX_LOG" | sort -u)" ]; echo $?)"
+
+# --- masking-gate-simple-flow, tache 1.6 : valeur EXACTE du change donnee au conteneur (revue d'Argus au sommet f1e6511ea, F2 : une valeur vide, lecteur en echec, laissait tout vert)
+valeurs() { grep -o -- '--env CI_MASQUAGE_CHANGE=[^ ]*' "$FAUX_LOG" | sed 's/^--env CI_MASQUAGE_CHANGE=//' | sort -u; }
+( cd "$depot" && git checkout -q main && git checkout -q -b feat/deux-changes && mkdir -p openspec/changes/masking-example openspec/changes/masking-other \
+  && echo "spec" > openspec/changes/masking-example/spec.md && echo "spec" > openspec/changes/masking-other/spec.md && echo "# vues a deux changes" > tools/flow_views.py \
+  && git add -A && git commit -q -m "deux changes" && git checkout -q main )
+remise; FAUX_MODE=base_vert lance run feat/correctif-nuit
+verifie "alerte precoce, un change propre : le conteneur recoit exactement CI_MASQUAGE_CHANGE=masking-example" "$([ "$(valeurs)" = "masking-example" ]; echo $?)"
+remise; FAUX_MODE=base_vert lance run feat/masquage-t1
+verifie "alerte precoce, aucun change propre : le conteneur recoit exactement CI_MASQUAGE_CHANGE=-" "$([ "$(valeurs)" = "-" ]; echo $?)"
+remise; FAUX_MODE=base_vert lance run feat/deux-changes
+verifie "alerte precoce, plusieurs changes propres : le conteneur recoit exactement CI_MASQUAGE_CHANGE=+" "$([ "$(valeurs)" = "+" ]; echo $?)"
+
+# --- revue d'Argus au sommet f1e6511ea, F1 : la copie figee ne contient que les fichiers de tools/outils_figes/liste.txt ; l'alerte precoce doit y recevoir la meme valeur que depuis le depot
+copie_figee() { # <dossier> : les seules lignes « C <chemin> » de la liste fermee, meme disposition que rafraichir.sh
+  local type chemin
+  while read -r type chemin _; do
+    [ "$type" = C ] || continue
+    mkdir -p "$1/$(dirname "$chemin")" && cp "$racine/$chemin" "$1/$chemin" || return 1
+  done < "$racine/tools/outils_figes/liste.txt"
+}
+lance_fige() { # <dossier> <arguments...>
+  local d=$1; shift
+  ( cd "$depot" && bash "$d/tools/ci_local.sh" "$@" ) > "$tmp/s" 2>&1; code=$?
+}
+copie_figee "$tmp/fige"
+remise; FAUX_MODE=base_vert lance_fige "$tmp/fige" run feat/correctif-nuit
+verifie "copie figee (temoin) : le run d'une branche de masquage part (code 0) avec l'archive d'origin/main" "$([ $code -eq 0 ] && dans_archive 1 ci-origin-main.tar; echo $?)"
+verifie "copie figee faite des seuls fichiers de liste.txt : le conteneur recoit CI_MASQUAGE_CHANGE=masking-example, comme depuis le depot (F1)" "$([ "$(valeurs)" = "masking-example" ]; echo $?)"
+
+# --- alerte precoce avec les valeurs « - » et « + » (D5)
+pose demo ""; mkdir -p "$MA"; lignes 27 > "$MA/main.txt"; lignes 28 1 > "$MA/sommet.txt"
+alerte -
+verifie "alerte « - » : aucun change propre, une cle masquee sur main publiee au sommet : code 1 et demasquees-interdites (invariant)" "$([ $acode -eq 1 ] && grep -qF 'demasquees-interdites' "$tmp/al"; echo $?)"
+lignes 28 > "$MA/sommet.txt"
+alerte -
+verifie "alerte « - » : aucun change propre, branche neutre : code 0, aucune sortie" "$([ $acode -eq 0 ] && [ ! -s "$tmp/al" ]; echo $?)"
+alerte +
+verifie "alerte « + » : plusieurs changes propres : code 0 et une seule ligne qui le dit" "$([ $acode -eq 0 ] && [ "$(wc -l < "$tmp/al" | tr -d ' ')" -eq 1 ] && grep -qF 'plusieurs changes propres' "$tmp/al"; echo $?)"
+
+# --- F1, suite : un lecteur en echec se dit par sa cause, distincte d'un nom de change illisible (un ancien porte_masquage.py, sans examiner, comme celui reste dans la copie figee).
+# Hypothese : la ligne nomme le « lecteur » ; elle peut venir de l'hote ou de ms_alerte, les deux sorties sont lues.
+copie_figee "$tmp/fige-ancien"
+printf 'def change_de(branche):\n    return branche\n' > "$tmp/fige-ancien/tools/porte_masquage.py"
+remise; FAUX_MODE=base_vert lance_fige "$tmp/fige-ancien" run feat/correctif-nuit
+cp "$tmp/s" "$tmp/s-ancien"
+alerte "$(valeurs)"
+verifie "lecteur du change en echec : une ligne nomme le lecteur comme cause, pas « change de la branche illisible »" "$(cat "$tmp/s-ancien" "$tmp/al" | grep -a 'alerte précoce du masquage non lancée' | grep -qi 'lecteur' && ! grep -qF 'change de la branche illisible' "$tmp/al"; echo $?)"
+
+# --- scenario « Early warning on a branch named freely » de bout en bout : change archive par la branche, prediction d'origin/main en bande 0 a 0, une cellule de plus masquee au sommet (en dernier : origin/main avance)
+( cd "$depot" && git checkout -q main && mkdir -p openspec/changes/masking-example \
+  && printf '%s\n' '{"format": 1, "vues": [{"vue": "v_demo", "masquees_ecart_pct": {"min": 0, "max": 0}, "demasquees": "aucune"}], "decision": null}' > openspec/changes/masking-example/prediction-masquage.json \
+  && git add -A && git commit -q -m "prediction sur main" && git update-ref refs/remotes/origin/main main \
+  && git checkout -q -b feat/nuit-archive && mkdir -p openspec/changes/archive && git mv openspec/changes/masking-example openspec/changes/archive/2026-12-20-masking-example \
+  && echo "# vues changees (archive)" > tools/flow_views.py && git add -A && git commit -q -m "archive" && git checkout -q main )
+remise; FAUX_MODE=base_vert lance run feat/nuit-archive
+recu=$(valeurs)
+pose masking-example '{"format": 1, "vues": [{"vue": "v_demo", "masquees_ecart_pct": {"min": 0, "max": 0}, "demasquees": "aucune"}], "decision": null}'
+lignes 27 > "$MA/main.txt"; lignes 28 > "$MA/sommet.txt"
+alerte "$recu"
+verifie "branche nommee librement qui archive son change : la valeur recue est masking-example et la phase base est rouge hors-bande" "$([ "$recu" = masking-example ] && [ $acode -eq 1 ] && grep -qF 'mesure du masquage hors de la prédiction (v_demo : hors-bande)' "$tmp/al"; echo $?)"
+
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

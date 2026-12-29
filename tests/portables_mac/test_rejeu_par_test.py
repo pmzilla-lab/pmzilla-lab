@@ -42,125 +42,144 @@ def rouge_1(sortie, suites=(("alpha", "python"), ("beta", "shell"))):
     return {"code": 1, "lignes": lignes, "sortie": sortie}
 
 
-def relance(verdict_alpha="ok", verdict_beta="ok", code=0, noms=("alpha", "beta")):
-    return {"code": code, "lignes": [ligne_durees("ESSAI-2", "alpha", "python", "2.0", verdict_alpha), ligne_durees("ESSAI-2", "beta", "shell", "3.0", verdict_beta)]}
+def seules(verdict_alpha="ok", verdict_beta="ok"):
+    """Le rejeu de release (test-strategy-mac-part, D7) : un lancement par suite rouge, alpha puis beta."""
+    return [{"code": 0 if verdict == "ok" else 1, "lignes": [ligne_durees(f"ESSAI-{n}", nom, genre, "2.0", verdict)]}
+            for n, nom, genre, verdict in ((2, "alpha", "python", verdict_alpha), (3, "beta", "shell", verdict_beta))]
+
+
+ANNONCE_SEULE = re.compile(re.escape(PREFIXE) + r"rejeu de release : (\S+) : (\S+) : rouge, suite rejouée seule à \d\d:\d\d:\d\d : (verte|rouge)")
+
+
+def rouges_annonces(sortie):
+    return [m.groups() for m in (ANNONCE_SEULE.fullmatch(ligne) for ligne in sans_horodatage(sortie).splitlines()) if m]
+
+
+def rouges_inscrits(lab):
+    """(suite, test, résultat seule) de chaque ligne de release-reds.tsv, sans l'en-tête."""
+    lignes = (lab.job / "release-reds.tsv").read_text(encoding="utf-8").splitlines()[1:]
+    return [tuple(ligne.split("\t")[3:]) for ligne in lignes]
 
 
 class PasseRelanceeParTest(unittest.TestCase):
     def setUp(self):
         self.lab = Laboratoire2(self)
 
-    def test_seul_le_test_en_echec_est_relance_la_suite_shell_entiere(self):             # « Only the failed test is relaunched », « Shell suite relaunched whole »
+    def test_chaque_suite_rouge_est_rejouee_entiere_et_seule(self):                     # test-strategy-mac-part, D7 : un lancement par suite rouge, jamais par test
         lab = self.lab
-        lab.lanceur([rouge_1([UN]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([UN]), *seules()])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
-        self.assertEqual(lab.arguments(2), ["alpha--test_m--C--t2", "beta"])
+        self.assertEqual(lab.appels("lanceur"), 3)
+        self.assertEqual([lab.arguments(2), lab.arguments(3)], [["alpha"], ["beta"]])
 
-    def test_tous_les_tests_nommes_d_une_suite_sont_relances_dans_l_ordre(self):
+    def test_tous_les_tests_nommes_d_une_suite_sont_inscrits_dans_l_ordre(self):
         lab = self.lab
-        lab.lanceur([rouge_1([DEUX]), relance()])
-        lab.lancer()
-        self.assertEqual(lab.arguments(2), ["alpha--test_m--C--t2", "alpha--test_m--C--t3", "beta"])
+        lab.lanceur([rouge_1([DEUX]), *seules()])
+        code, sortie, _ = lab.rejouer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual([lab.arguments(2), lab.arguments(3)], [["alpha"], ["beta"]])
+        self.assertEqual(rouges_inscrits(lab), [("alpha", "test_m.C.t2", "verte"), ("alpha", "test_m.C.t3", "verte"), ("beta", "beta", "verte")])
 
     def test_sans_ligne_de_tests_en_echec_la_suite_python_est_relancee_entiere(self):     # repli du design (Q29 o) : suite sans test à nommer, relancée entière une fois
         lab = self.lab
-        lab.lanceur([rouge_1(["autre ligne de la sortie"]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1(["autre ligne de la sortie"]), *seules()])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
-        self.assertEqual(lab.arguments(2), ["alpha", "beta"])
-        self.assertEqual(lab.appels("lanceur"), 2)                                          # une fois, jamais deux
+        self.assertEqual([lab.arguments(2), lab.arguments(3)], [["alpha"], ["beta"]])
+        self.assertEqual(lab.appels("lanceur"), 3)                                          # une fois chacune, jamais deux
 
     def test_un_succes_inattendu_dans_la_sortie_fait_relancer_la_suite_entiere(self):     # revue d'Argus, tour 1, P1
-        lab = self.lab
         succes = "UNEXPECTED SUCCESS: test_t3 (test_m.C.test_t3)"
         for sortie in ([succes], [UN, succes]):                                            # sans ligne (run_all corrigé), puis avec la ligne du seul FAIL
             with self.subTest(sortie=sortie):
                 lab = Laboratoire2(self)
-                lab.lanceur([rouge_1(["FAIL: test_t2 (test_m.C.test_t2)", *sortie]), relance()])
-                code, texte, _ = lab.lancer()
+                lab.lanceur([rouge_1(["FAIL: test_t2 (test_m.C.test_t2)", *sortie]), *seules()])
+                code, texte, _ = lab.rejouer()
                 self.assertEqual(code, 0, texte)
-                self.assertEqual(lab.arguments(2), ["alpha", "beta"])
-                self.assertIn(PREFIXE + "rejeu de la suite entière : alpha", sans_horodatage(texte).splitlines())
+                self.assertEqual([lab.arguments(2), lab.arguments(3)], [["alpha"], ["beta"]])
+                self.assertIn("alpha", [suite for suite, _, _ in rouges_annonces(texte)])
 
     def test_la_ligne_d_une_autre_suite_ne_nomme_pas_les_tests_de_celle_ci(self):
         lab = self.lab
-        lab.lanceur([rouge_1(["run_all : tests en échec : gamma : test_m.C.t9"]), relance()])
-        lab.lancer()
-        self.assertEqual(lab.arguments(2), ["alpha", "beta"])
+        lab.lanceur([rouge_1(["run_all : tests en échec : gamma : test_m.C.t9"]), *seules()])
+        code, sortie, _ = lab.rejouer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual([lab.arguments(2), lab.arguments(3)], [["alpha"], ["beta"]])
+        self.assertEqual(rouges_inscrits(lab), [("alpha", "alpha", "verte"), ("beta", "beta", "verte")])
 
     def test_rouge_non_reproduit_quand_le_test_relance_passe(self):                       # « Red not reproduced »
         lab = self.lab
-        lab.lanceur([rouge_1([UN]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([UN]), *seules()])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         (ligne,) = lab.lignes_resultats()
         self.assertEqual((ligne[4], ligne[7], ligne[8]), ("rouge non reproduit", "", "alpha,beta"))
 
-    def test_un_lanceur_qui_refuse_le_relancement_code_5_confirme_le_rouge(self):         # « Relaunch unknown to the launcher » : jamais « non reproduit »
-        lab = self.lab
-        lab.lanceur([rouge_1([UN]), {"code": 5}])
-        code, sortie, _ = lab.lancer()
-        self.assertEqual(code, 0, sortie)
-        (ligne,) = lab.lignes_resultats()
-        self.assertEqual(ligne[4], "rouge confirmé", ligne)
-        self.assertIn("alpha", ligne[7].split(","))
-        self.assertNotIn("alpha", ligne[8].split(","))
+    def test_un_lanceur_qui_refuse_le_relancement_code_5_confirme_le_rouge(self):         # « Launch alone refused » : jamais « non reproduit »
+        verte = seules()[1]
+        for invocations, confirmees, non_reproduites in (([{"code": 5}, verte], "alpha", "beta"), ([{"code": 5}, {"code": 5}], "alpha,beta", "")):
+            with self.subTest(confirmees=confirmees):
+                lab = Laboratoire2(self)
+                lab.lanceur([rouge_1([UN]), *invocations])
+                code, sortie, _ = lab.rejouer()
+                self.assertEqual(code, 0, sortie)
+                self.assertEqual(lab.appels("lanceur"), 3)
+                (ligne,) = lab.lignes_resultats()
+                self.assertEqual((ligne[4], ligne[7], ligne[8]), ("rouge confirmé", confirmees, non_reproduites), ligne)
 
     def test_rouge_confirme_quand_le_test_relance_echoue_encore(self):                    # « Red confirmed » : le verdict se lit par suite
         lab = self.lab
-        lab.lanceur([rouge_1([UN]), relance(verdict_alpha="échec")])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([UN]), *seules(verdict_alpha="échec")])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         (ligne,) = lab.lignes_resultats()
         self.assertEqual((ligne[4], ligne[7], ligne[8]), ("rouge confirmé", "alpha", "beta"))
-        self.assertEqual(lab.appels("lanceur"), 2)
+        self.assertEqual(lab.appels("lanceur"), 3)
 
     def test_la_suite_shell_rouge_encore_est_confirmee_alors_que_la_python_ne_l_est_pas(self):
         lab = self.lab
-        lab.lanceur([rouge_1([UN]), relance(verdict_beta="échec")])
-        lab.lancer()
+        lab.lanceur([rouge_1([UN]), *seules(verdict_beta="échec")])
+        code, sortie, _ = lab.rejouer()
+        self.assertEqual(code, 0, sortie)
         (ligne,) = lab.lignes_resultats()
         self.assertEqual((ligne[4], ligne[7], ligne[8]), ("rouge confirmé", "beta", "alpha"))
 
-    def test_la_relance_est_annoncee_suite_par_suite_sans_nom_de_test(self):               # « Relaunch announced »
+    def test_chaque_test_rouge_est_annonce_avec_sa_suite_et_son_resultat(self):          # « Each red of the release replay is kept with its time »
         lab = self.lab
-        lab.lanceur([rouge_1([DEUX]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([DEUX]), *seules(verdict_beta="échec")])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
-        lignes = sans_horodatage(sortie).splitlines()
-        self.assertIn(PREFIXE + "rejeu par test : alpha (2 test(s))", lignes)
-        self.assertIn(PREFIXE + "rejeu de la suite entière : beta", lignes)
-        for ligne in lignes:
-            if "rejeu" in ligne:
-                self.assertNotIn("test_m", ligne)
-                self.assertNotIn("--", ligne)
+        self.assertEqual(rouges_annonces(sortie), [("alpha", "test_m.C.t2", "verte"), ("alpha", "test_m.C.t3", "verte"), ("beta", "beta", "rouge")])
+        self.assertNotIn("rejeu par test", sortie)
+        for ligne in sans_horodatage(sortie).splitlines():
+            self.assertNotIn("--", ligne)
 
     def test_la_phrase_de_repli_pour_une_suite_python_sans_test_nomme(self):
         lab = self.lab
-        lab.lanceur([rouge_1([]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([]), *seules()])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
-        lignes = sans_horodatage(sortie).splitlines()
-        self.assertIn(PREFIXE + "rejeu de la suite entière : alpha", lignes)
-        self.assertFalse([ligne for ligne in lignes if "rejeu par test" in ligne], lignes)
+        self.assertEqual(rouges_annonces(sortie), [("alpha", "alpha", "verte"), ("beta", "beta", "verte")])
+        self.assertNotIn("rejeu par test", sortie)
 
     def test_aucune_annonce_quand_la_passe_est_verte_du_premier_coup(self):
         lab = self.lab
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("rejeu", sortie)
 
-    def test_la_suite_portables_mac_est_rejouee_test_par_test_pas_en_repli(self):         # Q29 : suite Python ordinaire, nommable (sous réserve de la confirmation d'Ada)
+    def test_la_suite_portables_mac_est_rejouee_entiere_comme_les_autres(self):
         lab = self.lab
         ligne = "run_all : tests en échec : portables_mac : test_train.TestTrain.test_term"
         lab.lanceur([{"code": 1, "lignes": [ligne_durees("ESSAI-1", "portables_mac", "python", "9.0", "échec"), ligne_durees("ESSAI-1", "gamma", "python", "4.0", "ok")], "sortie": [ligne]},
                      {"code": 0, "lignes": [ligne_durees("ESSAI-2", "portables_mac", "python", "2.0", "ok")]}])
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
-        self.assertEqual(lab.arguments(2), ["portables_mac--test_train--TestTrain--test_term"])
-        self.assertIn(PREFIXE + "rejeu par test : portables_mac (1 test(s))", sans_horodatage(sortie).splitlines())
-        self.assertNotIn(PREFIXE + "rejeu de la suite entière : portables_mac", sans_horodatage(sortie).splitlines())
+        self.assertEqual(lab.appels("lanceur"), 2)
+        self.assertEqual(lab.arguments(2), ["portables_mac"])
+        self.assertEqual(rouges_annonces(sortie), [("portables_mac", "test_train.TestTrain.test_term", "verte")])
+        self.assertNotIn("rejeu par test", sortie)
 
 
 VERT = ["ci_passage : phase portable : verte · 5 s", "ci_passage : phase base : verte · 5 s", "ci_passage : phase e2e : verte · 5 s · 3 tests"]
@@ -179,7 +198,7 @@ class PreuveLourdeRejoueeParTest(unittest.TestCase):
 
     def lancer(self):
         lab = self.lab
-        return lab.lancer(PORTABLES_MAC_SANS_LOURDE=None, PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
+        return lab.lancer(PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
                           PORTABLES_MAC_MECANIQUE=str(lab.faux / "mecanique"), PORTABLES_MAC_COLIMA=str(lab.faux / "colima"))
 
     def arguments(self, nom, n):
@@ -264,7 +283,7 @@ class PreuveLourdeRejoueeParTest(unittest.TestCase):
                 lab.doublure("mecanique", [{"code": 0}, {"code": 0}])
                 lab.doublure("conteneur", [{"code": 1, "lignes": ["ci_passage : phase portable : rouge · 12 s : a", "run_all : tests en échec : a : test_m.C.test_t_é"]},
                                            {"code": code_rejeu, "lignes": lignes_rejeu}])
-                code, sortie, _ = lab.lancer(PORTABLES_MAC_SANS_LOURDE=None, PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
+                code, sortie, _ = lab.lancer(PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
                                              PORTABLES_MAC_MECANIQUE=str(lab.faux / "mecanique"), PORTABLES_MAC_COLIMA=str(lab.faux / "colima"))
                 self.assertEqual(code, 0, sortie)
                 ligne = lab.lignes_lourde()[-1]
@@ -281,7 +300,7 @@ class PreuveLourdeRejoueeParTest(unittest.TestCase):
                 lab.doublure("mecanique", [{"code": 0}, {"code": 0}])
                 lab.doublure("conteneur", [{"code": 1, "lignes": ["ci_passage : phase portable : rouge · 12 s : a", "UNEXPECTED SUCCESS: test_t3 (test_m.C.test_t3)", *sortie]},
                                            {"code": 0, "lignes": ["ci_passage : phase portable : verte · 3 s"]}])
-                code, texte, _ = lab.lancer(PORTABLES_MAC_SANS_LOURDE=None, PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
+                code, texte, _ = lab.lancer(PORTABLES_MAC_CONTENEUR=str(lab.faux / "conteneur"), PORTABLES_MAC_MAC=str(lab.faux / "mac"),
                                             PORTABLES_MAC_MECANIQUE=str(lab.faux / "mecanique"), PORTABLES_MAC_COLIMA=str(lab.faux / "colima"))
                 self.assertEqual(code, 0, texte)
                 self.assertEqual((lab.faux / "conteneur.args.2").read_text(encoding="utf-8").split(), ["run", "--travail", "a"])
@@ -319,8 +338,8 @@ class Horodatage(unittest.TestCase):
 
     def test_chaque_ligne_imprimee_par_une_passe_commence_par_l_horodatage(self):
         lab = Laboratoire2(self)
-        lab.lanceur([rouge_1([UN]), relance()])
-        code, sortie, _ = lab.lancer()
+        lab.lanceur([rouge_1([UN]), *seules()])
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         lignes = sortie.splitlines()
         self.assertTrue(lignes)
@@ -329,7 +348,7 @@ class Horodatage(unittest.TestCase):
 
     def test_les_fichiers_de_resultats_ne_portent_pas_le_prefixe(self):
         lab = Laboratoire2(self)
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("portables_mac", lab.resultats.read_text(encoding="utf-8"))
         self.assertTrue(sortie.splitlines())                                               # la sortie a des lignes à préfixer, le fichier non

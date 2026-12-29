@@ -1,7 +1,7 @@
 // The reading face of a conviction 2 sheet, the governance wait (the convictions Jira of Mothra, #695, slice 0, task 5.1; design D1, D7, D7b, D9, D11):
 // the statement, the verdict badge in its five display states, the mark `product_level`, the evidence (the median and the P85 of the days and of the
 // shares of the governance path, as the contract served them), the three competing explanations with their state and reason next to the verdict,
-// the limits and the method face. It shows what the sheet answer holds, complete or reduced: it computes no verdict, no share and no sum, and it
+// the limits and the method face. It shows what the sheet answer holds: it computes no verdict, no share and no sum, and it
 // holds no status name (the answer holds none). The display state is the verdict of the service (`masked` is a verdict of this conviction).
 // Replaces: nothing. Removal: with the merge of the sheet faces into one screen (design D6 of mothra-demo-habillage).
 import { createElement as h, Fragment, useId, useState } from "react";
@@ -12,25 +12,32 @@ import type { IntlShape } from "react-intl";
 import { ETATS_AFFICHAGE } from "@mothra/contract/composition";
 import type { EtatAffichage } from "@mothra/contract/composition";
 import type { MotifDeFiche } from "@mothra/contract/listes-fiche";
+import type { Cellule } from "@mothra/contract";
 
+import type { Droits } from "../api/comptes.ts";
+import { cycleLinkKey } from "../api/cycleFiche.ts";
 import type { ReponseFiche } from "../api/fiche.ts";
 import { CLES_CONVICTION } from "../convictions.ts";
 import { GabaritFiche } from "../gabarits/GabaritFiche.ts";
+import { longDate } from "../i18n/dates.ts";
 import { BadgeVerdict } from "./BadgeVerdict.ts";
 import { Chiffre, jours, ValeurMesure } from "./ChiffreCle.ts";
 import { TitreSection } from "./TitreSection.ts";
 import { ExplicationsConcurrentes } from "./ExplicationsConcurrentes.ts";
 import { CLES_MOTIF } from "./Fiche.ts";
 import { FicheMethode, CLES_LIMITE, CLES_PERIMETRE } from "./FicheMethode.ts";
-import { dateCourte, message, trimestre } from "./FicheConviction.ts";
+import { BlocHypothese, message, trimestre } from "./FicheConviction.ts";
+import { isHeldBackByMasking, MaskedSettingNote, MaskedVerdictNote } from "./MaskedVerdictNote.ts";
 import { StatutFiche } from "./StatutFiche.ts";
 
 export interface PropsFicheGouvernance {
   fiche: ReponseFiche;
   // The method face starts closed; the argument is for tests and for a screen that opens it directly.
   methodeOuverte?: boolean;
-  // The address of the life cycle screen of this sheet, given by the page for a sheet in progress; absent: no link.
+  // The address of the life cycle screen of this sheet, given by the page for a sheet in progress or contested; absent: no link.
   adresseCycle?: string;
+  // The right function of the caller: it decides the link to the masking setting.
+  droits?: Droits;
 }
 
 function estEtatAffichage(verdict: string): verdict is EtatAffichage {
@@ -42,20 +49,22 @@ function enPourcent(intl: IntlShape): (valeur: number) => string {
   return (valeur) => intl.formatMessage({ id: "conviction.governance.percent" }, { value: intl.formatNumber(valeur, { maximumFractionDigits: 1 }) });
 }
 
-// A count of the answer: its value, or the masked word; nothing is estimated.
-function valeurDeCompte(intl: IntlShape, cellule: { state: "value"; value: number } | { state: "masked"; threshold: number }): ReactNode {
+// A count of the answer: its value, the masked word or "no data"; nothing is estimated.
+function valeurDeCompte(intl: IntlShape, cellule: Cellule): ReactNode {
+  if (cellule.state === "no_data") return h("span", { className: "mesure-non-comparable", "data-state": "no_data" }, intl.formatMessage({ id: "cellState.noData" }));
   return cellule.state === "value"
     ? h("span", { className: "mesure-valeur", "data-state": "value" }, intl.formatNumber(cellule.value))
     : h("span", { className: "mesure-masquee", "data-state": "masked" }, intl.formatMessage({ id: "cellState.masked" }));
 }
 
-// The share of the committed epics left out for a truncated history, next to its limit: a value, or the masked word with its reason. Absent (the
-// reduced form of design D9, before `REAL_DATA_COUNTS_ALLOWED`): the limit is shown alone.
+// The share of the committed epics left out for a truncated history, next to its limit: a value, or the masked word with its reason. Absent: the
+// limit is shown alone.
 function PartDeLimite({ part }: { part: NonNullable<NonNullable<ReponseFiche["governance"]>["truncatedShare"]> }): ReactElement {
   const intl = useIntl();
   if (part.state === "value") {
     return h("span", { className: "mesure-valeur", "data-part": "value" }, enPourcent(intl)(part.value));
   }
+  if (part.state === "no_data") return h("span", { className: "mesure-non-comparable", "data-part": "no_data" }, intl.formatMessage({ id: "cellState.noData" }));
   return h(
     "span",
     { className: "mesure-masquee", "data-part": "masked" },
@@ -65,7 +74,7 @@ function PartDeLimite({ part }: { part: NonNullable<NonNullable<ReponseFiche["go
   );
 }
 
-export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle }: PropsFicheGouvernance): ReactElement {
+export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle, droits }: PropsFicheGouvernance): ReactElement {
   const intl = useIntl();
   const idMethode = useId();
   const [ouverte, setOuverte] = useState(methodeOuverte);
@@ -88,7 +97,9 @@ export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle }
     null,
     h("p", { className: "preuve-periode" }, intl.formatMessage({ id: "conviction.governance.path" })),
     annee === undefined
-      ? null
+      ? etat === "masked"
+        ? h(MaskedVerdictNote, { droits })
+        : null
       : avecChiffres
         ? h(
             Fragment,
@@ -112,7 +123,9 @@ export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle }
           )
         : etat === undefined
           ? null
-          : h("p", { className: "preuve-constat" }, intl.formatMessage({ id: etat === "masked" ? "conviction.finding.masked" : "conviction.finding.insufficient_sample" })),
+          : etat === "masked"
+            ? h(MaskedVerdictNote, { droits })
+            : h("p", { className: "preuve-constat" }, intl.formatMessage({ id: "conviction.finding.insufficient_sample" })),
   );
 
   // The limits of the sheet: each by its catalogue label; the share of the truncated histories goes with its limit.
@@ -140,7 +153,7 @@ export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle }
     null,
     h(ExplicationsConcurrentes, { explications: fiche.explanations, signalMontre: false, motifsSignal: [], avecSignal: false }),
     limites,
-    adresseCycle === undefined ? null : h("a", { className: "lien", href: adresseCycle }, intl.formatMessage({ id: "fiche.cycle.open" })),
+    adresseCycle === undefined ? null : h("a", { className: "lien", href: adresseCycle }, intl.formatMessage({ id: cycleLinkKey(fiche.state) })),
     h(
       "button",
       { type: "button", className: "fiche-bouton", "aria-expanded": ouverte, "aria-controls": ouverte ? idMethode : undefined, onClick: () => setOuverte(!ouverte) },
@@ -161,9 +174,11 @@ export function FicheGouvernance({ fiche, methodeOuverte = false, adresseCycle }
       motifs.map((motif) =>
         h("p", { key: motif, className: "fiche-raison", "data-raison": motif }, intl.formatMessage({ id: Object.hasOwn(CLES_MOTIF, motif) ? CLES_MOTIF[motif as MotifDeFiche] : "fiche.reason.unknown" })),
       ),
+      etat !== "masked" && isHeldBackByMasking(motifs) ? h(MaskedSettingNote, { droits }) : null,
     ),
     statut: h(StatutFiche, { etat: fiche.state, publieLe: fiche.publishedOn, version: methode.version }),
-    contexte: message(intl, "conviction.context", { scope: perimetre, from: trimestre(intl, debut), to: trimestre(intl, fin), date: dateCourte(intl, methode.dataDate) }),
+    contexte: message(intl, "conviction.context", { scope: perimetre, from: trimestre(intl, debut), to: trimestre(intl, fin), date: longDate(intl, methode.dataDate) }),
+    hypothese: h(BlocHypothese, { fiche, genre: "epic_governance_wait" }),
     etat,
     preuve,
     explications,

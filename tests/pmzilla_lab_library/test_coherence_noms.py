@@ -16,6 +16,7 @@ sys.path.insert(0, str(RACINE / "tools"))
 import pmzilla_lab_library as library  # noqa: E402
 import identifiants_personnels  # noqa: E402
 from watch_paths import OWN_COLLECTION  # noqa: E402
+from decoupe_consignes import texte_assemble  # noqa: E402  (groupe 0 de guard-claude-md-split)
 
 FICHIERS = ("CLAUDE.md", ".claude/commands/watch-digest.md")
 SANS_IDENTIFIANT = ("CLAUDE.md", ".claude/agents/pmzilla-critic.md", ".claude/commands/watch-digest.md")
@@ -28,13 +29,13 @@ class NomDeLaCollection(unittest.TestCase):
             self.assertFalse(hasattr(library, nom), nom)
 
     def test_claude_md_interroge_la_collection_watch(self):
-        texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+        texte = texte_assemble(RACINE / "CLAUDE.md")
         self.assertIn('collections ["watch"]', texte)
         self.assertIsNone(ANCIEN.search(texte), 'CLAUDE.md contient encore collections ["veille"]')
 
     def test_aucun_fichier_lu_par_le_modele_ne_donne_l_ancien_nom(self):
         for fichier in FICHIERS:
-            texte = (RACINE / fichier).read_text(encoding="utf-8")
+            texte = texte_assemble(RACINE / fichier) if fichier == "CLAUDE.md" else (RACINE / fichier).read_text(encoding="utf-8")
             self.assertIsNone(ANCIEN.search(texte), f'{fichier} contient encore collections ["veille"]')
 
     def test_cas_d_essai_utilisent_le_nouveau_nom(self):
@@ -54,7 +55,7 @@ class NomDeLaCollection(unittest.TestCase):
     def test_aucun_identifiant_personnel_dans_les_fichiers_lus_par_le_modele(self):
         identifiants = identifiants_personnels.identifiants(RACINE)
         for fichier in SANS_IDENTIFIANT:
-            texte = (RACINE / fichier).read_text(encoding="utf-8").lower()
+            texte = (texte_assemble(RACINE / fichier) if fichier == "CLAUDE.md" else (RACINE / fichier).read_text(encoding="utf-8")).lower()
             self.assertFalse(any(i in texte for i in identifiants), f"{fichier} contient un identifiant personnel")
 
 

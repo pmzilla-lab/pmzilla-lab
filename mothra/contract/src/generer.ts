@@ -8,7 +8,6 @@ import { SchemaCellule } from "./cellule.ts";
 import { SchemaChangementRoles, SchemaCompte, SchemaCompteSupprime, SchemaCreationCompte, SchemaListeComptes } from "./comptes.ts";
 import { SchemaReponseVue } from "./reponse.ts";
 import { SchemaVues } from "./vues.ts";
-import { SchemaVuesRefusees } from "./vues-refusees.ts";
 
 const RACINE = new URL("../../../", import.meta.url);
 
@@ -49,11 +48,6 @@ export function genererSchemas(): Record<string, string> {
   };
 }
 
-// The schema of the list of the closed views (task 15.4a), kept apart from `genererSchemas` so that the closed list of the schemas above is unchanged.
-export function genererSchemasDesListes(): Record<string, string> {
-  return { "contrats/schemas/vues-refusees.schema.json": publier(SchemaVuesRefusees) };
-}
-
 // `lire` returns the tracked content of a file, or undefined when it is missing. A stale or missing file is named, in French,
 // the runner's language.
 export function verifierFraicheur(attendus: Record<string, string>, lire: (chemin: string) => string | undefined): string[] {
@@ -67,7 +61,7 @@ export function verifierFraicheur(attendus: Record<string, string>, lire: (chemi
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  for (const [chemin, contenu] of Object.entries({ ...genererSchemas(), ...genererSchemasDesListes() })) {
+  for (const [chemin, contenu] of Object.entries(genererSchemas())) {
     writeFileSync(new URL(chemin, RACINE), contenu);
     console.log(`écrit : ${chemin}`);
   }

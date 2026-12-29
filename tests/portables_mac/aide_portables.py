@@ -19,7 +19,7 @@ FINISH_LOCK = RACINE / "tools" / "finish_lock.py"
 ETIQUETTE = "com.pmzilla.portables-mac"
 
 ENTETE_RESULTATS = "debut\tfin\tsecondes\tsommet\tverdict\tetape\tsuites\trouges_confirmees\trouges_non_reproduites\tlentes"
-ENTETE_LOURDE = "debut\tfin\tsecondes\tsommet\tdernier_vert\tverdict\tetape\tsuites_rouges\tinstables\tlentes\tsuites_vertes"
+ENTETE_LOURDE = "debut\tfin\tsecondes\tsommet\tdernier_vert\tverdict\tetape\tsuites_rouges\tinstables\tlentes\tsuites_vertes\tphases"
 ENTETE_DUREES = "lancement\tidentifiant\tgenre\tposte\tsuite\ttype\tsecondes\tsecondes_unittest\tverdict\traison"
 PREFIXE = "portables_mac : "
 PATH_SYSTEME = os.environ.get("PATH", "/usr/bin:/bin")
@@ -57,6 +57,19 @@ def ecrire_resultats(chemin, lignes):
 
 def ligne_resultat(sommet, verdict, etape="", suites="0", confirmees="", non_reproduites="", lentes=""):
     return ["2026-01-01T04:30:00", "2026-01-01T04:50:00", "1200", sommet, verdict, etape, suites, confirmees, non_reproduites, lentes]
+
+
+REJEU = ("--release-replay",)   # test-strategy-mac-part : le rejeu complet ne joue que sur cette option ; sans argument, le lancement programmé
+
+# Les variables de test que `environnement` pose par défaut (design D6 de test-strategy-mac-part) : un essai ne lance jamais le vrai conteneur, la vraie passe Mac, les vrais témoins,
+# le vrai colima ni la vraie mise à jour de la copie épinglée.
+VARIABLES_DE_DOUBLURE = ("PORTABLES_MAC_LANCEUR", "PORTABLES_MAC_LECTEUR", "PORTABLES_MAC_GARDE_MATIN", "PORTABLES_MAC_INTERVALLE", "PORTABLES_MAC_PLAFOND",
+                         "PORTABLES_MAC_CONTENEUR", "PORTABLES_MAC_MAC", "PORTABLES_MAC_MECANIQUE", "PORTABLES_MAC_COLIMA", "PORTABLES_MAC_COPIE")
+
+
+def sans_doublures(sauf=()):
+    """Les variables de doublure à retirer pour qu'un refus sous launchd vienne de la seule variable éprouvée (`sauf` : celles qu'on laisse)."""
+    return {variable: None for variable in VARIABLES_DE_DOUBLURE if variable not in sauf}
 
 
 def appeler(code, *args, env=None):
@@ -266,7 +279,9 @@ env > "$d/npm.env.$n"
                "PMZILLA_LAB_WORKSPACE": str(self.espace), "PMZILLA_LAB_DATA": str(self.donnees),
                "PORTABLES_MAC_LANCEUR": str(self.faux / "lanceur"), "PORTABLES_MAC_LECTEUR": str(self.faux / "lecteur"),
                "PORTABLES_MAC_GARDE_MATIN": str(self.faux / "garde"), "PORTABLES_MAC_INTERVALLE": "1", "PORTABLES_MAC_PLAFOND": "60",
-               "PORTABLES_MAC_SANS_LOURDE": "1",   # reduire-gestes-auteur-preuve-courte : les essais de la passe portable ne lancent pas la preuve lourde (test_lourde.py la retire)
+               "PORTABLES_MAC_CONTENEUR": str(self.faux / "conteneur"), "PORTABLES_MAC_MAC": str(self.faux / "mac"),
+               "PORTABLES_MAC_MECANIQUE": str(self.faux / "mecanique"), "PORTABLES_MAC_COLIMA": str(self.faux / "colima"),
+               "PORTABLES_MAC_COPIE": str(self.faux / "copie"),
                "FINISH_LOCK_TOKEN": "jeton-de-l-essai", "PMZILLA_FINISH_LOCK_MAX_AGE": "1"}
         for cle, valeur in supplement.items():
             if valeur is None:
@@ -285,6 +300,11 @@ env > "$d/npm.env.$n"
             self.npm(0)
         if not (self.faux / "lanceur").exists():
             self.lanceur([{"code": 0, "lignes": [ligne_durees("ESSAI-1", "alpha", "python", "1.0", "ok")]}])
+        for nom in ("conteneur", "mac", "mecanique", "colima"):
+            if not (self.faux / nom).exists():
+                self.doublure(nom)
+        if not (self.faux / "copie").exists():   # ne s'inscrit pas dans ordre.txt : les essais d'ordre des étapes ne posent pas de doublure de la copie
+            self._ecrire_script("copie", 'd="$(dirname "$0")"\nn=$(cat "$d/copie.n" 2>/dev/null || echo 0); echo "$((n + 1))" > "$d/copie.n"\n')
 
     def demarrer(self, arguments=(), **supplement):
         self.preparer_defauts()
@@ -303,6 +323,13 @@ env > "$d/npm.env.$n"
         proc = self.demarrer(arguments, **supplement)
         sortie, erreur = proc.communicate(timeout=delai)
         return proc.returncode, sortie, erreur
+
+    def rejouer(self, delai=120, **supplement):
+        """Lance le rejeu complet (`--release-replay`) jusqu'à sa fin ; rend (code, sortie standard, sortie d'erreur)."""
+        return self.lancer(arguments=REJEU, delai=delai, **supplement)
+
+    def demarrer_rejeu(self, **supplement):
+        return self.demarrer(arguments=REJEU, **supplement)
 
     # --- lectures ----------------------------------------------------------------------------------------------------------------------
     def lignes_resultats(self):

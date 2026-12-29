@@ -49,7 +49,7 @@ A_FAIRE_A_LA_MAIN = (
     "the BMAD installer, only for updates",
     "the first session of each posture, in Claude Code (creates its sanctum)",
     "edit the local context (.pmzilla/contexte.md) and the triage themes and language (watch/tri.yaml)",
-    "book conversion, sorting and indexing",
+        "book sorting and indexing",
     "choose the watch sources and run the first collection",
     "the posture evaluation baseline (paid: the cost is announced first)",
     "the sensitive-names list (Flux-Lab/noms-sensibles.txt, outside Git)",

@@ -6,8 +6,8 @@ import type { Static } from "typebox";
 
 import { SchemaCellule } from "./cellule.ts";
 import { SchemaLigneTrimestre, SchemaMesure, SchemaPointTrimestre } from "./lead-cycle.ts";
-import { CODES_JEU_DE_DONNEES, CONSTATS_DE_VERDICT, ETATS_COUVERTURE, GRAPHIQUES_DE_FICHE, POSITIONS_DEBIT, QUESTIONS_DE_DIRECTION } from "./listes-fiche.ts";
-import type { GraphiqueDeFiche, QuestionDeDirection } from "./listes-fiche.ts";
+import { CODES_JEU_DE_DONNEES, CONSTATS_DE_VERDICT, CONTEST_REASONS, ETATS_COUVERTURE, SHEET_CHARTS, POSITIONS_DEBIT, QUESTIONS_DE_DIRECTION } from "./listes-fiche.ts";
+import type { SheetChart, QuestionDeDirection } from "./listes-fiche.ts";
 
 // The list lives in listes-fiche.ts (the browser-safe subpath); re-exported here so that the server keeps one import.
 export { QUESTIONS_DE_DIRECTION };
@@ -26,7 +26,7 @@ export const SchemaQuestionDeDirection = Type.Unsafe<QuestionDeDirection>(Type.U
 // writes them at creation. The forms are those the columns accept (migrations 0024 and 0027): a code is never a free text.
 export const SchemaCreationFiche = Type.Object(
   {
-    chart: Type.Unsafe<GraphiqueDeFiche>(Type.Union(GRAPHIQUES_DE_FICHE.map((g) => Type.Literal(g)))),
+    chart: Type.Unsafe<SheetChart>(Type.Union(SHEET_CHARTS.map((g) => Type.Literal(g)))),
     scope: Type.String({ pattern: "^[a-z0-9_.-]{1,64}$" }),
     dataDate: Type.String({ pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }),
     managementQuestion: Type.Optional(SchemaQuestionDeDirection),
@@ -44,6 +44,10 @@ export const SchemaModificationFiche = Type.Object(
 );
 export type ModificationFiche = Static<typeof SchemaModificationFiche>;
 
+// POST /api/sheets/:id/review: the written content the reviewer read, so that a draft changed since is not reviewed.
+export const SchemaReviewRequest = Type.Object({ managementQuestion: SchemaQuestionDeDirection, effect: SchemaTexteLibre, cause: SchemaTexteLibre }, Ferme);
+export type ReviewRequest = Static<typeof SchemaReviewRequest>;
+
 // POST /api/thresholds: the date is optional in the schema on purpose, so that its absence is THRESHOLD_INCOMPLETE (D21, 422) and not a schema
 // violation. There is no author field: the author of a threshold is the user of the header `x-mothra-user`, never a value of the body.
 export const SchemaEntreeSeuil = Type.Object(
@@ -56,15 +60,16 @@ export const SchemaSeuilEnregistre = Type.Object({ code: Type.String(), value: T
 export const SchemaReponseSeuils = Type.Object({ thresholds: Type.Array(SchemaSeuilEnregistre) }, Ferme);
 
 const SchemaPart = Type.Union([
-  Type.Object({ state: Type.Literal("value"), value: Type.Number() }, Ferme),
-  Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer() }, Ferme),
+  Type.Object({ state: Type.Literal("value"), value: Type.Number(), items: Type.Optional(Type.Integer()), part: Type.Optional(Type.Integer()), countsHiddenAt: Type.Optional(Type.Integer()) }, Ferme),
+  Type.Object({ state: Type.Literal("no_data") }, Ferme),
+  Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer(), items: Type.Optional(Type.Integer()) }, Ferme),
   Type.Object({ state: Type.Literal("insufficient_sample") }, Ferme),
 ]);
 
 const SchemaCelluleMasqueeFiche = Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer() }, Ferme);
 const EtatExplication = Type.Union([Type.Literal("ruled_out"), Type.Literal("not_ruled_out"), Type.Literal("not_measurable")]);
 
-// The fields of the method face the full form and the reduced form share; the coverage is the count (full) or the state (reduced, D34).
+// The fields of the method face; the coverage is added below.
 const champsMethode = {
     method: Type.String(),
     scope: Type.Object({ level: Type.Union([Type.Literal("team"), Type.Literal("product")]), id: Type.String() }, Ferme),
@@ -80,11 +85,13 @@ const champsMethode = {
           fixedOn: Type.String(),
           fixedBy: Type.Literal("author_alone"),
           modifiedAfterReading: Type.Optional(Type.Object({ formerValue: Type.Number(), formerDate: Type.String() }, Ferme)),
+          firstSetAfterReading: Type.Optional(Type.Object({ firstSetOn: Type.String() }, Ferme)),
         },
         Ferme,
       ),
     ),
     thresholdsFixedOn: Type.String(),
+    thresholdFixedAfterReading: Type.Optional(Type.Boolean()), // a mention was withheld beside something masked (R-1109)
     dataDate: Type.String(),
     fingerprint: Type.String(),
     maskedCells: Type.Array(Type.Object({ measure: Type.String(), cell: SchemaCelluleMasqueeFiche }, Ferme)),
@@ -97,8 +104,6 @@ const champsMethode = {
 };
 
 const SchemaMethode = Type.Object({ ...champsMethode, coverage: SchemaCellule }, Ferme);
-const SchemaCouverture = Type.Union(ETATS_COUVERTURE.map((e) => Type.Literal(e)));
-const SchemaMethodeReduite = Type.Object({ ...champsMethode, coverageState: SchemaCouverture }, Ferme);
 
 const SchemaDataset = Type.Union(CODES_JEU_DE_DONNEES.map((e) => Type.Literal(e)));
 const SchemaPositionDebit = Type.Union(POSITIONS_DEBIT.map((p) => Type.Literal(p)));
@@ -109,11 +114,12 @@ const SchemaRapportTrimestre = Type.Object({ quarter: Type.String(), median: Sch
 const SchemaRapports = Type.Object({ quarters: Type.Array(SchemaRapportTrimestre), pooledYear: Type.Optional(SchemaRapportTrimestre) }, Ferme);
 
 // The bars of the share of waiting of hypothesis 1 (mothra-demo-habillage D3b): the median and P85 bars and the two threshold markers, as
-// `partsDAttente` of the contract gives them. Optional in both answers; no count in it, so the reduced form keeps it.
+// `partsDAttente` of the contract gives them. Optional; no count in it.
 const SchemaBarreAttente = Type.Union([
   Type.Object({ state: Type.Literal("value"), ratio: Type.Number(), waitShare: Type.Number(), workShare: Type.Number() }, Ferme),
   Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer() }, Ferme),
   Type.Object({ state: Type.Literal("insufficient_sample") }, Ferme),
+  Type.Object({ state: Type.Literal("no_data") }, Ferme),
   Type.Object({ state: Type.Literal("not_comparable") }, Ferme),
 ]);
 const SchemaRepereAttente = Type.Object({ ratio: Type.Number(), inScale: Type.Boolean(), share: Type.Optional(Type.Number()) }, Ferme);
@@ -126,8 +132,7 @@ const SchemaPartsDAttente = Type.Object(
   Ferme,
 );
 
-// Conviction 2 (design D6, D9, D11): the pooled-year figures and the share of the truncated histories. The reduced form keeps the four measures and
-// the reasons, and holds no count and no share (the counts are optional here, the reduced schema leaves them out).
+// Conviction 2 (design D6, D9, D11): the pooled-year figures and the share of the truncated histories.
 const MesuresGouvernance = {
   quarter: Type.String(),
   medianDays: SchemaMesure,
@@ -139,6 +144,7 @@ const MotifsGouvernance = Type.Array(Type.Union([Type.Literal("mapping_changed_i
 const SchemaPartEcartee = Type.Union([
   Type.Object({ state: Type.Literal("value"), value: Type.Number() }, Ferme),
   Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer(), reason: Type.Literal("masked") }, Ferme),
+  Type.Object({ state: Type.Literal("no_data") }, Ferme),
 ]);
 const SchemaGouvernance = Type.Object(
   {
@@ -150,20 +156,58 @@ const SchemaGouvernance = Type.Object(
   },
   Ferme,
 );
-const SchemaGouvernanceReduite = Type.Object(
-  { pooledYear: Type.Optional(Type.Object(MesuresGouvernance, Ferme)), reasons: MotifsGouvernance },
+
+// The validation criterion of the hypothesis tested (design D3, D5): the catalogue key and the adopted values of each rule, the criterion date. No count.
+const SchemaRegleDeFiche = Type.Object({ key: Type.String(), values: Type.Record(Type.String(), Type.Number()) }, Ferme);
+const SchemaCriterion = Type.Object(
+  {
+    state: Type.Union([Type.Literal("set"), Type.Literal("not_set")]),
+    rules: Type.Object({ holds: SchemaRegleDeFiche, fails: SchemaRegleDeFiche, sample: SchemaRegleDeFiche }, Ferme),
+    setOn: Type.Union([Type.String(), Type.Null()]),
+    setAfterReading: Type.Boolean(),
+    missing: Type.Array(Type.String()),
+  },
   Ferme,
 );
 
 // The answer of GET /api/sheets/:id and of the review and publication routes. The effect and the cause are present when written.
+// Hypothesis 2 and the life of a published sheet (mothra-slice-2, D5, D7, D8).
+const SchemaBacklogCommun = { quarter: Type.String(), ageMeanDays: SchemaPart, ageMedianDays: SchemaPart };
+const SchemaBacklog = Type.Object(
+  { ...SchemaBacklogCommun, items: Type.Optional(SchemaCellule), itemsOverYear: Type.Optional(SchemaCellule), sharePercent: Type.Optional(SchemaPart) },
+  Ferme,
+);
+const SchemaContest = Type.Object(
+  {
+    id: Type.String(),
+    contester: Type.String(),
+    role: Type.String(),
+    reason: Type.String(),
+    text: Type.String(),
+    date: Type.String(),
+    closedCause: Type.Optional(Type.String()),
+  },
+  Ferme,
+);
+
+// POST /api/sheets/:id/versions/:version/contests (D7). The length of the text is checked by the route (TEXT_REFUSED), not by the schema.
+export const SchemaContestRequest = Type.Object(
+  { reason: Type.Union(CONTEST_REASONS.map((e) => Type.Literal(e))), text: Type.String({ minLength: 1 }) },
+  Ferme,
+);
+
 const champsReponseCommuns = {
   id: Type.String(),
-  state: Type.Union([Type.Literal("draft"), Type.Literal("reviewed"), Type.Literal("published")]),
+  state: Type.Union([Type.Literal("draft"), Type.Literal("reviewed"), Type.Literal("published"), Type.Literal("contested"), Type.Literal("replaced")]),
+  contests: Type.Optional(Type.Array(SchemaContest)),
+  replaces: Type.Optional(Type.String()),
+  fingerprintKept: Type.Optional(Type.Boolean()),
   publishedOn: Type.Optional(Type.String()),
   managementQuestion: Type.Optional(SchemaQuestionDeDirection),
   effect: Type.Optional(SchemaTexteLibre),
   cause: Type.Optional(SchemaTexteLibre),
   verdict: Type.String(),
+  verdictHidden: Type.Optional(Type.Literal("other_masking_setting")),
   verdictReasons: Type.Array(Type.Object({ explanation: Type.String(), state: EtatExplication, reason: Type.String() }, Ferme)),
   h1Reasons: Type.Array(Type.String()),
   h5Reasons: Type.Array(Type.String()),
@@ -175,6 +219,7 @@ const champsReponseCommuns = {
   throughputPositions: Type.Optional(SchemaPositions),
   ratios: Type.Optional(SchemaRapports),
   waitShares: Type.Optional(SchemaPartsDAttente),
+  criterion: Type.Optional(SchemaCriterion),
   dataset: Type.Optional(SchemaDataset),
 };
 
@@ -186,23 +231,10 @@ export const SchemaReponseFiche = Type.Object(
     ),
     chart: Type.Optional(Type.Object({ quarters: Type.Array(SchemaLigneTrimestre), pooledYear: Type.Optional(SchemaLigneTrimestre) }, Ferme)),
     governance: Type.Optional(SchemaGouvernance),
+    backlog: Type.Optional(SchemaBacklog),
     unplannedProductShare: Type.Optional(SchemaPart),
     tasksWithoutTeamShare: Type.Optional(SchemaPart),
     method: SchemaMethode,
-  },
-  Ferme,
-);
-
-// The answer on real data (D34 point 2, task 19.5): the same fields without any count field. The explanations carry no measure, the chart
-// points no `items`, there is no share of a count and the method face holds the coverage state, not the coverage. The route registers this
-// schema when the dataset is real and REAL_DATA_COUNTS_ALLOWED is false, so a count the service hands over is omitted whatever it does.
-export const SchemaReponseFicheReduite = Type.Object(
-  {
-    ...champsReponseCommuns,
-    explanations: Type.Array(Type.Object({ name: Type.String(), state: EtatExplication, reason: Type.Optional(Type.String()) }, Ferme)),
-    chart: Type.Optional(Type.Object({ quarters: Type.Array(SchemaPointTrimestre), pooledYear: Type.Optional(SchemaPointTrimestre) }, Ferme)),
-    governance: Type.Optional(SchemaGouvernanceReduite),
-    method: SchemaMethodeReduite,
   },
   Ferme,
 );
@@ -224,10 +256,14 @@ export const SchemaFicheSansCorps = Type.Object(
 export type FicheSansCorps = Static<typeof SchemaFicheSansCorps>;
 
 // The sheets of one state (audit #629, A-04): `GET /api/sheets?state=…`, so that a reviewer finds the drafts and a publisher the reviewed sheets.
-// One entry per sheet: the opaque identifier, the kind, the scope code (`team.<opaque identifier>`), the data date, the state. No written text,
-// no verdict, no count, no author: nothing a list needs beyond finding the sheet. The server bounds the list (newest first).
+// One entry per sheet: the opaque identifier, the kind, the scope code (`team.<opaque identifier>`), the data date, the state; the published
+// sheets of one kind add the verdict and the team (R-1112). No written text, no count, no author. The server bounds the list (newest first).
+// `chart` narrows the list to one kind (R-1112); with `state=published` the answer then gives the verdict, the team and `more`.
 export const SchemaEtatDeListe = Type.Object(
-  { state: Type.Union([Type.Literal("draft"), Type.Literal("reviewed"), Type.Literal("published")]) },
+  {
+    state: Type.Union([Type.Literal("draft"), Type.Literal("reviewed"), Type.Literal("published")]),
+    chart: Type.Optional(Type.Union(SHEET_CHARTS.map((chart) => Type.Literal(chart)))),
+  },
   Ferme,
 );
 export type EtatDeListe = Static<typeof SchemaEtatDeListe>["state"];
@@ -242,10 +278,16 @@ export const SchemaListeFiches = Type.Object(
           scope: Type.String(),
           dataDate: Type.String(),
           state: Type.Union([Type.Literal("draft"), Type.Literal("reviewed"), Type.Literal("published")]),
+          // The published sheets of one kind only: the verdict the sheet's page gives, and the team by name or number (none at the product scope).
+          verdict: Type.Optional(Type.String()),
+          team: Type.Optional(Type.String()),
+          teamNumber: Type.Optional(Type.Integer()),
         },
         Ferme,
       ),
     ),
+    // Whether older sheets of the kind are left out, without their number.
+    more: Type.Optional(Type.Boolean()),
   },
   Ferme,
 );

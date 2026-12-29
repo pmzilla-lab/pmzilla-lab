@@ -12,7 +12,7 @@ import Fastify from "fastify";
 import { preparer } from "../src/demarrage.ts";
 import { AVERTISSEMENT_BUNDLE_ABSENT, aUneExtension, codeIntrouvable, resoudreChemin } from "../src/routes/bundle.ts";
 import { EN_TETES_SECURITE, ROUTES_WITHOUT_RESPONSE_SCHEMA, construireServeur, exigerSchemaDeReponse } from "../src/routes/serveur.ts";
-import { AccesFictif, CHEMIN_CONTRAT, SENTINELLE, contrat, envMinimal, journalCapture, ligneStatut, refusSynthetique } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, SENTINELLE, contrat, envMinimal, journalCapture, ligneStatut } from "./aide.ts";
 
 const PAGE = "<!doctype html><title>faux bundle</title><div id=racine></div>";
 const SCRIPT = "console.log('faux');";
@@ -41,7 +41,7 @@ function absent(): string {
 }
 
 function serveur(dossierBundle: string, acces = new AccesFictif([ligneStatut("Team A", 12), ligneStatut("Team B", 2)])) {
-  return { ...construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle, refus: refusSynthetique() }), acces };
+  return { ...construireServeur({ contrat, acces, lireSeuil: async () => 5, journal: false, dossierBundle }), acces };
 }
 
 async function demander(dossierBundle: string, url: string, entetes: Record<string, string> = {}, method: "GET" | "OPTIONS" = "GET") {
@@ -244,17 +244,20 @@ test("a folder of the bundle answers 404 NOT_FOUND and names none of its files",
 // ---- headers (Q1) and no CORS (Q5)
 
 const ATTENDUS = {
-  "content-security-policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  "content-security-policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
+  "cache-control": "no-store",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
 };
 
-test("the headers are the four of the decision, written once", () => {
+test("the headers are the seven of the decisions, written once", () => {
   assert.deepEqual({ ...EN_TETES_SECURITE }, ATTENDUS);
 });
 
-test("a bundle file, index.html, a 404 answer and an API answer carry exactly the same four headers, and no HSTS", async () => {
+test("a bundle file, index.html, a 404 answer and an API answer carry exactly the same seven headers, and no HSTS", async () => {
   const { dossier } = fauxBundle();
   for (const url of ["/assets/app.js", "/", "/sheets/12", "/assets/absent.js", "/assets", "/api/views/v_team_status", "/api/views/inconnue", "/api/unknown"]) {
     const reponse = await demander(dossier, url);
@@ -265,7 +268,7 @@ test("a bundle file, index.html, a 404 answer and an API answer carry exactly th
   }
 });
 
-test("the answers of the framework errors (bad encoding, over-long parameter) carry the same four headers", async () => {
+test("the answers of the framework errors (bad encoding, over-long parameter) carry the same seven headers", async () => {
   const { dossier } = fauxBundle();
   for (const url of ["/%zz", "/api/views/%zz", `/api/views/${"a".repeat(500)}`, `/${"b".repeat(500)}/%zz`]) {
     const reponse = await demander(dossier, url);
@@ -407,7 +410,7 @@ test("the log of a bundle request holds no path, no sentinel and no file name", 
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([ligneStatut("Team A", 12)]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
     dossierBundle: dossier,
   });

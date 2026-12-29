@@ -1,16 +1,16 @@
 // The one test helper of the front for answers of the server (R-20261031-61, rule 2 of the testing practice): SYNTHETIC rows of the views, run
-// through the pure functions of the contract that the server calls (masquerVue, tableauLeadCycle, servirTableau, corpsDepuisVues). Every
+// through the pure functions of the contract that the server calls (appliquerRegle, tableauLeadCycle, servirTableau, corpsDepuisVues). Every
 // server-shaped value of a new front test comes out of here, never out of a hand-written object. Every name and figure is invented (three
 // generic teams, closed quarters, one pooled-year row per team). Also served from here: rows of teams of chosen names, counts and statistics
 // (lignesEquipes), a generic view of the contract served as the route does (reponseVueServie), and a panel served by the contract (panneauServi).
 //
 // What the rows hold (counts equal on a row, so that the relations between cells of the contract keep them all shown, except where said):
 //   team-a: three quarters of 40 items, pooled year of 120 (40 + 40 + 40; before: four quarters, 160);
-//   team-b: the quarter 2026-Q1 holds 3 items (under the floor of 5): its cells are masked, and so is the pooled year (series rule);
+//   team-b: the quarter 2026-Q1 holds 3 items (under the floor of 5): its cells are masked; the pooled year (83 items) is masked with it (D15);
 //   team-c: the quarter 2026-Q2 holds 8 items (shown, but under the reliability size of 10): an insufficient sample.
 //
 // Copy named, gap not detected: the line `{ view, threshold, columns, rows, sources }` below is the last line of `composerReponse` of
-// server/src/service.ts (server code, not importable here). The relation T3 (weekly rows) is not played: `hebdo` is left out of `masquerVue`.
+// server/src/service.ts (server code, not importable here).
 // Removal: with the migration of the front tests after 19/11 (R-20261031-61, Q112), when the doubling of the old tests ends.
 import {
   PorteeProduitRefusee,
@@ -18,7 +18,7 @@ import {
   chargerContrat,
   corpsDepuisVues,
   etiquetteTrimestre,
-  masquerVue,
+  appliquerRegle,
   panneauBlockedShare,
   panneauCorrectionShare,
   panneauDefectsInout,
@@ -35,11 +35,9 @@ import type {
   EntreeBloque,
   EntreeCorps,
   EntreeFlux,
-  LigneBrute,
   ModeDonnees,
   Portee,
   ReponseLeadCycle,
-  ReponseLeadCycleReduite,
   ReponseVue,
   Vue,
 } from "@mothra/contract";
@@ -55,8 +53,10 @@ export const CONFIG_ECHANTILLON = { medianMinItems: 10, p85MinItems: 20 };
 export const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"] as const;      // the three closed quarters (R-20261114-49)
 export const EQUIPES = ["team-a", "team-b", "team-c"] as const;
 
-export const MODE_SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
-export const MODE_REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
+export type LigneBrute = Record<string, number | string | null>;      // a row of a view, as read from the database
+
+export const MODE_SYNTHETIQUE: ModeDonnees = { jeu: "synthetic" };
+export const MODE_REEL: ModeDonnees = { jeu: "real" };
 // The setting MOTHRA_SHOW_TEAM_NAMES on (D35, R-20261104-36 N1 (a)): the series and the rows keep the team name.
 export const MODE_SYNTHETIQUE_NOMS: ModeDonnees = { ...MODE_SYNTHETIQUE, afficherNoms: true };
 export const MODE_REEL_NOMS: ModeDonnees = { ...MODE_REEL, afficherNoms: true };
@@ -69,10 +69,10 @@ function vueDuContrat(nom: string): Vue {
   return vue;
 }
 
-// The masked answer of a view, as the service hands it to the contract's functions: the rows masked by `masquerVue`.
+// The masked answer of a view, as the service hands it to the contract's functions: the rows masked by `appliquerRegle`.
 function reponseMasquee(nom: string, lignes: LigneBrute[]): ReponseVue {
   const vue = vueDuContrat(nom);
-  const rows = masquerVue(vue, lignes, SEUIL);
+  const rows = appliquerRegle(vue, lignes, SEUIL);
   return { view: vue.name, threshold: SEUIL, columns: [...vue.plainColumns, ...(vue.maskableColumns ?? []), ...vue.countColumns], rows, sources: [vue.schema] };
 }
 
@@ -93,16 +93,17 @@ export interface SpecEquipe {
 }
 
 // A row of v_team_lead_time_throughput as read from the database: the five counts equal to `n`, the four statistics given.
-function ligne(equipe: string, debut: string | null, n: number, s: Statistiques): LigneBrute {
+function ligne(equipe: string, debut: string | null, n: number, s: Statistiques, sansEngagement: number = n < SEUIL ? 0 : SEUIL): LigneBrute {
   return {
     team: equipe,
     period: debut === null ? "pooled_year" : "quarter",
     quarter_start: debut,
     throughput: n,
-    items_lt: n,
+    // masking-optional D15: equal counts would say that no item lacks a commitment, and mask the lead side. SEUIL items do, on a shown row.
+    items_lt: n + sansEngagement,
     items_ct: n,
     items_old: 0, // R-20261106-66 : valait l'effectif n, donc une taille de H1 nulle
-    items_without_commitment: n,
+    items_without_commitment: sansEngagement,
     lead_median_days: s.lm,
     lead_p85_days: s.lp,
     cycle_median_days: s.cm,
@@ -134,13 +135,13 @@ const SPECS_PAR_DEFAUT: readonly SpecEquipe[] = EQUIPES.map((nom) => ({ nom, eff
 export function lignesEquipes(specs: readonly SpecEquipe[]): LigneBrute[] {
   return specs.flatMap(({ nom, effectifs, statistiques }) => [
     ...DEBUTS.map((debut, i) => ligne(nom, debut, effectifs[i], statistiques)),
-    ligne(nom, null, effectifs.reduce((a, b) => a + b, 0), statistiques),
+    ligne(nom, null, effectifs.reduce((a, b) => a + b, 0), statistiques, SEUIL * effectifs.filter((n) => n >= SEUIL).length),
   ]);
 }
 
-// The spec of a team entirely masked: 3 items in each of the three quarters (under the floor of 5).
+// The spec of a team entirely masked: 1 item in each of the three quarters, so the pooled year (3) is under the floor of 5 too.
 export function specMasquee(nom: string, statistiques: Statistiques = { lm: 20, lp: 45, cm: 6, cp: 12 }): SpecEquipe {
-  return { nom, effectifs: [3, 3, 3], statistiques };
+  return { nom, effectifs: [1, 1, 1], statistiques };
 }
 
 // The spec of a team whose three quarters are shown and reliable (40 items each) with the statistics given.
@@ -158,19 +159,18 @@ export function reponseVueLeadCycle(lignes: LigneBrute[] = lignesLeadCycle()): R
   return reponseMasquee("v_team_lead_time_throughput", lignes);
 }
 
-// The answer of the dashboard as the route serves it: masking, `tableauLeadCycle`, then `servirTableau` (dataset code, then reduction on real
-// data), all three being the functions of the contract that the server calls. `dateDonnees` is the data date of the answer.
+// The answer of the dashboard as the route serves it: masking, `tableauLeadCycle`, then `servirTableau` (dataset code), all three being the functions of the contract that the server calls. `dateDonnees` is the data date of the answer.
 export function reponseServie(
   mode: ModeDonnees,
   lignes: LigneBrute[] = lignesLeadCycle(),
   dateDonnees: string = DATE_DONNEES,
-): ReponseLeadCycle | ReponseLeadCycleReduite {
+): ReponseLeadCycle {
   return servirTableau(tableauLeadCycle(reponseVueLeadCycle(lignes), CONFIG_ECHANTILLON, dateDonnees, identifiantEquipe), mode);
 }
 
 // The complete answer of the synthetic dataset (the only one that holds counts).
 export function reponseComplete(lignes: LigneBrute[] = lignesLeadCycle(), dateDonnees: string = DATE_DONNEES): ReponseLeadCycle {
-  return reponseServie(MODE_SYNTHETIQUE, lignes, dateDonnees) as ReponseLeadCycle;
+  return reponseServie(MODE_SYNTHETIQUE, lignes, dateDonnees);
 }
 
 // The answer for teams of the test's choosing, served in the given mode. The setting "show the team names" is the `afficherNoms` of the
@@ -180,12 +180,12 @@ export function reponseDesEquipes(
   specs: readonly SpecEquipe[],
   mode: ModeDonnees = MODE_SYNTHETIQUE,
   dateDonnees: string = DATE_DONNEES,
-): ReponseLeadCycle | ReponseLeadCycleReduite {
+): ReponseLeadCycle {
   return reponseServie(mode, lignesEquipes(specs), dateDonnees);
 }
 
 export function reponseCompleteDesEquipes(specs: readonly SpecEquipe[], afficherNoms = false, dateDonnees: string = DATE_DONNEES): ReponseLeadCycle {
-  return reponseDesEquipes(specs, { ...MODE_SYNTHETIQUE, afficherNoms }, dateDonnees) as ReponseLeadCycle;
+  return reponseDesEquipes(specs, { ...MODE_SYNTHETIQUE, afficherNoms }, dateDonnees);
 }
 
 // ---- A generic view as the route serves it (GET /api/views/:view) -------------------------------------------------------------------
@@ -199,7 +199,7 @@ export function lignesStatut(): LigneBrute[] {
   ];
 }
 
-// The answer of a view of the contract: masking by `masquerVue`, then the service layer's `servirVue` (names, order, `kind`). The default
+// The answer of a view of the contract: masking by `appliquerRegle`, then the service layer's `servirVue` (names, order, `kind`). The default
 // rows are those of v_team_status; any view of the contract can be served from rows of the test's choosing.
 export function reponseVueServie(
   nom = "v_team_status",
@@ -232,8 +232,8 @@ export const PORTEE_FICHE = scopeFiche({ kind: "team", team: identifiantEquipe("
 // optional and a missing one leaves the default rows: the body stays the contract's output on masked views, never a hand-written object.
 //   effectifs:  the items of each of the three closed quarters of team-a (the pooled year is their sum);
 //   debitJuge:  the throughput of the judged quarter (the last of the three), its items staying the ones of `effectifs`;
-//   filePrete:  the count of the ready queue of the judged quarter;
-//   blocage:    the blocked share of the judged quarter: the items observed, the blocked ones and the share in percent.
+//   filePrete:  the count of the ready queue, the same at each of the three quarter ends (R-1109);
+//   blocage:    the blocked share, the same in each of the three quarters: the items observed, the blocked ones and the share in percent.
 export interface OptionsCorps {
   effectifs?: readonly [number, number, number];
   debitJuge?: number;
@@ -261,10 +261,11 @@ export function entreeCorps(chart: "lead_cycle_h5" | "lead_cycle_h1", options: O
       leadCycle: reponseVueLeadCycle(lignesCycle),
       sansEquipe: reponseMasquee("v_task_without_team_share", parts(() => ({ tasks_done: 40, tasks_without_team: 10, share_percent: 25 }))),
       nonPlanifie: reponseMasquee("v_unplanned_share", parts(() => ({ unplanned_n: 40, unplanned: 12, share_percent: 30 }))),
-      fileEnAttente: reponseMasquee("v_team_ready_queue", [{ team: "team-a", quarter_start: DEBUTS[2], ready: filePrete }]),
-      bloque: reponseMasquee("v_team_blocked_share", [
-        { team: "team-a", quarter_start: DEBUTS[2], blocked_n: blocage.effectif, blocked: blocage.bloques, share_percent: blocage.partPourcent },
-      ]),
+      fileEnAttente: reponseMasquee("v_team_ready_queue", DEBUTS.map((debut) => ({ team: "team-a", quarter_start: debut, ready: filePrete }))),
+      bloque: reponseMasquee(
+        "v_team_blocked_share",
+        DEBUTS.map((debut) => ({ team: "team-a", quarter_start: debut, blocked_n: blocage.effectif, blocked: blocage.bloques, share_percent: blocage.partPourcent })),
+      ),
     },
     identifiantEquipe,
     empreinte: "f".repeat(64),
@@ -277,8 +278,8 @@ export function corpsReel(chart: "lead_cycle_h5" | "lead_cycle_h1", options: Opt
 }
 
 // ---- The panels (R-20261031-61, rule 1; review of 37.4) -----------------------------------------------------------------------------
-// Rows of v_team_flow_inout and v_team_blocked_share, masked by `masquerVue`, then the panel functions of the contract (37.1) and
-// `servirPanneau` (dataset code, then reduction on real data), as the server's `calculerPanneau` and the panel route do.
+// Rows of v_team_flow_inout and v_team_blocked_share, masked by `appliquerRegle`, then the panel functions of the contract (37.1) and
+// `servirPanneau` (dataset code), as the server's `calculerPanneau` and the panel route do.
 // Copy named, gap not detected: `retenue`, `lignesDeFlux` and `lignesDeBlocage` below are the adapter of server/src/fiches/panneaux.ts
 // (server code that reads a database access, not importable here). The refusals are turned into codes as the route does (422 SCOPE_INVALID,
 // RANGE_INVALID). Removal: with the migration of the front tests after 19/11 (Q112).
@@ -287,7 +288,7 @@ const SANS_EQUIPE = "(sans équipe)";
 
 // Stories per team and quarter: 30 created, 28 done (the product row 90 and 84); team-b's quarter 2026-Q1 holds 3 created (masked, so is the
 // product cell of that quarter and group). Defects carry no team (D33): the product row and the row without a team only, 20 and 18 against 10
-// and 9; the row without a team holds 3 created in 2026-Q1 (masked, so is the product cell).
+// and 9; the row without a team holds 3 created in 2026-Q1 (masked).
 export function lignesFlux(): LigneBrute[] {
   const ligne = (team: string, debut: string, groupe: string, created: number, done: number): LigneBrute => ({
     team,
@@ -365,7 +366,7 @@ export function sourcePanneauxContrat(mode: ModeDonnees): SourcePanneaux {
 }
 
 // A panel as the route serves it, for the product scope and the three closed quarters unless the filters say otherwise (the route refuses a
-// range that is not given): the reader above, called once. On real data (`MODE_REEL`) it is the reduced form: header, `reduced_form` code, no count.
+// range that is not given): the reader above, called once. On real data (`MODE_REEL`) it is the same answer with its dataset code.
 export async function panneauServi(
   code: CodePanneau,
   mode: ModeDonnees = MODE_SYNTHETIQUE,

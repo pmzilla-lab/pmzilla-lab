@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
-"""PMZilla Lab : le relais de session (change reduire-gestes-auteur-session, D3 à D5 ; R-20261205-36 (7), R-20261205-45 G7, R-20261205-41 Q5).
-
-Une session dont le contexte approche de sa limite termine le point en cours, écrit un relais comme filet, puis continue : le compactage automatique de la session suit. Le relais
-n'est repris que si l'auteur ouvre une session neuve (ligne fixe « reprends le relais ») ; la relance automatique de la session est supprimée (décision de l'auteur du 13/12).
+"""Le relais de session : une session dont le contexte approche de sa limite termine le point en cours, écrit un relais comme filet, puis continue.
+Le compactage automatique de la session suit. Le relais n'est repris que si l'utilisateur ouvre une session neuve (ligne fixe « reprends le relais »).
 
     python3 -I tools/relais_session.py rappel --hook            crochet UserPromptSubmit et PostToolUse : rappel au-delà du seuil
     python3 -I tools/relais_session.py ecrire --notes <fichier>  écrit le relais depuis les notes de la session (quatre sections)
     python3 -I tools/relais_session.py reprendre [--hook]        dit le dernier relais non lu (le mode crochet, SessionStart, ne le marque pas lu)
 
-Rappel (D3) : l'entrée standard est le JSON du crochet (session_id, hook_event_name ; un agent_id : rien). Le pourcentage de contexte est lu dans
-<dossier de données>/sessions/contexte-<session> (écrit par la ligne d'état de l'auteur, un entier de 0 à 100) et comparé au seuil du fichier
-<dossier de données>/sessions/seuil (entier de 1 à 99 ; absent ou invalide : 80, R-20261207-48). Au seuil ou au-delà : à chaque message de l'auteur (UserPromptSubmit),
+Réglages : hooks/session_relay.json, à côté de l'outil (liens de l'outil suivis), écrit par le projet :
+    {"folder": "<dossier sous le dossier du lab>", "time_zone": "<fuseau>"}
+`folder` : des noms de lettres sans accent, chiffres, `_`, `-` et `.` (jamais en tête), séparés par `/`, hors du dossier de contenu (liens résolus) ;
+`time_zone` : lettres sans accent, chiffres, `_`, `-`, `+` et `/` ; un fuseau que la machine ne sait pas charger donne l'heure locale. `ecrire` et
+`reprendre` les lisent avant toute écriture ; un refus donne « relais : réglages refusés (session_relay.json) : <raison> » et le code 78
+(avec --hook : rien, code 0). `rappel` ne les lit pas.
+
+Rappel : l'entrée standard est le JSON du crochet (session_id, hook_event_name ; un agent_id : rien). Le pourcentage de contexte est lu dans
+<dossier de données>/sessions/contexte-<session> (un entier de 0 à 100, écrit par la ligne d'état) et comparé au seuil du fichier
+<dossier de données>/sessions/seuil (entier de 1 à 99 ; absent ou invalide : 80). Au seuil ou au-delà : à chaque message (UserPromptSubmit),
 une seule fois par session après un appel d'outil (PostToolUse, repère sessions/rappel-<session>) ; la ligne est donnée en JSON additionalContext.
 Sinon, fichier illisible, identifiant de session hors de [A-Za-z0-9_-]{1,128}, entrée illisible : rien. Le mode crochet sort toujours en 0 et ne bloque jamais.
 
-Écrire (D4) : les notes tiennent les sections « ## Travail en cours », « ## File », « ## Questions en attente », « ## Prochaine étape » ; une section absente :
-code 2 « relais refusé : section absente : <titre> ». Le relais est <dossier du lab>/brouillons/relais/<AAAA-MM-JJ-HHMM>.md (heure de Paris ; -2, -3… quand le nom
-existe, jamais d'écrasement), hors de tout dépôt Git : titre daté, section « ## Worktrees » (git worktree list de l'espace de travail), puis les notes. Écriture impossible : code 4,
-aucun fichier à moitié écrit (fichier temporaire lié puis retiré). Dossiers du lab inconnus : code 78. `ecrire` et `reprendre` retirent les fichiers de
-<dossier de données>/sessions/ vieux de plus de sept jours (jamais `seuil`).
+Écrire : les notes tiennent les sections « ## Travail en cours », « ## File », « ## Questions en attente », « ## Prochaine étape » ; une section absente :
+code 2 « relais refusé : section absente : <titre> ». Le relais est <dossier du lab>/<folder>/<AAAA-MM-JJ-HHMM>.md (heure du fuseau réglé ; -2, -3… quand
+le nom existe, jamais d'écrasement) : titre daté, section « ## Worktrees » (git worktree list de l'espace de travail), puis les notes. Écriture
+impossible : code 4, aucun fichier à moitié écrit (fichier temporaire lié puis retiré). Dossiers du lab inconnus : code 78. `ecrire` et `reprendre`
+retirent les fichiers de <dossier de données>/sessions/ vieux de plus de sept jours (jamais `seuil`).
 
-Reprendre (D5) : « relais à reprendre : <chemin> » pour le relais le plus récent absent de brouillons/relais/lus.txt, qu'il y ajoute, code 0 ; sinon « aucun relais à reprendre »,
-code 1. Avec --hook : la même ligne ou rien, rien de marqué, toujours 0.
+Reprendre : « relais à reprendre : <chemin> » pour le relais le plus récent absent de <folder>/lus.txt, qu'il y ajoute, code 0 ; sinon « aucun relais à
+reprendre », code 1. Avec --hook : la même ligne ou rien, rien de marqué, toujours 0.
 
-Variable pour les tests : PMZILLA_RELAIS_HORLOGE (date et heure de Paris, AAAA-MM-JJTHH:MM:SS) fixe l'heure du nom du relais. Bibliothèque standard seule, aucun bloc de script uv :
-le crochet lance python3 -I, jamais uv. Python 3.9 suffit. Remplace : la nouvelle session ouverte à la main avec un contexte reconstruit de mémoire. Retrait : avec le relais.
+Variable pour les tests : SESSION_RELAY_CLOCK (date et heure du fuseau réglé, AAAA-MM-JJTHH:MM:SS) fixe l'heure du nom du relais. Bibliothèque standard
+seule, aucun bloc de script uv : le crochet lance python3 -I, jamais uv. Python 3.9 suffit. Remplace : la nouvelle session ouverte à la main avec un
+contexte reconstruit de mémoire. Retrait : avec le relais.
 """
 from __future__ import annotations
 
@@ -45,6 +51,15 @@ SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}")
 NOM_RELAIS = re.compile(r"(\d{4}-\d{2}-\d{2}-\d{4})(?:-(\d+))?\.md")
 EXIT_CONFIG = 78
 FORMAT_HEURE = "%Y-%m-%dT%H:%M:%S"
+SETTINGS_NAME = "session_relay.json"
+SETTINGS_PATTERNS = {
+    "folder": re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*"),
+    "time_zone": re.compile(r"[A-Za-z0-9_+/-]+"),
+}
+
+
+class SettingsRefused(Exception):
+    """The settings file is missing or wrong; the text is the reason shown."""
 
 
 # --- Fonctions pures --------------------------------------------------------------------------------------------------------------------
@@ -97,11 +112,52 @@ def dossier_donnees() -> Path:
     return _lab_paths().data_folder()
 
 
-def dossiers_lab():
-    """(dossier de données, dossier du relais, espace de travail) ; LabPathsError quand le dossier de contenu est introuvable."""
+def lab_folders():
+    """(data folder, lab folder, content folder); LabPathsError when the content folder is not found."""
     lp = _lab_paths()
-    contenu = lp.content_root()
-    return lp.data_folder(), lp.lab_folder(contenu) / "brouillons" / "relais", contenu
+    content = lp.content_root()
+    return lp.data_folder(), lp.lab_folder(content), content
+
+
+def _without_duplicates(pairs):
+    values = {}
+    for key, value in pairs:
+        if key in values:
+            raise SettingsRefused(f"clé en double {key}")
+        values[key] = value
+    return values
+
+
+def read_settings(lab: Path, content: Path) -> dict:
+    """The accepted settings, read at one fixed place beside the tool; SettingsRefused otherwise."""
+    path = Path(__file__).resolve().parent / "hooks" / SETTINGS_NAME
+    if path.is_symlink():
+        raise SettingsRefused("lien")
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_without_duplicates)
+    except FileNotFoundError:
+        raise SettingsRefused("absent") from None
+    except (OSError, ValueError, RecursionError):
+        raise SettingsRefused("illisible") from None
+    if not isinstance(values, dict):
+        raise SettingsRefused("illisible")
+    for key in SETTINGS_PATTERNS:
+        if key not in values:
+            raise SettingsRefused(f"réglage {key} absent")
+    for key in values:
+        if key not in SETTINGS_PATTERNS:
+            raise SettingsRefused(f"réglage {key} inconnu")
+    for key, pattern in SETTINGS_PATTERNS.items():
+        if not isinstance(values[key], str) or not pattern.fullmatch(values[key]):
+            raise SettingsRefused(f"réglage {key} inattendu")
+    folder, inside = Path(os.path.realpath(lab / values["folder"])), Path(os.path.realpath(content))
+    if folder == inside or inside in folder.parents:
+        raise SettingsRefused("réglage folder inattendu")
+    return values
+
+
+def _refusal_line(reason) -> str:
+    return f"relais : réglages refusés ({SETTINGS_NAME}) : {reason}"
 
 
 def _entier_du_fichier(chemin: Path, bas: int, haut: int):
@@ -166,20 +222,20 @@ def rappel(hook: bool, entree: str) -> int:
             _sortie_json(evenement, ligne)
         else:
             print(ligne)
-    except Exception:   # un crochet n'informe jamais au prix d'une panne : rien, code 0
+    except (Exception, SystemExit):   # un crochet n'informe jamais au prix d'une panne : rien, code 0
         pass
     return 0
 
 
 # --- ecrire -----------------------------------------------------------------------------------------------------------------------------
 
-def _maintenant_paris(variable: str = "PMZILLA_RELAIS_HORLOGE") -> datetime:
-    voulu = os.environ.get(variable)
-    if voulu:
-        return datetime.strptime(voulu, FORMAT_HEURE)
+def _now_in(time_zone: str) -> datetime:
+    wanted = os.environ.get("SESSION_RELAY_CLOCK")
+    if wanted:
+        return datetime.strptime(wanted, FORMAT_HEURE)
     try:
         from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo("Europe/Paris")).replace(tzinfo=None)
+        return datetime.now(ZoneInfo(time_zone)).replace(tzinfo=None)
     except Exception:
         return datetime.now()
 
@@ -235,12 +291,18 @@ def _produire_relais(notes: str):
         print(f"relais refusé : section absente : {manquantes[0]}")
         return 2, None, None
     try:
-        donnees, dossier, espace = dossiers_lab()
+        donnees, lab, espace = lab_folders()
     except Exception:
         print("relais : dossiers du lab introuvables")
         return EXIT_CONFIG, None, None
+    try:
+        settings = read_settings(lab, espace)
+    except SettingsRefused as refused:
+        print(_refusal_line(refused))
+        return EXIT_CONFIG, None, None
+    dossier = lab / settings["folder"]
     nettoyer(donnees / "sessions")
-    maintenant = _maintenant_paris()
+    maintenant = _now_in(settings["time_zone"])
     corps = (f"# Relais de session du {maintenant.strftime('%Y-%m-%d')} à {maintenant.strftime('%H:%M')}\n\n## Worktrees\n" + "\n".join(_worktrees(espace)) + "\n\n" + texte.strip() + "\n")
     try:
         final = _ecrire_sans_ecraser(dossier, maintenant.strftime("%Y-%m-%d-%H%M"), corps)
@@ -262,7 +324,16 @@ def ecrire(notes: str) -> int:
 
 def reprendre(hook: bool) -> int:
     try:
-        donnees, dossier, _ = dossiers_lab()
+        donnees, lab, content = lab_folders()
+        dossier = lab / read_settings(lab, content)["folder"]
+    except SettingsRefused as refused:
+        if not hook:
+            print(_refusal_line(refused))
+        return 0 if hook else EXIT_CONFIG
+    except SystemExit:
+        if not hook:
+            raise
+        return 0
     except Exception:
         if not hook:
             print("relais : dossiers du lab introuvables")

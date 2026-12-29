@@ -17,6 +17,7 @@ CONTRAT = RACINE / "contrats" / "vues.json"
 MIGRATIONS = RACINE / "db" / "migrations"
 
 ROLE_PAR_GENRE = {"flow": "pmzilla_flow_views", "quality": "pmzilla_quality_views"}
+SCHEMA_APPLICATION, ROLE_APPLICATION = "flow_app", "pmzilla_mothra_views"
 
 # Colonnes qui portent du texte de ticket ou de personne : jamais exposées par une vue du contrat (invariant 4 de Mothra).
 COLONNES_DE_TEXTE = {
@@ -219,6 +220,22 @@ def est_colonne_simple(element: str, colonne: str) -> bool:
     )
 
 
+def erreurs_vue_application(nom: str, vue: dict, definition: str, accords: set) -> list:
+    """Vue de flow_app : accordée au rôle de Mothra et à lui seul, aucune fonction de masquage, colonnes du contrat présentes, aucune de texte."""
+    erreurs = []
+    if {role for objet, role in accords if objet == nom} != {ROLE_APPLICATION}:
+        erreurs.append(f"vue de l'application non accordée au seul rôle {ROLE_APPLICATION} : {nom}")
+    if re.search(r"\bmask_\w+\(", definition, re.I):
+        erreurs.append(f"fonction de masquage dans une vue de l'application : {nom}")
+    elements = colonnes_du_select(definition)
+    for colonne in vue["countColumns"] + vue["plainColumns"] + vue.get("maskableColumns", []):
+        if not any(est_colonne_simple(e, colonne) for e in elements):
+            erreurs.append(f"colonne absente de la vue : {nom}.{colonne}")
+        if colonne in COLONNES_DE_TEXTE:
+            erreurs.append(f"colonne de texte refusée : {nom}.{colonne}")
+    return erreurs
+
+
 def erreurs_contrat(contrat: dict, sql: str) -> list:
     """Écarts entre le contrat et les migrations, chacun nommant la vue ou la colonne en cause."""
     erreurs = []
@@ -232,6 +249,10 @@ def erreurs_contrat(contrat: dict, sql: str) -> list:
             continue
         if nom not in vues:
             erreurs.append(f"vue absente des migrations : {nom}")
+            continue
+        if vue["schema"] == SCHEMA_APPLICATION:
+            # masking-optional (D1, D2) : les vues de l'application sont sans masquage, lues par le seul rôle des vues de Mothra
+            erreurs += erreurs_vue_application(nom, vue, vues[nom], accords)
             continue
         if (nom, ROLE_PAR_GENRE[vue["roleKind"]]) not in accords:
             erreurs.append(f"vue non accordée au rôle {ROLE_PAR_GENRE[vue['roleKind']]} : {nom}")
@@ -363,17 +384,6 @@ class GardeCteEtUnion(unittest.TestCase):
     def test_la_troisieme_branche_est_controlee_aussi(self):
         self.assertEqual(self.erreurs("v_union_trois"), ["colonne de compte non masquée dans la branche 3 de l'UNION : flow.v_union_trois.tickets"])
 
-    def test_la_ligne_pooled_year_de_0026_est_controlee_branche_par_branche(self):
-        vues = vues_des_migrations(lire_migrations())
-        branches = branches_du_select(vues["flow.v_team_lead_time_throughput"])
-        self.assertEqual(len(branches), 2)
-        self.assertEqual(len(branches[0]), len(branches[1]))
-        for colonne in ("throughput", "items_lt", "items_ct", "items_old", "items_without_commitment"):
-            k = next(k for k, e in enumerate(branches[0]) if est_compte_masque(e, colonne))
-            self.assertTrue(est_compte_masque_sans_alias(branches[1][k]), colonne)
-
-    # (c) mask_count_zero refusé comme colonne de compte : non fait. items_without_commitment de 0026 passe par mask_count_zero et le contrat la
-    # déclare colonne de compte : une garde qui refuserait mask_count_zero contredirait cette colonne (point arrêté, à décider par l'auteur).
 
 
 class ContratDesVues(unittest.TestCase):
@@ -384,9 +394,11 @@ class ContratDesVues(unittest.TestCase):
 
     def test_le_contrat_de_la_tranche_0_decrit_une_vue_de_flux(self):
         self.assertEqual([(v["schema"], v["name"], v["roleKind"]) for v in self.contrat["views"]],
-                         [("flow", "v_team_status", "flow")] + [("flow", nom, "flow") for nom in (
+                         [("flow_app", "v_team_status", "flow")] + [("flow_app", nom, "flow") for nom in (
                              "v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share",
-                             "v_unplanned_share", "v_team_flow_inout", "v_epic_governance_wait")])        # la vue de la conviction 2 (tâche 3.1) : élément ajouté
+                             "v_unplanned_share", "v_team_flow_inout", "v_epic_governance_wait", "v_wip_flow_weekly",
+                             "v_team_backlog_age", "v_team_unplanned_share",
+                             "v_wip_age_monthly", "v_wip_cycle_time_reference", "v_wip_cycle_time_monthly")])        # les deux vues de mothra-slice-2 ; la vue de la conviction 2 (tâche 3.1), puis celle de la conviction C (tâche 5.1) : éléments ajoutés
         self.assertEqual(self.contrat["views"][0]["countColumns"], ["tickets"])
 
     def test_le_contrat_correspond_aux_migrations(self):

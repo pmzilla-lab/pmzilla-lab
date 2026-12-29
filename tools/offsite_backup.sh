@@ -18,10 +18,15 @@
 # .partiel-<nom>, avec un manifeste (somme SHA-256 et taille de chaque fichier), vérifiée sur le disque, puis renommée. Dossiers en 700,
 # fichiers en 600. Rotation après une copie vérifiée : N copies récentes plus la dernière de chacun des M derniers mois.
 # Dump flux (règle de conservation) : après une copie vérifiée et la rotation, le dump flow.dump est retiré de chaque copie de la base
-# plus vieille que OFFSITE_FLOW_AGE_DAYS (défaut 35 jours, entier au moins égal à 1 ; la date de la copie est celle de son nom) ; le
+# plus vieille que retention.offsite_flow_age_days de flux.yaml (OFFSITE_FLOW_AGE_DAYS le remplace pour les tests ; défaut 35 jours, entier au moins égal à 1 ; la date de la copie est celle de son nom) ; le
 # manifeste est réécrit sans ce fichier, puis vérifié, et une ligne « flux retiré : <copie> » est affichée par copie. Même règle, même âge
 # et même protection pour le seul fichier mothra.dump (ligne « mothra retiré : <copie> »). Les dumps knowledge et cases restent. Le dump flux de la copie complète (manifeste vérifié) la plus récente n'est jamais retiré. Les copies de sanctum
 # ne sont jamais touchées.
+# Dossiers du lab (série lab-folders) : etapes et brouillons du dossier du lab, une copie lab-folders-AAAA-MM-JJ par jour, une
+# archive .tar.gz par dossier (liens gardés comme liens), sans __pycache__, node_modules, .venv, .pytest_cache, .ruff_cache,
+# .mypy_cache, .cache, .DS_Store ni *.pyc. Le nombre de fichiers est comparé : au premier écart, la série s'arrête (code 1).
+# Aucune copie de cette série n'est effacée (ni rotation ni retrait), et le test de restauration ne la lit pas. Relire un fichier :
+# tar -xzf <archive> -C <dossier vide> <chemin>.
 # La sauvegarde de sanctum protégée de la rotation locale n'est copiée que sur --include-protected, une fois, et n'est jamais tournée.
 # Le rapport de restore-test reporte les tables MANQUE (noms et comptes), les lignes d'échec et, quand la copie est antérieure à une
 # migration, la ligne « sauvegarde antérieure à la dernière migration appliquée » (numéros de migrations seulement).
@@ -53,7 +58,7 @@
 #
 # Variables (pour les tests et le réglage) : OFFSITE_DONNEES (défaut ~/.pmzilla-lab), OFFSITE_SAUVEGARDES (défaut <données>/sauvegardes),
 # OFFSITE_DISKUTIL (utilitaire de disque, défaut diskutil), OFFSITE_MOUNT_CMD (défaut mount), OFFSITE_DATE (défaut : date du jour),
-# OFFSITE_GARDER_RECENTES (7), OFFSITE_GARDER_MOIS (12), OFFSITE_AGE_MAX_JOURS (7), OFFSITE_FLOW_AGE_DAYS (35), OFFSITE_RAPPORTS_GARDER (12), OFFSITE_RESTORE_SCRIPT
+# OFFSITE_GARDER_RECENTES (7), OFFSITE_GARDER_MOIS (12), OFFSITE_AGE_MAX_JOURS (7), OFFSITE_FLOW_AGE_DAYS (flux.yaml, sinon 35), OFFSITE_RAPPORTS_GARDER (12), OFFSITE_RESTORE_SCRIPT
 # (défaut tools/db_restore_test.sh), OFFSITE_PROTEGEE (défaut bmad-memory-2026-10-07), OFFSITE_LIBRE_KO (place libre simulée, en Ko),
 # OFFSITE_COPY_LOG (journal de la copie, voir plus haut), OFFSITE_NOW (« AAAA-MM-JJ HH:MM:SS » : l'horodatage des lignes datées et l'horloge de postpone).
 # HYPOTHÈSE (à confirmer sur le macOS de l'auteur, tâche 1.3) : noms des clés de `diskutil info -plist`, réglables ici :
@@ -93,7 +98,24 @@ RECENTES="${OFFSITE_GARDER_RECENTES:-7}"
 MOIS="${OFFSITE_GARDER_MOIS:-12}"
 AGE_MAX="${OFFSITE_AGE_MAX_JOURS:-7}"
 RAPPORTS_GARDER="${OFFSITE_RAPPORTS_GARDER:-12}"
-FLUX_AGE="${OFFSITE_FLOW_AGE_DAYS-35}"
+# Flux age: the setting retention.offsite_flow_age_days of flux.yaml (same file as tools/flux_config.py), 35 without it;
+# OFFSITE_FLOW_AGE_DAYS overrides it (tests). Read without uv or a YAML library, absent from the launchd PATH (audit R-912, C-C4).
+flow_age_setting() {
+  local file value
+  file="$(lab_paths_local_file flow_settings)"
+  [ -e "$file" ] || { echo 35; return 0; }
+  [ -r "$file" ] || { echo "flux.yaml illisible"; return 0; }
+  value="$(awk '
+    /^retention[[:space:]]*:[[:space:]]*(#.*)?$/ { inside = 1; next }
+    inside && /^[^[:space:]#]/ { inside = 0 }
+    inside && /^[[:space:]]+offsite_flow_age_days[[:space:]]*:/ {
+      v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/[[:space:]]*(#.*)?$/, "", v); found = found sep v; sep = " "; next }
+    /^[^#]*offsite_flow_age_days/ { found = found sep "forme non lue"; sep = " " }
+    END { print found }
+  ' "$file")"
+  echo "${value:-35}"
+}
+FLUX_AGE="${OFFSITE_FLOW_AGE_DAYS-$(flow_age_setting)}"
 RESTORE="${OFFSITE_RESTORE_SCRIPT:-$RACINE/tools/db_restore_test.sh}"
 PROTEGEE="${OFFSITE_PROTEGEE:-bmad-memory-2026-10-07}"
 CLE_UUID="${OFFSITE_CLE_UUID:-VolumeUUID}"
@@ -173,6 +195,8 @@ retirer_repere() {   # seulement le processus qui l'a créé
 
 DOSSIER_OFFSITE="pmzilla-offsite"
 MANIFESTE="MANIFESTE.sha256"
+SERIE_LAB="lab-folders"
+DOSSIERS_LAB="etapes brouillons"   # dossiers du dossier du lab copiés par cette série
 ETAT="$LAB/offsite"
 CONFIG="$ETAT/configuration"
 STATUT="$ETAT/statut"
@@ -235,6 +259,7 @@ valider_reglages() {
       OFFSITE_GARDER_RECENTES) valeur="$RECENTES" ;; OFFSITE_GARDER_MOIS) valeur="$MOIS" ;;
       OFFSITE_AGE_MAX_JOURS) valeur="$AGE_MAX" ;; OFFSITE_FLOW_AGE_DAYS) valeur="$FLUX_AGE" ;; *) valeur="$RAPPORTS_GARDER" ;;
     esac
+    [ "$nom" = OFFSITE_FLOW_AGE_DAYS ] && [ -z "${OFFSITE_FLOW_AGE_DAYS+x}" ] && nom="retention.offsite_flow_age_days de flux.yaml"
     entier_au_moins_1 "$valeur" || echec 2 "$nom invalide : $valeur (entier au moins égal à 1)"
   done
   printf '%s' "$DATE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || echec 2 "OFFSITE_DATE invalide : $DATE (attendu AAAA-MM-JJ)"
@@ -361,18 +386,18 @@ rotation() {   # dossier-de-serie prefixe : garde RECENTES copies récentes plus
     echo "copie supprimée : $nom"
   done
 }
-copier_serie() {   # serie prefixe : 0 fait ou rien à faire, 1 échec (message affiché, RAISON posée)
-  local serie="$1" prefixe="$2" dossier="$ETAT_DISQUE/$1" nom source partiel taille libre besoin n
+copier_serie() {   # serie prefixe [racine-source, défaut les sauvegardes] : 0 fait ou rien à faire, 1 échec (message affiché, RAISON posée)
+  local serie="$1" prefixe="$2" racine="${3:-$SAUV}" dossier="$ETAT_DISQUE/$1" nom source partiel taille libre besoin n
   [ -d "$dossier" ] && rm -rf "$dossier"/.partiel-* 2>/dev/null
-  nom="$(plus_recent "$SAUV" "$prefixe")"
-  if [ -n "$nom" ] && [ -d "$SAUV/$nom" ]; then
+  nom="$(plus_recent "$racine" "$prefixe")"
+  if [ -n "$nom" ] && [ -d "$racine/$nom" ]; then
     :
   else
     echo "aucune sauvegarde ordinaire locale à copier : $serie"
     nom=""
   fi
   if [ -n "$nom" ]; then
-    source="$SAUV/$nom"
+    source="$racine/$nom"
     if [ -d "$dossier/$nom" ] && copie_verifiee "$dossier/$nom"; then
       echo "déjà présente : $nom"
     else
@@ -407,8 +432,42 @@ copier_serie() {   # serie prefixe : 0 fait ou rien à faire, 1 échec (message 
   if [ "$serie" = "sanctum" ] && [ "$INCLURE_PROTEGEE" -eq 1 ] && [ -d "$SAUV/$PROTEGEE" ]; then
     copier_protegee "$dossier" || return 1
   fi
-  [ -n "$nom" ] && [ -d "$dossier" ] && rotation "$dossier" "$prefixe"
+  # la série lab-folders n'est jamais tournée : rien n'en est effacé
+  [ -n "$nom" ] && [ "$serie" != "$SERIE_LAB" ] && [ -d "$dossier" ] && rotation "$dossier" "$prefixe"
   return 0
+}
+arret_dossiers_lab() {   # nom-de-la-copie : la série s'arrête, rien sur le disque
+  RAISON="copie incomplète : $1"; echo "$RAISON"; return 1
+}
+archiver_dossier_lab() {   # dossier archive : liste fixée une fois, archive de cette liste, comptes comparés ; 1 en échec ou en écart
+  local source="$LAB_FOLDER/$1" archive="$2" liste="$TMP/liste-$1" attendu obtenu
+  # les erreurs de find et de tar sont jetées : elles nomment des fichiers
+  ( cd "$source" && find . \( -type d \( -name __pycache__ -o -name node_modules -o -name .venv -o -name .pytest_cache \
+      -o -name .ruff_cache -o -name .mypy_cache -o -name .cache \) -prune \) \
+      -o \( \( -type f -o -type l \) ! -name .DS_Store ! -name '*.pyc' -print0 \) ) > "$liste" 2>/dev/null || return 1
+  COPYFILE_DISABLE=1 LC_ALL=en_US.UTF-8 tar -czf "$archive" -C "$source" --null -T "$liste" >/dev/null 2>&1 || return 1
+  attendu="$(tr -cd '\000' < "$liste" | wc -c | tr -d ' ')"
+  obtenu="$(COPYFILE_DISABLE=1 LC_ALL=en_US.UTF-8 tar -tzf "$archive" 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "$attendu" != "$obtenu" ]; then echo "écart de compte : $1 (source $attendu, archive $obtenu)"; return 1; fi
+  echo "dossier du lab archivé : $1 ($attendu fichiers)"
+}
+copier_dossiers_lab() {   # série lab-folders (etapes et brouillons) : une copie datée par jour, une archive par dossier
+  local dossier="$ETAT_DISQUE/$SERIE_LAB" nom="$SERIE_LAB-$DATE" racine="$TMP/$SERIE_LAB" d n=0
+  [ -d "$dossier" ] && rm -rf "$dossier"/.partiel-* 2>/dev/null
+  if [ -d "$dossier/$nom" ] && copie_verifiee "$dossier/$nom"; then
+    echo "déjà présente : $nom"
+    statut_ecrire "serie-$SERIE_LAB" "derniere_copie=$nom"
+    REUSSI=1
+    return 0
+  fi
+  mkdir -p "$racine/$nom" || { arret_dossiers_lab "$nom"; return 1; }
+  for d in $DOSSIERS_LAB; do
+    if [ ! -d "$LAB_FOLDER/$d" ] || [ -L "$LAB_FOLDER/$d" ]; then echo "dossier du lab absent : $d"; continue; fi
+    archiver_dossier_lab "$d" "$racine/$nom/$d.tar.gz" || { arret_dossiers_lab "$nom"; return 1; }
+    n=$((n + 1))
+  done
+  if [ "$n" -eq 0 ]; then echo "aucun dossier du lab à copier"; return 0; fi
+  copier_serie "$SERIE_LAB" "$SERIE_LAB" "$racine"
 }
 retirer_flux_anciens() {   # dossier-de-la-série-db : retire le dump flux des copies trop vieilles, réécrit et vérifie leur manifeste ; 1 si une vérification échoue
   local dossier="$1" nom date_copie age protegee="" ko=0 anciennes=0 cible avait_flux avait_mothra
@@ -517,6 +576,7 @@ sous_commande_copy() {
   local ko=0
   if copier_serie db db; then retirer_flux_anciens "$ETAT_DISQUE/db" || ko=1; else ko=1; fi
   copier_serie sanctum bmad-memory || ko=1
+  copier_dossiers_lab || ko=1   # en dernier : son échec ou son manque de place ne prive jamais la base de sa copie
   [ "$ko" -eq 0 ] || exit 1
   exit 0
 }

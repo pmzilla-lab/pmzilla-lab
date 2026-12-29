@@ -16,12 +16,12 @@ import unittest
 
 from aide_avant_poussee import (DepotFaux, LIGNE_NON_ECRIT, LIGNE_RELEVE_ROUGE, LIGNE_RELEVE_VERT, MASQUAGE, RACINE_DEPOT, doublure_porte_masquage, selecteur, suite_tracee)
 
-CLES = {"format", "arbre", "base", "debut", "duree_s", "gardes", "produit", "heritees", "masquage", "verdict"}
+CLES = {"format", "arbre", "base", "branche", "categorie", "debut", "duree_s", "gardes", "produit", "heritees", "masquage", "verdict"}
 
 
 class ReleveDeLArbre(DepotFaux):
     def test_relevé_vert_avec_une_suite_coupee(self):
-        # ordre fixe (R-20261216-41) : le sélecteur par défaut nomme alpha seule ; beta et gamma sont le reste, seul coupable
+        # le sélecteur par défaut nomme alpha seule ; beta et gamma, non touchées, ne sont pas lancées (test-strategy-fill-removal)
         self.ecrire_durees({"alpha": 100, "beta": 60, "gamma": 70})
         resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="110")
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
@@ -33,7 +33,7 @@ class ReleveDeLArbre(DepotFaux):
         self.assertIsNotNone(releve, "un relevé nommé par l'arbre de HEAD")
         self.assertEqual(set(releve), CLES)
         self.assertEqual((releve["verdict"], releve["arbre"]), ("vert", arbre))
-        self.assertEqual(releve["produit"], {"lancees": ["alpha"], "coupees": ["gamma", "beta"]})   # coupées par durée estimée décroissante (70 puis 60)
+        self.assertEqual(releve["produit"], {"lancees": ["alpha"], "coupees": []})
         self.assertEqual({g["suite"]: g["code"] for g in releve["gardes"]}, {"secret_scan": 0, "identifiants_personnels": 0})
         self.assertIsNone(releve["masquage"], "la plage ne touche pas la liste de masquage")
         self.assertGreaterEqual(releve["duree_s"], 0)

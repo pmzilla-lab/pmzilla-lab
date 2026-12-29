@@ -61,6 +61,7 @@ LOCAL_FILES = {
     "bmad_replacements": ((".pmzilla", "remplacements-bmad.tsv"), ()),
     "personal_identifiers": ((".pmzilla", "identifiants.txt"), ()),
     "product_versions": (("Flux-Lab", "versions-produit.txt"), ("PMZILLA_LAB_PRODUCT_VERSIONS",)),
+    "flow_settings": (("Flux-Lab", "flux.yaml"), ("PMZILLA_LAB_FLOW_CONFIG",)),     # réglages de flux, lus par le contrôle de publication (change jira-flow-forbidden-project-lock)
     "local_context": ((".pmzilla", "contexte.md"), ()),
     "cases_author": ((".pmzilla", "cases.yaml"), ()),           # auteur du module des cas, lu par tools/cases_store.py
 }

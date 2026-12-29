@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["psycopg[binary]"]
+# dependencies = ["psycopg[binary]", "pyyaml"]
 # ///
 """
 PMZilla Lab : amorçage du premier administrateur de Mothra (décision L9, comptes locaux).
@@ -10,6 +10,8 @@ PMZilla Lab : amorçage du premier administrateur de Mothra (décision L9, compt
 
 Écrit, en une transaction sous le rôle de stockage de Mothra, l'utilisateur et sa ligne `admin`, plus les rôles donnés par `--role`.
 C'est la seule sous-commande : l'administrateur crée ensuite les comptes des Agile Leads par l'écran des comptes, jamais par cet outil.
+Limite : contrairement à l'écran des comptes, cet outil ne vérifie pas qu'aucune fiche ni contestation ne cite déjà l'identifiant ; sur une base qui
+porte des fiches, choisis un identifiant jamais utilisé (un compte supprimé laisse le sien dans ses fiches, et le recréer lui rendrait leurs droits).
 
 Refus, tous avant la moindre connexion sauf ceux de la base, sans jamais écrire l'identifiant :
   - `--role management`, le seul rôle refusé dans Hydra (condition de L13, comme les routes des comptes) : code 5, avant tout autre refus sauf une erreur d'usage

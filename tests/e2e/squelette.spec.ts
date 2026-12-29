@@ -1,6 +1,6 @@
 // Skeleton path of slice 0 (mothra-slices D12, task 8.2), on the synthetic dataset of the throwaway database: the page is served by the Mothra
 // server at the address of MOTHRA_E2E_URL (the built bundle and the API from one address), and shows the status by team table with at least
-// one masked cell, labelled in the default language (English). The playwright package is imported by its path: this folder has no
+// its small counts shown as numbers (masking off), labelled in the default language (English). The playwright package is imported by its path: this folder has no
 // node_modules of its own, the package lives in mothra/node_modules (installed by npm ci).
 import { expect, test } from "../../mothra/node_modules/@playwright/test";
 
@@ -21,12 +21,12 @@ function identifiantEquipe(nom: string): string {
   const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
   return `${hex(h2)}${hex(h1)}`;
 }
-// The team kept by this spec: team C of the generic set (A to D, no transition: verdict insufficient_sample for both hypotheses), cells of 1 to 4 tickets masked.
+// The team kept by this spec: team C of the generic set (A to D, no transition: verdict insufficient_sample for both hypotheses), counted rows of 0 tickets, under 5 (shown while masking is off).
 const EQUIPE_VISEE = "équipe C";
 
-// R-20261101-40 (Q156): the home no longer holds the status by team section; the path to the masked cell goes through the table of the
+// R-20261101-40 (Q156): the home no longer holds the status by team section; the path to the small counts goes through the table of the
 // dashboard, reached from the side navigation, and the home is checked by its title.
-test("the dashboard shows its table with a masked cell, reached from the home", async ({ page }) => {
+test("the dashboard shows its table with its small counts as numbers, reached from the home", async ({ page }) => {
   const reponse = await page.goto(`${BASE}/`);
   expect(reponse?.status()).toBe(200);
   await expect(page.getByRole("heading", { name: "What the data say about our convictions" })).toBeVisible();
@@ -50,12 +50,11 @@ test("the dashboard shows its table with a masked cell, reached from the home", 
   await page.goto(`${BASE}/#/tableau?team=${identifiantEquipe(EQUIPE_VISEE)}`);
   await expect(page.locator('select[name="team"]')).toHaveValue(identifiantEquipe(EQUIPE_VISEE));
   await expect(tableau).toBeVisible();
-  // The synthetic dataset holds witness cells of 1 to 4 tickets: the view masks them, the front shows the label of the catalogue.
-  const masquees = tableau.locator('td[data-state="masked"]');
-  await expect(masquees.first()).toHaveText("masked");
-  expect(await masquees.count()).toBeGreaterThan(0);
-  // A cell of at least five tickets is shown as a value, never as the masked label.
-  await expect(tableau.locator('td[data-state="value"]').first()).not.toHaveText("masked");
+  // masking-optional: masking is off by default, a count under 5 is shown as a number, none is masked. Team C has no transition: its counted rows hold 0 items.
+  await expect(tableau.locator('td[data-state="value"]').first()).toBeVisible();
+  await expect(tableau.locator('td[data-state="masked"]')).toHaveCount(0);
+  const effectifs = await tableau.locator("tbody tr td:last-child").allInnerTexts();
+  expect(effectifs.map((texte) => texte.trim()).filter((texte) => /^\d+$/.test(texte)), "the counts under 5 shown as numbers: " + effectifs.join(" | ")).toEqual(["0", "0"]);
 });
 
 test("a route of the front without an extension is served by the fallback to index.html", async ({ page }) => {

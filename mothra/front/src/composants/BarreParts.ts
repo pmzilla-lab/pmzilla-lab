@@ -5,7 +5,7 @@
 // drawing as attribute values (a percentage of the width). It sets no style, no colour and no size: the classes are defined by the stylesheet from
 // role-named tokens, so a change of brand does not touch it.
 // States: values (markers applicable, or not applicable and then dotted and grey), a marker out of scale (its ratio told as text), masked (a dashed
-// empty band holding the masked word), insufficient sample (the faded band, its markers dotted and grey, no number), not comparable (the bar is
+// empty band holding the masked word), insufficient sample (the faded band holding its words, its markers dotted and grey, no number), not comparable (the bar is
 // replaced by the catalogue sentence), and without markers (the rows of the chart).
 // Replaces: the text list of the thresholds of lot 3b phase A (`Reperes` of `FicheConviction`), now drawn on the bars. Removal: permanent while the
 // bar in parts measures hypothesis 1.
@@ -28,6 +28,7 @@ export type PartsBarre =
   | { state: "value"; waitShare: number; workShare: number }
   | { state: "masked" }
   | { state: "insufficient_sample" }
+  | { state: "no_data" }
   | { state: "not_comparable" };
 
 export type MarqueursBarre = PartsDAttente["markers"];
@@ -77,6 +78,7 @@ export function texteJours(intl: IntlShape, mesure: Mesure | Jours): string {
   if (mesure.state === "value") return jours(intl)(mesure.value);
   if (mesure.state === "masked") return intl.formatMessage({ id: "cellState.masked" });
   if (mesure.state === "insufficient_sample") return intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle });
+  if (mesure.state === "no_data") return intl.formatMessage({ id: "cellState.noData" });
   return intl.formatMessage({ id: "conviction.notComparable" });
 }
 
@@ -144,6 +146,14 @@ function BarreAttenteSvg({ intl, parts, marqueurs, idEtiquette, idSvg }: { intl:
       h("rect", { className: "bande-masquee", x: "0%", y: Y_BANDE, width: "100%", height: H_BANDE }),
       h("text", { className: "bande-etiquette etiquette-milieu", x: "50%", y: Y_ETIQUETTE }, intl.formatMessage({ id: "cellState.masked" })),
     );
+  } else if (parts.state === "no_data") {
+    alternative = intl.formatMessage({ id: "conviction.bar.altNone" });
+    corps = h(
+      Fragment,
+      null,
+      h("rect", { className: "bande-insuffisante", x: "0%", y: Y_BANDE, width: "100%", height: H_BANDE }),
+      h("text", { className: "bande-etiquette etiquette-milieu", x: "50%", y: Y_ETIQUETTE }, intl.formatMessage({ id: "cellState.noData" })),
+    );
   } else {
     // Insufficient sample: the faded band and the markers that do not apply.
     alternative = intl.formatMessage({ id: "conviction.bar.altNone" });
@@ -152,6 +162,8 @@ function BarreAttenteSvg({ intl, parts, marqueurs, idEtiquette, idSvg }: { intl:
       null,
       h("rect", { className: "bande-insuffisante", x: "0%", y: Y_BANDE, width: "100%", height: H_BANDE }),
       marqueurs === undefined ? null : h(Reperes, { intl, marqueurs, etiquettes: false }),
+      // An empty bar says why it is empty (R-1108); written after the markers, so that no dotted line crosses the words.
+      h("text", { className: "bar-mention etiquette-milieu", x: "50%", y: Y_ETIQUETTE }, intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle })),
     );
   }
   // R-20261103-5 (3): the visible label of the bar names it for assistive technology: the drawing is named by that text, then by its own alternative
@@ -190,6 +202,7 @@ export function BarreParts({ forme, parts, code, etiquette, marqueurs, rapport, 
       parts.state === "value" ? h(LigneSvg, { parts, longueur, libelleAttente, libelleTravail }) : null,
       parts.state === "masked" ? h("span", { className: "mesure-masquee" }, intl.formatMessage({ id: "cellState.masked" })) : null,
       parts.state === "insufficient_sample" ? h("span", { className: "mesure-insuffisante" }, h(Icone, { nom: ECHANTILLON_INSUFFISANT.icone }), intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle })) : null,
+      parts.state === "no_data" ? h("span", { className: "mesure-non-comparable" }, intl.formatMessage({ id: "cellState.noData" })) : null,
       parts.state === "not_comparable" ? h("span", { className: "mesure-non-comparable" }, intl.formatMessage({ id: "conviction.notComparable" })) : null,
     );
   }

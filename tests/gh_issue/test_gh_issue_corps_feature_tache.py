@@ -27,7 +27,7 @@ class CorpsFeatureEtTache(Base):
     # --- new-feature --body-file -------------------------------------------------------------------------------------
 
     def test_new_feature_texte_apres_le_bloc(self):
-        code, out, err = self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra",
+        code, out, err = self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit",
                                       "--body-file", self.fichier("Le texte\n\nde la feature.\n"))
         self.assertEqual(code, 0, err)
         corps = self.issue("R-1")["body"]
@@ -37,7 +37,7 @@ class CorpsFeatureEtTache(Base):
         self.assertIn("Le texte\n\nde la feature.", corps)
 
     def test_new_feature_sans_option_inchange(self):
-        self.assertEqual(self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra")[0], 0)
+        self.assertEqual(self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit")[0], 0)
         self.assertTrue(self.issue("R-1")["body"].rstrip().endswith("```"))
 
     # --- edit R-<n> --body-file --------------------------------------------------------------------------------------
@@ -146,7 +146,7 @@ class CorpsFeatureEtTache(Base):
                     self.assertEqual(code, 2, err)
                     self.assertIn("usage:", err)
         for f in (absent, vide):
-            code, _, err = self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra", "--body-file", f)
+            code, _, err = self.run_cli("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit", "--body-file", f)
             self.assertEqual(code, 2, err)
         self.assertEqual(self.calls(writes_only=True), [])
 
@@ -154,7 +154,7 @@ class CorpsFeatureEtTache(Base):
         self.avec_tache()
         f = self.fichier(f"voir avec {NAME}")
         for argv in (("edit", "R-1"), ("edit-task", "R-1/u1"),
-                     ("new-feature", "--title", "T", "--theme", "outillage", "--milestone", "Hydra")):
+                     ("new-feature", "--title", "T", "--theme", "outillage", "--kind", "produit")):
             with self.subTest(argv[0]):
                 code, out, err = self.run_cli(*argv, "--body-file", f)
                 self.assertEqual(code, 3, err)

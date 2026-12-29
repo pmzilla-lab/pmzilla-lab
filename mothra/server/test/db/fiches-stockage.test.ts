@@ -11,7 +11,7 @@ import pg from "pg";
 
 import { creerAccesStockage, parametresStockage } from "../../src/db/stockage.ts";
 import { empreinte } from "../../src/fiches/depot.ts";
-import type { ContenuFige, CorpsCalcule } from "../../src/fiches/depot.ts";
+import type { ContenuFige, CorpsCalcule, CorpsFicheCalcule } from "../../src/fiches/depot.ts";
 import { sautBaseJetable } from "../aide.ts";
 import { corpsSynthetique } from "../depot-memoire.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
@@ -199,8 +199,9 @@ test("a sheet published with the former window limit keeps its content and its f
     const relue = await depot.lire(id);
     assert.equal(relue?.published?.fingerprint, empreinteGelee);
     assert.deepEqual(relue?.published?.content, JSON.parse(JSON.stringify(contenu)));
-    assert.deepEqual(relue?.published?.content.method.limits, ["no_per_team_unplanned_measure", "views_last_four_quarters"]);
-    assert.equal(relue?.published?.content.method.period.quarters.length, 4);
+    const publie = relue?.published?.content as ContenuFige & CorpsFicheCalcule;
+    assert.deepEqual(publie.method.limits, ["no_per_team_unplanned_measure", "views_last_four_quarters"]);
+    assert.equal(publie.method.period.quarters.length, 4);
     assert.equal(empreinte(relue?.published?.content), empreinteGelee, "the fingerprint is that of the content read back");
   } finally {
     await depot.fermer();

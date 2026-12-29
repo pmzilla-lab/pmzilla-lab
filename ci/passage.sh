@@ -10,7 +10,7 @@
 # tools/dbtest.sh, une seule source lue dans l'arbre testé, moins les suites propres au Mac de tests/suites_mac.txt, contre la base du
 # conteneur voisin, sur la boucle locale partagée), 3 e2e (tranche 2, R-20261101-113 : les étapes de tools/e2e_steps.sh, que tools/ci_local.sh
 # concatène DEVANT ce texte, lu dans le dépôt de l'outil et non dans l'arbre testé ; migrations, jeu synthétique, rôles, bundle, serveur, passe
-# Playwright dans Chromium de l'image). Une phase ne commence qu'après la précédente verte ; une phase rouge marque les suivantes « sautée ».
+# Playwright dans Chromium de l'image). Chaque phase est lancée même après une phase rouge (décision de l'auteur du 23/12) : le verdict reste rouge et chaque rouge a sa ligne.
 # Sans les étapes devant ce texte (lancé seul, comme les tests de tranches 0 et 1), la phase e2e n'est pas lancée et le dit : jamais un vert de
 # bout en bout. Mode rejeu (Q220) : « --rejeu <suites> » en arguments, après l'extraction : bash tests/run_all.sh <suites>, sans base ni phase base
 # ou e2e (les noms passent en arguments du shell, jamais interpolés dans une commande).
@@ -24,8 +24,8 @@
 #   ci_passage : phase <portable|base> : rouge · <durée> s : <suites en échec>
 #   ci_passage : phase e2e : rouge · <durée> s : <cause : migrations, jeu synthétique, rôle des vues, rôle de stockage, construction du bundle,
 #                serveur, passe, aucun test lancé, ou navigateur absent>
-#   ci_passage : phase <base|e2e> : sautée (phase précédente rouge)
 #   ci_passage : phase e2e : non lancée (étapes de bout en bout absentes du script intérieur)
+#   ci_passage : e2e en échec : <test>   ou   ci_passage : e2e en échec : nom illisible   (passe de bout en bout rouge : une ligne par test de la liste « <n> failed », avant la ligne rouge)
 #   ci_passage : navigateur absent de l'image (rebaser sur main ou reconstruire l'image)
 #   ci_passage : rejeu : verte · <durée> s   ou   ci_passage : rejeu : rouge · <durée> s : <suites en échec>
 #   ci_passage : phase base : rouge · <durée> s : mesure du masquage hors de la prédiction (<vue> : <cause>)   (branche de masquage seulement, tâche 8.3 : alerte, jamais une preuve)
@@ -41,11 +41,19 @@ fi
 set -e
 mkdir -p "$HOME/depot"; cd "$HOME/depot"
 tar -xf -
+# Version d'atelier (lot 3, commit B0, design D3) : jointe à l'archive par tools/ci_local.sh sous le nom de la version que nomme le commit éprouvé ; posée hors de l'arbre commité, sous $HOME/workshop-versions, avant git init.
+if [ -f workshop.version ]; then
+  version=$(cat workshop.version)
+  if [[ $version =~ ^[0-9a-f]{40}$ ]] && [ -f "ci-workshop-$version.tar" ]; then
+    mkdir -p "$HOME/workshop-versions/$version"; tar -xf "ci-workshop-$version.tar" -C "$HOME/workshop-versions/$version"; rm -f "ci-workshop-$version.tar"
+  fi
+fi
 # Branche de masquage (tâche 8.3, D9) : tools/ci_local.sh joint à l'archive celle d'origin/main (ci-origin-main.tar) ; elle est extraite à part, hors de l'arbre commité.
 if [ -f ci-origin-main.tar ]; then
   mkdir -p "$HOME/main-tree"; tar -xf ci-origin-main.tar -C "$HOME/main-tree"; rm -f ci-origin-main.tar
 fi
-git init -q
+# La branche s'appelle main : les gardes qui lisent main (route_r2, garde npm) doivent le trouver dans ce dépôt d'un seul commit.
+git init -q -b main
 git add -A -f
 git -c user.name=ci-local -c user.email=ci-local@exemple.invalid commit -q -m "ci locale"
 for d in /opt/ci/npm/*/; do
@@ -67,7 +75,7 @@ BASE_ENV=(DBTEST_PORT=55432 PMZILLA_LAB_DB_PORT=55432 PMZILLA_LAB_DB_SECURITY_BI
 # Rejeu (Q220, R-20261101-113) : les suites nommées en arguments (déjà vérifiées par tools/ci_local.sh), sans base ni phase base ou e2e. Une suite
 # rouge en phase portable l'est sans base ; la rejouer ici est le même passage, seulement filtré. Remplace : rien. Retrait : avec ci_local.sh run --rejeu.
 # Rejeu avec phases (train-proof-time-base-e2e-phases, D4) : « --rejeu [--base <s1,s2,…|toutes>] [--e2e] [<suite> …] ». Avec --base ou --e2e, la phase portable ne lance que les suites nommées (aucune, si aucune n'est
-# nommée), puis les phases base et e2e ci-dessous suivent, chacune seulement après la précédente verte : la base nommée (ou toute la liste par défaut avec « toutes », ou aucune suite : la ligne le dit),
+# nommée), puis les phases base et e2e ci-dessous suivent, même après une phase rouge : la base nommée (ou toute la liste par défaut avec « toutes », ou aucune suite : la ligne le dit),
 # la couverture du serveur seulement avec la suite mothra ou « toutes », la phase e2e seulement avec --e2e. Sans l'une ni l'autre option, le rejeu est celui d'avant. Remplace : rien. Retrait : avec les options.
 PHASES_DEMANDEES=""; BASE_DEMANDEE=""; E2E_DEMANDE=""; REJEU_DEMANDE=""
 if [ "${1:-}" = "--rejeu" ]; then
@@ -172,9 +180,7 @@ garde_authentification() { # rend 0 : connexion acceptée (trust) ; 1 : refus d'
   [ -n "$GARDE_CAUSE" ] || GARDE_CAUSE="client terminé avec le code $rc"
   return 2
 }
-if [ "$code" -ne 0 ]; then
-  echo "ci_passage : phase base : sautée (phase précédente rouge)"
-else
+# La phase base tourne quel que soit le résultat de la phase portable ; « code » garde celui de la première phase rouge.
   debut=$(date +%s)
   liste=$(sed -n 's/^SUITES_PAR_DEFAUT=(\(.*\))[[:space:]]*$/\1/p' tools/dbtest.sh 2>/dev/null | head -1)
   mac=$(sed -n 's/^\([A-Za-z0-9_.-][A-Za-z0-9_.-]*\):[a-z][a-z]*.*$/\1/p' tests/suites_mac.txt 2>/dev/null | tr '\n' ' ')
@@ -297,10 +303,9 @@ else
   elif [ -z "$rouges" ]; then
     echo "ci_passage : phase base : verte · $duree s"
   else
-    code=1
+    [ "$code" -ne 0 ] || code=1
     echo "ci_passage : phase base : rouge · $duree s : $rouges"
   fi
-fi
 
 # Phase 3 : e2e (tranche 2, D2, R-20261101-113). Les étapes (migrations, jeu synthétique, rôles, bundle, serveur Mothra, passe Playwright) sont celles
 # de tools/e2e_steps.sh, concaténées devant ce texte par tools/ci_local.sh. La fonction SQL des rôles passe par psycopg : SQL et secret sur l'entrée
@@ -316,10 +321,18 @@ e2e_sql() {
 navigateur_present() { # Chromium de Playwright dans l'image : PLAYWRIGHT_BROWSERS_PATH (posé par ci/Dockerfile) contient un dossier chromium*
   [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -n "$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 1 -name 'chromium*' 2>/dev/null | head -1)" ]
 }
+# Les noms des tests rouges (test-strategy-mac-part, design D4) : la seule liste sous « <n> failed » de la sortie, sans couleur, retour chariot ni traits, chaque test une fois ; la passe empreinte
+# écrit dans le même fichier. Remplace : rien (le fichier était supprimé sans être lu). Retrait : avec la phase e2e.
+e2e_red_names() { # fichier de sortie de la passe
+  local names
+  names=$(tr -d '\r' < "$1" 2>/dev/null | LC_ALL=C sed $'s/\033\\[[0-9;]*[A-Za-z]//g' | LC_ALL=C sed -E 's/([[:space:]]|─)+$//' \
+    | LC_ALL=C awk '/^[[:space:]]*[0-9]+ failed$/ { listed = 1; next }
+        listed && /^[[:space:]]+\[[^]]*\] › / { sub(/^[[:space:]]+/, ""); if (!seen[$0]++) print; next }
+        { listed = 0 }')
+  printf '%s\n' "${names:-nom illisible}" | while IFS= read -r name; do printf 'ci_passage : e2e en échec : %s\n' "$name"; done
+}
 if [ -n "$PHASES_DEMANDEES" ] && [ -z "$E2E_DEMANDE" ]; then
   : # phases demandées sans --e2e : aucune ligne de la phase e2e (la preuve garde e2e:non)
-elif [ "$code" -ne 0 ]; then
-  echo "ci_passage : phase e2e : sautée (phase précédente rouge)"
 elif ! declare -F e2e_enchainer >/dev/null 2>&1; then
   echo "ci_passage : phase e2e : non lancée (étapes de bout en bout absentes du script intérieur)"
 elif [ -z "$(find tests/e2e -name '*.spec.ts' -print -quit 2>/dev/null)" ]; then
@@ -348,6 +361,7 @@ else
       case "$ntests" in ""|*[!0-9]*) ntests=0 ;; esac
       [ "$ntests" -gt 0 ] || cause="aucun test lancé"
     fi
+    case "$cause" in passe|"passe empreinte") e2e_red_names "$E2E_SORTIE_PASSE" ;; esac
     rm -f "$E2E_SORTIE_PASSE"; unset E2E_SORTIE_PASSE
   fi
   fin=$(date +%s)
@@ -356,7 +370,7 @@ else
     mot=tests; [ "$ntests" -gt 1 ] || mot=test
     echo "ci_passage : phase e2e : verte · $ntests $mot · $duree s"
   else
-    code=1
+    [ "$code" -ne 0 ] || code=1
     echo "ci_passage : phase e2e : rouge · $duree s : $cause"
   fi
 fi

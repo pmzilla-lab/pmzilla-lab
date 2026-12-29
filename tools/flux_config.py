@@ -18,7 +18,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from yaml_strict import ErreurConfig
+from yaml_strict import ErreurConfig, charger
 
 # ancien nom (interne, français) -> nouveau nom
 TOP = {
@@ -933,6 +933,134 @@ def story_quality(interne: dict) -> dict | None:
             "review_sample_size": bloc.get("review_sample_size"),
             "grid_twin": bloc.get("grid_twin"),
             "recurrence_threshold": bloc.get("recurrence_threshold")}
+
+
+# --- verrou du projet interdit (change jira-flow-forbidden-project-lock, conception D1 et D2) --------------------------------------
+CODE_PROJET_INTERDIT = 6        # même code que le refus du périmètre de l'export et de l'historique : une seule cause
+CLE_PROJET = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+CLE_DE_TICKET = re.compile(r"(.+)-[0-9]+")
+PHRASES_LISTE_INTERDITE = {
+    "fr": "liste des projets interdits absente, vide ou illisible (forbidden_projects) : rien n'est écrit",
+    "en": "forbidden project list missing, empty or unreadable (forbidden_projects): nothing written"}
+LIGNES_DECOMPTE_INTERDIT = {
+    "fr": "projet interdit : tickets ou références écartés",
+    "en": "forbidden project: tickets or references set aside"}
+
+
+def forbidden_list(interne) -> tuple[str, ...] | None:
+    """Liste `forbidden_projects` des réglages (noms internes), ou None si elle est absente, vide ou illisible : l'appelant refuse alors
+    avec le code 6 (forbidden_refuse). Seule source des verrous : aucune liste par défaut, aucune valeur n'est jamais affichée."""
+    valeur = interne.get("forbidden_projects") if isinstance(interne, dict) else None
+    if not isinstance(valeur, list) or not valeur:
+        return None
+    cles = []
+    for element in valeur:
+        if not isinstance(element, str) or not CLE_PROJET.fullmatch(element.strip()):
+            return None
+        cles.append(element.strip())
+    return tuple(cles)
+
+
+def is_forbidden(valeur, interdits) -> bool:
+    """Règle partagée D1 : vrai quand le projet, ou le préfixe d'une clé avant le dernier « - » et ses chiffres, égale une clé interdite
+    (casse ignorée). Une valeur vide ou absente n'est pas interdite ; sans liste, rien n'est interdit."""
+    if not isinstance(valeur, str) or not valeur.strip():
+        return False
+    bas = {i.strip().casefold() for i in (interdits or ()) if isinstance(i, str)}
+    texte = valeur.strip()
+    trouve = CLE_DE_TICKET.fullmatch(texte)
+    return (trouve.group(1) if trouve else texte).casefold() in bas
+
+
+def forbidden_line(tickets: int, references: int, language: str = "fr") -> str:
+    """Ligne de D2 sans nombre ni clé (décision de l'auteur, Q28 b) : présente dès qu'un ticket ou une référence est écarté, chaîne vide quand
+    les deux nombres sont nuls. Sa présence est l'alarme lue par le rapport du matin."""
+    if not tickets and not references:
+        return ""
+    return LIGNES_DECOMPTE_INTERDIT["en" if language == "en" else "fr"]
+
+
+def forbidden_missing_phrase(language: str = "fr") -> str:
+    """Phrase de D2 de la liste absente, vide ou illisible : aucune valeur du réglage."""
+    return PHRASES_LISTE_INTERDITE["en" if language == "en" else "fr"]
+
+
+# --- project bans in the database but not in the settings (change jira-flow-forbidden-list-refusal, ticket R-1045) ---------------
+PHRASES_BANS_NOT_IN_SETTINGS = {
+    "fr": "interdictions de projet en base mais absentes du réglage (forbidden_projects) : {n} (base : {d}, réglage : {s}) ; "
+          "rien n'est écrit ; à remettre dans le réglage",
+    "en": "project bans in the database but not in the settings (forbidden_projects): {n} (database: {d}, settings: {s}); "
+          "nothing written; put the missing bans back in the settings"}
+PHRASES_DATABASE_BANS_UNREADABLE = {
+    "fr": "liste des projets interdits illisible dans la base : rien n'est écrit",
+    "en": "list of project bans unreadable in the database: nothing written"}
+
+
+def missing_forbidden_projects(settings_bans, database_bans) -> tuple[int, int, int]:
+    """(missing from the settings, in the database, in the settings): numbers of distinct bans after trimming and case folding.
+    No name is returned."""
+    settings, database = ({str(ban).strip().casefold() for ban in bans} for bans in (settings_bans, database_bans))
+    return len(database - settings), len(database), len(settings)
+
+
+def forbidden_not_in_settings_phrase(missing: int, database: int, settings: int, language: str = "fr") -> str:
+    return PHRASES_BANS_NOT_IN_SETTINGS["en" if language == "en" else "fr"].format(n=missing, d=database, s=settings)
+
+
+def forbidden_list_refusal(settings_bans, read_database_bans, language: str = "fr") -> tuple[int, str] | None:
+    """(exit code, phrase) when a collection or an import must be refused, else None. `read_database_bans` reads the list of the
+    database. Without a readable list in the settings nothing is compared: the refusal of the settings stands."""
+    if not settings_bans:
+        return None
+    try:
+        database_bans = read_database_bans()
+    except Exception:          # no detail: a database message could quote a value
+        return 1, PHRASES_DATABASE_BANS_UNREADABLE["en" if language == "en" else "fr"]
+    counts = missing_forbidden_projects(settings_bans, database_bans)
+    if counts[0]:
+        return CODE_PROJET_INTERDIT, forbidden_not_in_settings_phrase(*counts, language)
+    return None
+
+
+VARIABLE_REGLAGES = "PMZILLA_LAB_FLOW_CONFIG"          # chemin des réglages de flux : tests et lanceur de migrations (sinon Flux-Lab/flux.yaml)
+
+
+def settings_path(env=None) -> Path:
+    """Chemin des réglages de flux : la variable PMZILLA_LAB_FLOW_CONFIG si elle est posée, sinon Flux-Lab/flux.yaml du dossier de contenu
+    (module commun de chemins, chargé ici seulement). Rien n'est lu."""
+    import os
+    voulu = (os.environ if env is None else env).get(VARIABLE_REGLAGES)
+    if voulu:
+        return Path(voulu).expanduser()
+    import lab_paths
+    return lab_paths.content_root() / "Flux-Lab" / "flux.yaml"
+
+
+def forbidden_from_text(texte: str) -> tuple[str, ...] | None:
+    """Liste interdite d'un texte de réglages de flux, ou None s'il est illisible, ou si la liste est absente, vide ou illisible. Aucune
+    autre clé n'est validée : la liste seule est lue (les noms de ce réglage ne changent pas entre la forme publique et interne)."""
+    try:
+        brut = charger(texte, "flux.yaml")
+    except (Exception, SystemExit):
+        return None
+    return forbidden_list(brut if isinstance(brut, dict) else None)
+
+
+def forbidden_from_file(chemin: Path) -> tuple[str, ...] | None:
+    """Liste interdite du fichier de réglages, ou None : fichier absent, illisible, liste absente, vide ou illisible."""
+    try:
+        return forbidden_from_text(Path(chemin).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return None
+
+
+def forbidden_refuse(interne, language: str = "fr") -> tuple[str, ...]:
+    """Liste interdite des réglages, ou arrêt avec le code 6 et la phrase de D2 (rien d'autre n'est écrit), avant toute connexion."""
+    liste = forbidden_list(interne)
+    if liste is None:
+        print(forbidden_missing_phrase(language))
+        raise SystemExit(CODE_PROJET_INTERDIT)
+    return liste
 
 
 def retention_days(interne: dict) -> int:

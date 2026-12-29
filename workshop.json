@@ -1,0 +1,27 @@
+{
+  "process": {"rules": "docs/process-rules.md"},
+  "sandbox": {"signal": "/Library/Application Support/ClaudeCode/managed-settings.d/50-sandbox.json"},
+  "documents": {
+    "common_block": "docs/agents/common.md",
+    "features": "docs/features.md",
+    "orchestration": "docs/orchestration.md",
+    "test_strategy": "docs/test-strategy.md",
+    "installation": "docs/installation.md",
+    "front_checklist": "docs/agents/front-checklist.md",
+    "application_slices": "docs/slices.md",
+    "consumer_section": "What the application will consume"
+  },
+  "folders": {"workshop": "~/workshop", "data": "~/.workshop", "local": ".workshop"},
+  "project": {"application": "app", "workshop_label": "workshop", "variable_prefix": "APP", "initiative": "initiative", "agent_tag": "Workshop"},
+  "simulation_geste": {
+    "password_prefix": "PMZILLA_LAB_DB_PASSWORD",
+    "password_variables": ["PMZILLA_LAB_DB_PASSWORD", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS"],
+    "launcher_process": "tests/run_all.sh",
+    "container_filters": ["pmzilla-ci-", "pmzilla-lab-test-db"],
+    "container_label": "conteneur de preuve ou de dbtest",
+    "rehearsal_script": "db_rehearsal.sh",
+    "clearance_tool": "tools/clearance_masquage.py",
+    "image_file": "docker-compose.yml",
+    "throwaway_server": "pmzilla-lab-simulation"
+  }
+}

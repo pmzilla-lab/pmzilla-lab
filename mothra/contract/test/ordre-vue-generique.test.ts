@@ -9,7 +9,7 @@ import Value from "typebox/value";
 
 import { chargerContrat } from "../src/chargeur.ts";
 import { identifiantEquipe, LIBELLE_PRODUIT, LIBELLE_SANS_EQUIPE } from "../src/equipe.ts";
-import { servirVue } from "../src/reduction.ts";
+import { servirVue } from "../src/servir.ts";
 import { schemaReponseDeVue } from "../src/reponse.ts";
 import type { LigneReponse, ReponseVue } from "../src/reponse.ts";
 import type { Vue } from "../src/vues.ts";

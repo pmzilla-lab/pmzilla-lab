@@ -49,8 +49,8 @@ const modele = avec(modeleUnNiveau(), (m) => {
 function serveur() {
   assert.ok(depot !== null, "the storage access was not created");
   const options = {
-    contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, journal: false,
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     administrateur: "admin-a",
     organisation: { depot, motifsNoms, nomsEquipes: { ouvert: () => false, nom: () => undefined } },
     bigRoom: { depot, motifsNoms, fichierModele: fichier(modele, "modele.json"), fichierFeries: fichier({ calendars: { "cal-a": [] } }, "feries.json") },

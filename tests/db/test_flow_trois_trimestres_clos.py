@@ -163,7 +163,7 @@ class AvecBase(unittest.TestCase):
     # --- les vues ---
 
     def trimestres_lus(self, c, vue):
-        return {l[0] for l in self.lignes(c, f"flow.{vue}", "quarter_start") if l[0] is not None}
+        return {l[0] for l in self.lignes(c, vue, "quarter_start") if l[0] is not None}
 
     def test_chaque_vue_ne_rend_que_les_trois_trimestres_clos(self):
         """Six éléments Story, Task et défauts par trimestre (aux décalages 0, -3, -6, -9 et -12) : aucune ligne du trimestre en cours ni du quatrième clos."""
@@ -176,8 +176,8 @@ class AvecBase(unittest.TestCase):
             self.remplir(c, 1, 6, decalage, "S")
             self.remplir(c, 1, 6, decalage, "T", type_="Task")
         attendus = {self.quarter(c, d) for d in (-3, -6, -9)}
-        for vue in ("v_team_lead_time_throughput", "v_task_without_team_share", "v_team_blocked_share", "v_unplanned_share", "v_team_flow_inout",
-                    "v_team_delivery_fields_coverage"):
+        for vue in ("flow_app.v_team_lead_time_throughput", "flow.v_task_without_team_share", "flow.v_team_blocked_share", "flow.v_unplanned_share",
+                    "flow_app.v_team_flow_inout", "flow.v_team_delivery_fields_coverage"):
             self.assertEqual(self.trimestres_lus(c, vue), attendus, vue)
 
     def test_la_part_de_fix_version_et_le_retard_ne_rendent_que_les_trois_trimestres_clos(self):
@@ -191,7 +191,7 @@ class AvecBase(unittest.TestCase):
             c.execute("RESET ROLE")
         attendus = {self.quarter(c, d) for d in (-3, -6, -9)}
         for vue in ("v_team_fix_version_share", "v_team_fix_version_lag"):
-            self.assertEqual(self.trimestres_lus(c, vue), attendus, vue)
+            self.assertEqual(self.trimestres_lus(c, f"flow.{vue}"), attendus, vue)
 
     def test_la_file_prete_ne_rend_que_les_trois_trimestres_clos(self):
         """Tâche 2.1 : v_team_ready_queue (0026). Six éléments prêts à la fin de chaque trimestre d'un décalage d (ouverts à cette fin : résolus le 40e jour du
@@ -212,18 +212,6 @@ class AvecBase(unittest.TestCase):
                 c.execute("RESET ROLE")
         lues = {l[0]: l[1] for l in self.lignes(c, "flow.v_team_ready_queue", "quarter_start, ready")}
         self.assertEqual(lues, {self.quarter(c, -3): 6, self.quarter(c, -6): 6, self.quarter(c, -9): 6})
-
-    def test_la_vue_interne_t3_ne_lit_que_les_trois_trimestres_clos(self):
-        """Tâche 2.1 : flow.v_t3_withheld (0030). Un seul ticket par trimestre (aux décalages 0, -3, -6, -9 et -12) : le débit est sous le plancher, la règle (a)
-        retire le trimestre. Attendu à la main : les seuls trimestres -3, -6 et -9 sont retirés, ni le trimestre en cours ni le quatrième clos. La vue interne se lit
-        sous le propriétaire de la connexion, comme dans test_flow_t3_withheld.py."""
-        c = self.conn()
-        self.equipes(c)
-        for decalage in (0, -3, -6, -9, -12):
-            self.remplir(c, 1, 1, decalage, "W")
-        c.commit()
-        lues = c.execute("SELECT team, quarter_start FROM flow.v_t3_withheld").fetchall()
-        self.assertEqual(sorted(lues), sorted(("Alpha", self.quarter(c, d)) for d in (-3, -6, -9)))
 
     def test_la_ligne_groupee_est_la_somme_des_trois_trimestres_quand_tout_est_visible(self):
         c = self.conn()

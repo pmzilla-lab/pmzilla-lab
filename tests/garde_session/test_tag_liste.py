@@ -27,6 +27,18 @@ class TagListe(unittest.TestCase):
                 with self.subTest(commande=commande):
                     self.assertIsNone(self.a.cle(commande, cwd))
 
+    def test_option_abregee_admise(self):
+        for cwd in (self.a.espace, self.a.wt):
+            with self.subTest(cwd=cwd):
+                self.assertIsNone(self.a.cle("git tag --lis", cwd))
+
+    def test_espace_de_travail_inconnu_admis_en_listage(self):
+        for commande in ('cd "$X" && git tag -l', 'cd "$X" && git tag --list \'v*\''):
+            with self.subTest(commande=commande):
+                self.assertIsNone(self.a.cle(commande))
+
+    # guard-radical-removal, D1 : la création d'un tag dans un espace de travail inconnu n'est plus refusée (clé A3 retirée) ; cas admis de test_cles_retirees.py (RestaurerDansLEspace).
+
 
 if __name__ == "__main__":
     unittest.main()

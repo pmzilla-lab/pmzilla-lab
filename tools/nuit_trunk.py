@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-PMZilla Lab : la nuit du trunk, c'est-à-dire la mesure des rouges de la nuit (deux classes, sans juge, sans bissection, sans commit nommé), la configuration, le jour de la nuit et les lignes du matin
-(change test-strategy-night-pass, design D5 à D8 ; voie 1, change test-strategy-night-without-freeze, design D4 ; change test-strategy-switchover-follow-up, design D2 : plus de lecture de la sélection, de taux ni de mode large).
-Bibliothèque standard seulement ; lancé sous python3 -I par tools/portables_mac.sh, et ses fonctions sont lues par le dossier de nuit.
+La nuit du trunk : la mesure des rouges de la nuit (deux classes, sans juge, sans bissection, sans commit nommé), la configuration, le jour de la nuit et les lignes du matin.
+Bibliothèque standard seulement ; lancé sous python3 -I, et ses fonctions peuvent être lues par d'autres outils.
 
     python3 -I tools/nuit_trunk.py mesure --donnees DATA --jour AAAA-MM-JJ --suites a,b [--connues x,y] [--instables z] [--verte] [--ecrire] [--json]
     python3 -I tools/nuit_trunk.py ligne-matin --donnees DATA --jour AAAA-MM-JJ [--verdict V] [--rouges a,b] [--json]
@@ -14,16 +13,17 @@ Exemple (les lignes du matin d'une nuit, lecture seule ; remplacer DATA par le d
     python3 -I tools/nuit_trunk.py ligne-matin --donnees /tmp/donnees --jour 2026-12-10
 
 Les règles sont des fonctions (mesurer, configuration, lignes_matin) ; les lignes de sortie ne font que les mettre en forme.
-La mesure (design D2) : aucun commit n'est nommé et aucun enregistrement de sélection ni de poussée n'est lu. Pour chaque suite rouge confirmée de la nuit (--suites) : une suite instable (--instables) est comptée à part et n'entre dans aucune classe ;
+La mesure : aucun commit n'est nommé et aucun enregistrement de sélection ni de poussée n'est lu. Pour chaque suite rouge confirmée de la nuit (--suites) : une suite instable (--instables) est comptée à part et n'entre dans aucune classe ;
 sinon une suite déjà rouge ou instable à la ligne de preuve lourde précédente (--connues) est « déjà connue » ; sinon elle est « nouvelle ». Une nuit verte se mesure avec --verte (aucune classe).
 Sortie : « rouges nouveaux : n », « rouges déjà connus : n », « instables : n » ; avec --json : {"nouvelles": [...], "deja_connues": [...], "instables": n}.
 Ligne de nuit/mesure.tsv, dix colonnes : jour, commit (toujours vide), nouveaux, 0, déjà connus, instables, 0, 0, 0, 0 (les positions des anciennes colonnes sont gardées ; les anciennes lignes restent lisibles, leurs colonnes 3 à 5 se lisent sous les nouveaux noms).
-Configuration (D8) : le fichier nuit-trunk.conf du dossier de la tâche (lignes « clé=valeur », # et lignes vides ignorés, clés inconnues ignorées, les anciennes clés du taux comprises) : trunk_echeance (HH:MM de Paris, défaut 06:30 ;
-sans la clé, une passe lancée après l'heure prend le prochain 06:30) ; une valeur mal formée est une source illisible (configuration).
-Données lues et écrites sous DATA (le dossier de données du lab) : nuit/mesure.tsv. Aucune sortie de suite, aucun chemin, aucun nom, aucune carte apprise.
+Réglages du projet : night_settings.json, à côté de l'outil, lu par night_settings.py (fuseau, heure où commence la nuit, échéance par défaut, fin de la fenêtre après l'échéance) ; « mesure » et « ligne-matin » n'en lisent aucun.
+Configuration : le fichier nuit-trunk.conf du dossier de la tâche (lignes « clé=valeur », # et lignes vides ignorés, clés inconnues ignorées) : trunk_echeance (HH:MM, heure du projet, défaut : le réglage deadline ;
+sans la clé, une passe lancée après l'heure prend la prochaine échéance) ; une valeur mal formée est une source illisible (configuration).
+Données lues et écrites sous DATA (le dossier de données du projet) : nuit/mesure.tsv. Aucune sortie de suite, aucun chemin, aucun nom, aucune carte apprise.
+Une source n'est absente que si elle est introuvable : tout autre échec de lecture la rend illisible.
 
-Codes : 0 fait, 1 rien à nommer (aucune donnée), 2 usage, 4 source illisible (rien n'est écrit).
-Remplace : la bissection, l'action, la mesure des défauts manqués, le taux et le mode large de la nuit. Retrait : permanent tant que le trunk est la route du produit.
+Codes : 0 fait, 1 rien à nommer (aucune donnée), 2 usage, 4 source illisible ou réglages refusés (rien n'est écrit).
 """
 from __future__ import annotations
 
@@ -38,11 +38,11 @@ import zoneinfo
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import night_settings  # noqa: E402
 
 HEX = re.compile(r"[0-9a-f]{40}")
 JOUR = re.compile(r"\d{4}-\d{2}-\d{2}")
-ECHEANCE_DEFAUT = "06:30"   # cle trunk_echeance, heure de Paris
-FUSEAU = "Europe/Paris"
 ENTIER = re.compile(r"[0-9]+")
 HEURE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -55,16 +55,24 @@ class Illisible(Exception):
         self.source = source
 
 
+def _settings():
+    """The settings of the project; Illisible(place of the first fault) when they are refused."""
+    try:
+        return night_settings.read()
+    except night_settings.SettingsError as error:
+        raise Illisible(str(error)) from None
+
+
 # --- lectures ------------------------------------------------------------------------------------------------------------------------------------
 
 def lire_mesures(chemin):
-    """Les lignes de nuit/mesure.tsv, exactement dix colonnes : [{"date", "fautif", "manquees", "malgre", "non_attribue", "instables", "restes", "poussees", "manquees_argus", "revues_vertes"}] ; absent : [] ;
+    """Les lignes de nuit/mesure.tsv, exactement dix colonnes : [{"date", "fautif", "manquees", "malgre", "non_attribue", "instables", "restes", "poussees", "missed_by_reviewer", "revues_vertes"}] ; absent : [] ;
     « ? » dans la seule colonne des poussees : None (poussees inconnues) ; toute autre largeur rend le fichier illisible (aucune migration). Les colonnes 3 (nouveaux), 5 (deja connus) et 6 (instables) portent les comptes de la nuit."""
     chemin = Path(chemin)
-    if not chemin.exists():
-        return []
     try:
         texte = chemin.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError):
         raise Illisible("mesure") from None
     lignes = []
@@ -78,7 +86,7 @@ def lire_mesures(chemin):
         n = [int(c) for c in champs[2:7]]
         poussees = None if champs[7] == "?" else int(champs[7])
         lignes.append({"date": champs[0], "fautif": champs[1] or None, "manquees": n[0], "malgre": n[1], "non_attribue": n[2], "instables": n[3], "restes": n[4], "poussees": poussees,
-                       "manquees_argus": int(champs[8]), "revues_vertes": int(champs[9])})
+                       "missed_by_reviewer": int(champs[8]), "revues_vertes": int(champs[9])})
     return lignes
 
 
@@ -100,68 +108,75 @@ def _ecrire(chemin, texte):
         raise
 
 
-# --- le jour de la nuit (design D3 : la date de Paris de la fin de la plage 22:00 a 07:00) ------------------------------------------------------------------
+# --- le jour de la nuit (la date de la fin de la nuit, dans le fuseau du projet) -------------------------------------------------------------------------------
 
 def jour_de_nuit(instant):
-    """AAAA-MM-JJ : a partir de 22:00 de Paris la date du lendemain, avant 22:00 celle du jour (heure d'ete ou d'hiver du jour) ; l'instant est en secondes depuis l'epoque."""
-    local = datetime.datetime.fromtimestamp(instant, zoneinfo.ZoneInfo(FUSEAU))
-    if local.hour >= 22:
+    """AAAA-MM-JJ : a partir de l'heure night_start la date du lendemain, avant celle du jour (heure d'ete ou d'hiver du jour) ; l'instant est en secondes depuis l'epoque."""
+    settings = _settings()
+    local = datetime.datetime.fromtimestamp(instant, zoneinfo.ZoneInfo(settings["time_zone"]))
+    if local.hour >= settings["night_start"]:
         local += datetime.timedelta(days=1)
     return local.date().isoformat()
 
 
-# --- la configuration (design D8) ----------------------------------------------------------------------------------------------------------------
+# --- la configuration --------------------------------------------------------------------------------------------------------------------------
 
 def configuration(fichier, jour, apres=None):
-    """{"echeance", "echeance_s", "echeance_par_defaut"} : la cle de la tache et son defaut ; echeance_s est l'instant HH:MM de Paris du jour donne (heure d'ete ou d'hiver du jour) ;
+    """{"echeance", "echeance_s", "echeance_par_defaut"} : la cle de la tache et son defaut (le reglage deadline) ; echeance_s est l'instant HH:MM du jour donne, dans le fuseau du projet (heure d'ete ou d'hiver du jour) ;
     echeance_par_defaut : la cle trunk_echeance n'est pas posee (l'appelant peut alors passer au prochain HH:MM quand l'instant est deja passe).
-    apres (secondes depuis l'epoque) : echeance_s est la premiere occurrence de HH:MM de Paris strictement apres cet instant, au plus tot le jour donne (heure d'ete ou d'hiver du jour vise) ;
-    une passe dont le debut tombe entre HH:MM et 07:10 de Paris (l'indexation, D8) a son echeance tout de suite : echeance_s vaut alors apres, jamais le HH:MM du lendemain.
-    Fichier absent ou sans cle : les defauts ; Illisible("configuration") pour un fichier illisible ou une valeur mal formee (la valeur n'est jamais repetee)."""
-    valeurs = {}
-    if fichier is not None and Path(fichier).exists():
+    apres (secondes depuis l'epoque) : echeance_s est la premiere occurrence de HH:MM strictement apres cet instant, au plus tot le jour donne (heure d'ete ou d'hiver du jour vise) ;
+    une passe dont le debut tombe entre HH:MM et l'heure late_until a son echeance tout de suite : echeance_s vaut alors apres, jamais le HH:MM du lendemain.
+    Fichier introuvable ou sans cle : les defauts ; Illisible("configuration") pour un fichier illisible ou une valeur mal formee (la valeur n'est jamais repetee)."""
+    settings = _settings()
+    values = {}
+    text = ""
+    if fichier is not None:
         try:
-            texte = Path(fichier).read_text(encoding="utf-8")
+            text = Path(fichier).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            pass
         except (OSError, ValueError):
             raise Illisible("configuration") from None
-        for brut in texte.splitlines():
-            ligne = brut.strip()
-            if not ligne or ligne.startswith("#") or "=" not in ligne:
-                continue
-            cle, valeur = ligne.split("=", 1)
-            if cle.strip() == "trunk_echeance":
-                valeurs[cle.strip()] = valeur.strip()
-    echeance = ECHEANCE_DEFAUT
-    if "trunk_echeance" in valeurs:
-        if not HEURE.fullmatch(valeurs["trunk_echeance"]):
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() == "trunk_echeance":
+            values[key.strip()] = value.strip()
+    deadline = settings["deadline"]
+    if "trunk_echeance" in values:
+        if not HEURE.fullmatch(values["trunk_echeance"]):
             raise Illisible("configuration")
-        echeance = valeurs["trunk_echeance"]
+        deadline = values["trunk_echeance"]
     try:
-        annee, mois, jj = (int(x) for x in jour.split("-"))
-        heure, minute = (int(x) for x in echeance.split(":"))
-        date = datetime.date(annee, mois, jj)
+        zone = zoneinfo.ZoneInfo(settings["time_zone"])
+        year, month, day = (int(x) for x in jour.split("-"))
+        hour, minute = (int(x) for x in deadline.split(":"))
+        late_hour, late_minute = (int(x) for x in settings["late_until"].split(":"))
+        date = datetime.date(year, month, day)
         while True:
-            instant = int(datetime.datetime(date.year, date.month, date.day, heure, minute, tzinfo=zoneinfo.ZoneInfo(FUSEAU)).timestamp())
+            instant = int(datetime.datetime(date.year, date.month, date.day, hour, minute, tzinfo=zone).timestamp())
             if apres is None or instant > apres:
                 break
             date += datetime.timedelta(days=1)
         if apres is not None:
-            local = datetime.datetime.fromtimestamp(apres, zoneinfo.ZoneInfo(FUSEAU))
-            if local.replace(hour=heure, minute=minute, second=0, microsecond=0) < local < local.replace(hour=7, minute=10, second=0, microsecond=0):
+            local = datetime.datetime.fromtimestamp(apres, zone)
+            if local.replace(hour=hour, minute=minute, second=0, microsecond=0) < local < local.replace(hour=late_hour, minute=late_minute, second=0, microsecond=0):
                 instant = apres
     except (ValueError, OverflowError, zoneinfo.ZoneInfoNotFoundError):
         raise Illisible("configuration") from None
-    return {"echeance": echeance, "echeance_s": instant, "echeance_par_defaut": "trunk_echeance" not in valeurs}
+    return {"echeance": deadline, "echeance_s": instant, "echeance_par_defaut": "trunk_echeance" not in values}
 
 
-# --- la mesure sans juge (design D2) ------------------------------------------------------------------------------------------------------------------
+# --- la mesure sans juge ------------------------------------------------------------------------------------------------------------------------------
 
 def _sans_doublon(noms):
     return list(dict.fromkeys(noms))
 
 
 def mesurer(suites=(), connues=(), instables=(), verte=False):
-    """Les comptes de la nuit (design D2) : {"nouvelles", "deja_connues" (listes de suites), "instables" (nombre)} ; aucun commit n'est nomme, aucun fichier n'est lu.
+    """Les comptes de la nuit : {"nouvelles", "deja_connues" (listes de suites), "instables" (nombre)} ; aucun commit n'est nomme, aucun fichier n'est lu.
     Une suite instable (rouge au premier lancement, verte au relancement) est comptee a part et n'entre dans aucune classe ; sinon, une suite de connues (rouge ou instable a la ligne de preuve lourde precedente) est deja connue ;
     sinon elle est nouvelle. verte : aucune classe."""
     resultat = {"nouvelles": [], "deja_connues": [], "instables": 0}
@@ -177,26 +192,28 @@ def mesurer(suites=(), connues=(), instables=(), verte=False):
     return resultat
 
 
-def _ecrire_mesure(donnees, jour, r):
+def _write_measure(donnees, jour, r):
     """Remplace la ligne du jour de nuit/mesure.tsv (une ligne par nuit ; une passe sans aucun compte la laisse telle quelle quand elle existe) ; les autres lignes ne bougent pas ; Illisible("mesure") quand le fichier ne se lit pas."""
-    chemin = Path(donnees) / "nuit" / "mesure.tsv"
-    lire_mesures(chemin)   # illisible : code 4 avant toute ecriture
+    path = Path(donnees) / "nuit" / "mesure.tsv"
+    lire_mesures(path)   # illisible : code 4 avant toute ecriture
     try:
-        brutes = chemin.read_text(encoding="utf-8").splitlines() if chemin.exists() else []
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        raw_lines = []
     except (OSError, ValueError):
         raise Illisible("mesure") from None
-    existantes = [l for l in brutes if l.strip() and not l.startswith(jour + "\t")]
-    if not (r["nouvelles"] or r["deja_connues"] or r["instables"]) and len(existantes) < len([l for l in brutes if l.strip()]):
-        return   # une passe verte ou sans suite après une passe rouge de la même nuit n'efface pas ses comptes (revue d'Argus, P1) ; sans ligne du jour, la ligne à zéro s'écrit
-    ligne = "\t".join([jour, "", str(len(r["nouvelles"])), "0", str(len(r["deja_connues"])), str(r["instables"]), "0", "0", "0", "0"])
-    _ecrire(chemin, "".join(l + "\n" for l in existantes + [ligne]))
+    kept = [line for line in raw_lines if line.strip() and not line.startswith(jour + "\t")]
+    if not (r["nouvelles"] or r["deja_connues"] or r["instables"]) and len(kept) < len([line for line in raw_lines if line.strip()]):
+        return   # une passe verte ou sans suite après une passe rouge de la même nuit n'efface pas ses comptes ; sans ligne du jour, la ligne à zéro s'écrit
+    night_line = "\t".join([jour, "", str(len(r["nouvelles"])), "0", str(len(r["deja_connues"])), str(r["instables"]), "0", "0", "0", "0"])
+    _ecrire(path, "".join(line + "\n" for line in kept + [night_line]))
 
 
-# --- les lignes (design « Codes and lines », D2) -------------------------------------------------------------------------------------------------
+# --- les lignes du matin -------------------------------------------------------------------------------------------------------------------------
 
 def lignes_matin(donnees, jour, verdict=None, rouges=()):
     """Les lignes du matin de la nuit du jour ; [] quand rien n'existe pour ce jour ; Illisible(source) pour une source mal formee. Aucune ligne de juge, de bissection, d'action ni de suspension.
-    verdict : le verdict de la preuve lourde de la nuit (vert, rouge, impossible, inchangé ; lu par le dossier de nuit) ; rouges : les suites rouges de cette ligne, dites avec le verdict « rouge »."""
+    verdict : le verdict de la preuve lourde de la nuit (vert, rouge, impossible, inchangé ; lu par l'appelant) ; rouges : les suites rouges de cette ligne, dites avec le verdict « rouge »."""
     mesures = lire_mesures(Path(donnees) / "nuit" / "mesure.tsv")
     du_jour = [m for m in mesures if m["date"] == jour]
     if not du_jour and verdict is None:
@@ -247,8 +264,8 @@ def _parser():
     c.add_argument("--fichier", default=None)
     c.add_argument("--apres", type=_epoque, default=None)
     c.add_argument("--json", action="store_true")
-    jn = sous.add_parser("jour-de-nuit", help="la date de la nuit d'un instant (a partir de 22:00 de Paris : le lendemain)")
-    jn.add_argument("--instant", required=True, type=_epoque)
+    night_day = sous.add_parser("jour-de-nuit", help="la date de la nuit d'un instant (a partir de l'heure où commence la nuit du projet : le lendemain)")
+    night_day.add_argument("--instant", required=True, type=_epoque)
     lm = sous.add_parser("ligne-matin", help="les lignes du matin d'une nuit")
     lm.add_argument("--donnees", required=True)
     lm.add_argument("--jour", required=True, type=_jour)
@@ -261,7 +278,7 @@ def _parser():
 def _commande_mesure(a):
     r = mesurer(a.suites, a.connues, a.instables, a.verte)
     if a.ecrire:
-        _ecrire_mesure(a.donnees, a.jour, r)
+        _write_measure(a.donnees, a.jour, r)
     if a.json:
         print(json.dumps(r, ensure_ascii=False))
     else:

@@ -1,6 +1,5 @@
 // Lot 1b of mothra-demo-habillage (D3b, D14, D15, task 4.2; R-20261101-05, -20, -22, -32, -34, -43, -70 (Q163)): `partsDAttente`, the bars of the share of waiting served as
-// `waitShares`. Every sheet answer comes from corpsDepuisVues applied to synthetic view rows (fiche-de-vues.ts), full or reduced by
-// reduceToStatistics, never from an object written by hand.
+// `waitShares`. Every sheet answer comes from corpsDepuisVues applied to synthetic view rows (fiche-de-vues.ts), never from an object written by hand.
 // R-20261101-43: the tests of the markers and of the shares of the measured period, which lot 1 held in composition.test.ts, are here, each
 // with its expected value, now on `waitShares`. Exception, flagged in the commit: a threshold of 1 or under had a share (0, -100) or `null`
 // in lot 1; D3b (R-20261101-20) says no share, so the assertion is "no share".
@@ -9,10 +8,9 @@ import { test } from "node:test";
 import Value from "typebox/value";
 
 import type { CorpsFiche } from "../src/fiche.ts";
-import { SchemaReponseFiche, SchemaReponseFicheReduite } from "../src/fiche-schema.ts";
+import { SchemaReponseFiche } from "../src/fiche-schema.ts";
 import { partsDAttente } from "../src/parts-attente.ts";
 import type { PartsDAttente } from "../src/parts-attente.ts";
-import { reduceToStatistics } from "../src/reduction.ts";
 import { DEPART_H1 } from "./depart.ts";
 import { TROIS, fiche } from "./fiche-de-vues.ts";
 
@@ -28,8 +26,8 @@ function bars(f: CorpsFiche): PartsDAttente {
 // point 5 of mothra-slices, and changes this test in the same reviewed commit, citing it. The name says so on purpose.
 test("FIXED FORMULA: a median ratio of 2.5 gives a share of waiting of 60, a P85 ratio of 2 gives 50 (a change of the formula fails this test)", () => {
   const f = fiche("lead_cycle_h1", TROIS, { lm: 25, cm: 10, lp: 40, cp: 20 });
-  assert.deepEqual(f.ratios?.pooledYear?.median, { state: "value", value: 2.5 });
-  assert.deepEqual(f.ratios?.pooledYear?.p85, { state: "value", value: 2 });
+  assert.deepEqual(f.ratios?.pooledYear?.median, { state: "value", value: 2.5, items: 25 });
+  assert.deepEqual(f.ratios?.pooledYear?.p85, { state: "value", value: 2, items: 25 });
   const p = bars(f);
   assert.deepEqual(p.median, { state: "value", ratio: 2.5, waitShare: 60, workShare: 40 });
   assert.deepEqual(p.p85, { state: "value", ratio: 2, waitShare: 50, workShare: 50 });
@@ -143,14 +141,13 @@ test("hypothesis 5: no waitShares, the function gives nothing", () => {
   assert.equal(partsDAttente(masquee), undefined);
 });
 
-test("waitShares is optional: absent on an answer built without the service layer, and in both schemas", () => {
+test("waitShares is optional: absent on an answer built without the service layer, and in the schema", () => {
   const f: CorpsFiche = fiche("lead_cycle_h1", TROIS, { lm: 36, cm: 10 });
   assert.equal(f.waitShares, undefined);
-  for (const schema of [SchemaReponseFiche, SchemaReponseFicheReduite]) {
-    assert.ok(Object.hasOwn(schema.properties, "waitShares"));
-    assert.ok(!((schema.required as readonly string[] | undefined) ?? []).includes("waitShares"));
-    assert.equal(Value.Check(schema.properties.waitShares, partsDAttente(f)), true);
-  }
+  const schema = SchemaReponseFiche;
+  assert.ok(Object.hasOwn(schema.properties, "waitShares"));
+  assert.ok(!((schema.required as readonly string[] | undefined) ?? []).includes("waitShares"));
+  assert.equal(Value.Check(schema.properties.waitShares, partsDAttente(f)), true);
 });
 
 test("the schemas of waitShares refuse a field it does not declare (a count, an estimate)", () => {
@@ -161,23 +158,10 @@ test("the schemas of waitShares refuse a field it does not declare (a count, an 
   assert.equal(Value.Check(schema, { ...p, median: { state: "masked", threshold: 5, value: 3 } }), false);
 });
 
-test("reduced answer: reduceToStatistics keeps the ratios, so waitShares is the same, and it holds no count", () => {
-  const f = fiche("lead_cycle_h1", TROIS, { lm: 36, cm: 10, lp: 90, cp: 20 });
-  const reduite = reduceToStatistics(f);
-  const complet = partsDAttente(f);
-  const reduit = partsDAttente(reduite);
-  assert.deepEqual(reduit, complet);
-  const texte = JSON.stringify(reduit);
-  for (const interdit of ["items", "throughput", "coverage", "count"]) {
-    assert.ok(!texte.includes(interdit), interdit);
-  }
-  assert.equal(Value.Check(SchemaReponseFicheReduite.properties.waitShares, reduit), true);
-});
-
 test("a frozen version read again: waitShares is recomputed from its frozen ratios and thresholds, never stored", () => {
   const f = fiche("lead_cycle_h1", TROIS, { lm: 25, cm: 10, lp: 40, cp: 20 });
-  // What the freeze stores: the reduced body as the service gave it, without waitShares; read back from storage as JSON.
-  const figee = JSON.parse(JSON.stringify(reduceToStatistics(f))) as CorpsFiche;
+  // What the freeze stores: the body as the service gave it, without waitShares; read back from storage as JSON.
+  const figee = JSON.parse(JSON.stringify(f)) as CorpsFiche;
   assert.equal(figee.waitShares, undefined);
   const premiere = partsDAttente(figee);
   const seconde = partsDAttente(JSON.parse(JSON.stringify(figee)) as CorpsFiche);

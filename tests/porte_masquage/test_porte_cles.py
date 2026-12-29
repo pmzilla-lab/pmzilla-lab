@@ -23,6 +23,8 @@ from aide_porte import BRANCHE, CHANGE, FAUX_CI_LOCAL, PREDICTION, RACINE, AvecD
 
 OUTIL = RACINE / "tools" / "porte_masquage.py"
 CONTRAT = "contrats/vues.json"
+# masking-gate-simple-flow, D4 : le résultat garde ses clés et en gagne deux (`changes`, `prediction_appliquee`) ; l'ensemble reste exact.
+CLES_DU_RESULTAT = {"format", "branche", "sommet", "etat", "raisons", "impossible", "comparaison", "changes", "prediction_appliquee"}
 ETAT_MAIN = {"v_demo": (100, masquees(1, 2, 3) + publiees(4, 5))}
 
 
@@ -105,7 +107,7 @@ class InvariantParDefaut(AvecDepotSansPrediction):
         """Scénario « Record unchanged » : le résultat de la porte garde exactement ses clés (le journal de la preuve ne copie que `etat`, `sommet`, `raisons`)."""
         sommet, revues = self.branche_avec(ETAT_MAIN)
         r = self.porte(sommet, dossier_revues=revues)
-        self.assertEqual(set(r), {"format", "branche", "sommet", "etat", "raisons", "impossible", "comparaison"})
+        self.assertEqual(set(r), CLES_DU_RESULTAT)
 
     def test_prediction_creee_par_la_branche_seule_reste_refusee(self):
         """Scénario « Prediction at the tip only » : le fichier absent à origin/main et présent au sommet : `masquage-prediction-absente`."""
@@ -164,15 +166,16 @@ class ModePrediction(AvecDepot):
 
     def test_aucune_decidee_par_les_cles_dans_la_bande_est_conforme(self):
         """Scénario « Predicted aucune now decided » : dans la bande, aucune clé publiée ni inconnue : `etat` conforme (plus `impossible`), mode `prediction`."""
-        sommet, revues = self.branche_mesuree(range(1, 31), range(100, 170))
+        sommet, revues = self.branche_mesuree(range(1, 31), range(100, 170), self.depot.archiver_le_change())   # le change propre est lu dans la plage (D1)
         r = self.porte(sommet, dossier_revues=revues)
         self.assertEqual((r["etat"], r["impossible"], r["raisons"]), ("conforme", None, []), r)
         self.assertEqual(r["comparaison"]["mode"], "prediction")
 
     def test_aucune_avec_une_cle_publiee_est_refusee(self):
-        sommet, revues = self.branche_mesuree(range(2, 31), [1, *range(100, 170)])
+        sommet, revues = self.branche_mesuree(range(2, 31), [1, *range(100, 170)], self.depot.archiver_le_change())   # le change propre est lu dans la plage (D1)
         r = self.porte(sommet, dossier_revues=revues)
         self.assertEqual((r["etat"], r["raisons"]), ("refuse", ["masquage-mesure-ecart"]), r)
+        self.assertEqual(r["comparaison"]["mode"], "prediction")
 
     def test_prediction_modifiee_par_la_branche_reste_refusee(self):
         """Scénario « Prediction changed by the branch »."""
@@ -201,7 +204,7 @@ class LigneDeCommandeCles(AvecDepotSansPrediction):
 
     def test_branche_neutre_sort_en_0_avec_le_mode_apres_le_change(self):
         """Scénario « Neutral masking branch » (ligne) : sortie 0, `porte_masquage : conforme : <branche> (sommet <sha12>)`, et la ligne du mode venue après la ligne du change."""
-        sommet = self.branche(ETAT_MAIN)
+        sommet = self.branche(ETAT_MAIN, {f"openspec/changes/{CHANGE}/spec.md": "spec\n"})   # le change est lu dans la plage (D1) : la branche l'ajoute, sans prédiction
         code, sortie, erreur = self.lancer("verifier", BRANCHE)
         self.assertEqual(code, 0, sortie + erreur)
         self.assertIn(f"porte_masquage : conforme : {BRANCHE} (sommet {sommet[:12]})", sortie)
@@ -239,7 +242,7 @@ class LigneDeCommandeCles(AvecDepotSansPrediction):
         for v in r["comparaison"]["vues"]:
             self.assertIs(type(v["demasquees"]), int)
             self.assertIs(type(v["inconnues"]), int)
-        self.assertEqual(set(r), {"format", "branche", "sommet", "etat", "raisons", "impossible", "comparaison"})
+        self.assertEqual(set(r), CLES_DU_RESULTAT)
 
     def test_la_vue_nouvelle_s_imprime_sans_bloquer(self):
         """D5 : `porte_masquage : vue nouvelle <vue> : <masquees> cellules masquées sur <cellules>` (en : `masking_gate: new view <view>: <masked> masked cells out of <cells>`)."""
@@ -255,7 +258,7 @@ class ModePredictionImprime(AvecDepot):
     def test_avec_une_prediction_le_mode_est_celui_du_change(self):
         """D4 : `porte_masquage : mode : prédiction du change` / `masking_gate: mode: change prediction`."""
         self.depot.main({"tools/fixe-mesure.txt": texte_arbre({"v_demo": (100, masquees(1, 2) + publiees(3))})})
-        sommet = self.depot.branche(BRANCHE, {"tools/fixe-mesure.txt": texte_arbre({"v_demo": (100, masquees(1, 2) + publiees(3))})})
+        sommet = self.depot.branche(BRANCHE, dict({"tools/fixe-mesure.txt": texte_arbre({"v_demo": (100, masquees(1, 2) + publiees(3))})}, **self.depot.archiver_le_change()))   # le change propre est lu dans la plage (D1)
         self.depot.revue(sommet, dossier=self.depot.lab / "brouillons")
         env = dict(self.depot.env, PMZILLA_LAB_WORKSPACE=str(self.depot.contenu))
         for langue, ligne in (("fr", "porte_masquage : mode : prédiction du change"), ("en", "masking_gate: mode: change prediction")):

@@ -1,7 +1,7 @@
 // Lot 3b of mothra-demo-habillage, phase B (tasks 6.0, 6.1, 6.3 "with the two bars"): the parts bar with threshold markers (`BarreParts`), the two
 // bars of the sheet read from `waitShares` (the median and the P85), the composition of the median lead time by quarter on the common axis
-// (`axisShare`), their text alternatives and the hidden table. Every sheet answer comes from `corpsDepuisVues` on synthetic view rows, reduced by
-// `reduceToStatistics` for real data, with `waitShares` added by `partsDAttente` as the server does (D15, test/fiches-h1.ts); the free inputs of a
+// (`axisShare`), their text alternatives and the hidden table. Every sheet answer comes from `corpsDepuisVues` on synthetic view rows, with the dataset
+// code `real` for real data, with `waitShares` added by `partsDAttente` as the server does (D15, test/fiches-h1.ts); the free inputs of a
 // component (a share, a state) are written here. Nothing is computed by the front: the widths and the positions of the drawing are the strings of
 // the numbers the answer carries, which the tests compare with the answer itself.
 import assert from "node:assert/strict";
@@ -402,38 +402,12 @@ test("a not comparable quarter is told by its word in its row, and the axis row 
   assert.doesNotMatch(rangs[0], /part-attente/);
 });
 
-test("the reduced form draws the two bars and no composition chart, no waiting in days and no hidden table", () => {
-  for (const cas of CAS_H1) {
-    const html = fiche(ficheH1(cas, { jeu: "real" }), { methodeOuverte: true });
-    assert.doesNotMatch(html, /class="composition|cache-visuel|ligne-axe|data-chiffre="(wait|work)"/, cas);
-    assert.doesNotMatch(texte(html), /Composition of the median lead time|days of waiting/, cas);
-    assert.equal((html.match(/class="barre-parts"/g) ?? []).length, 2, cas);
-  }
-});
-
 test("a chart on the page: the cases that show no figure draw no chart", () => {
   for (const cas of ["insufficient_sample", "masked"] as const) assert.doesNotMatch(fiche(ficheH1(cas)), /composition|cache-visuel/, cas);
 });
 
 test("the composition component draws nothing for no quarter, and each row carries its state", () => {
   assert.equal(propre(rendre(h(CompositionTrimestres, { quarters: [] }), "en")), "");
-});
-
-// ---- 6.3 : the demonstration screen with the two bars ------------------------------------------------------------------------------------
-
-test("the demonstration sheet (published, reduced) shows the two bars, the ratios, the thresholds as ratios and the two medians, and no count nor waiting in days", () => {
-  const f = ficheH1("confirmed", { jeu: "real" });
-  const html = fiche(f);
-  assert.equal((html.match(/class="barre-parts"/g) ?? []).length, 2);
-  assert.match(html, /data-rapport="median"[\s\S]*?Lead time over cycle time: 4×/);
-  assert.match(html, /data-rapport="p85"[\s\S]*?Lead time over cycle time: 4×/);
-  assert.ok(texte(html).includes(en["conviction.marker.refutation"].replace("{ratio, number}", "1.5")));
-  assert.match(html, /data-chiffre="lead_median"[\s\S]*?40 d/);
-  assert.match(html, /data-chiffre="cycle_median"[\s\S]*?10 d/);
-  assert.doesNotMatch(html, /7919|7,919|data-chiffre="(wait|work)"/);
-  assert.doesNotMatch(texte(html), /Composition of the median lead time/);
-  // One mark of the reduced form: the key figures, the bars, the ratios; no sentence of verdict besides the badge.
-  assert.match(html, /class="badge[^"]*" data-etat="confirmed"/);
 });
 
 test("every bar and row of the page is drawn by classes: no style attribute, no fill or stroke attribute, on any case, form or language", () => {

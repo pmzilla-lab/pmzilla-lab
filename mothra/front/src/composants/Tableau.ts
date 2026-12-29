@@ -1,4 +1,4 @@
-// A table of one view (design D3 and D8): the threshold is stated once per table, from the catalogue, never in a cell; the totals,
+// A table of one view (design D3 and D8): the threshold, while masking is on, is stated once per table, from the catalogue, never in a cell; the totals,
 // when a view has any, come from the server as ordinary rows. No sum and no difference is computed here.
 import { createElement as h, useId } from "react";
 import type { ReactElement } from "react";
@@ -6,10 +6,14 @@ import { useIntl } from "react-intl";
 
 import type { Valeur } from "../api/vue.ts";
 import { CelluleDeTableau } from "./Cellule.ts";
+import { TableRegion } from "./TableRegion.ts";
 
 // The catalogue key of each column code of the views the front shows; an unknown code is shown as received (a code, not a sentence).
 export const CLES_COLONNE: Record<string, string> = {
   team: "column.team",
+  kind: "column.kind",
+  items: "column.items",
+  items_over_year: "column.items_over_year",
   type: "column.type",
   status_category: "column.status_category",
   status: "column.status",
@@ -36,15 +40,30 @@ export const CLES_COLONNE: Record<string, string> = {
   type_group: "column.type_group",
   created: "column.created",
   done: "column.done",
+  defects_done: "column.defects_done",
+  defects_with_team: "column.defects_with_team",
   epics_n: "column.epics_n",
   skipped_governance_n: "column.skipped_governance_n",
   truncated_history_n: "column.truncated_history_n",
+  week: "column.week",
+  started_n: "column.started_n",
+  finished_n: "column.finished_n",
+  abandoned_n: "column.abandoned_n",
+  defects_started_n: "column.defects_started_n",
+  defects_finished_n: "column.defects_finished_n",
+  defects_abandoned_n: "column.defects_abandoned_n",
+  month_end: "column.month_end",
+  wip_n: "column.wip_n",
+  atypical_n: "column.atypical_n",
+  dormant_n: "column.dormant_n",
+  start_unknown_n: "column.start_unknown_n",
+  defects_wip_n: "column.defects_wip_n",
 };
 
 export interface PropsTableau {
   colonnes: readonly string[];
   lignes: ReadonlyArray<Record<string, Valeur>>;
-  seuil: number;
+  seuil: number | null;
 }
 
 export function Tableau({ colonnes, lignes, seuil }: PropsTableau): ReactElement {
@@ -64,10 +83,9 @@ export function Tableau({ colonnes, lignes, seuil }: PropsTableau): ReactElement
           h("tr", { key: rang }, colonnes.map((colonne) => h(CelluleDeTableau, { key: colonne, valeur: ligne[colonne] ?? null }))),
         );
   return h(
-    "div",
-    // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
-    h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "table.threshold" }, { threshold: seuil })),
-    h("table", { className: "tableau", "aria-describedby": idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
+    TableRegion,
+    { label: intl.formatMessage({ id: "table.region" }) },
+    seuil === null ? null : h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "table.threshold" }, { threshold: seuil })),
+    h("table", { className: "tableau", "aria-describedby": seuil === null ? undefined : idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
   );
 }

@@ -23,7 +23,7 @@ Choix hors design : le nom de P5 n'est reconnu qu'après un mot de civilité ou 
 compter chaque sigle ; un nom suit au plus deux mots propres.
 
 Cette liste de règles est nouvelle et ne remplace rien. Condition de retrait : permanente (chaque nouvelle collecte peut apporter du
-texte écrit par des personnes qui travaillent avec des dossiers de patients).
+texte libre nouveau).
 """
 from __future__ import annotations
 

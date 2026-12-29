@@ -3,7 +3,7 @@ Le jeu synthétique de la tranche 0 ne dépend plus de l'heure du chargement pou
 
 Module pur : aucune base, aucune connexion. Il refait en Python, au plus court, ce que lit le tableau « lead time » de l'e2e
 (tests/e2e/squelette.spec.ts:31) :
-  - la fenêtre des trois derniers trimestres terminés (R-20261114-49 ; quatre avant) et les semaines du lundi UTC de flow.v_team_lead_time_throughput ;
+  - la fenêtre des trois derniers trimestres terminés (R-20261114-49 ; quatre avant) et les semaines du lundi UTC du lead time (la vue de flow est retirée, masking-optional : T3 (b) ne reste qu'une propriété du jeu) ;
   - la règle T3 (b) de flow.v_t3_withheld, db/migrations/0030_flow_t3_withheld.sql:76-78, lectures à cheval comprises (0030:56-71),
     les lignes hebdomadaires groupées par (équipe, type, semaine) comme 0030:47-54 ;
   - l'ordre des équipes de l'écran, celui des identifiants opaques (identifiantEquipe de mothra/contract/src/equipe.ts).

@@ -4,6 +4,7 @@
 import { createElement as h } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
+import { Effectif } from "./Cellule.ts";
 import type { IntlShape } from "react-intl";
 
 import type { Mesure } from "@mothra/contract";
@@ -11,12 +12,15 @@ import type { Jours } from "@mothra/contract/composition";
 
 import { ECHANTILLON_INSUFFISANT } from "./FicheEtats.ts";
 
-// A measure as the contract serves it, drawn by its state: a value through the given format, the masked word, or the insufficient sample.
+// A measure as the contract serves it, drawn by its state: a value through the given format, the masked word, the insufficient sample or "no
+// data"; the count of items it rests on follows it when the answer holds one.
 export function ValeurMesure({ mesure, format }: { mesure: Mesure | Jours; format: (valeur: number) => ReactNode }): ReactElement {
   const intl = useIntl();
-  if (mesure.state === "value") return h("span", { className: "mesure-valeur", "data-state": "value" }, format(mesure.value));
+  const effectif = "items" in mesure && mesure.items !== undefined ? h(Effectif, { items: mesure.items }) : null;
+  if (mesure.state === "value") return h("span", { className: "mesure-valeur", "data-state": "value" }, format(mesure.value), effectif);
+  if (mesure.state === "no_data") return h("span", { className: "mesure-non-comparable", "data-state": "no_data" }, intl.formatMessage({ id: "cellState.noData" }));
   if (mesure.state === "masked") return h("span", { className: "mesure-masquee", "data-state": "masked" }, intl.formatMessage({ id: "cellState.masked" }));
-  if (mesure.state === "insufficient_sample") return h("span", { className: "mesure-insuffisante", "data-state": "insufficient" }, intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle }));
+  if (mesure.state === "insufficient_sample") return h("span", { className: "mesure-insuffisante", "data-state": "insufficient" }, intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle }), effectif);
   return h("span", { className: "mesure-non-comparable", "data-state": "not_comparable" }, intl.formatMessage({ id: "conviction.notComparable" }));
 }
 

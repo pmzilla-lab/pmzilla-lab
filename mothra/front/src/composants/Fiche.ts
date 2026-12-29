@@ -1,6 +1,6 @@
 // The argument sheet screen (design D20 to D22, D29, D33; task 19.3). Management face: effect, cause, the verdict as the service computed
 // it (never typed) with its reasons and the signal of tasks without a team next to it, the three competing explanations with their state
-// and reason, the throughput part, and a reserved chart area (the chart comes with ECharts, task 19.1). Method face: one click away.
+// and reason, and the throughput part. Method face: one click away. A draft that cannot be reviewed yet offers no review and names what is missing.
 // The screen shows what it receives: it computes no verdict, no state of an explanation, no share and no signal, calls no network and
 // holds no field to type in. A published sheet is frozen: nothing editable remains.
 import { Children, createElement as h, Fragment, useId, useState } from "react";
@@ -8,19 +8,26 @@ import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 
-import type { EtatExplication, EtatFiche, ExplicationFiche, ExplicationGouvernanceFiche, ModificationFiche, Part, RaisonVerdict, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion, TexteLibre } from "../api/fiche.ts";
+import type { EtatExplication, ReadState, ExplicationFiche, ExplicationGouvernanceFiche, ModificationFiche, Part, RaisonVerdict, RefusTexte, ReponseFiche, ResultatAction, ResultatCompletion, TexteLibre } from "../api/fiche.ts";
 import type { CodeExplicationGouvernance, EXPLICATIONS_DE_FICHE, MotifDeFiche, POSITIONS_DEBIT, QuestionDeDirection } from "@mothra/contract/listes-fiche";
+import type { Droits } from "../api/comptes.ts";
 import { cleErreur } from "../api/vue.ts";
+import { longDate } from "../i18n/dates.ts";
+import { Effectif } from "./Cellule.ts";
 import { ChampsFiche, champsDeValeurs, CLES_QUESTION, valeursDeFiche } from "./ChampsFiche.ts";
 import type { ValeursChamps } from "./ChampsFiche.ts";
+import { isHeldBackByMasking, MaskedSettingNote, MaskedVerdictNote } from "./MaskedVerdictNote.ts";
 import { FicheMethode } from "./FicheMethode.ts";
+import { BacklogFigures } from "./BacklogFigures.ts";
 import { Mentions, MENTIONS_CYCLE_TIME, MENTIONS_PART_BLOQUEE } from "./FicheMentions.ts";
 import { ECHANTILLON_INSUFFISANT, Icone, presentationVerdict } from "./FicheEtats.ts";
 
-export const CLES_ETAT_FICHE: Record<EtatFiche, string> = {
+export const CLES_ETAT_FICHE: Record<ReadState, string> = {
   draft: "fiche.state.draft",
   reviewed: "fiche.state.reviewed",
   published: "fiche.state.published",
+  contested: "fiche.state.contested",
+  replaced: "fiche.state.replaced",
 };
 
 // The catalogue key of each explanation the service names, the attachment signal included; an unknown name has a fallback key.
@@ -44,7 +51,9 @@ export const PRESENTATION_ETAT_EXPLICATION: Record<EtatExplication, { cle: strin
 // The catalogue key of each reason code of the service (explanations, hypothesis 1, hypothesis 5, signal); an unknown code has a fallback key.
 export const CLES_MOTIF: Record<MotifDeFiche, string> = {
   defects_without_team: "fiche.reason.defects_without_team",
+  defects_team_coverage_insufficient: "fiche.reason.defects_team_coverage_insufficient",
   no_adopted_threshold: "fiche.reason.no_adopted_threshold",
+  at_or_above_threshold: "fiche.reason.at_or_above_threshold",
   masked: "fiche.reason.masked",
   no_data: "fiche.reason.no_data",
   median_masked: "fiche.reason.median_masked",
@@ -82,12 +91,25 @@ function libelleExplication(intl: IntlShape, nom: string): string {
   return intl.formatMessage({ id: cleExplication(nom) });
 }
 
+// The reason `masked` of the unplanned work also covers a zero or full team share: it is told by the neutral text of `share_not_shown`.
+export function reasonKey(explanation: string | undefined, code: string): string {
+  if (explanation === "unplanned_work" && code === "masked") return "cellState.shareNotShown";
+  return Object.hasOwn(CLES_MOTIF, code) ? CLES_MOTIF[code as MotifDeFiche] : "fiche.reason.unknown";
+}
+
 function motif(intl: IntlShape, code: string): string {
   return intl.formatMessage({ id: Object.hasOwn(CLES_MOTIF, code) ? CLES_MOTIF[code as MotifDeFiche] : "fiche.reason.unknown" });
 }
 
-function etatExplication(intl: IntlShape, etat: EtatExplication): string {
-  return intl.formatMessage({ id: Object.hasOwn(PRESENTATION_ETAT_EXPLICATION, etat) ? PRESENTATION_ETAT_EXPLICATION[etat].cle : "fiche.reason.unknown" });
+// The key of the state of an explanation on every sheet (R-1108): an explanation whose measure is not built yet reads "not computed yet", apart from one
+// that cannot be measured at all; an unknown state has the fallback key.
+export function explanationStateKey(state: string, reason: string | undefined): string {
+  if (state === "not_measurable" && reason === "no_measure_available") return "fiche.explanationState.not_computed";
+  return Object.hasOwn(PRESENTATION_ETAT_EXPLICATION, state) ? PRESENTATION_ETAT_EXPLICATION[state as EtatExplication].cle : "fiche.reason.unknown";
+}
+
+function etatExplication(intl: IntlShape, etat: EtatExplication, reason: string | undefined): string {
+  return intl.formatMessage({ id: explanationStateKey(etat, reason) });
 }
 
 // Free text with its own language: marked with `lang` when it is not the language of the screen.
@@ -105,7 +127,8 @@ function libelleQuestion(intl: IntlShape, question: QuestionDeDirection | undefi
 // A share is a percentage from 0 to 100, shown as received.
 function Partie({ part }: { part: Part }): ReactElement {
   const intl = useIntl();
-  if (part.state === "masked") return h("span", { className: "fiche-part-masquee", "data-state": "masked" }, intl.formatMessage({ id: "cellState.masked" }));
+  if (part.state === "masked") return h("span", { className: "fiche-part-masquee", "data-state": "masked" }, intl.formatMessage({ id: "cellState.masked" }), h(Effectif, { items: part.items }));
+  if (part.state === "no_data") return h("span", { className: "fiche-part-insuffisante", "data-state": "no_data" }, intl.formatMessage({ id: "cellState.noData" }));
   if (part.state === "insufficient_sample") {
     return h(
       "span",
@@ -114,7 +137,12 @@ function Partie({ part }: { part: Part }): ReactElement {
       intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle }),
     );
   }
-  return h("span", { className: "fiche-part-valeur", "data-state": "value" }, intl.formatMessage({ id: "fiche.share.value" }, { value: part.value }));
+  return h(
+    "span",
+    { className: "fiche-part-valeur", "data-state": "value" },
+    intl.formatMessage({ id: "fiche.share.value" }, { value: part.value }),
+    h(Effectif, { items: part.items, part: part.part }),
+  );
 }
 
 function LigneExplication({ explication, partProduit }: { explication: ExplicationFiche | ExplicationGouvernanceFiche; partProduit?: Part }): ReactElement {
@@ -128,10 +156,10 @@ function LigneExplication({ explication, partProduit }: { explication: Explicati
       null,
       message(intl, "fiche.explanation.line", {
         name: h("strong", null, libelleExplication(intl, explication.name)),
-        state: h("span", { className: "fiche-etat-explication" }, etatExplication(intl, explication.state)),
+        state: h("span", { className: "fiche-etat-explication" }, etatExplication(intl, explication.state, explication.reason)),
       }),
     ),
-    explication.reason === undefined ? null : h("p", { className: "fiche-motif" }, intl.formatMessage({ id: "fiche.reason.line" }, { reason: motif(intl, explication.reason) })),
+    explication.reason === undefined ? null : h("p", { className: "fiche-motif" }, intl.formatMessage({ id: "fiche.reason.line" }, { reason: intl.formatMessage({ id: reasonKey(explication.name, explication.reason) }) })),
     partProduit === undefined ? null : h("p", { className: "fiche-part" }, message(intl, "fiche.unplannedShare.line", { share: h(Partie, { part: partProduit }) })),
     // The blocked share (D35): the explanation of the dependencies rests on it; it never appears without its two labels.
     explication.name === "dependencies"
@@ -154,18 +182,18 @@ function LigneExplication({ explication, partProduit }: { explication: Explicati
 // explanation's own name (the service falls back on the name). The attachment signal has its own sentence, shown once.
 function LigneRaison({ raison }: { raison: RaisonVerdict }): ReactElement {
   const intl = useIntl();
-  const valeurs = { name: h("strong", null, libelleExplication(intl, raison.explanation)), state: h("span", null, etatExplication(intl, raison.state)) };
+  const valeurs = { name: h("strong", null, libelleExplication(intl, raison.explanation)), state: h("span", null, etatExplication(intl, raison.state, raison.reason)) };
   // One ICU message per line, with or without the reason: the pieces are never glued together.
   return h(
     "li",
     { className: "fiche-raison", "data-raison": raison.explanation },
     raison.reason === raison.explanation
       ? message(intl, "fiche.explanation.line", valeurs)
-      : message(intl, "fiche.explanation.lineWithReason", { ...valeurs, reason: h("span", { className: "fiche-motif" }, motif(intl, raison.reason)) }),
+      : message(intl, "fiche.explanation.lineWithReason", { ...valeurs, reason: h("span", { className: "fiche-motif" }, intl.formatMessage({ id: reasonKey(raison.explanation, raison.reason) })) }),
   );
 }
 
-function ZoneVerdict({ fiche }: { fiche: ReponseFiche }): ReactElement {
+function ZoneVerdict({ fiche, droits }: { fiche: ReponseFiche; droits?: Droits }): ReactElement {
   const intl = useIntl();
   const presentation = presentationVerdict(fiche.verdict);
   const raisons = fiche.verdictReasons.filter((raison) => raison.explanation !== "tasks_attachment");
@@ -181,6 +209,7 @@ function ZoneVerdict({ fiche }: { fiche: ReponseFiche }): ReactElement {
       h("span", null, intl.formatMessage({ id: presentation.cle })),
     ),
     h("p", { className: "fiche-note" }, intl.formatMessage({ id: "fiche.verdict.computed" })),
+    fiche.verdict === "masked" ? h(MaskedVerdictNote, { droits }) : null,
     raisons.length === 0 && motifs.length === 0
       ? null
       : h(
@@ -194,20 +223,12 @@ function ZoneVerdict({ fiche }: { fiche: ReponseFiche }): ReactElement {
             motifs.map((code) => h("li", { key: code, className: "fiche-raison", "data-motif-code": code }, intl.formatMessage({ id: "fiche.reason.line" }, { reason: motif(intl, code) }))),
           ),
         ),
+    fiche.verdict !== "masked" && isHeldBackByMasking(motifs) ? h(MaskedSettingNote, { droits }) : null,
     fiche.attachmentSignalShown ? h("p", { role: "note", className: "fiche-signal" }, intl.formatMessage({ id: "fiche.attachmentSignal" })) : null,
-    // The reduced form states the signal as a state of its own (D34): shown when it is not raised and not masked, from the code the service sent.
-    estReduite(fiche) && fiche.method.hypothesis === "h5" && !fiche.attachmentSignalShown && fiche.attachmentSignalReasons.length === 0
-      ? h("p", { className: "fiche-signal-absent", "data-signal": "not_raised" }, intl.formatMessage({ id: "fiche.signal.notRaised" }))
-      : null,
     fiche.dataset === "synthetic"
       ? h("p", { role: "note", className: "fiche-jeu-synthetique", "data-jeu": "synthetic" }, intl.formatMessage({ id: "fiche.syntheticNotice" }))
       : null,
   );
-}
-
-// The reduced form of D34 is recognised by what the service sent: the coverage state in place of the coverage count.
-function estReduite(fiche: ReponseFiche): boolean {
-  return fiche.method.coverage === undefined && fiche.method.coverageState !== undefined;
 }
 
 // The catalogue key of each throughput position the service sends (D29, D34); a position the table does not know has a fallback key.
@@ -339,9 +360,20 @@ export interface PropsFiche {
   onPublier?: () => ResultatAction | Promise<ResultatAction>;
   // A refusal already received, for tests and for a screen that reopens on one.
   refusInitial?: string;
+  // The right function of the caller: it decides the link to the masking setting.
+  droits?: Droits;
 }
 
-export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refusInitial, estAuteur = false, onCompleter, refusCompletionInitial }: PropsFiche): ReactElement {
+// The fields a draft must hold before it can be reviewed, with the label of each; a blank text is a missing one.
+function missingDraftFields(fiche: ReponseFiche): string[] {
+  const missing: string[] = [];
+  if (fiche.managementQuestion === undefined) missing.push("fiche.form.question");
+  if ((fiche.effect?.text.trim() ?? "") === "") missing.push("fiche.form.effect");
+  if ((fiche.cause?.text.trim() ?? "") === "") missing.push("fiche.form.cause");
+  return missing;
+}
+
+export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refusInitial, estAuteur = false, onCompleter, refusCompletionInitial, droits }: PropsFiche): ReactElement {
   const intl = useIntl();
   const idMethode = useId();
   const [ouverte, setOuverte] = useState(methodeOuverte);
@@ -359,8 +391,9 @@ export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refu
       },
       intl.formatMessage({ id: cle }),
     );
+  const missing = fiche.state === "draft" ? missingDraftFields(fiche) : [];
   const action =
-    fiche.state === "draft" && onRelire !== undefined
+    fiche.state === "draft" && missing.length === 0 && onRelire !== undefined
       ? bouton("fiche.action.review", onRelire)
       : fiche.state === "reviewed" && onPublier !== undefined
         ? bouton("fiche.action.publish", onPublier)
@@ -379,7 +412,7 @@ export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refu
         }),
       ),
       figee && fiche.publishedOn !== undefined
-        ? h("p", { className: "fiche-publiee-le" }, intl.formatMessage({ id: "fiche.publishedOn" }, { date: intl.formatDate(fiche.publishedOn, { dateStyle: "medium", timeZone: "UTC" }) }))
+        ? h("p", { className: "fiche-publiee-le" }, intl.formatMessage({ id: "fiche.publishedOn" }, { date: longDate(intl, fiche.publishedOn) }))
         : null,
       figee ? h("p", { className: "fiche-figee-note" }, intl.formatMessage({ id: "fiche.frozen" })) : null,
     ),
@@ -389,10 +422,11 @@ export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refu
       h("p", null, message(intl, "fiche.effect.line", { text: h(TexteLangue, { texte: fiche.effect }) })),
       h("p", null, message(intl, "fiche.cause.line", { text: h(TexteLangue, { texte: fiche.cause }) })),
       h("p", null, intl.formatMessage({ id: "fiche.question.line" }, { text: libelleQuestion(intl, fiche.managementQuestion) })),
-      h("div", { className: "fiche-graphique", "data-emplacement": "graphique" }, intl.formatMessage({ id: "fiche.chart.reserved" })),
-      // The chart shows the lead time and the cycle time: the mention sits next to it, not only on the method face (D35).
+      // The sheet reads the lead time and the cycle time: the mention is on this face, not only on the method face (D35).
       h("p", { className: "fiche-note" }, h(Mentions, { codes: MENTIONS_CYCLE_TIME })),
-      h(ZoneVerdict, { fiche }),
+      h(ZoneVerdict, { fiche, droits }),
+      fiche.backlog === undefined ? null : h(BacklogFigures, { figures: fiche.backlog }),
+      fiche.fingerprintKept === true ? h("p", { role: "note", className: "fiche-note" }, intl.formatMessage({ id: "fiche.fingerprintKept" })) : null,
       h(
         "section",
         { className: "fiche-explications" },
@@ -428,6 +462,13 @@ export function Fiche({ fiche, methodeOuverte = false, onRelire, onPublier, refu
     fiche.state === "draft" && estAuteur && onCompleter !== undefined
       ? h(CompletionBrouillon, { fiche, onCompleter, refusInitial: refusCompletionInitial })
       : null,
+    missing.length === 0
+      ? null
+      : h(
+          "p",
+          { role: "note", className: "fiche-note", "data-brouillon-manque": true },
+          intl.formatMessage({ id: "fiche.draft.missing" }, { fields: intl.formatList(missing.map((id) => intl.formatMessage({ id })), { type: "conjunction" }) as string }),
+        ),
     action,
     refus === undefined ? null : h(RefusAction, { code: refus }),
   );

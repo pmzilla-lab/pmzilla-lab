@@ -1,0 +1,7 @@
+# Suites protectrices (decision de l'auteur R-20261220-31, change test-strategy-code3-touched-first, design D7) : elles portent une protection des donnees reelles hors de tests/suites_protection.txt et tournent a chaque poussee, sous le code 0 comme sous le code 3 (test-strategy-fill-removal).
+# Une suite par ligne, « # » commence un commentaire. Lue par tools/select_suites.py et tests/run_all.sh dans l'union de la liste a la base et au sommet ; absente ou illisible au sommet : code 2 au selecteur, execution complete au lanceur.
+# Classe de garde (comme tests/suites_protection.txt) : la changer est un chemin sensible, la revue d'Argus sur l'arbre exact est exigee.
+db # matrice des droits, garde de la base, vues masquees
+flux_config # regle du projet interdit
+flow_retention # retention de l'historique
+settings_deny # regles deny

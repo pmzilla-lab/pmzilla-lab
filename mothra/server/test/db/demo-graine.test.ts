@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 import { identifiantEquipe, motifsDeNoms } from "@mothra/contract";
 
 import { lireEnvironnement } from "../../src/config/index.ts";
@@ -44,9 +44,9 @@ function serveur() {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => AUJOURDHUI },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => AUJOURDHUI },
   };
   return construireServeur(options as unknown as Parameters<typeof construireServeur>[0]).app;
 }
@@ -79,8 +79,8 @@ test("after the seed, every conviction served has at least one published sheet o
     await lancerGraine(app);
     const fiches = await publiees(app);
     // Only the kinds the server computes are seeded (decision of 15/12): epic_governance_wait is left out until its body is wired.
-    const amorces = GRAPHIQUES_DE_FICHE.filter((g) => g !== "epic_governance_wait");
-    assert.deepEqual([...amorces].sort(), ["lead_cycle_h1", "lead_cycle_h5"], "the seeded kinds are the two lead-cycle kinds");
+    const amorces = SHEET_CHARTS.filter((g) => g !== "epic_governance_wait");
+    assert.deepEqual([...amorces].sort(), ["backlog_h2", "lead_cycle_h1", "lead_cycle_h5", "wip_age", "wip_cycle_time"], "the seeded kinds are the two lead-cycle kinds, the WIP-age kind (mothra-conviction-wip-age, task 7.2) and the backlog kind (mothra-slice-2)");
     for (const graphique of amorces) {
       assert.ok(fiches.some((f) => f.chart === graphique), `no published sheet for ${graphique}`);
     }

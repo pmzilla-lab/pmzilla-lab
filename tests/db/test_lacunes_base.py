@@ -67,26 +67,6 @@ class VueAgeDesTicketsOuverts(BaseJetable):
         c.execute("RESET ROLE")
 
 
-class VueSemainesResolues(BaseJetable):
-    def test_semaine_tronquee_en_utc_autour_de_minuit(self):
-        """Le lundi 2026-03-02 00:00 UTC ouvre une semaine. Les fuseaux de saisie et celui de la session ne changent rien."""
-        avant = ["2026-03-01T23:59:59+00:00", "2026-03-01T23:59:59+00:00", "2026-03-01T23:59:59+00:00",
-                 "2026-03-02T01:00:00+02:00", "2026-03-02T01:30:00+02:00"]        # 23:00 et 23:30 UTC, dimanche
-        apres = ["2026-03-02T00:00:00+00:00", "2026-03-02T00:00:00+00:00", "2026-03-02T00:00:00+00:00",
-                 "2026-03-01T22:00:00-05:00", "2026-03-01T22:30:00-05:00"]        # 03:00 et 03:30 UTC, lundi
-        c = self.conn()
-        c.execute("SET TIME ZONE 'Pacific/Auckland'")                              # session loin de l'UTC
-        c.execute("SET ROLE pmzilla_flow")
-        c.execute("INSERT INTO flow.teams (name) VALUES ('Alpha')")
-        for i, quand in enumerate(avant + apres):
-            self.inserer(c, f"PROJ-{i}", 1, cree="2026-01-01T00:00:00+00:00", resolu=quand)
-        c.execute("RESET ROLE")
-        c.execute("SET ROLE pmzilla_flow_views")
-        lues = {str(r[0]): r[1] for r in c.execute("SELECT week_start, tickets FROM flow.v_team_weekly_resolved")}
-        c.execute("RESET ROLE")
-        self.assertEqual(lues, {"2026-02-23": 5, "2026-03-02": 5})
-
-
 class ColonneHasHistory(BaseJetable):
     def test_colonne_booleenne_non_nulle_faux_par_defaut(self):
         c = self.conn()

@@ -23,7 +23,13 @@ export interface OrganisationStockee {
   equipesVues: string[];
 }
 
-export interface DepotOrganisation {
+// The lasting number of a team (mothra-bigroom-team-labels, R-1114): the one a page shows where the name is not sent.
+export interface TeamNumberStore {
+  // The number of each identifier given; a team met for the first time gets one, drawn and kept.
+  numerosEquipes(teams: readonly string[]): Promise<Map<string, number>>;
+}
+
+export interface DepotOrganisation extends TeamNumberStore {
   lireOrganisation(): Promise<OrganisationStockee>;
   creerProduit(name: string): Promise<string>;
   renommerProduit(id: string, name: string): Promise<void>;

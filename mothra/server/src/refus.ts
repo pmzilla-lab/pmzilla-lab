@@ -1,7 +1,7 @@
 // Start refusals of the server (mothra-slices D7 and D17): one code, one exit status, one console phrase.
 // The phrase holds the code and, for a configuration refusal, the variable's name: never a value, never a path, never a file's content.
-export type CodeContrat = "CONTRACT_MISSING" | "CONTRACT_INVALID" | "CONTRACT_FLOOR";
-export type CodeEnvironnement = "NOT_LOOPBACK" | "SESSION_WITHOUT_THROWAWAY_DB" | "DATASET_MISMATCH" | "ADMIN_UNKNOWN";
+export type CodeContrat = "CONTRACT_MISSING" | "CONTRACT_INVALID";
+export type CodeEnvironnement = "NOT_LOOPBACK" | "SESSION_WITHOUT_THROWAWAY_DB" | "DATASET_MISMATCH" | "ADMIN_UNKNOWN" | "ACCESS_KEY_NO_TERMINAL";
 // The two codes of the names producer (design L14, R-20261115-89 (3), task 9.4): the interpreter cannot be used or the run fails before the child
 // starts, or the producer itself failed. Both are configuration refusals and never name a path, a name or the child's output.
 export type CodeConfiguration = "SECRET_MISSING" | "SETTING_MISSING" | "SETTING_INVALID" | "NAMES_INTERPRETER_MISSING" | "NAMES_SOURCE_UNAVAILABLE";
@@ -23,13 +23,14 @@ export type CodeDemarrageBase = "DATABASE_UNAVAILABLE";
 export const CODES_DE_SORTIE: Record<CodeRefus | CodeDemarrageBase, number> = {
   CONTRACT_MISSING: SORTIE_CONTRAT,
   CONTRACT_INVALID: SORTIE_CONTRAT,
-  CONTRACT_FLOOR: SORTIE_CONTRAT,
   NOT_LOOPBACK: SORTIE_ENVIRONNEMENT,
   SESSION_WITHOUT_THROWAWAY_DB: SORTIE_ENVIRONNEMENT,
   DATASET_MISMATCH: SORTIE_ENVIRONNEMENT,
   // The administrator setting names no user that holds `admin` (design L5): checked at start, after DATASET_MISMATCH; it names neither the
   // identifier nor the database.
   ADMIN_UNKNOWN: SORTIE_ENVIRONNEMENT,
+  // On real data the address holding the access key can only be written to the terminal (masking-optional D5).
+  ACCESS_KEY_NO_TERMINAL: SORTIE_ENVIRONNEMENT,
   SECRET_MISSING: SORTIE_CONFIGURATION,
   SETTING_MISSING: SORTIE_CONFIGURATION,
   SETTING_INVALID: SORTIE_CONFIGURATION,

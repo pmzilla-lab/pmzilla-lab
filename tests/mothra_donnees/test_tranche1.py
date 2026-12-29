@@ -576,10 +576,10 @@ class TrancheEtVuesAvecBase(aide_base.AvecBase):
     """Tâche 14.2, avec la base jetable (bash tools/dbtest.sh mothra_donnees ; sautés sans elle) : les vues de la tâche 15.1 rendent, sur ce jeu, un cycle
     time, une file prête et une part bloquée non vides, au moins une cellule NULL par vue (D13) ; et elles sont vides avant tout chargement."""
 
-    VUES = ("v_team_lead_time_throughput", "v_team_ready_queue", "v_team_blocked_share")
+    VUES = ("flow_app.v_team_lead_time_throughput", "flow.v_team_ready_queue", "flow.v_team_blocked_share")
 
     def lire(self, requete):
-        self.conn.execute("SET ROLE pmzilla_flow_views")
+        self.conn.execute("SET ROLE pmzilla_mothra_views" if "FROM flow_app." in requete else "SET ROLE pmzilla_flow_views")
         try:
             return self.conn.execute(requete).fetchall()
         finally:
@@ -587,7 +587,7 @@ class TrancheEtVuesAvecBase(aide_base.AvecBase):
 
     def test_vues_vides_avant_tout_chargement(self):
         for vue in self.VUES:
-            self.assertEqual(self.lire(f"SELECT count(*) FROM flow.{vue}"), [(0,)], vue)
+            self.assertEqual(self.lire(f"SELECT count(*) FROM {vue}"), [(0,)], vue)
 
     def test_les_vues_de_la_tranche_1_sur_le_jeu_charge(self):
         import referentiel_synthetique as rs
@@ -598,13 +598,13 @@ class TrancheEtVuesAvecBase(aide_base.AvecBase):
             "statuts": {s: c for _, _, c, s, _ in base.GROUPES}, "type_defaut": base.TYPE_DEFAUT,
             "statut_pret": rs.STATUT_PRET, "type_lien_bloquant": rs.TYPE_LIEN_BLOQUE})
         self.conn.commit()
-        cycle = self.lire("SELECT items_ct, cycle_median_days FROM flow.v_team_lead_time_throughput")
+        cycle = self.lire("SELECT items_ct, cycle_median_days FROM flow_app.v_team_lead_time_throughput")
         pret = self.lire("SELECT ready FROM flow.v_team_ready_queue")
         bloque = self.lire("SELECT blocked_n, blocked FROM flow.v_team_blocked_share")
         self.assertTrue(any(x[0] is not None and x[1] is not None for x in cycle), "un cycle time non vide")
         self.assertTrue(pret, "une file prête non vide")
         self.assertTrue(any(x[1] is not None for x in bloque), "une part bloquée non vide")
-        for nom, lignes in (("cycle", cycle), ("file prête", pret), ("part bloquée", bloque)):
+        for nom, lignes in (("file prête", pret), ("part bloquée", bloque)):      # flow_app (cycle) n'est pas masquée
             self.assertTrue(any(v is None for ligne in lignes for v in ligne), f"{nom} : au moins une cellule NULL (D13)")
 
 

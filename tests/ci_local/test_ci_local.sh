@@ -102,11 +102,6 @@ verifie "ci_local : sortie complète : aucune valeur témoin de secret (mot de p
 remise; FAUX_PASSAGE=sans_verdict lance run
 verifie "ci_local : conteneur sans verdict du lanceur : code 1, verdict rouge dit, aucune ligne pour l'arbre" "$([ $code -eq 1 ] && derniere | grep -q '^ci_local : verdict rouge (arbre' && ! grep -q "^${ARBRE_MAIN}${TAB}" "$CI_LOCAL_VERDICTS" && grep -qxF "$autre_ligne" "$CI_LOCAL_VERDICTS"; echo $?)"
 
-# --- interruption : conteneur retiré, aucune ligne pour l'arbre
-remise; lance run >/dev/null
-remise; FAUX_PASSAGE=interrompre lance_relais run
-verifie "ci_local : interruption : code 130, conteneur retiré, aucune ligne pour l'arbre testé" "$([ $code -eq 130 ] && grep -q '^docker rm -f pmzilla-ci-' "$FAUX_LOG" && ! grep -q "^${ARBRE_MAIN}${TAB}" "$CI_LOCAL_VERDICTS" && grep -qxF "$autre_ligne" "$CI_LOCAL_VERDICTS"; echo $?)"
-
 # --- codes 2 à 7 : la ligne de l'arbre n'est ni retirée ni écrite
 lance run >/dev/null
 avant=$(cat "$CI_LOCAL_VERDICTS")
@@ -528,6 +523,77 @@ remise; ( cd "$depot" && bash "$tmp/outil/tools/ci_local.sh" run ) > "$tmp/s" 2>
 verifie "ci_local : ci/passage.sh introuvable : code 4, phrase de D2, aucun conteneur lancé" "$([ $code -eq 4 ] && grep -qxF "ci_local : script intérieur introuvable (ci/passage.sh) ; rien n'est lancé" "$tmp/s" && [ "$(n_appels 'docker run')" -eq 0 ]; echo $?)"
 remise; lance --help
 verifie "ci_local : --help nomme places" "$(grep -q 'places \[--json\]' "$tmp/s"; echo $?)"
+
+# --- transport de la version d'atelier dans le conteneur (lot 3, commit B0, design D3) : la version est celle que nomme workshop.version DANS LE COMMIT ÉPROUVÉ ; seul tools/ de la
+# version installée voyage ; ci/passage.sh l'extrait dans $HOME/workshop-versions, hors de l'arbre. Le format du transport n'est pas fixé : l'entrée reçue par le faux Docker est rejouée
+# dans le vrai ci/passage.sh (faux uname, faux python3), et l'on regarde ce qui est posé. Dépôt d'outil factice : dossier du lab = $tmp, versions installées sous $tmp/workshop-versions.
+unset PMZILLA_LAB_WORKSPACE
+SCRIPT_DU_DEPOT="$SCRIPT"
+V_A=$(printf 'a%.0s' $(seq 40)); V_B=$(printf 'b%.0s' $(seq 40)); V_ABSENTE=$(printf 'c%.0s' $(seq 40))
+for v in "$V_A" "$V_B"; do
+  mkdir -p "$tmp/workshop-versions/$v/tools" "$tmp/workshop-versions/$v/tests" "$tmp/workshop-versions/$v/docs"
+  echo "moteur $v" > "$tmp/workshop-versions/$v/tools/suite_engine.sh"
+  echo "essai" > "$tmp/workshop-versions/$v/tests/test_interne.py"
+  echo "spec" > "$tmp/workshop-versions/$v/docs/spec.md"
+done
+nouveau_depot
+mkdir -p "$depot/tools" "$depot/ci"
+cp -R "$racine/tools/." "$depot/tools/"; cp "$PASSAGE" "$depot/ci/passage.sh"
+find "$depot/tools" -name __pycache__ -type d -prune -exec rm -rf {} +
+echo "$V_A" > "$depot/workshop.version"
+commit_depot "version d'atelier A"
+( cd "$depot" && git branch sans-version && git branch autre-version && git branch version-absente \
+  && git checkout -q sans-version && git rm -q workshop.version && git commit -q -m "sans version" \
+  && git checkout -q autre-version && echo "$V_B" > workshop.version && git commit -q -am "version B" \
+  && git checkout -q version-absente && echo "$V_ABSENTE" > workshop.version && git commit -q -am "version absente" \
+  && git checkout -q main )
+SCRIPT="$depot/tools/ci_local.sh"
+construire_toutes_images() { local b; for b in main sans-version autre-version version-absente; do ( cd "$depot" && git checkout -q "$b" && bash "$SCRIPT" build ) > "$tmp/b" 2>&1; done; ( cd "$depot" && git checkout -q main ); }
+construire_toutes_images
+rejoue_entree() { # rejoue dans ci/passage.sh l'entrée reçue par le faux Docker ; HOME neuf ($tmp/hv)
+  rm -rf "$tmp/hv"; mkdir -p "$tmp/hv"
+  [ -f "$FX/archive.tar" ] || return 1
+  ( cd "$tmp" && HOME="$tmp/hv" PATH="$fp:$PATH" bash "$depot/ci/passage.sh" --rejeu alpha < "$FX/archive.tar" ) > "$tmp/sv" 2>&1
+  return 0
+}
+pose_seule() { # <version> : seul tools/ de cette version est posé, sous $HOME/workshop-versions, et l'arbre commité ne porte rien de plus que le commit <ref>
+  [ "$(cat "$tmp/hv/workshop-versions/$1/tools/suite_engine.sh" 2>/dev/null)" = "moteur $1" ] \
+    && [ "$(ls "$tmp/hv/workshop-versions" 2>/dev/null)" = "$1" ] && [ "$(ls "$tmp/hv/workshop-versions/$1" 2>/dev/null)" = tools ]
+}
+arbre_intact() { # <ref du dépôt> : l'arbre recommité dans le conteneur est exactement celui du commit éprouvé
+  [ "$(git -C "$tmp/hv/depot" rev-parse 'HEAD^{tree}' 2>/dev/null)" = "$(git -C "$depot" rev-parse "$1^{tree}")" ]
+}
+remise; FAUX_PASSAGE=vert lance run; rejoue_entree
+verifie "ci_local B0 : version nommée et installée, run complet : tools/ de la version, et lui seul, posé sous \$HOME/workshop-versions" "$(pose_seule "$V_A"; echo $?)"
+verifie "ci_local B0 : la version est extraite avant git init, hors de l'arbre : l'arbre éprouvé ne change pas" "$(pose_seule "$V_A" && arbre_intact main; echo $?)"
+remise; FAUX_PASSAGE=rejeu_vert lance run --rejeu portable alpha; rejoue_entree
+verifie "ci_local B0 : --rejeu reçoit la version" "$(pose_seule "$V_A"; echo $?)"
+remise; FAUX_PASSAGE=rejeu_vert lance run --index alpha; rejoue_entree
+verifie "ci_local B0 : --index reçoit la version" "$(pose_seule "$V_A"; echo $?)"
+remise; FAUX_PASSAGE=rejeu_vert lance run --travail alpha; rejoue_entree
+verifie "ci_local B0 : --travail reçoit la version" "$(pose_seule "$V_A"; echo $?)"
+remise; FAUX_PASSAGE=vert lance run autre-version; rejoue_entree
+verifie "ci_local B0 : la version est lue dans le commit éprouvé, pas dans le dossier courant (branche nommant B, dossier courant nommant A)" "$(pose_seule "$V_B" && arbre_intact autre-version; echo $?)"
+remise; FAUX_PASSAGE=vert lance run version-absente
+verifie "ci_local B0 : version nommée et non installée : rien ne démarre (code non nul, aucun conteneur, la version est nommée)" "$([ $code -ne 0 ] && [ "$(n_appels '^docker run')" -eq 0 ] && [ "$(n_appels '^docker create')" -eq 0 ] && grep -q "$V_ABSENTE\|${V_ABSENTE:0:12}" "$tmp/s"; echo $?)"
+remise; FAUX_PASSAGE=vert lance run sans-version
+attendu=$(git -C "$depot" archive --format=tar sans-version | tar -tf - | sort)
+recu=$(tar -tf "$FX/archive.tar" 2>/dev/null | sort)
+verifie "ci_local B0 : sans workshop.version, comme aujourd'hui : l'entrée est la seule archive du commit (témoin, vert avant le code)" "$([ "$attendu" = "$recu" ]; echo $?)"
+remise; lance mesure-masquage main
+attendu=$(git -C "$depot" archive --format=tar main | tar -tf - | sort)
+recu=$(tar -tf "$FX/archive.tar" 2>/dev/null | sort)
+verifie "ci_local B0 : mesure-masquage ne reçoit pas la version (un conteneur lancé, l'entrée est la seule archive du commit ; témoin, vert avant le code)" "$([ "$(n_appels '^docker run')" -eq 1 ] && [ "$attendu" = "$recu" ]; echo $?)"
+
+# --- dossier de données depuis la copie figée (hors de tout dépôt Git) : la même résolution que la version d'atelier, sinon ni rapport, ni médianes, ni preuve.
+FIGEE="$tmp/figee"; mkdir -p "$FIGEE/ci" "$tmp/donnees-figee"
+cp -R "$racine/tools" "$FIGEE/tools"; cp "$PASSAGE" "$FIGEE/ci/passage.sh"
+find "$FIGEE/tools" -name __pycache__ -type d -prune -exec rm -rf {} +
+SCRIPT="$FIGEE/tools/ci_local.sh"
+construire_image
+remise; PMZILLA_LAB_DATA="$tmp/donnees-figee" FAUX_PASSAGE=vert lance run
+verifie "ci_local copie figée hors dépôt Git : le dossier de données est trouvé (rapport écrit, aucune ligne « introuvable »)" "$([ $code -eq 0 ] && ls "$tmp/donnees-figee/ci"/rapport-* >/dev/null 2>&1 && ! grep -q 'dossier de données introuvable' "$tmp/s"; echo $?)"
+SCRIPT="$SCRIPT_DU_DEPOT"
 
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

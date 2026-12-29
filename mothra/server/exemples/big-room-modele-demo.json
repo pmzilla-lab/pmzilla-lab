@@ -112,5 +112,18 @@
       "durationMinutes": 60,
       "firstDurationMinutes": 60
     }
+  },
+  "readiness": {
+    "criteria": [
+      "rankedListFrozen",
+      "lowerItemsCreated",
+      "netCapacityEntered",
+      "dependenciesLinked",
+      "cutLineSet",
+      "solutionEpicsChecked",
+      "solutionEpicsStoryMap",
+      "solutionEpicsRiskiestAssumptions",
+      "solutionEpicsAssumptionTests"
+    ]
   }
 }

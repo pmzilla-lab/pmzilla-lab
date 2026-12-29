@@ -5,9 +5,9 @@
 // empty: the section, its role field and its download buttons must be there. Masking under 5: no datum is a count, so the case is the absence of any count, team,
 // epic or address in the files and on the screen. WCAG 2.2 AA on the touched screen: axe, accessible names, keyboard path with a visible focus, targets of at
 // least 2.75rem, reflow at 320 px, page language.
-// Decision of Ulysse: the e2e checks the documents as the server renders them with the example model served in e2e (mothra/server/exemples/big-room-modele-exemple.json),
-// which has neither the optional key `event` nor `readiness`: no session, no rule of play and no criterion are required. The cases with event and readiness are covered at the
-// unit and route levels. Assumptions of the tester: the section
+// Decision of Ulysse: the e2e checks the documents as the server renders them with the model served in e2e (mothra/server/exemples/big-room-modele-demo.json, set by
+// tools/e2e_steps.sh), which has no optional key `event` (no session, no rule of play) and has a `readiness` key whose nine criteria are written in the checklist. The cases with
+// event are covered at the unit and route levels. Assumptions of the tester: the section
 // "Documents of the event" (heading, key bigRoom.doc.heading) sits in the event-plan section of the release opened as in big-room-event-plan.spec.ts; the
 // buttons carry the names of the catalogue (bigRoom.doc.download.*); the files are named agenda.md, invitations.ics, guide.md, checklist.md.
 import { readFileSync } from "node:fs";
@@ -26,6 +26,8 @@ const DEBUT = "2028-04-03";
 const FIN = "2028-04-14";
 const EVENEMENT = "2028-05-08";
 
+// The two written forms of a date on screen (R-1108), in the language of the page (English here).
+const longDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
 function libelle(cle: string): string {
   const catalogue = JSON.parse(readFileSync(resolve(process.cwd(), "mothra/front/src/i18n/en.json"), "utf8")) as Record<string, string>;
   return catalogue[cle] ?? "";
@@ -56,7 +58,7 @@ async function ouvrirLeDocument(page: Page, request: APIRequestContext): Promise
   await declarer(page, ORGANISATEUR);
   await page.getByRole("link", { name: libelle("bigRoom.title") }).click();
   await expect(page.getByRole("heading", { name: libelle("bigRoom.title") })).toBeVisible();
-  const ligne = page.locator("li, tr, article, section").filter({ hasText: DEBUT }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
+  const ligne = page.locator("li, tr, article, section").filter({ hasText: longDate(DEBUT) }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
   await ligne.getByRole("button", { name: /event/i }).or(ligne.getByRole("link", { name: /event/i })).first().click();
   await expect(page.getByRole("heading", { name: libelle("bigRoom.doc.heading") })).toBeVisible();
   return id;
@@ -88,7 +90,10 @@ test.describe("big room planning: the documents of the event", () => {
     expect(liste.texte).toContain(libelle("bigRoom.doc.checklist.hint"));
     expect(liste.texte).not.toMatch(/^- \[[^ ]\]/m);
     expect(liste.texte).not.toMatch(/\[x\]|\d+\s*%/i);
-    for (const t of [agenda.texte, liste.texte]) expect(t).not.toMatch(/\bepics?\b|\bteams?\b|tickets?|@/i);
+    // Five criteria of the demo model name "team" (netCapacityEntered) or "epic" (the Readiness Checkpoint) as a method word: these catalogue texts alone are taken out before the check.
+    const criteres = ["netCapacityEntered", "solutionEpicsChecked", "solutionEpicsStoryMap", "solutionEpicsRiskiestAssumptions", "solutionEpicsAssumptionTests"].map((c) => libelle("bigRoom.doc.criterion." + c));
+    for (const critere of criteres) expect(critere, "the criterion text is in the catalogue").not.toBe("");
+    for (const t of [agenda.texte, liste.texte]) expect(criteres.reduce((s, c) => s.replaceAll(c, ""), t)).not.toMatch(/\bepics?\b|\bteams?\b|tickets?|@/i);
   });
 
   test("the invitations are an .ics file: published, one neutral organiser as a urn:uuid, no attendee, no address, no URL, UTC times", async ({ page, request }) => {

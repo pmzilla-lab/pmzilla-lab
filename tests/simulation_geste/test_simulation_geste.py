@@ -1,5 +1,5 @@
 """
-reduire-gestes-auteur-session, D6 et D7 (R-20261205-45 G3 et G6) : le gabarit zsh des fichiers d'étape de l'auteur (tools/etapes/modele-geste.zsh) et la simulation
+le gabarit zsh des fichiers d'étape de l'auteur (tools/etapes/modele-geste.zsh) et la simulation
 (tools/simulation_geste.py).
 
  - la vérification statique du corps, sur des textes : liste fermée de lectures, commandes hors faire (directes, dans $(…), des apostrophes inverses, après un tube ou &&),
@@ -7,15 +7,20 @@ reduire-gestes-auteur-session, D6 et D7 (R-20261205-45 G3 et G6) : le gabarit zs
  - le gabarit en vrai : journal daté, lien, bandeau, ligne « code <n> (OK|ÉCHEC) », `faire` affiché à blanc sous ETAPE_A_BLANC=1 ;
  - l'outil : marqueur, syntaxe, commande hors faire, redirection, essai rouge, aucune variable de base de données dans l'essai, `zsh -f` (aucun fichier de démarrage lu).
 
-    python3 -I -m unittest discover -s tests/simulation_geste -v
+    python3 -I -B -m unittest discover -s tests/simulation_geste -k test_simulation_geste. -k .Declarations. -k .Requetes. -k .ControleAgents. -k .ControleRevue. -k .ControleMotDePasse. -k .ControleRequete. -k .Planifier. -k .Conclure. -k .EchoMasque. -k .MasqueEtenduModele. -k .ValeursModele. -k .ArretModele. -k .BlocModele. -k .TemplateTest. -k .SimulationBloc.test_un_ -k .SimulationBloc.test_le_bloc -k .SimulationBloc.test_redefinition -k .SimulationBloc.test_sortir -k .Refusals. -k .Uses. -k .Blanks. -k .Code. -k .Header. -k .Simulated. -q
 """
+import functools
+import json
 import os
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parents[2]
 GABARIT = RACINE / "tools" / "etapes" / "modele-geste.zsh"
@@ -25,6 +30,26 @@ import simulation_geste  # noqa: E402
 
 CORPS = "# ===== CORPS DU FICHIER ====="
 ZSH = shutil.which("zsh") or "/bin/zsh"
+_PASSWORD = "EXAMPLE_APP_DB_PASSWORD"
+SETTINGS = {"password_prefix": _PASSWORD,
+            "password_variables": [_PASSWORD, _PASSWORD + "_EXAMPLE_DATA", _PASSWORD + "_EXAMPLE_DATA_VIEWS"],
+            "launcher_process": "ci/run_job.sh",
+            "container_filters": ["example-ci-", "example-app-test-db"],
+            "container_label": "conteneur de preuve ou de test",
+            "rehearsal_script": "rehearse.sh",
+            "clearance_tool": "tools/clearance.py",
+            "image_file": "compose.yml",
+            "throwaway_server": "example-app-simulation"}
+EMPTY_HEADER = "STEP_PASSWORD_PREFIX=(); STEP_PASSWORD_NAMES=()"
+
+
+def filled(texte: str) -> str:
+    """The template with its password names line filled from SETTINGS; any other text is returned as is."""
+    return texte.replace(EMPTY_HEADER, simulation_geste.expected_step_header(SETTINGS))
+
+
+def write_settings(tree: Path) -> None:
+    (tree / "workshop.json").write_text(json.dumps({"simulation_geste": SETTINGS}), encoding="utf-8")
 
 
 def verifier(corps: str):
@@ -90,12 +115,28 @@ class VerificationStatique(unittest.TestCase):
 
 
 def construire(dossier: Path, corps: str, nom="essai.zsh", gabarit=None) -> Path:
-    texte = (gabarit if gabarit is not None else GABARIT.read_text(encoding="utf-8"))
+    texte = filled(gabarit if gabarit is not None else GABARIT.read_text(encoding="utf-8"))
     tete = texte.split(CORPS)[0]
     tete = tete.replace('ETAPE_NOM="modele-geste"', 'ETAPE_NOM="essai"')
     chemin = dossier / nom
     chemin.write_text(tete + CORPS + "\n" + corps.rstrip("\n") + "\n", encoding="utf-8")
     return chemin
+
+
+@functools.lru_cache(maxsize=None)
+def _tool_tree() -> tempfile.TemporaryDirectory:
+    """The tool reads workshop.json at the root of its own tree: one temporary copy for the run, removed at exit."""
+    directory = tempfile.TemporaryDirectory()
+    tree = Path(os.path.realpath(directory.name))
+    (tree / "tools" / "etapes").mkdir(parents=True)
+    for source in (OUTIL, OUTIL.with_name("workshop_settings.py"), GABARIT):
+        shutil.copy(source, tree / source.relative_to(RACINE))
+    write_settings(tree)
+    return directory
+
+
+def tool_tree() -> Path:
+    return Path(os.path.realpath(_tool_tree().name))
 
 
 class AvecDossier(unittest.TestCase):
@@ -107,23 +148,47 @@ class AvecDossier(unittest.TestCase):
         self.etapes.mkdir()
         self.maison = self.base / "maison"
         self.maison.mkdir()
-        # Faux pgrep et docker vides : le contrôle « agents » de la simulation ne dépend pas de l'état de la machine (preuve en cours comprise).
+        self.outil = tool_tree() / "tools" / "simulation_geste.py"
+        # Faux pgrep, docker, psql et osascript, seuls devant /usr/bin:/bin : aucun vrai outil n'est appelé et le contrôle « agents » ne dépend pas de l'état de la
+        # machine (preuve en cours comprise). Les trois derniers notent leur seul nom, jamais leurs arguments : un appel en trop ou en moins rougit le test.
         self.fauxbin = self.base / "fauxbin"
         self.fauxbin.mkdir()
         (self.fauxbin / "pgrep").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-        (self.fauxbin / "docker").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        for nom in ("pgrep", "docker"):
+        self.journal_faux = self.base / "appels-faux"
+        for nom in ("docker", "psql", "osascript"):
+            (self.fauxbin / nom).write_text(f"#!/bin/sh\necho {nom} >> {shlex.quote(str(self.journal_faux))}\nexit 0\n", encoding="utf-8")
+        for nom in ("pgrep", "docker", "psql", "osascript"):
             (self.fauxbin / nom).chmod(0o755)
 
-    def lancer_script(self, script: Path, **variables):
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(self.maison), "LANG": "C.UTF-8", "ETAPE_DIR": str(self.etapes), "TMPDIR": str(self.base)}
+    def chemin_faux(self):
+        return f"{self.fauxbin}:/usr/bin:/bin"
+
+    def appels_faux(self):
+        """Names of the fakes called since the last read, in order."""
+        if not self.journal_faux.exists():
+            return []
+        noms = self.journal_faux.read_text(encoding="utf-8").split()
+        self.journal_faux.unlink()
+        return noms
+
+    def lancer_script(self, script: Path, *, appels=("osascript",), **variables):
+        """appels: the fakes expected outside the dry run, in order; a dry run expects none."""
+        env = {"PATH": self.chemin_faux(), "HOME": str(self.maison), "LANG": "C.UTF-8", "ETAPE_DIR": str(self.etapes), "TMPDIR": str(self.base)}
         env.update(variables)
-        return subprocess.run([ZSH, "-f", str(script)], env=env, cwd=self.base, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.appels_faux()
+        r = subprocess.run([ZSH, "-f", str(script)], env=env, cwd=self.base, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        attendus = [] if env.get("ETAPE_A_BLANC") == "1" else list(appels)
+        self.assertEqual(self.appels_faux(), attendus, "faux outils appelés\n" + r.stdout + r.stderr)
+        return r
 
     def simuler(self, script: Path, **variables):
-        env = {"PATH": f"{self.fauxbin}:{os.environ.get('PATH', '')}", "HOME": str(self.maison), "LANG": "C.UTF-8"}
+        env = {"PATH": self.chemin_faux(), "HOME": str(self.maison), "LANG": "C.UTF-8"}
         env.update(variables)
-        return subprocess.run([sys.executable, "-I", str(OUTIL), str(script)], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=150)
+        self.appels_faux()
+        r = subprocess.run([sys.executable, "-I", str(self.outil), str(script)], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=150)
+        # A refused script (code 3) calls nothing; a played one (code 0 or 1, no declared request) calls docker once, for the containers check.
+        self.assertEqual(self.appels_faux(), ["docker"] if r.returncode in (0, 1) else [], "faux outils appelés\n" + r.stdout + r.stderr)
+        return r
 
 
 class Gabarit(AvecDossier):
@@ -152,6 +217,29 @@ class Gabarit(AvecDossier):
         self.assertEqual(r.returncode, 7)
         self.assertIn("code 7 (ÉCHEC)", (self.etapes / "essai.log").read_text(encoding="utf-8"))
 
+    def test_refusal_returns_within_seconds_when_tee_never_ends(self):
+        # Night red: the fake tee copies normally, then stays alive and holds the caller's output.
+        (self.fauxbin / "tee").write_text('#!/bin/sh\n/usr/bin/tee "$@"; exec sleep 300\n', encoding="utf-8")
+        (self.fauxbin / "tee").chmod(0o755)
+        script = construire(self.base, "sortir 3")
+        env = {"PATH": self.chemin_faux(), "HOME": str(self.maison), "LANG": "C.UTF-8", "ETAPE_DIR": str(self.etapes), "TMPDIR": str(self.base)}
+        p = subprocess.Popen([ZSH, "-f", str(script)], env=env, cwd=self.base, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        try:
+            output, _ = p.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            output = None
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)   # own group: the fake tee never survives the test
+            except (ProcessLookupError, PermissionError):
+                pass
+        if output is None:
+            p.communicate(timeout=15)
+            self.fail("the gesture did not release its output within 15 s: tee outlives it")
+        self.assertEqual(p.returncode, 3, output)
+        self.assertIn("code 3 (ÉCHEC)", output)
+        self.assertEqual(self.appels_faux(), ["osascript"], "faux outils appelés")
+
     def test_a_blanc_n_execute_rien(self):
         marque = self.base / "marque"
         script = construire(self.base, f'faire touch "{marque}"\nfaire print -r -- "deux mots"\nsortir 0')
@@ -173,7 +261,9 @@ class Gabarit(AvecDossier):
         self.assertNotEqual(os.readlink(self.etapes / "essai.log"), "essai-20000101-000000.log")
 
     def test_le_gabarit_lui_meme_passe_la_simulation(self):
-        r = self.simuler(GABARIT)
+        copie = self.base / "gabarit.zsh"
+        copie.write_text(filled(GABARIT.read_text(encoding="utf-8")), encoding="utf-8")
+        r = self.simuler(copie)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("simulation : verte (0 commande(s) en écho)", r.stdout)
 
@@ -187,8 +277,8 @@ class Simulation(AvecDossier):
         self.assertIn("simulation : verte (2 commande(s) en écho)", r.stdout)
 
     def test_aucune_variable_de_base_de_donnees_dans_l_essai(self):
-        script = construire(self.base, 'print -r -- "BASE=${PMZILLA_LAB_DB_PASSWORD:-absente} PORT=${DBTEST_PORT:-absent} SECRET=${JETON_SECRET:-absent}"\nsortir 0')
-        r = self.simuler(script, DBTEST_PORT="5999", JETON_SECRET="x", **{"PMZILLA_LAB_DB_" + "PASSWORD": "valeur-secrete"})
+        script = construire(self.base, 'print -r -- "BASE=${EXAMPLE_APP_DB_PASSWORD:-absente} PORT=${EXAMPLE_PORT:-absent} SECRET=${JETON_SECRET:-absent}"\nsortir 0')
+        r = self.simuler(script, EXAMPLE_PORT="5999", JETON_SECRET="x", **{"EXAMPLE_APP_DB_" + "PASSWORD": "valeur-secrete"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("BASE=absente PORT=absent SECRET=absent", r.stdout)
         self.assertNotIn("valeur-secrete", r.stdout + r.stderr)
@@ -246,26 +336,31 @@ class Simulation(AvecDossier):
         r = self.simuler(construire(self.base, "sortir 3"))
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("simulation : rouge (code 3 à blanc)", r.stdout)
+        env = {"PATH": self.chemin_faux(), "HOME": str(self.maison), "LANG": "C.UTF-8"}
+        self.appels_faux()
         for arguments in ((), ("a", "b"), ("--aide",)):
-            r = subprocess.run([sys.executable, "-I", str(OUTIL), *arguments], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            r = subprocess.run([sys.executable, "-I", str(self.outil), *arguments], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
             self.assertEqual(r.returncode, 2, arguments)
-        r = subprocess.run([sys.executable, "-I", str(OUTIL), str(self.base / "absent.zsh")], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        r = subprocess.run([sys.executable, "-I", str(self.outil), str(self.base / "absent.zsh")], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
         self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.appels_faux(), [], "un usage refusé n'appelle aucun outil")
 
     def test_delai_depasse_est_rouge(self):
         import simulation_geste as s
         ancien = s.DELAI_ESSAI
-        s.DELAI_ESSAI = 1
+        s.DELAI_ESSAI = 0.3
         self.addCleanup(setattr, s, "DELAI_ESSAI", ancien)
         for nom, valeur in (("lire_processus", ""), ("lire_conteneurs", "")):
             self.addCleanup(setattr, s, nom, getattr(s, nom))
-            setattr(s, nom, lambda valeur=valeur: valeur)
+            setattr(s, nom, lambda settings, valeur=valeur: valeur)
         script = construire(self.base, "while true; do :; done")
         import contextlib
         import io
         sortie = io.StringIO()
-        with contextlib.redirect_stdout(sortie):
-            code = s.simuler(str(script))
+        self.appels_faux()
+        with contextlib.redirect_stdout(sortie), mock.patch.dict(os.environ, {"PATH": self.chemin_faux(), "HOME": str(self.maison)}):
+            code = s.simuler(str(script), SETTINGS)
+        self.assertEqual(self.appels_faux(), [], "lectures simulées, essai à blanc interrompu : aucun outil appelé")
         self.assertEqual(code, 1)
         self.assertIn("simulation : rouge (délai dépassé)", sortie.getvalue())
 

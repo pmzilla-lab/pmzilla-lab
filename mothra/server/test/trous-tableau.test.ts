@@ -4,15 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { SeuilsNonFixes } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 import type { ReponseLeadCycle, Vue } from "@mothra/contract";
 
+import { BaseIndisponible } from "../src/db/acces.ts";
 import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { creerCalculTableau } from "../src/fiches/tableau.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirTableau } from "../src/service.ts";
-import { SENTINELLE, contrat, refusSynthetique } from "./aide.ts";
+import { SENTINELLE, contrat } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 const DATE = "2027-05-10"; // the window: the quarters starting 2026-07-01, 2026-10-01 and 2027-01-01
@@ -55,8 +57,8 @@ function acces(): AccesParVue {
   a.lignes.set("v_team_lead_time_throughput", [...PRESENTS.map(brute), brute(null)]);
   a.lignes.set("v_task_without_team_share", FENETRE.map((d) => ({ quarter_start: d, tasks_done: 30, tasks_without_team: 6, share_percent: 20 })));
   a.lignes.set("v_unplanned_share", FENETRE.map((d) => ({ quarter_start: d, unplanned: 10, unplanned_n: 80, share_percent: 12.5 })));
-  a.lignes.set("v_team_ready_queue", [{ team: "team-a", quarter_start: FENETRE[2], ready: 12 }]);
-  a.lignes.set("v_team_blocked_share", [{ team: "team-a", quarter_start: FENETRE[2], blocked_n: 30, blocked: 9, share_percent: 30 }]);
+  a.lignes.set("v_team_ready_queue", FENETRE.map((d) => ({ team: "team-a", quarter_start: d, ready: 12 })));
+  a.lignes.set("v_team_blocked_share", FENETRE.map((d) => ({ team: "team-a", quarter_start: d, blocked_n: 30, blocked: 9, share_percent: 30 })));
   return a;
 }
 
@@ -81,7 +83,7 @@ async function depotAvecSeuils(): Promise<DepotMemoire> {
 }
 
 function calculTableau(a: AccesParVue, depot: DepotMemoire) {
-  return creerCalculTableau({ acces: a, contrat, seuil: 5, depot, identifiantEquipe, aujourdhui: () => DATE, refus: refusSynthetique() });
+  return creerCalculTableau({ acces: a, contrat, lireSeuil: async () => 5, depot, identifiantEquipe, aujourdhui: () => DATE });
 }
 
 test("S1 the dashboard computation serves the gap point of the quarter without a row, in window order, the pooled year last", async () => {
@@ -99,10 +101,9 @@ test("S1 the dashboard route serves the same gap point, and no column beyond the
   const { app } = construireServeur({
     contrat,
     acces: a,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    refus: refusSynthetique(),
-    tableaux: { ...calcul, mode: { jeu: "synthetic", comptesAutorises: false } },
+    tableaux: { ...calcul, mode: { jeu: "synthetic" } },
   });
   const r = await app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" });
   assert.equal(r.statusCode, 200);
@@ -112,19 +113,51 @@ test("S1 the dashboard route serves the same gap point, and no column beyond the
   await app.close();
 });
 
-test("S1 servirTableau passes the gap point through in the reduced form of real data", async () => {
+// The refusals of the route: its own error handler, codes only, no detail of the failure.
+const refusals = [
+  ["a query parameter", "?team=team-a", undefined, 400, "INVALID_REQUEST"],
+  ["thresholds missing from the history", "", new SeuilsNonFixes(["sample_median_min_items"]), 409, "THRESHOLDS_NOT_SET"],
+  ["a fault", "", new Error("details that must not come out"), 500, "INTERNAL"],
+  ["a database failure", "", new BaseIndisponible(), 503, "DATABASE_UNAVAILABLE"],
+] as const;
+
+for (const [name, query, failure, status, code] of refusals) {
+  test(`the dashboard route, ${name}: ${status} ${code}, the code alone`, async () => {
+    const { app } = construireServeur({
+      contrat,
+      acces: acces(),
+      journal: false,
+      tableaux: {
+        calculerTableau: async () => {
+          if (failure !== undefined) throw failure;
+          return calculTableau(acces(), await depotAvecSeuils()).calculerTableau();
+        },
+        mode: { jeu: "synthetic" },
+      },
+    });
+    const r = await app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" + query });
+    await app.close();
+    assert.equal(r.statusCode, status);
+    assert.deepEqual(r.json(), { error: code });
+  });
+}
+
+test("S1 servirTableau passes the gap point through on real data, the counts kept", async () => {
   const reponse = await calculTableau(acces(), await depotAvecSeuils()).calculerTableau();
-  const reduite = servirTableau(reponse, { jeu: "real", comptesAutorises: false });
-  assert.deepEqual(reduite.teams[0].points[1], GAP);
-  assert.ok(!JSON.stringify(reduite).includes('"items"'));
+  const servie = servirTableau(reponse, { jeu: "real" });
+  assert.deepEqual(servie.teams[0].points[1], GAP);
+  assert.ok(JSON.stringify(servie).includes('"items"'));
 });
 
 test("S1 the sheet body of the same view double holds no gap point: the sheet is not completed", async () => {
   const a = acces();
   const depot = await depotAvecSeuils();
-  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
+  const calcul = creerCalculCorps({ acces: a, contrat, lireSeuil: async () => 5, depot, identifiantEquipe, mode: { jeu: "synthetic" } });
   const id = await depot.creer({ chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
   const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE });
-  assert.ok(!JSON.stringify(corps).includes("no_data"), "no gap point anywhere in the body");
+  // R-1109: the capacity explanation is read over the three quarters, one of which has no throughput: not measurable, without any figure.
+  assert.deepEqual(corps.explanations.find((e) => e.name === "capacity"), { name: "capacity", state: "not_measurable", reason: "no_data" });
+  const rest = { ...corps, explanations: corps.explanations.filter((e) => e.name !== "capacity") };
+  assert.ok(!JSON.stringify(rest).includes("no_data"), "no gap point anywhere else in the body");
   assert.deepEqual(corps.chart?.quarters.map((p) => p.quarter).sort(), ["2026-Q3", "2027-Q1"], "the sheet keeps the quarters the view gave");
 });

@@ -352,6 +352,63 @@ Source: tests/flux_config (task 3.3 of referential-column-roles)
 - **WHEN** `epic_commitment_column` names a sentinel column absent from the block's columns
 - **THEN** the reader stops with the key path and its line, and the sentinel does not appear
 
+### Requirement: The forbidden list is the single source of every forbidden-project lock
+The system SHALL take the forbidden projects of every lock from `forbidden_projects` of the flow configuration only, with no default list; a tool without the Jira client SHALL refuse a missing, empty or unreadable list with exit code 6 and the phrase of design D2, before any connection. A lock SHALL print the signal line of design D2 once per run when a ticket or a reference is set aside, none otherwise, with no number, key, project or team.
+
+#### Scenario: Missing list in the import
+- **WHEN** the import runs with a test configuration without `forbidden_projects`
+- **THEN** the exit code is 6, the output holds "forbidden project list missing, empty or unreadable (forbidden_projects): nothing written" in English, no connection is opened and nothing is written
+
+#### Scenario: Signal line without number or key
+- **WHEN** a lock sets aside one SUPX ticket and two SUPX references
+- **THEN** the output holds the line "forbidden project: tickets or references set aside" once, no number on that line and no SUPX string
+
+#### Scenario: Signal line in French
+- **WHEN** a lock running in French sets aside one SUPX reference only
+- **THEN** the output holds the line "projet interdit : tickets ou références écartés" once
+
+#### Scenario: Nothing set aside
+- **WHEN** a lock runs on declared tickets only, with no forbidden ticket or reference
+- **THEN** the output holds no line beginning with "forbidden project:"
+
+### Requirement: A ban held only by the database is never dropped silently
+The system SHALL give the Jira collections and the import one shared comparison between the bans of the database and those of `forbidden_projects`, on distinct bans, outer spaces and case ignored. When the database holds at least one ban that the setting lacks, the comparison SHALL refuse as a scope refusal, with exit code 6 and a phrase that gives three numbers (missing, database, setting) and no project, and says to put the missing bans back in the setting. It SHALL accept every other case.
+
+#### Scenario: One ban missing from the setting
+- **WHEN** the database holds `SUPX` and `SUPY`, the setting holds `SUPX`, and the comparison runs in English
+- **THEN** it refuses with code 6 and "project bans in the database but not in the settings (forbidden_projects): 1 (database: 2, settings: 1); nothing written; put the missing bans back in the settings", and the output holds neither `SUPX` nor `SUPY`
+
+#### Scenario: Several bans missing, in French
+- **WHEN** the database holds `SUPX` and `SUPY`, the setting holds `SUPZ`, and the comparison runs in French
+- **THEN** it refuses with code 6 and "interdictions de projet en base mais absentes du réglage (forbidden_projects) : 2 (base : 2, réglage : 1) ; rien n'est écrit ; à remettre dans le réglage", and the output holds none of the three names
+
+#### Scenario: Same bans on both sides
+- **WHEN** the database and the setting both hold `SUPX` and `SUPY`, in a different order
+- **THEN** the comparison accepts and prints nothing
+
+#### Scenario: Other case and spaces
+- **WHEN** the database holds `supx` and the setting holds `" SUPX "`
+- **THEN** the comparison accepts and prints nothing
+
+#### Scenario: Ban written twice in the setting
+- **WHEN** the database holds `SUPX` and `SUPY`, and the setting holds `SUPX` and `supx`
+- **THEN** it refuses with the numbers 1 missing, 2 in the database and 1 in the setting
+
+#### Scenario: Ban only in the setting
+- **WHEN** the database holds `SUPX` and the setting holds `SUPX` and `SUPY`
+- **THEN** the comparison accepts and prints nothing
+
+#### Scenario: Empty database list
+- **WHEN** the list of the database is empty and the setting holds `SUPX`
+- **THEN** the comparison accepts and prints nothing
+
+### Requirement: Each writing role reads the list of its schema
+The system SHALL let the writing role of `flow` and that of `quality` each read the list of its own schema, with no new right.
+
+#### Scenario: Each writing role reads its own list
+- **WHEN** both lists hold `SUPX` on the throwaway database and each writing role selects from the list of its schema
+- **THEN** each reads one row, `SUPX`
+
 ## Open questions
 
 1. The settings reader is shared with the watch tool (a sources file) per a test; its behavior is outside this domain and is only mentioned for the strict loader.

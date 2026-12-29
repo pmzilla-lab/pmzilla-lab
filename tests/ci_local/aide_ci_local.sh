@@ -342,6 +342,7 @@ echo "TOTAL : 1 tests dans 1 suites · tous réussis · durée totale 1,0 s"
 SCRIPT
 chmod +x "$fq/python3" "$fq/sleep"
 cp "$racine/tools/dbtest.sh" "$tmp/arbre-q/tools/dbtest.sh"; cp "$racine/tests/suites_mac.txt" "$tmp/arbre-q/tests/suites_mac.txt"
+mkdir -p "$tmp/arbre-q/tests/mothra_donnees"; cp "$racine/tests/mothra_donnees/reglages_fictifs.yaml" "$tmp/arbre-q/tests/mothra_donnees/reglages_fictifs.yaml"   # liste fictive du verrou du projet interdit : ms_arbre refuse un arbre qui ne l'a pas
 tar -cf "$tmp/arbre-q.tar" -C "$tmp/arbre-q" tests tools
 mkdir -p "$tmp/arbre-q0/tests"; cp "$tmp/arbre-q/tests/run_all.sh" "$tmp/arbre-q0/tests/run_all.sh"   # arbre sans tools/dbtest.sh
 tar -cf "$tmp/arbre-q0.tar" -C "$tmp/arbre-q0" tests

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 import { identifiantEquipe } from "@mothra/contract";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 
 const GRAINE = fileURLToPath(new URL("../../outils/graine.ts", import.meta.url));
 const ORGANISATION = fileURLToPath(new URL("../../../tests/mothra_donnees/demo_organisation.json", import.meta.url));
@@ -62,7 +62,7 @@ async function semer(client: unknown): Promise<void> {
   await module.semer!(client, AUJOURDHUI);
 }
 
-const AMORCES = GRAPHIQUES_DE_FICHE.filter((g) => g !== "epic_governance_wait");
+const AMORCES = SHEET_CHARTS.filter((g) => g !== "epic_governance_wait");
 
 test("the seed publishes at least four sheets, one per computed conviction kind at least", async () => {
   const s = faussServeur();
@@ -80,7 +80,12 @@ test("the sheets sit on demo teams read from the organisation file, of two value
   const valueStreamDe = new Map<string, string>();
   for (const vs of org.value_streams) for (const equipe of vs.equipes) valueStreamDe.set("team." + identifiantEquipe(equipe), vs.nom);
   const touchees = new Set<string>();
-  for (const f of s.publiees()) {
+  const auProduit = ["wip_age", "wip_cycle_time"];
+  for (const genre of auProduit) {
+    const produit = s.publiees().filter((f) => f.chart === genre);
+    assert.ok(produit.length >= 1 && produit.every((f) => f.scope === "product"), "the kind " + genre + " is seeded at the product scope, never on a team");
+  }
+  for (const f of s.publiees().filter((x) => !auProduit.includes(x.chart))) {
     const vs = valueStreamDe.get(f.scope);
     assert.ok(vs !== undefined, "scope " + f.scope + " is not a demo team of the organisation file");
     touchees.add(vs);

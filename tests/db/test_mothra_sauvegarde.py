@@ -17,7 +17,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2]
 MIGRATIONS = RACINE / "db" / "migrations"
 INSTALLATION = RACINE / "docs" / "pmzilla" / "installation.md"
-SCHEMAS_SAUVEGARDES = "knowledge cases flow mothra"
+SCHEMAS_SAUVEGARDES = "knowledge cases flow flow_app mothra"
 
 
 def sans_commentaires(sql: str) -> str:

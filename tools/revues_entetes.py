@@ -47,10 +47,11 @@ TICKET = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")     # une clé de ticket ne passe
 FORMAT_PARIS = "%Y-%m-%d %H:%M"
 PREFIXE = "revue :"
 CHAMPS = ("forme", "modele", "sommet", "verdict", "bloquants")
-FORMES = ("complete", "ordinaire", "sommet", "spec", "contre-relecture", "tests", "second-regard", "ombre-masquage", "ux")
+FORMES = ("complete", "ordinaire", "sommet", "spec", "contre-relecture", "tests", "second-regard", "ombre-masquage", "ux", "role-lecture")   # role-lecture : guard-delegation-migrations-envelope, H-9, sommet = SHA-256 du fichier de migration (64 hexadécimaux)
 MODELES = ("opus", "sonnet", "haiku")
 VERDICTS = ("passe", "a-corriger")
 SOMMET = re.compile(r"^[0-9a-f]{7,40}$")
+SOMMET_EMPREINTE = re.compile(r"^[0-9a-f]{64}$")   # forme role-lecture : le SHA-256 du fichier relu, jamais un sommet de Git
 ENTIER = re.compile(r"^[0-9]+$")
 NOM_REVUE = re.compile(r"^(revue|contre-revue|relecture)-.*\.md$")
 
@@ -94,7 +95,10 @@ def lire_entete(premiere: bytes):
         return None, "forme"
     if valeurs["modele"] not in MODELES:
         return None, "modele"
-    if valeurs["sommet"] != "aucun" and not SOMMET.match(valeurs["sommet"]):
+    if valeurs["forme"] == "role-lecture":
+        if not SOMMET_EMPREINTE.match(valeurs["sommet"]):
+            return None, "sommet"
+    elif valeurs["sommet"] != "aucun" and not SOMMET.match(valeurs["sommet"]):
         return None, "sommet"
     if valeurs["verdict"] not in VERDICTS:
         return None, "verdict"

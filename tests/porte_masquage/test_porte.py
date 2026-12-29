@@ -35,6 +35,10 @@ class Prediction(AvecDepot):
     def sommet(self, nom=BRANCHE, fichiers=None):
         return self.depot.branche(nom, fichiers or {"tools/x.txt": "x\n"})
 
+    def sommet_archivant(self, nom):
+        """Une branche qui archive demo-change : le change propre est lu dans la plage (D1), la prédiction courante de main s'applique (montage de la tâche 1.7)."""
+        return self.depot.branche(nom, dict({"tools/x.txt": "x\n"}, **self.depot.archiver_le_change()))
+
     def raisons(self, sommet, branche=BRANCHE):
         return self.porte(sommet, branche=branche, mesure=False, dossier_revues=self.depot.revue(sommet))["raisons"]
 
@@ -43,7 +47,7 @@ class Prediction(AvecDepot):
         self.depot.main({PREDICTION: texte(prediction([
             {"vue": "v_a", "masquees_ecart_pct": {"min": 0, "max": 15}, "demasquees": "aucune"},
             {"vue": "v_b", "masquees_ecart_pct": {"min": -5, "max": 5}, "demasquees": "aucune"}]))})
-        self.assertNotIn("masquage-prediction-absente", self.raisons(self.sommet()))
+        self.assertNotIn("masquage-prediction-absente", self.raisons(self.sommet_archivant(BRANCHE)))
 
     def test_une_prediction_absente_aux_deux_bouts_applique_l_invariant_par_defaut(self):
         """Scénario « Prediction absent at both » (masking-cross-measure, N7) : le change propre n'a de fichier de prédiction ni à origin/main ni au sommet : pas de `masquage-prediction-absente`,
@@ -76,12 +80,12 @@ class Prediction(AvecDepot):
         for rang, (nom, contenu) in enumerate(invalides.items()):
             with self.subTest(nom):
                 self.depot.main({PREDICTION: contenu})
-                self.assertIn("masquage-prediction-absente", self.raisons(self.sommet(f"feat/demo-change-t{rang + 3}")), nom)
+                self.assertIn("masquage-prediction-absente", self.raisons(self.sommet_archivant(f"feat/demo-change-t{rang + 3}")), nom)
 
     def test_permises_avec_un_identifiant_du_registre_est_valide(self):
         """D8 : `permises` « requires `decision` to be a register identifier of the author (`R-AAAAMMJJ-nn`) »."""
         self.depot.main({PREDICTION: texte(prediction([{"vue": "v_a", "masquees_ecart_pct": {"min": 0, "max": 15}, "demasquees": "permises"}], decision="R-20261130-12"))})
-        self.assertNotIn("masquage-prediction-absente", self.raisons(self.sommet()))
+        self.assertNotIn("masquage-prediction-absente", self.raisons(self.sommet_archivant(BRANCHE)))
 
     def test_une_prediction_modifiee_au_sommet_est_refusee(self):
         """Scénario « Prediction changed by the branch » : le fichier au sommet diffère de celui d'origin/main : `masquage-prediction-modifiee`."""
@@ -92,7 +96,8 @@ class Prediction(AvecDepot):
 
     def test_une_prediction_inchangee_n_est_pas_modifiee(self):
         """Scénario « Prediction changed by the branch » (contre-épreuve) : un sommet qui laisse le fichier intact ne le modifie pas."""
-        self.assertNotIn("masquage-prediction-modifiee", self.raisons(self.sommet()))
+        sommet = self.sommet(fichiers={f"openspec/changes/{CHANGE}/spec.md": "spec\n"})   # le change est touche : sa prediction est lue (D3), laissee intacte
+        self.assertNotIn("masquage-prediction-modifiee", self.raisons(sommet))
 
 
 class Revue(AvecDepot):
@@ -155,7 +160,7 @@ class Mesure(AvecDepot):
 
     def setUp(self):
         super().setUp()
-        self.sommet = self.depot.branche(BRANCHE, {"tools/x.txt": "x\n"})
+        self.sommet = self.depot.branche(BRANCHE, dict({"tools/x.txt": "x\n"}, **self.depot.archiver_le_change()))   # le change propre est lu dans la plage (D1)
         self.revues = self.depot.revue(self.sommet)
 
     def avec(self, **options):
@@ -242,7 +247,7 @@ class MesureParArbre(AvecDepot):
     """D9 : chaque arbre (origin/main et le sommet exact) lance son propre code ; le faux tools/ci_local.sh de chaque arbre imprime la mesure que cet arbre fixe (tools/fixe-mesure.txt)."""
 
     def branche_avec(self, lignes, nom=BRANCHE, **fichiers):
-        sommet = self.depot.branche(nom, dict({"tools/fixe-mesure.txt": lignes}, **fichiers))
+        sommet = self.depot.branche(nom, dict({"tools/fixe-mesure.txt": lignes}, **self.depot.archiver_le_change(), **fichiers))   # le change propre est lu dans la plage (D1)
         return sommet, self.depot.revue(sommet)
 
     def test_chaque_arbre_lance_son_propre_code(self):
@@ -339,7 +344,7 @@ class LigneDeCommande(AvecDepot):
         return fait.returncode, fait.stdout, fait.stderr
 
     def branche(self, masquees, revue=True):
-        sommet = self.depot.branche(BRANCHE, {"tools/fixe-mesure.txt": lignes_de_mesure(masquees=masquees)})
+        sommet = self.depot.branche(BRANCHE, dict({"tools/fixe-mesure.txt": lignes_de_mesure(masquees=masquees)}, **self.depot.archiver_le_change()))   # le change propre est lu dans la plage (D1)
         if revue:
             self.depot.revue(sommet, dossier=self.depot.lab / "brouillons")
         return sommet

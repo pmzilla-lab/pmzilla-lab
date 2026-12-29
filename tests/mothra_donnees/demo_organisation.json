@@ -1,37 +1,37 @@
 {
-  "produit": "Démo Papillonnerie",
+  "produit": "Démo Rebondine",
   "value_streams": [
     {
-      "nom": "Démo Valbrume",
+      "nom": "Démo Invitation",
       "equipes": [
-        "Démo Grumolin",
-        "Démo Pistrelle",
-        "Démo Quobard"
+        "Démo Contact",
+        "Démo Agenda",
+        "Démo Paiement"
       ]
     },
     {
-      "nom": "Démo Ferlune",
+      "nom": "Démo Exercice",
       "equipes": [
-        "Démo Brindoux",
-        "Démo Falsimar",
-        "Démo Nivelot"
+        "Démo Sessions",
+        "Démo Catalogue",
+        "Démo Capture"
       ]
     },
     {
-      "nom": "Démo Ombrevive",
+      "nom": "Démo Progression",
       "equipes": [
-        "Démo Osmigrue",
-        "Démo Tarlipon",
-        "Démo Vélimbe"
+        "Démo Notifications",
+        "Démo Motivation",
+        "Démo Rapport"
       ]
     },
     {
-      "nom": "Démo Zéphirel",
+      "nom": "Démo Fondation",
       "equipes": [
-        "Démo Clafoutor",
-        "Démo Mirlibulle",
-        "Démo Zubrolette",
-        "Démo Trouvaille"
+        "Démo Identité",
+        "Démo Vidéo",
+        "Démo Mobile",
+        "Démo Traduction"
       ]
     }
   ]

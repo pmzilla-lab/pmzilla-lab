@@ -2,7 +2,7 @@
 // Mêmes cadres que fiches.test.ts et demarrage.test.ts : stockage factice, aucune base. Valeurs fictives seulement.
 // Les reproductions de L3-04 (seuils sans bornes, A-63) appartiennent à un autre groupe du tri et ne sont pas reprises ici.
 import assert from "node:assert/strict";
-import { linkSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { linkSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ import { demarrer, preparer } from "../src/demarrage.ts";
 import type { OptionsDemarrage, Serveur } from "../src/demarrage.ts";
 import { RefusDemarrage } from "../src/refus.ts";
 import { construireServeur, hoteAccepte } from "../src/routes/serveur.ts";
-import { AccesFictif, CHEMIN_CONTRAT, LISTE_EQUIPES_FICTIVE, LISTE_SENSIBLE_FICTIVE, contrat, envMinimal } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, LISTE_SENSIBLE_FICTIVE, contrat, envMinimal } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
@@ -23,9 +23,9 @@ function monter() {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-12" },
   });
   return { app, depot };
 }
@@ -96,17 +96,15 @@ function essai(env: Record<string, string | undefined>, options: Partial<Options
 test("L3-03 : en session, un chemin de liste de noms hors de test/listes/ est refusé", () => {
   // audit-kraken/lots/L3.md, constat 3 : la liste fermée ne doit pas pouvoir être remplacée par une liste de sondage
   const session = { CLAUDECODE: "1", DBTEST_PORT: "55432", PMZILLA_LAB_DB_PORT: "55432" };
-  const lireListe = (chemin: string): string => (chemin === LISTE_EQUIPES_FICTIVE ? readFileSync(chemin, "utf8") : "Nom Fictif\n");
-  assert.equal(essai(envMinimal(session), { lireListe }), null, "précondition : les listes fictives du dossier test/listes/ sont acceptées");
-  const refus = essai(envMinimal({ ...session, MOTHRA_SENSITIVE_NAMES_FILE: "/dossier/ailleurs/noms.txt" }), { lireListe });
+  assert.equal(essai(envMinimal(session)), null, "précondition : les listes fictives du dossier test/listes/ sont acceptées");
+  const refus = essai(envMinimal({ ...session, MOTHRA_SENSITIVE_NAMES_FILE: "/dossier/ailleurs/noms.txt" }));
   assert.notEqual(refus, null, "un chemin hors de test/listes/ doit être refusé en session");
 });
 
 test("A-94 (R-20261107-27, décision 5) : en session, un chemin de l'extrait des équipes hors de test/listes/ est refusé", () => {
   const session = { CLAUDECODE: "1", DBTEST_PORT: "55432", PMZILLA_LAB_DB_PORT: "55432" };
-  const lireListe = (chemin: string): string => (chemin === LISTE_EQUIPES_FICTIVE ? readFileSync(chemin, "utf8") : "Nom Fictif\n");
-  assert.equal(essai(envMinimal(session), { lireListe }), null, "précondition : les listes fictives sont acceptées");
-  const refus = essai(envMinimal({ ...session, MOTHRA_TEAM_NAMES_FILE: "/dossier/ailleurs/equipes.yaml" }), { lireListe });
+  assert.equal(essai(envMinimal(session)), null, "précondition : les listes fictives sont acceptées");
+  const refus = essai(envMinimal({ ...session, MOTHRA_TEAM_NAMES_FILE: "/dossier/ailleurs/equipes.yaml" }));
   assert.ok(refus !== null && refus.variable === "MOTHRA_TEAM_NAMES_FILE", "un chemin hors de test/listes/ doit être refusé, la variable nommée seule");
 });
 

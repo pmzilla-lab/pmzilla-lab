@@ -250,7 +250,7 @@ class MappingReel(unittest.TestCase):
             self.assertEqual(len(set(codes)), len(codes), f"domaine répété : {cle}")
 
     def test_cles_sous_le_dossier_de_sortie_de_la_conversion(self):
-        """convert_books.py --redo-figures ne consulte que les clés dont le premier dossier est celui de la
+        """La reprise des figures d'une conversion ne consulte que les clés dont le premier dossier est celui de la
         conversion (Bibliotheque-MD/Livres - Ressources) : toutes les vraies clés doivent y être."""
         for cle in self.cles:
             self.assertTrue(unicodedata.normalize("NFC", cle).startswith("Livres - Ressources/"), cle)

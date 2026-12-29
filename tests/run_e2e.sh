@@ -14,7 +14,8 @@
 #      (les navigateurs sont installés une fois par l'auteur) ; aucun mot de passe de base ni variable PMZILLA_LAB_DB_* n'est transmis.
 #
 # Code de sortie : 0 la passe est verte ; 1 elle est rouge (ou Playwright est introuvable) ; 2 refus (rien n'a été lancé).
-# Variable pour les tests : RUN_E2E_LANCEUR (programme qui remplace Playwright ; il reçoit MOTHRA_E2E_URL et DBTEST_PORT).
+# Variable pour les tests : RUN_E2E_LANCEUR (programme qui remplace Playwright ; il reçoit MOTHRA_E2E_URL, DBTEST_PORT et MOTHRA_E2E_PROJET).
+# Projet Playwright : MOTHRA_E2E_PROJET, chromium (absent ou vide) ou empreinte ; toute autre valeur : code 2, « run_e2e : projet refusé (chromium ou empreinte) », rien n'est lancé.
 set -uo pipefail
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE" || exit 2
@@ -35,6 +36,12 @@ if ! [[ "$URL" =~ ^http://127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] || [ "$((10#${BASH_
   exit 2
 fi
 
+PROJET="${MOTHRA_E2E_PROJET:-chromium}"
+case "$PROJET" in
+  chromium|empreinte) ;;
+  *) echo "run_e2e : projet refusé (chromium ou empreinte)"; exit 2 ;;
+esac
+
 # La passe ne transmet rien de la base : retrait de toute variable PMZILLA_LAB_DB_*.
 RETRAIT=()
 while IFS= read -r variable; do
@@ -42,13 +49,13 @@ while IFS= read -r variable; do
 done < <(compgen -e PMZILLA_LAB_DB_)
 
 if [ -n "${RUN_E2E_LANCEUR:-}" ]; then
-  env ${RETRAIT[@]+"${RETRAIT[@]}"} MOTHRA_E2E_URL="$URL" DBTEST_PORT="$PORT_JETABLE" "$RUN_E2E_LANCEUR"
+  env ${RETRAIT[@]+"${RETRAIT[@]}"} MOTHRA_E2E_URL="$URL" DBTEST_PORT="$PORT_JETABLE" MOTHRA_E2E_PROJET="$PROJET" "$RUN_E2E_LANCEUR"
   code=$?
 else
   CLI="mothra/node_modules/@playwright/test/cli.js"
   [ -f "$CLI" ] || { echo "run_e2e : Playwright introuvable (les dépendances de mothra/ sont à installer par l'auteur)"; exit 1; }
   env ${RETRAIT[@]+"${RETRAIT[@]}"} MOTHRA_E2E_URL="$URL" DBTEST_PORT="$PORT_JETABLE" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-    node "$CLI" test --config tests/e2e/playwright.config.ts
+    node "$CLI" test --config tests/e2e/playwright.config.ts --project "$PROJET"
   code=$?
 fi
 [ "$code" -eq 0 ] && exit 0

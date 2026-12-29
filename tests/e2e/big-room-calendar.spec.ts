@@ -24,6 +24,8 @@ const RELEASES = "/api/big-room/releases";
 const DEBUT = "2027-01-04";
 const FIN = "2027-01-29";
 
+// The two written forms of a date on screen (R-1108), in the language of the page (English here).
+const longDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
 function libelle(langue: "en" | "fr", cle: string): string {
   const catalogue = JSON.parse(readFileSync(resolve(process.cwd(), "mothra/front/src/i18n/" + langue + ".json"), "utf8")) as Record<string, string>;
   return catalogue[cle] ?? "";
@@ -249,13 +251,13 @@ test.describe("big room planning: one write at a time (review 251-1a, P1)", () =
     });
     await ouvrirLaPage(page);
     const edition = libelle("en", "bigRoom.action.edit");
-    await page.locator("li.big-room-release").filter({ hasText: "2027-03-01" }).first().getByRole("button", { name: edition, exact: true }).click();
+    await page.locator("li.big-room-release").filter({ hasText: longDate("2027-03-01") }).first().getByRole("button", { name: edition, exact: true }).click();
     const dates = page.locator('input[type="date"]');
     await expect(dates.nth(0)).toHaveValue("2027-03-01");
     await boutonEnregistrer(page).click();
     // While the save runs the change of release is blocked (review 251-1a, delta, point 1): the buttons are off, a forced click does nothing, and the form
     // keeps the dates of A for the whole write. With a page that lets the change through, the form shows B here, and this assertion fails.
-    const editerB = page.locator("li.big-room-release").filter({ hasText: "2027-05-03" }).first().getByRole("button", { name: edition, exact: true });
+    const editerB = page.locator("li.big-room-release").filter({ hasText: longDate("2027-05-03") }).first().getByRole("button", { name: edition, exact: true });
     await expect(editerB).toBeDisabled();
     await expect(boutonEnregistrer(page)).toBeDisabled();
     await editerB.click({ force: true });

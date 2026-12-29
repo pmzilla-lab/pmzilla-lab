@@ -1,11 +1,22 @@
 // Public entry of the contract package: what the server and the front may import by `@mothra/contract`.
 // The generator (generer.ts) is an author's command, not part of the public surface.
-export { PLANCHER } from "./plancher.ts";
-export { REAL_DATA_COUNTS_ALLOWED } from "./donnees-reelles.ts";
+export { REAL_DATA_PUBLISHED_ONLY_KINDS, REAL_DATA_SHEET_KINDS } from "./real-data-sheet-kinds.ts";
+export { daysBetween, sheetsToReview } from "./to-review.ts";
+export type { SheetToReview } from "./to-review.ts";
+export { backlogAgeAnswer, shareState, sizeState } from "./backlog.ts";
+export type { BacklogAgeAnswer, BacklogCell, BacklogPoint } from "./backlog.ts";
+export { corpsBacklog } from "./corps-fiche.ts";
+export { BACKLOG_SHARE_STATES, BACKLOG_SIZE_STATES, CONTEST_CLOSING_CAUSES, CONTEST_REASONS, CONTEST_TEXT_MAX_LENGTH } from "./listes-fiche.ts";
+export type { BacklogShareState, BacklogSizeState, ContestClosingCause, ContestReason } from "./listes-fiche.ts";
+export type { BacklogFigures, Contest } from "./fiche.ts";
+export { SchemaContestRequest } from "./fiche-schema.ts";
 export { SchemaCellule, cellule } from "./cellule.ts";
 export type { Cellule } from "./cellule.ts";
-export { masquerVue } from "./masquage.ts";
-export type { LigneBrute } from "./masquage.ts";
+export { SEUIL_MAX, SEUIL_MIN, SEUIL_PROPOSE } from "./reglage-petits-nombres.ts";
+export type { LireSeuil, ReglagePetitsNombres } from "./reglage-petits-nombres.ts";
+export { FINGERPRINT_MASKED, appliquerRegle, hideSubtractions, masquerCorps, resolveMaskedVerdict } from "./regle-petits-nombres.ts";
+export type { LigneDeVue } from "./regle-petits-nombres.ts";
+export { TOTALS } from "./regle-petits-nombres.ts";
 export { tailleEchantillonH1 } from "./taille-echantillon.ts";
 export type { GenreEchantillon } from "./taille-echantillon.ts";
 export {
@@ -28,9 +39,7 @@ export {
   SchemaPointSansDonnees,
   SchemaPointTrimestre,
   SchemaReponseLeadCycle,
-  SchemaReponseLeadCycleReduite,
   SchemaSerieEquipe,
-  SchemaSerieEquipeReduite,
 } from "./lead-cycle.ts";
 export type {
   Brouillon,
@@ -40,11 +49,10 @@ export type {
   PointSansDonnees,
   PointTrimestre,
   ReponseLeadCycle,
-  ReponseLeadCycleReduite,
   SerieEquipe,
 } from "./lead-cycle.ts";
-export { reduceToStatistics, reduitEnMode, servirCorps, servirPanneau, servirTableau, servirVue } from "./reduction.ts";
-export type { ModeDonnees } from "./reduction.ts";
+export { servirCorps, servirPanneau, servirTableau, servirVue } from "./servir.ts";
+export type { ModeDonnees } from "./servir.ts";
 export { partsDAttente } from "./parts-attente.ts";
 export type { BarreAttente, EntreePartsDAttente, PartsDAttente, RepereAttente } from "./parts-attente.ts";
 export {
@@ -55,7 +63,6 @@ export {
   SchemaPanneauBlockedShare,
   SchemaPanneauCorrectionShare,
   SchemaPanneauDefectsInout,
-  SchemaPanneauReduit,
   SchemaPanneauStoriesInout,
   panneauBlockedShare,
   panneauCorrectionShare,
@@ -72,7 +79,6 @@ export type {
   PanneauComplet,
   PanneauCorrectionShare,
   PanneauDefectsInout,
-  PanneauReduit,
   PanneauStoriesInout,
 } from "./panneaux.ts";
 export type {
@@ -113,20 +119,26 @@ export {
   ETATS_COUVERTURE,
   POSITIONS_DEBIT,
   CODES_SEUILS,
-  GRAPHIQUES_DE_FICHE,
+  SHEET_CHARTS,
   METHODES,
   RAISONS_EXPLICATION,
   ROLE_AUTEUR,
   codeMesure,
   codesRequis,
-  estGraphiqueDeFiche,
+  isSheetChart,
   lireCodeMesure,
 } from "./listes-fiche.ts";
+export { CONVICTION_CRITERIA, CONVICTION_HYPOTHESES, CRITERION_KINDS, VERDICT_RULE, criterionOfSheet } from "./criterion.ts";
+export type { CriterionOfSheet } from "./criterion.ts";
 export { KIND_GOUVERNANCE, corpsGouvernance, verdictGouvernance } from "./corps-gouvernance.ts";
+export { KIND_AGE_TRAVAIL_EN_COURS, corpsAgeTravailEnCours, verdictAgeTravailEnCours } from "./corps-age-travail-en-cours.ts";
+export type { CorpsAgeTravailEnCours, EntreeAgeTravailEnCours, MonthEndAge, EntreeVerdictAgeTravailEnCours, ResultatVerdictAgeTravailEnCours, VerdictAgeTravailEnCours } from "./corps-age-travail-en-cours.ts";
+export { KIND_WIP_CYCLE_TIME, wipCycleTimeBody } from "./wip-cycle-time.ts";
+export type { WipCycleTimeBody, WipCycleTimeBodyInput, WipCycleTimeMonth } from "./wip-cycle-time.ts";
 export type { EntreeGouvernance, EntreeVerdictGouvernance, ResultatVerdictGouvernance, VerdictGouvernance } from "./corps-gouvernance.ts";
 export type { ExplicationGouvernanceFiche, GouvernanceFiche, PartEcartee, PointGouvernance } from "./fiche.ts";
 export { porteeDeScope } from "./equipe.ts";
-export type { CodeJeuDeDonnees, CodeLimite, CodeMethode, GraphiqueDeFiche } from "./listes-fiche.ts";
+export type { CodeJeuDeDonnees, CodeLimite, CodeMethode, SheetChart } from "./listes-fiche.ts";
 export { celluleDe, mesureDeStatistique } from "./lecture-vue.ts";
 export {
   dateDonneesAdmise,
@@ -142,21 +154,15 @@ export {
 export type { ExplicationFiche, GraphiqueFiche } from "./fiche.ts";
 export { SchemaVues } from "./vues.ts";
 export type { Contrat, Vue } from "./vues.ts";
-export { RefusContrat, chargerContrat, lireContrat, seuilEffectif, validerContrat, vueAcceptee } from "./chargeur.ts";
+export { RefusContrat, chargerContrat, lireContrat, validerContrat, vueAcceptee } from "./chargeur.ts";
 export type { CodeRefus } from "./chargeur.ts";
-export { CHEMIN_VUES_REFUSEES, chargerListeVuesRefusees, lireListeVuesRefusees, validerListeVuesRefusees } from "./chargeur.ts";
-export { SchemaVuesRefusees } from "./vues-refusees.ts";
-export type { ListeVuesRefusees } from "./vues-refusees.ts";
-export { RefusVueFermee, refuserSiFermee, vueFermee } from "./masquage-vues-refusees.ts";
-export type { ContexteRefus } from "./masquage-vues-refusees.ts";
-export { chargerCasParite, jouerCasParite } from "./parite.ts";
-export type { CasCellule, CasParite, CasSeuil, CasVue } from "./parite.ts";
 export {
   attachmentSignal,
   constatsFinaux,
   echantillonSuffisant,
   h1Evaluer,
   h1Verdict,
+  h2Verdict,
   h5Evaluer,
   h5Verdict,
   linkColour,
@@ -178,6 +184,7 @@ export type {
   EtatExplication,
   EtatLien,
   EtatSignal,
+  H2Input,
   ExclusionsH5,
   Explication,
   FeuilleLien,
@@ -219,17 +226,17 @@ export {
   QUESTIONS_DE_DIRECTION,
   SchemaQuestionDeDirection,
   SchemaModificationFiche,
+  SchemaReviewRequest,
   SchemaCreationFiche,
   SchemaEntreeSeuil,
   SchemaEtatDeListe,
   SchemaFicheSansCorps,
   SchemaListeFiches,
   SchemaReponseFiche,
-  SchemaReponseFicheReduite,
   SchemaReponseSeuils,
   SchemaSeuilEnregistre,
   SchemaTexteLibre,
   SchemaNomRefuse,
   SchemaTexteRefuse,
 } from "./fiche-schema.ts";
-export type { CreationFiche, EntreeSeuilRequete, EtatDeListe, FicheSansCorps, ModificationFiche, NomRefuse, QuestionDeDirection, TexteRefuse } from "./fiche-schema.ts";
+export type { CreationFiche, EntreeSeuilRequete, EtatDeListe, FicheSansCorps, ModificationFiche, NomRefuse, QuestionDeDirection, ReviewRequest, TexteRefuse } from "./fiche-schema.ts";

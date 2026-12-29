@@ -28,6 +28,8 @@ export function libelleEquipe(entree: string, tableau?: TableauEnMemoire): strin
 export function libelleEquipe(entree: MethodeFiche, tableau?: TableauEnMemoire): string | undefined;
 export function libelleEquipe(entree: MethodeFiche | string, tableau?: TableauEnMemoire): string | undefined {
   if (typeof entree === "string") return nomDe(entree, tableau) ?? entree;
+  // A scope served without an identifier names no team.
+  if (typeof entree.scope.id !== "string") return undefined;
   const portee = porteeDeScope(entree.scope.id);
   if (portee === null || portee.kind !== "team" || !MOTIF_IDENTIFIANT_OPAQUE.test(portee.team)) return undefined;
   return nomDe(portee.team, tableau) ?? portee.team;

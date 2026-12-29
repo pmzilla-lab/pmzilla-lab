@@ -104,7 +104,7 @@ class TemoinSansDonneeDansLeJeu(unittest.TestCase):
 
 
 class TemoinSansDonneeAvecBase(aide_base.AvecBase):
-    """Scénario « Witness loaded » (côté vue) : le profil de démo chargé dans la base jetable, la vue du lead time lue par le lecteur masqué. Sautés sans DBTEST_PORT."""
+    """Scénario « Witness loaded » (côté vue) : le profil de démo chargé dans la base jetable, la vue du lead time de flow_app lue par le rôle de l'application (masking-optional). Sautés sans DBTEST_PORT."""
 
     def lancer(self):
         return subprocess.run([sys.executable, "-B", "-I", str(base.SCRIPT), "--profil", "demo"], capture_output=True, text=True,
@@ -112,7 +112,7 @@ class TemoinSansDonneeAvecBase(aide_base.AvecBase):
 
     def lire(self, requete):
         self.conn.rollback()
-        self.conn.execute("SET ROLE pmzilla_flow_views")
+        self.conn.execute("SET ROLE pmzilla_mothra_views")
         try:
             return self.conn.execute(requete).fetchall()
         finally:
@@ -120,7 +120,7 @@ class TemoinSansDonneeAvecBase(aide_base.AvecBase):
 
     def lire_lignes(self):
         self.assertEqual(self.lancer().returncode, 0)
-        return self.lire("SELECT team, period, quarter_start, items_lt, items_ct, lead_median_days, cycle_median_days FROM flow.v_team_lead_time_throughput")
+        return self.lire("SELECT team, period, quarter_start, items_lt, items_ct, lead_median_days, cycle_median_days FROM flow_app.v_team_lead_time_throughput")
 
     def test_une_seule_equipe_a_une_ligne_aux_trimestres_extremes_et_aucune_au_milieu_avec_l_annee_groupee(self):
         lignes = self.lire_lignes()

@@ -54,9 +54,20 @@ lifecycle:
         With no such entry, several, or an entry whose notes group other open
         changes, change nothing and report it. Never write to GitHub; the plan
         file goes in the same commit as the archive.
+    check-replaced-uses:
+      title: Check the uses of what the change replaces before the archive
+      instructions: |
+        Before the archive, run again the search command of the proposal's
+        section "What this replaces". Any use that is neither kept (with its
+        reason) nor recorded in the backlog (a later part with its backlog
+        entry) stops the archive and is returned to Ulysse. A change dated
+        before 2026-12-22 whose proposal has no such section: do nothing.
   triggers:
     - on: change.create.before
       action: report-overlaps
+      mode: auto
+    - on: change.archive.before
+      action: check-replaced-uses
       mode: auto
     - on: change.archive.completed
       action: mark-entry-done
@@ -67,15 +78,24 @@ rules:
     - Write requirements as "The system SHALL ...", each with at least one "#### Scenario:" in WHEN/THEN form.
     - Keep the language free of names, ticket keys, personal identifiers and book excerpts.
     - Describe behavior only; never copy configuration values.
+    - "Boundary cases (new changes, spec model of 2026-12-24): a requirement that reads an input, depends on a state or shows a number has WHEN/THEN scenarios with concrete values and the exact expected result, never a table of examples in design.md. The values are invented examples, never copied from a configuration file or from real data."
   proposal:
     - State the user-visible change and its motivation briefly; link to docs/pmzilla/application.md for the rationale of the work queue instead of repeating it.
+    - "Include a section \"What this replaces\": the search command that finds every use of the old element, and its result, each use marked removed, kept (with its reason) or later part (with its backlog entry). A change that replaces nothing says so in one line."
+    - "Spec model (author's decision of 2026-12-24; a change already open on that date is not rewritten: coded or being coded, it takes this model at its next rework; validated and not yet coded, it only gets \"Additions after validation\", unless the author decides its full review): the proposal holds, in this order, \"Why\" (short), \"Hypotheses\" (one line each, with its reason), \"Questions\", \"Cases to cover\", \"What this replaces\", \"Demo\" for a product spec, and last \"Additions after validation\" once there is one. The other sections asked for by the schema or by these rules stay."
+    - "Section \"Questions\": only the questions of the author's domain (real data, secrets, lowering of a protection, .claude/ and CLAUDE.md, publication, product objective), each with a recommendation, then the author's answer written under it. With no question, say so in one line. No separate questions.md."
+    - "Section \"Cases to cover\": a short list that links each form to the name of its scenario, or says \"not applicable\" with the reason. The forms: empty or absent; already present or duplicated; written another way (case, neighbouring form); real context (who runs it, from where, with which rights); masked number that can be recomputed from what the user receives, under the masking rules in force. Only the requirements that read an input, depend on a state or show a number are concerned; the others get one line \"not applicable\" with the reason."
+    - "In the section \"What this replaces\", each removal also says what is lost and what covers it."
+    - "After validation, the hypotheses, answers, removals and scenarios are not rewritten. A case found later that is easy to undo and outside the author's domain gets its scenario and one line in \"Additions after validation\" (date, case, choice, reason), with no new review of the spec. A case that changes a decision of the author or touches the author's domain becomes a question with a recommendation in \"Questions\"; only the tasks that depend on it wait, and the answer, added in the same section, says what it replaces."
     - "Include a section \"What Mothra will consume\" (Mothra is the planned interface layer over the lab's data): the views, service functions, data contract and structured masked cells that the change exposes. A change with nothing to expose says so in one line."
     - "For a change of a feature labelled product:mothra, follow docs/pmzilla/mothra-tranches.md: skeleton slice 0 first, then vertical slices each usable end to end; each slice states what it delivers, what it adds to the foundation and its estimate. Nothing is created before the author's validation."
     - "Demo data (author's decision of 2026-12-16, a spec requirement): a change of a Mothra product need adds, in the same branch, its part to the shared demo dataset (the loader tests/mothra_donnees/jeu_synthetique.py, with the same value streams, teams and quarters; invented data, visibly fictitious) and extends the end-to-end test that walks the demo. A product need without demo data is not done. Applies from the need 370 \"complete demo dataset\", which also catches up the features already delivered; the proposal names the demo part it adds."
   design:
     - "Include the section \"What Mothra will consume\" (views, service functions, data contract, structured masked cells). No business logic lives only in the output formatting of a command: it lives in a view or a service function that the formatting calls, so that Mothra can consume the same result."
     - "Demo data: the design states what the change adds to the shared demo dataset (tests/mothra_donnees/jeu_synthetique.py, same value streams, teams and quarters; invented, visibly fictitious data) and which step of the end-to-end demo walk it extends; the ## Tests table carries that end-to-end row. A Mothra product need without demo data is not done (from the need 370 \"complete demo dataset\")."
+    - "No \"Open questions\" section, whatever the schema suggests (new changes, spec model of 2026-12-24): a question of the author's domain goes in the section \"Questions\" of the proposal, any other uncertainty in its section \"Hypotheses\"."
   tasks:
     - Keep tasks small and verifiable; each one names the test suite that covers it when one exists.
+    - "Before writing the tasks, read the unanswered questions in the section \"Questions\" of the proposal, not in design.md (new changes, spec model of 2026-12-24); a task that depends on one names it and waits for the answer, the others do not wait."
     - "For a change of a feature labelled product:mothra, follow docs/pmzilla/mothra-tranches.md: only the next two slices are detailed in tasks, the others stay hypotheses; an end-of-slice review comes before detailing the next slice; nothing is created before the author's validation."
     - "Demo data: for a Mothra product need, tasks.md holds one task that adds the change's part to the shared demo dataset (tests/mothra_donnees/jeu_synthetique.py) and one that extends the end-to-end test walking the demo, each naming its suite; the need is not done until both pass (from the need 370 \"complete demo dataset\")."

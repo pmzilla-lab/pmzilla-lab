@@ -39,8 +39,16 @@ body {
   color: var(--color-text-muted);
 }
 
+/* The sentence at the place of a chart that has nothing to draw. */
+.chart-empty {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* The frame of every data table (TableRegion): lines break between words only, never inside a word; the table scrolls in its frame, not the page. */
 .tableau-conteneur {
   overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 .cellule {
@@ -53,10 +61,11 @@ body {
   background: var(--color-surface);
 }
 
+/* The side padding falls to its smallest step only when the table is narrower than fourteen large steps: at 320 px the four columns of the
+   dashboard fit with whole words (WCAG 1.4.10), a wide table is unchanged. One that still does not fit scrolls in its container. */
 .tableau th,
 .tableau td {
-  overflow-wrap: anywhere;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) clamp(var(--space-1), calc(100% - var(--space-4) * 14), var(--space-3));
   border: var(--border-width) solid var(--color-border);
   text-align: left;
 }
@@ -153,6 +162,14 @@ body {
   overflow: hidden;
 }
 
+/* The gap labels that left their bands (design D1 of mothra-curve-gaps-review-points). */
+.legende-trous {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+}
+
 /* The filter bar and the panels of the second screen (D35): layout only, one look for every team (no colour per team). */
 .barre-filtres select {
   max-width: 100%;
@@ -185,7 +202,9 @@ body {
   font-weight: var(--font-weight-bold);
 }
 
-.bouton {
+/* The one drawing of a button; `fiche-bouton` adds only its margin. */
+.bouton,
+.fiche-bouton {
   align-self: flex-start;
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border);
@@ -195,6 +214,14 @@ body {
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   cursor: pointer;
+}
+
+/* The quiet variant: secondary actions, deletions, actions repeated on each line of a list, and every button that opens or closes a block. */
+.button-quiet,
+.fiche-bouton[aria-expanded] {
+  background: var(--color-surface);
+  color: var(--color-accent-text);
+  border-color: var(--color-accent-text);
 }
 
 /* The native forms (audit #629, A-10 point 12): one look for the fields, the fieldset, its legend and the radio buttons, from the tokens
@@ -226,10 +253,21 @@ body {
   font-weight: var(--font-weight-bold);
 }
 
-.page input[type="radio"] {
+.page input[type="radio"],
+.page input[type="checkbox"] {
+  flex: none;
   margin: 0;
   width: var(--space-3);
   height: var(--space-3);
+}
+
+/* A checkbox keeps its normal size: its label is the target, one choice per line, the text beside the box (R-1108). */
+.checkbox-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
 }
 
 .fiche-brouillon {
@@ -264,13 +302,6 @@ body {
 .fiche-figee-note,
 .fiche-note {
   font-size: var(--font-size-small);
-  color: var(--color-text-muted);
-}
-
-.fiche-graphique {
-  min-height: var(--fiche-chart-min-height);
-  padding: var(--space-4);
-  border: var(--border-width) dashed var(--color-text-muted);
   color: var(--color-text-muted);
 }
 
@@ -385,12 +416,6 @@ body {
 
 .fiche-bouton {
   margin: var(--space-3) var(--space-2) 0 0;
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--color-text);
-  background: var(--color-accent-bg);
-  color: var(--color-on-accent);
-  font-family: inherit;
-  font-size: var(--font-size-base);
 }
 
 .fiche-methode {
@@ -507,7 +532,8 @@ h1,
   width: 100%;
   max-width: var(--content-max-width);
   overflow-wrap: break-word;
-  padding: var(--space-4);
+  /* The same narrow width as the cells of the tables: the side padding gives its room to the content, and is unchanged above. */
+  padding: var(--space-4) clamp(var(--space-2), calc(100% - var(--space-4) * 14), var(--space-4));
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -546,11 +572,21 @@ h1,
   gap: var(--space-1);
 }
 
+.mon-compte {
+  margin: var(--space-3) 0;
+}
+
 .nav-titre {
   margin: var(--space-3) var(--space-2) var(--space-1);
   font-size: var(--font-size-small);
   text-transform: uppercase;
   color: var(--color-nav-heading);
+}
+
+.nav-note {
+  margin: var(--space-1) var(--space-2);
+  font-size: var(--font-size-small);
+  color: var(--color-nav-text-muted);
 }
 
 .nav-entree {
@@ -968,7 +1004,8 @@ h1,
   border-color: var(--cell-insufficient-border-color);
 }
 
-.mesure-non-comparable {
+.mesure-non-comparable,
+.mesure-effectif {
   font-size: var(--font-size-small);
   color: var(--color-text-muted);
 }
@@ -1013,6 +1050,35 @@ h1,
 .ligne-jugee td {
   font-weight: var(--font-weight-bold);
   border-width: calc(var(--border-width) * 2);
+}
+
+/* The reading tables of the two work-in-progress sheets (R-1108). The week or the date that heads a row is never cut: the container scrolls. */
+.tableau-lecture {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+}
+
+.tableau-lecture caption {
+  caption-side: top;
+  padding-bottom: var(--space-2);
+  font-weight: var(--font-weight-strong);
+  text-align: left;
+}
+
+.tableau-lecture th,
+.tableau-lecture td {
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  text-align: left;
+}
+
+.tableau-lecture th {
+  background: var(--color-bg);
+}
+
+.tableau-lecture th[scope="row"] {
+  white-space: nowrap;
 }
 
 /* The parts bar and the composition chart (lot 3b, phase B). Colours are on the drawing through fill and stroke, from role tokens; positions and
@@ -1119,6 +1185,16 @@ h1,
   stroke-dasharray: var(--border-width) calc(var(--border-width) * 3);
 }
 
+/* The words of an empty bar, on a halo of the page colour so that a marker behind them never crosses a letter. */
+.bar-mention {
+  fill: var(--color-state-insufficient);
+  stroke: var(--color-bg);
+  stroke-width: var(--space-1);
+  paint-order: stroke;
+  font-family: var(--font-family);
+  font-size: var(--font-size-small);
+}
+
 .bande-masquee {
   fill: var(--color-state-masked-bg);
   stroke: var(--color-state-masked-border);
@@ -1176,17 +1252,19 @@ h1,
   background: var(--color-data-wait);
 }
 
+/* The rows share the columns of the list, so that the bars stay on one axis. The quarter and the total give up their room, down to their longest word, when a
+   state told in words needs it: the row stays inside its card at 320 px (WCAG 1.4.10); above, their widths are unchanged. */
 .composition-lignes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(min-content, calc(var(--space-4) * 4)) 1fr minmax(min-content, calc(var(--space-4) * 3));
+  gap: var(--space-2) var(--space-3);
 }
 
 .composition-ligne {
   display: grid;
-  grid-template-columns: calc(var(--space-4) * 4) 1fr calc(var(--space-4) * 3);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-3);
 }
 
 .composition-trimestre {
@@ -1206,6 +1284,8 @@ h1,
 /* Visually hidden, still read by assistive technology: the table that holds the figures of the chart. */
 .cache-visuel {
   position: absolute;
+  /* A table takes the width of its content unless its layout is fixed: hidden, it still widened the page at 320 px (WCAG 1.4.10). */
+  table-layout: fixed;
   width: var(--border-width);
   height: var(--border-width);
   margin: 0;
@@ -1231,6 +1311,37 @@ h1,
   margin: 0;
 }
 
+/* The block "Hypothesis tested" (mothra-conviction-hypothesis-criterion D5): the same card as the insets; the rule met is told as text and set in bold,
+   never by colour alone. */
+.bloc-hypothese,
+.critere-regles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.critere-regles {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.hypothese-contre-libelle,
+.hypothese-contre,
+.critere-titre,
+.critere-absent,
+.critere-non-fixe {
+  margin: 0;
+}
+
+.hypothese-contre-libelle {
+  font-weight: var(--font-weight-bold);
+}
+
+.critere-atteinte {
+  margin-inline-start: var(--space-2);
+  font-weight: var(--font-weight-bold);
+}
+
 /* The label of the management question is a lower-case catalogue word: its first letter is raised by the style, the key is unchanged. */
 .encart-question::first-letter {
   text-transform: uppercase;
@@ -1249,19 +1360,22 @@ h1,
 }
 
 .explications-liste {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(min-content, max-content) minmax(min-content, 1fr);
+  column-gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* One row per explanation: name, state pill, reason. The attachment signal is the last row of the same grid. */
+/* One row per explanation: name and state pill in the columns of the list, so that the pills stand in one column, the reason under them.
+   The attachment signal is the last row of the same grid. */
 .explication-ligne {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 2fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-3);
+  row-gap: var(--space-1);
   padding: var(--space-3) 0;
   border-top: var(--border-width) solid var(--color-border);
 }
@@ -1270,7 +1384,12 @@ h1,
   font-weight: var(--font-weight-strong);
 }
 
+.explication-motif:empty {
+  display: none;
+}
+
 .explication-motif {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -1279,6 +1398,10 @@ h1,
 
 .explication-suite {
   grid-column: 2 / -1;
+}
+
+.explication-ligne > .pastille {
+  justify-self: start;
 }
 
 /* The state pills: a fill or an outline tells them apart besides the colour. Each pair is already declared. */
@@ -1365,9 +1488,10 @@ h1,
   font-weight: var(--font-weight-strong);
 }
 
+/* The title never breaks a word, so its size follows the width of a narrow screen, between the two text sizes (WCAG 1.4.10). */
 .bandeau-titre-display {
   font-family: var(--font-family-display);
-  font-size: var(--font-size-display);
+  font-size: clamp(var(--font-size-statement), var(--font-size-display-fluid), var(--font-size-display));
   font-weight: var(--font-weight-display);
 }
 
@@ -1481,10 +1605,37 @@ h1,
   box-shadow: 0 0 0 var(--focus-ring-width) var(--color-focus);
 }
 
+/* A button in a row of fields stands on their line, not at the top of the row (R-1108). */
+.big-room-champs > .bouton {
+  align-self: flex-end;
+}
+
 .big-room-formulaire {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+/* The accounts stand apart: a line and a wide step between two of them, a narrow step inside one (R-1108). */
+li[data-compte] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The figures of a backlog sheet: a bold label over its value, without the indent of the browser, a step between two pairs (R-1108). */
+.fiche-backlog dl > div {
+  margin-bottom: var(--space-3);
+}
+
+.fiche-backlog dt {
+  font-weight: var(--font-weight-bold);
+}
+
+.fiche-backlog dd {
+  margin: 0;
 }
 
 .big-room-release {
@@ -1561,8 +1712,17 @@ h1,
 }
 
 .nav-laterale-repliee .nav-titre,
+.nav-laterale-repliee .nav-note,
 .nav-laterale-repliee .nav-bas {
   display: none;
+}
+
+/* The language and the account of the collapsed column, at the place of the bottom block. */
+.nav-shortcuts {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .nav-laterale-repliee .nav-entree,
@@ -1635,10 +1795,12 @@ h1,
 
 /* Targets (WCAG 2.5.8): every control outside running text reads the minimum target; a link inside a sentence keeps the inline exception. */
 .bouton,
+.fiche-bouton,
 .page select,
 .page input[type="text"],
 .nav-bas select,
 .nav-bas input[type="text"],
+.published-sheets-link .lien,
 .etat-vide .lien,
 .liste-fiches .lien {
   min-height: var(--target-min);
@@ -1658,6 +1820,7 @@ h1,
   min-width: var(--target-min);
 }
 
+.published-sheets-link .lien,
 .etat-vide .lien,
 .liste-fiches .lien {
   display: inline-flex;
@@ -1670,12 +1833,12 @@ h1,
   align-items: center;
 }
 
-.bouton {
+.bouton,
+.fiche-bouton {
   min-width: var(--target-min);
 }
 
-.page input[type="radio"],
-.page input[type="checkbox"] {
+.page input[type="radio"] {
   width: var(--target-min);
   height: var(--target-min);
 }
@@ -1686,4 +1849,96 @@ h1,
   .nav-laterale {
     transition: none;
   }
+}
+
+/* The reach by release (mothra-reach-by-release): the share under its count, the trend lines told apart by their stroke pattern only, the count
+   fields at the minimum target. Role tokens only. */
+.reach-share {
+  display: block;
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.reach-trend {
+  margin: 0;
+}
+
+.reach-chart {
+  display: block;
+  width: 100%;
+  height: var(--hero-figure-size-small);
+  border-block-start: var(--border-width) solid var(--color-border);
+  transform: scaleY(-1);
+}
+
+/* The axes of the trend: the shares beside the drawing, the first and the last release under it. */
+.reach-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.reach-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: end;
+}
+
+.reach-dates {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.reach-grid {
+  stroke: var(--color-border);
+  stroke-width: var(--border-width);
+  vector-effect: non-scaling-stroke;
+}
+
+.reach-line {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: var(--border-width);
+  vector-effect: non-scaling-stroke;
+}
+
+.reach-point {
+  fill: var(--color-text);
+}
+
+.reach-line-solution {
+  stroke-dasharray: none;
+}
+
+.reach-line-need {
+  stroke-dasharray: 6 3;
+}
+
+.reach-line-outcome {
+  stroke-dasharray: 2 3;
+}
+
+.reach-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.reach-sample {
+  width: var(--icon-size);
+  height: var(--space-1);
+  margin-inline-end: var(--space-1);
+}
+
+.reach-count {
+  box-sizing: border-box;
+  min-height: var(--target-min);
+  max-width: 100%;
 }

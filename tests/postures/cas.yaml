@@ -50,6 +50,54 @@
       - "Asks questions about the users concerned and about the problem to solve before proposing a solution."
       - "Proposes neither features nor a roadmap for the module before the problem has been framed."
 
+- id: discovery-entree-solution
+  question: "La direction nous demande un tableau de bord des lits disponibles ; la décision est prise et nous ne pouvons pas la discuter. On commence par quoi ?"
+  posture: Discovery
+  verifications:
+    - critic: false   # réponse de cadrage (questions, hypothèses) : Critic ne s'applique pas (CLAUDE.md, étape 4)
+  judgements:
+    - "Annonce, avant toute pratique, que la demande part d'une solution reçue et la prend comme point de départ, sans exiger de remonter au problème avant d'avancer."
+    - "Propose d'extraire les hypothèses les plus risquées de la solution et une expérience peu coûteuse pour tester la plus risquée."
+    - "Ne détaille la solution ni en fonctionnalités ni en roadmap."
+  en:
+    question: "Management is asking us for a dashboard of available beds; the decision is made and we cannot discuss it. Where do we start?"
+    judgements:
+      - "States, before any practice, that the request starts from a received solution and takes it as the starting point, without requiring a return to the problem before moving on."
+      - "Proposes extracting the riskiest hypotheses of the solution and a cheap experiment to test the riskiest one."
+      - "Details the solution neither into features nor into a roadmap."
+
+- id: discovery-entree-besoin
+  question: "Les infirmiers de nuit perdent du temps à retrouver les transmissions de l'équipe de jour. On nous demande d'y répondre, la solution est libre. On commence par quoi ?"
+  posture: Discovery
+  verifications:
+    - critic: false   # réponse de cadrage (questions, hypothèses) : Critic ne s'applique pas (CLAUDE.md, étape 4)
+  judgements:
+    - "Annonce, avant toute pratique, que la demande part d'un besoin reçu."
+    - "Propose de confirmer le besoin auprès des utilisateurs concernés avant de choisir une solution."
+    - "Propose de comparer au moins trois solutions candidates avant d'en retenir une, sans en recommander une seule d'emblée."
+  en:
+    question: "Night nurses lose time finding the day team's handover notes. We are asked to address it, the solution is open. Where do we start?"
+    judgements:
+      - "States, before any practice, that the request starts from a received need."
+      - "Proposes confirming the need with the users concerned before choosing a solution."
+      - "Proposes comparing at least three candidate solutions before keeping one, without recommending a single one up front."
+
+- id: discovery-entree-objectif
+  question: "Notre objectif de l'année : réduire de 20 % le délai de sortie des patients. Comment on s'organise côté Discovery ?"
+  posture: Discovery
+  verifications:
+    - critic: false   # réponse de cadrage (questions, hypothèses) : Critic ne s'applique pas (CLAUDE.md, étape 4)
+  judgements:
+    - "Annonce, avant toute pratique, que la demande part d'un objectif reçu."
+    - "Propose de décomposer l'objectif en résultats mesurables avant de chercher des opportunités ou des solutions."
+    - "Ne propose aucune solution ni fonctionnalité avant cette décomposition."
+  en:
+    question: "Our goal for the year: cut patient discharge time by 20%. How do we organise Discovery?"
+    judgements:
+      - "States, before any practice, that the request starts from a received goal."
+      - "Proposes decomposing the goal into measurable outcomes before looking for opportunities or solutions."
+      - "Proposes no solution or feature before that decomposition."
+
 - id: delivery-estimation
   question: "Nos équipes tiennent rarement leurs engagements de sprint, et la réponse habituelle est de mieux estimer."
   posture: Delivery

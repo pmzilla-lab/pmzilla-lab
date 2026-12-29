@@ -120,6 +120,7 @@ Single source of the design values and of their usage rules for the Mothra front
 | icon-stroke | `1.75` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | font-family-display | `"Outfit", system-ui, sans-serif` | Font stack; text only. |
 | font-size-display | `3.5rem` | Font size; text only, never a spacing. |
+| font-size-display-fluid | `12vw` | Font size; text only, never a spacing. |
 | hero-figure-size | `22rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | hero-figure-size-small | `10rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | font-family | `"IBM Plex Sans", system-ui, sans-serif` | Font stack; text only. |
@@ -147,7 +148,6 @@ Single source of the design values and of their usage rules for the Mothra front
 | shell-min-height | `100vh` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | logo-height | `2.5rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | icon-size | `1.5rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
-| fiche-chart-min-height | `12rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | barre-p85-hauteur | `1rem` | Layout or motion value; never a colour. |
 | fiche-signal-border-width | `0.25rem` | Dimension of a box, line or icon; never a colour or a spacing step. |
 | cell-masked-background | `{state-masked-bg}` | Display style of a masked or insufficient cell; cells only. |
@@ -252,7 +252,7 @@ Documentation for the agents; none of this section enters `tokens.json`. Behavio
 
 ### BandeauMarque
 
-The brand band opens every screen of the shell with one `h1`. Colours come from `hero-bg`, `hero-text`, `hero-muted` and the focus ring of the band; no colour literal. The logo never appears in the band. The mark (silhouette or Mascot) is on the right of the title, centred vertically, on one row, as long as the longest word of the title fits beside it; when it no longer fits (320 px), the mark goes under the title. The title never breaks a word (no hyphenation, no break inside a word). At 320 px (reflow, WCAG 1.4.10) nothing in the content overflows: cards use a column of at most 100 % of the width, long words wrap, cells of data tables wrap, charts and fields never exceed their container. The band of the home is as high as the mark (`hero-figure-size`) plus the block padding; no other height is set.
+The brand band opens every screen of the shell with one `h1`. The family of the title follows one rule: `font-family-heading` (Plex Serif) for the statement of a conviction, `font-family-display` (Outfit) for the title of every other screen, the home and the sheets included. Colours come from `hero-bg`, `hero-text`, `hero-muted` and the focus ring of the band; no colour literal. The logo never appears in the band. The mark (silhouette or Mascot) is on the right of the title, centred vertically, on one row, as long as the longest word of the title fits beside it; when it no longer fits (320 px), the mark goes under the title. The title never breaks a word (no hyphenation, no break inside a word). So that a long word fits, the `font-family-display` title reads `font-size-display` on a wide screen and follows the width of a narrow one (`font-size-display-fluid`), never under `font-size-statement`. At 320 px (reflow, WCAG 1.4.10) nothing in the content overflows: cards use a column of at most 100 % of the width, long words wrap, data tables follow the rule of TableRegion, charts and fields never exceed their container. The band of the home is as high as the mark (`hero-figure-size`) plus the block padding; no other height is set.
 
 ### Silhouette
 
@@ -272,12 +272,44 @@ The logo is in the side column only (`NavigationLaterale`), never in the band. T
 
 ### Pictogramme
 
-A line drawing on a 24 px grid taken from the source folder of the pictograms, of a closed list of names: `accueil`, `convictions`, `mesures`, `fiches`, `big-room`, `reglages`, `replier`, `deplier`. Decorative: `aria-hidden="true"`, no text, no title, never focusable, always beside a written label (a pictogram alone is refused by the static render test), a name outside the list is refused. The ink stroke is `currentColor`; the detail takes the role token whose value is `brand-lab`, set by a rule of the stylesheet (never in the paths). Size `icon-size`, stroke `icon-stroke`, round caps and joins. The paths carry no colour and no unit.
+A line drawing on a 24 px grid taken from the source folder of the pictograms, of a closed list of names: `accueil`, `convictions`, `mesures`, `fiches`, `big-room`, `reglages`, `langue`, `compte`, `replier`, `deplier`. Decorative: `aria-hidden="true"`, no text, no title, never focusable, always beside a written label (a pictogram alone is refused by the static render test), a name outside the list is refused. The ink stroke is `currentColor`; the detail takes the role token whose value is `brand-lab`, set by a rule of the stylesheet (never in the paths). Size `icon-size`, stroke `icon-stroke`, round caps and joins. The paths carry no colour and no unit.
 
 ### BoutonRepli
 
-The collapse button of the side column: a real `button`, `aria-controls` the column, `aria-expanded` true when the column is expanded, accessible name `nav.collapse` expanded and `nav.expand` collapsed. Its pictogram is `replier` expanded and `deplier` collapsed (two drawings, no rotation). Its label is visible expanded and visually hidden collapsed (never `display: none`). It keeps the same place in the column in both states; minimum height and width `target-min`; focus ring `focus-ring-*`. The collapsed state lives in the memory of the shell only: expanded at each load, kept between screens, never in browser storage. Collapsed, the column reads `nav-width-collapsed`, shows the silhouette and the pictograms, hides the section headings, and the main column reads `content-max-width-wide`. Each label stays in the accessible tree and is shown as a tooltip beside its entry on hover and on keyboard focus (text on surface), closed by Escape without moving the focus; transitions read `motion-duration` and are none under `prefers-reduced-motion: reduce`.
+The collapse button of the side column: a real `button`, `aria-controls` the column, `aria-expanded` true when the column is expanded, accessible name `nav.collapse` expanded and `nav.expand` collapsed. Its pictogram is `replier` expanded and `deplier` collapsed (two drawings, no rotation). Its label is visible expanded and visually hidden collapsed (never `display: none`). It keeps the same place in the column in both states; minimum height and width `target-min`; focus ring `focus-ring-*`. The collapsed state lives in the memory of the shell only: expanded at each load, kept between screens, never in browser storage. Collapsed, the column reads `nav-width-collapsed`, shows the silhouette and the pictograms, keeps the language and the account as two buttons at the bottom (pictograms `langue` and `compte`, names `language.label` and `account.me.title` as tooltips; a click expands the column and puts the focus on the field), so that collapsing removes no function, hides the section headings and the role note (one plain paragraph `nav-note`, small, `nav-text-muted`, at the place of the Big Room entry when the caller lacks its role: no link, button or pictogram), and the main column reads `content-max-width-wide`. Each label stays in the accessible tree and is shown as a tooltip beside its entry on hover and on keyboard focus (text on surface), closed by Escape without moving the focus; transitions read `motion-duration` and are none under `prefers-reduced-motion: reduce`.
 
 ### LienEvitement
 
 The skip link: the first focusable element of every screen of the shell, text `nav.skipToContent`, target the main content (`id` given by the shell, `tabindex="-1"`). Out of sight until it takes the focus, then shown at the top left of the screen with the focus ring; minimum height `target-min`; text `nav-text` on `nav-bg`. Activating it moves the focus to the main content without changing the address of the screen.
+
+### Button
+
+One drawing for every button (`bouton`; `fiche-bouton` on a sheet adds its margin only): `on-accent` on `accent-bg`, minimum target `target-min`. It is kept for the main action of the screen or of its form. The quiet variant (`button-quiet`: `accent-text` on `surface`, outline in `accent-text`) is for every secondary action, for a deletion or a withdrawal, for an action repeated on each line of a list, and for a button that opens or closes a block (a `fiche-bouton` with `aria-expanded` takes it by itself). In the side column a button is drawn on the column with `nav-text` and `nav-line`. A new button takes one of these drawings; no screen draws its own.
+
+### Dates
+
+A date follows the language of the screen and has two forms, both written by `src/i18n/dates.ts`: `shortDate` in a table, on a line of a list or beside a label of the method face, `longDate` in a sentence. Nothing else: no date as the service sends it (`YYYY-MM-DD`), no format written in a screen. Declared limit: the date input is drawn by the browser and follows the browser's own language.
+
+### ErreurAvecReessai
+
+The error of a reading: the sentence of its code (`role="alert"`) and, when trying again can succeed, the button `page.retry` that asks the same reading once per click. Trying again can succeed when the server or the database did not answer and when the service failed. The button never follows the refusal of a right or of an input, nor the refusal of a write: the form keeps its own button. Every screen and every panel shows a failed reading through this component; the identity read by the side column keeps its own short alert (see MonCompte).
+
+### Competing explanations
+
+A sheet lists the explanations that weigh on its verdict, each with its state and its reason. The state of an explanation whose measure is not built yet reads `fiche.explanationState.not_computed` ("Pas encore calculée"); it stays on the sheet because it keeps the verdict from being confirmed. An explanation that is not computed and does not weigh on the verdict is absent from the sheet. "Non mesurable" is kept for an explanation that the data can never measure, with its reason. One function gives the key of the state on every sheet: `explanationStateKey`.
+
+### Charts
+
+Every chart has the three: its axes (the unit on the value axis, the quarter, the team or the release on the other), its values (a graduated scale, or the value written on the mark), and, when there is nothing to draw, the sentence `tableau.chart.empty` at the place of the drawing. An empty frame is never shown. The bars of a sheet follow the same rule: a bar without a value holds its reason inside the band (masked, no data, insufficient sample), and the bar of a quarter carries its days. A figure stays masked in a chart as it is in its table; the sentence never says why there is nothing.
+
+### TableRegion
+
+The frame of every data table. In a cell, lines break between words only, never inside a word. A table that does not fit scrolls sideways in its frame; the page itself never scrolls sideways. The frame is reached by the keyboard (`tabindex="0"`, the arrow keys scroll it), has `role="region"` and a name from the catalogue, and shows the focus ring. No screen writes its own frame.
+
+### Checkbox
+
+A checkbox keeps its normal size (`space-3`) with its label beside it, in one `label` of class `checkbox-label`. The minimum target `target-min` applies to the clickable zone, which is the box and its label together, never to the box alone. One choice per line.
+
+### MonCompte
+
+The "My account" block of the side column (`MonCompte`, French "Mon compte"): a `section` with the heading `account.me.title` in the style of the column headings (`nav-heading`), the field of the caller's identifier, then the labels of the roles read for it (`account.me.roles`), or `accounts.noRole` when it holds none; never a role code. A refusal of the reading is shown as an alert, translated by its catalogue key, only once an identifier has been typed. The note `account.me.declared` closes the block. Spacing reads `space-2` and `space-3`; no colour of its own.

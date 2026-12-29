@@ -42,7 +42,7 @@ function monter() {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
     administrateur: "admin-a",
     comptes: { depot, motifsIdentifiants: [] },

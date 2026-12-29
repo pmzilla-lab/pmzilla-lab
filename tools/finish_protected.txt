@@ -8,6 +8,8 @@
 # Racines de la fermeture : les scripts de fin, le lanceur de tests, les crochets Git, le garde-fou du matin, l'installeur des crochets.
 tests/run_all.sh  #[juge]
 tools/hooks/  #[juge]
+# guard-single-python (D9, H-3) : le résolveur de l'interpréteur du projet, lancé par les crochets et les gardes de session ; il décide quel Python les fait tourner. Ajout seulement.
+tools/python_projet.sh  #[juge] résolveur de l'interpréteur des crochets et des gardes
 tools/morning_state.sh  #[juge]
 tools/install_hooks.sh  #[juge]
 
@@ -33,6 +35,7 @@ tools/worktree.sh  #[juge]
 tools/gh_issue.py  #[juge]
 # Registre des composants, lancé par la CI locale (graine déclarée) : décision validée de D10 (S7, outil lancé par l'auteur, jamais pendant une fin) .
 tools/composants.py  #[sensible]
+tools/components_project.py  #[sensible] values of this project, read by composants.py
 tools/settings_assemble.py  #[juge]
 tools/npm_guard.py  #[juge]
 # Conditions de npm ci pour une session (npm-ci-session D13, R-20261031-53) : importé par la garde npm pour cette seule commande, même classe qu'elle. Tombe avec elle à la condition de retrait de D11.
@@ -47,6 +50,10 @@ tools/garde_session.py  #[juge]
 tools/outils_figes/  #[juge]
 # Tests des outils figés (même change) : ils jugent les enveloppes et le script de copie ci-dessus. Remplace : rien. Retrait : avec le bac à sable.
 tests/outils_figes/  #[juge]
+# Membres parallèles de la suite outils_figes (découpage des suites lentes, ligne 54) : mêmes tests déplacés, même classe que l'origine ; sans ces lignes, un fichier déplacé perdrait la protection qu'il avait. Remplace : rien. Retrait : avec tests/outils_figes/.
+tests/outils_figes_pousser/  #[juge]
+tests/outils_figes_worktree/  #[juge]
+tests/outils_figes_environnement/  #[juge]
 tools/db_backup.sh  #[juge]
 tools/offsite_backup.sh  #[juge]
 
@@ -275,6 +282,7 @@ tests/suites_outillage.txt  #[juge]
 tests/famille_outillage/  #[juge]
 .python-version  #[juge]
 tests/suites_protection.txt  #[juge]
+tests/suites_protectrices.txt  #[juge]
 # une branche qui les change passe par la revue Opus de son sommet, et ils sont eux-mêmes transverses (juge). Remplace : rien (règle neuve). Retrait : avec la règle (design D9).
 # Preuve mécanique des trains du lanceur et de la preuve (change runner-mechanical-proof, tranche T1, tâche 2.5, R-20261118-06 (1)) : tools/preuve_mecanique.py décide si le rouge
 # témoin est vu et si le compte baisse, donc si un train de ces branches peut être pris sans l'accord de l'auteur ; il est lu dans le dossier d'exécution (main), jamais dans la branche jugée.
@@ -296,4 +304,11 @@ tests/porte_masquage/  #[juge]
 # La nuit du trunk (change test-strategy-night-pass, revue B du 12/12, T5 ; arbitrage d'Ulysse : entrée par ce fichier, dite ici) : ces deux outils décident quel commit l'enveloppe figée défait (bissection.json est la seule preuve que demande `pousser_main.sh revert`) et tournent sous launchd avec les droits de l'auteur ; une branche qui les change prend la voie protégée.
 # Remplace : rien. Retrait : permanent tant que la nuit appelle l'enveloppe de revert.
 tools/nuit_trunk.py  #[sensible]
+tools/night_settings.json  #[sensible]
+tools/night_settings.py  #[sensible]
 tools/portables_mac.sh  #[sensible]
+# Lot 3 du branchement, commit L : ce qui décidera de ce que le lanceur et le sélecteur lancent, listé avant d'exister (ci/passage.sh est déjà couvert par ci/).
+tools/suite_engine.sh  #[juge]
+tools/suite_search.py  #[juge]
+workshop.version  #[juge]
+workshop.json  #[juge]

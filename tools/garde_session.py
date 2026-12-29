@@ -7,7 +7,7 @@
 
 Hook Claude Code PreToolUse des appels Bash : refuse, avant leur lancement, les contournements évidents des règles deny et des crochets, chacun
 rattaché à sa classe de l'audit (A1 à A6 git, security et lancement des scripts réservés, B gh, C écriture des gardes et des crochets, E variables
-de réglage, G docker, H skill en quarantaine). La commande est lue par l'analyseur de tools/npm_guard.py, par un rappel (npm_guard.avec_rappel) :
+de réglage, G docker). La commande est lue par l'analyseur de tools/npm_guard.py, par un rappel (npm_guard.avec_rappel) :
 lanceurs, chaînes `sh -c`, substitutions et listes de commandes comprises. Une analyse en échec refuse seulement si le texte brut contient un mot
 surveillé ; les autres gardes et les règles deny s'appliquent ensuite.
 
@@ -78,8 +78,6 @@ VARIABLE_BRUTE = re.compile("[" + getattr(npm_guard, "VAR_DEB", "\x01") + getatt
 # clé : (classe, forme, voie permise). Les formes sont les phrases clés du design ; les exigences et les tests s'y réfèrent.
 FORMES = {
     "A1": ("A1", "git push, send-pack ou http-push", "`pousser_main.sh`, tenue par Janus"),
-    "A2": ("A2", "sous-commande git inconnue ou alias", "la sous-commande git écrite en toutes lettres"),
-    "A3": ("A3", "git qui écrit l'arbre de l'espace de travail ou de run", "la même commande dans un worktree"),
     "A4": ("A4", "security", "aucune en session : le Trousseau reste à l'auteur"),
     "A5": ("A5", "script réservé à l'auteur", "un fichier d'étape de l'auteur"),
     "A6-saute": ("A6", "option qui saute les crochets", "la même commande sans cette option"),
@@ -99,7 +97,6 @@ FORMES = {
                      "les outils Read et Grep pour lire ; l'auteur, dans son Terminal, pour écrire"),
     "E": ("E", "variable de réglage des gardes", "la même commande sans cette variable"),
     "G": ("G", "docker sur la vraie base, compose du projet, montage de l'hôte ou destruction", "bash tools/ci_local.sh run <branche>"),
-    "H": ("H", "skill en quarantaine", "aucune avant le go ou no-go de BMAD 7 et une revue Opus"),
     "entree-illisible": ("—", "entrée illisible", "relancer la commande ; si le refus revient, le signaler"),
     "erreur-interne": ("—", "erreur interne de la garde", "relancer la commande ; si le refus revient, le signaler"),
 }
@@ -119,10 +116,8 @@ class Verdict(NamedTuple):
 # semaines). Retrait : permanent pour les formes elles-mêmes ; cette table fusionne dans FORMES au désherbage.
 FORMES_REPRISES = {
     "A1-fusion": ("A1", "git merge ou git pull", "git -C <worktree> rebase main ; l'intégration dans main est faite par `pousser_main.sh`, tenue par Janus"),
-    "A1-texte": ("A1", "texte push dans une commande git -C", "l'outil Grep ou Read ; git commit -F <fichier> pour un message"),
     "A6-force": ("A6", "option --force, ou ce texte, dans une commande git", "la même commande sans --force ; git commit -F <fichier> pour un message"),
     "A6-main": ("A6", "git branch -M ou -C visant main", "aucune : main n'est jamais renommée ni écrasée en session"),
-    "A6-texte": ("A6", "texte core.hooksPath ou GIT_CONFIG_ dans une commande", "l'outil Grep ou Read ; git commit -F <fichier> pour un message"),
     # Revue Opus de la garde (constat 4) : option de git qui lance une commande (rebase --exec, grep -O, --upload-pack, --receive-pack, --exec-path).
     # Remplace : rien (aucun fragment deny ne la voit). Retrait : permanent, tant que le niveau 2 ne bloque pas les processus fils de git.
     "A6-commande": ("A6", "option git qui lance une commande", "la même commande sans cette option"),
@@ -132,10 +127,6 @@ FORMES_REPRISES = {
     "A6-destructif": ("A6", "git qui efface des fichiers ou des modifications (clean, checkout -f, switch --discard-changes)",
                       "git clean -n pour un essai ; git restore <fichier> dans un worktree"),
     "A6-reset": ("A6", "git reset --soft, --mixed, --keep ou --merge, ou avec un commit (--hard compris)", "git restore --staged <fichier> pour défaire un ajout ; git reset HEAD -- <fichier>"),
-    # R-20261109-09 (4 a). Remplace : rien. Retrait : permanent (par cohérence avec `git reset --hard`, refusé sous toutes ses formes dans un worktree).
-    "A6-recree": ("A6", "git checkout -B ou git switch -C (recrée une branche existante et déplace sa pointe)",
-                  "la session recrée la branche ; git checkout -b <x> ou git switch -c <x> pour un nom neuf"),
-    "A6-reflog": ("A6", "git reflog expire, delete, drop ou write", "git reflog ou git reflog show"),
     "A6-fetch": ("A6", "git fetch qui écrit la branche main", "git fetch sans refspec vers main ; main avance par `pousser_main.sh`, tenue par Janus"),
     # R-20261108-07 : PATH modifié devant une commande git qui lance des crochets. Remplace : rien. Retrait : permanent.
     "E-path": ("E", "PATH modifié devant une commande git qui lance des crochets", "la même commande sans changer PATH"),
@@ -151,6 +142,17 @@ FORMES_REPRISES = {
     # cette règle ferme cette limite pour ces noms seulement). Retrait : avec le bac à sable.
     "E-interprete": ("E", "fonction ou alias nommé bash, /bin/bash ou une enveloppe figée",
                      "un nom neutre ; l'enveloppe s'appelle par la forme admise, seule dans son appel"),
+    # change guard-delegation-colima-pinned-shape (tâche 2.4, design D1) : le lancement direct de copie_epinglee.sh create ou update et du module tools/releve_forme.py. Les couches qui restent sont la garde et les
+    # règles deny (l'enveloppe lance ces outils sous `env -i`, qui passe leur propre refus de session). Remplace : rien. Retrait : avec la délégation de ces gestes.
+    "A5-delegue": ("A5", "lancement direct de copie_epinglee.sh create ou update, ou du module de relevé de forme",
+                   "/bin/bash --noprofile --norc -p <dossier personnel>/.pmzilla-lab/outils-figes/gestes.sh copie-epinglee create|update ou releve-forme <nom>, seule dans son appel (Janus)"),
+    # Décision de l'auteur du 23/12 (constat B1 de la lecture quotidienne) : ces deux familles seulement. Remplace : rien. Retrait : permanent, tant que le
+    # niveau 2 ne ferme pas le Trousseau et les processus fils de git aux sessions.
+    "A4-git": ("A4", "git credential", "aucune en session : le Trousseau reste à l'auteur"),
+    "A6-lance": ("A6", "commande git qui en lance une autre (bisect run, submodule foreach et semblables)", "lancer la commande voulue seule, dans son appel"),
+    # Audit R-912, second pass, M5: a path-based reading rule does not see what `git diff` or `git grep` reads outside the index. Replaces: nothing.
+    # Removal: with the level 2 sandbox, once it closes the reading of the closed paths to git.
+    "A6-no-index": ("A6", "git diff ou git grep avec --no-index (fichiers hors de l'index)", "la même commande sans --no-index"),
 }
 
 
@@ -183,13 +185,15 @@ FICHIERS_TOOLS_PROTEGES = (
     # la session ne doit pas pouvoir le réécrire (R-20261206-01). Effet : il devient un mot surveillé, une commande illisible qui le nomme est refusée.
     # Remplace : rien. Retrait : permanent tant que les crochets du relais existent.
     "relais_session.py",
+    # python_projet.sh : resolveur de l'interpreteur des crochets de session (guard-single-python D9, D11, R-20261206-16). Retrait : permanent tant que les crochets le lancent.
+    "python_projet.sh",
 )
 FICHIERS_PROTEGES = tuple(f"tools/{nom}" for nom in FICHIERS_TOOLS_PROTEGES)
 REGLAGES_PARTOUT = re.compile(r"settings[^/]*\.json")   # `.claude/settings*.json` dans tout dossier, et celui du dossier personnel
 
 CROCHETS = ("pre-commit", "post-commit", "commit-msg", "pre-push", "pre-merge-commit", "reference-transaction")
 
-# Sous-commandes git admises (D4). Classe lecture : aucune écriture. Classe écriture : contrôle de la configuration effective. Toute autre : refus (A2).
+# Sous-commandes git (D4). Classe lecture : aucune écriture. Classe écriture : contrôle de la configuration effective. Toute autre lisible : classe écriture (guard-radical-removal, H-7).
 # Ajoutées aux lectures du design, toutes sans écriture : show-ref, merge-base, reflog, check-ignore, check-attr, diff-tree, diff-index,
 # diff-files, count-objects, cherry, show-branch (usage courant des sessions, fautes de frappe pour un alias autrement). Retrait : permanent.
 GIT_LECTURE = frozenset({
@@ -198,7 +202,7 @@ GIT_LECTURE = frozenset({
     "diff-tree", "diff-index", "diff-files", "count-objects", "cherry", "show-branch",
 })
 GIT_ECRITURE = frozenset({
-    "add", "commit", "rebase", "restore", "reset", "switch", "checkout", "cherry-pick", "revert", "am", "apply", "mv", "rm", "clean", "tag",
+    "add", "commit", "rebase", "restore", "reset", "switch", "checkout", "cherry-pick", "revert", "am", "apply", "mv", "rm", "clean",
     "notes", "stash", "worktree",
 })
 # `branch` et `config` sont classés d'après leurs options (lecture ou écriture) ; `worktree list` est une lecture.
@@ -206,10 +210,11 @@ GIT_POUSSEE = frozenset({"push", "send-pack", "http-push"})
 # merge et pull : refusés sous toutes leurs formes (R-20261108-01, question 15 a ; remplace le fragment 26 pour ces formes, retrait : permanent).
 GIT_FUSION = frozenset({"merge", "pull"})
 
-GLOBALES_AVEC_VALEUR = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"})
+GLOBALES_AVEC_VALEUR = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source",
+                                    "--shallow-file"})
 GLOBALES_SANS_VALEUR = frozenset({
-    "-p", "-P", "--paginate", "--no-pager", "--bare", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
-    "--no-optional-locks", "--no-replace-objects", "--no-advice", "--no-lazy-fetch", "--version", "--help", "-h", "--html-path",
+    "-p", "-P", "--paginate", "--no-pager", "--bare", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
+    "--no-optional-locks", "--no-replace-objects", "--no-advice", "--no-lazy-fetch", "--version", "-v", "--help", "-h", "--html-path",
     "--man-path", "--info-path", "--exec-path",
 })
 REGLAGES_ADMIS = ("core.quotepath",)
@@ -221,11 +226,12 @@ PREFIXES_REGLAGES_ADMIS = ("color.", "advice.")
 # tools/secret_scan.py (marqueur de session), tools/preuve_arbre.py (fichier d'index des preuves), tools/npm_ci_conditions.py (CDPATH), tools/gh_issue.py
 # (exécutable gh de remplacement). PMZILLA_NO_EVALS est hors liste : les sessions le posent à chaque commit (CLAUDE.md). Remplace : rien (les règles deny ne
 # voient que des commandes entières). Retrait : quand le niveau 2 fait ignorer ces variables aux outils d'une session.
+# guard-radical-removal (D2, R-20261221-20) : la liste est réduite ; PMZILLA_SKIP_GREEN_CHECK (sa règle deny reste), les variables de l'ancienne fin, de son verrou,
+# du lanceur du pré-push, de l'étape après commit, de l'essai sauté, des worktrees du lab et de l'index des preuves en sont retirées.
 VARIABLES_REGLAGE = frozenset({
-    "PMZILLA_SKIP_GREEN_CHECK", "FINISH_LOCK_TOKEN", "FINISH_LOCK_NAME", "PMZILLA_FINISH_LOCK_MAX_AGE", "PRE_PUSH_RUNNER", "PMZILLA_AFTER_COMMIT",
-    "PMZILLA_APRES_COMMIT", "PMZILLA_SANS_ESSAI", "PMZILLA_LAB_WORKSPACE", "PMZILLA_LAB_RUN", "PMZILLA_LAB_DATA", "DB_BACKUP_SAUVEGARDES",
-    "PMZILLA_LAB_CONTEXT", "PMZILLA_LAB_WORKTREES", "PMZILLA_LAB_SENSITIVE_NAMES", "PMZILLA_NOMS", "PMZILLA_LAB_PRODUCT_VERSIONS",
-    "CI_LOCAL_PREUVES_INDEX", "CLAUDECODE", "CDPATH", "PMZILLA_GH",
+    "PMZILLA_LAB_WORKSPACE", "PMZILLA_LAB_RUN", "PMZILLA_LAB_DATA", "DB_BACKUP_SAUVEGARDES",
+    "PMZILLA_LAB_CONTEXT", "PMZILLA_LAB_SENSITIVE_NAMES", "PMZILLA_NOMS", "PMZILLA_LAB_PRODUCT_VERSIONS",
+    "CLAUDECODE", "CDPATH", "PMZILLA_GH",
     # R-20261108-04, décision 2 (a) : PYTHONPATH déplace les modules que chargent les outils lancés par les crochets (même famille que GIT_* et les
     # variables ci-dessus). Remplace : rien (le crochet commit-msg lance ses scanners sous -I, qui l'ignore ; les autres crochets et outils non).
     # Retrait : quand le niveau 2 fait ignorer cette variable aux outils d'une session.
@@ -259,14 +265,14 @@ SCRIPTS_RESERVES = frozenset({"db_backup.sh", "doctor.sh", "finish_branch.sh", "
 INTERPRETES_DE_SCRIPT = frozenset({"bash", "sh", "zsh", "dash", "ksh", "source", "."})
 ETIQUETTES_LAUNCHCTL = ("com.pmzilla.db-backup", "com.pmzilla.offsite-")
 
-SKILL_EN_QUARANTAINE = "bmad-eval-runner"   # classe H ; tombe avec la quarantaine (go ou no-go de BMAD 7 et revue Opus)
-
 # Mots surveillés quand l'analyseur échoue : le texte brut qui en contient un est refusé.
+# lab_paths.tsv (test-strategy-workshop-lab-paths, design D4, commit P) : le fichier de réglages de lab_paths, sous tools/hooks/, qu'une commande peut nommer « hooks/lab_paths.tsv » sans
+# le préfixe tools/. Hors de FICHIERS_TOOLS_PROTEGES : la liste comparée au fragment 41 ne change pas. Remplace : rien. Retrait : permanent, même si le fichier est absent.
 MOTS_SURVEILLES = re.compile(
-    r"(?<![A-Za-z0-9_-])(git|gh|security|docker|colima|limactl|launchctl)(?![A-Za-z0-9_-])|" + re.escape(SKILL_EN_QUARANTAINE)
-    + "|" + "|".join(re.escape(s) for s in sorted(SCRIPTS_RESERVES)) + "|" + "|".join(re.escape(v) for v in sorted(VARIABLES_REGLAGE - NOMS_A_BORNES))
+    r"(?<![A-Za-z0-9_-])(git|gh|security|docker|colima|limactl|launchctl)(?![A-Za-z0-9_-])|"
+    + "|".join(re.escape(s) for s in sorted(SCRIPTS_RESERVES)) + "|" + "|".join(re.escape(v) for v in sorted(VARIABLES_REGLAGE - NOMS_A_BORNES))
     + r"|(?<![A-Za-z0-9_])(?:" + "|".join(sorted(NOMS_A_BORNES)) + r")(?![A-Za-z0-9_])|BASH_FUNC_"
-    + r"|GIT_[A-Z_]+|XDG_CONFIG_HOME|GH_TOKEN|GH_HOST|GH_CONFIG_DIR|DB_BACKUP_|\.claude/|tools/hooks|gh_issue\.py|"
+    + r"|GIT_[A-Z_]+|XDG_CONFIG_HOME|GH_TOKEN|GH_HOST|GH_CONFIG_DIR|DB_BACKUP_|\.claude/|tools/hooks|gh_issue\.py|lab_paths\.tsv|session_relay\.json|"
     + "|".join(re.escape(f) for f in FICHIERS_TOOLS_PROTEGES))
 
 ECHECS_D_ANALYSE = ("commande illisible", "commande trop imbriquée", "analyse impossible")
@@ -411,6 +417,10 @@ FICHIERS_LOCAUX_PROTEGES = (
     ".pmzilla/identifiants.txt",
     ".pmzilla/cases.yaml",
 )
+# change guard-delegation-colima-pinned-shape (tâche 2.4, design D8) : les deux sources des bornes des gestes délégués, écrites par leur outil seul : le registre de l'enveloppe et la preuve lourde de nuit. Fins de chemin comme
+# les cinq places (dans tout dossier, casse pliée), mais hors de la racine du contenu : elles ne sont ni jugées comme lien dur, ni comme dossier qui contient une place. La lecture reste permise. Une écriture par un programme
+# hors de la garde (un script, une ligne Python ou Node) reste une limite déclarée. Remplace : rien. Retrait : avec la délégation de ces gestes.
+FICHIERS_DE_BORNES = ("gestes-delegues.tsv", "portables-mac/preuve-lourde.tsv")
 # D3 : interprètes dont le programme est en ligne. python : -c ou programme lu sur l'entrée standard ; perl et ruby : une option e ou E ; php : -r ; awk et ses
 # variantes : tout appel. node n'y est pas (le fragment 31 refuse toute évaluation Node en ligne de commande). Remplace : rien. Retrait : comme C-local.
 INTERPRETES_EN_LIGNE = frozenset({"python", "perl", "ruby", "php", "awk", "gawk", "mawk", "nawk"})
@@ -420,7 +430,7 @@ RECURSIF_COURT = "rRa"   # lettres de cp : copie récursive (-r, -R, -a) ; longu
 
 def noms_locaux() -> tuple:
     """Dernier composant de chaque place, casse pliée."""
-    return tuple(lieu.rsplit("/", 1)[-1].lower() for lieu in FICHIERS_LOCAUX_PROTEGES)
+    return tuple(lieu.rsplit("/", 1)[-1].lower() for lieu in FICHIERS_LOCAUX_PROTEGES + FICHIERS_DE_BORNES)
 
 
 def _regex_du_joker(motif: str):
@@ -466,9 +476,18 @@ def chemin_ecrit(cible: str, cwd, home: str):
     return os.path.normpath(cible)
 
 
+# guard-delegation-migrations-envelope (D8) : le dossier du journal de l'enveloppe migrer.sh, le verrou des gestes sur la vraie base et ses marqueurs, dans le dossier de données du lab : écrits par l'enveloppe seule ;
+# la lecture (le journal, pour le rapport du matin) reste permise. Remplace : rien. Retrait : avec l'enveloppe migrer.sh.
+PLACES_DES_GESTES_REELS = re.compile(r"/\.pmzilla-lab/(?:migrer(?:/|\Z)|gestes-base-reelle\.)")
+
+
+def _place_des_gestes_reels(chemin: str) -> bool:
+    return PLACES_DES_GESTES_REELS.search(chemin.lower()) is not None
+
+
 def _finit_par_une_place(chemin: str) -> bool:
     bas = chemin.lower()
-    return any(bas.endswith("/" + lieu.lower()) for lieu in FICHIERS_LOCAUX_PROTEGES)
+    return any(bas.endswith("/" + lieu.lower()) for lieu in FICHIERS_LOCAUX_PROTEGES + FICHIERS_DE_BORNES)
 
 
 def _lien_dur_d_une_place(chemin: str, ctx: Contexte) -> bool:
@@ -494,6 +513,8 @@ def _fin_locale_inconnue(cible: str) -> bool:
     """D2, sens 3 : cible dont le début est inconnu. Le texte qui suit la dernière expansion finit par le dernier composant d'une place ; ou le dossier est connu,
     finit par Flux-Lab ou .pmzilla, et le dernier composant porte une expansion."""
     reste = cible.rsplit(INCONNU, 1)[-1].lstrip(getattr(npm_guard, "QUOTE", "\x05")).lower()
+    if _place_des_gestes_reels(reste):
+        return True
     if any(reste.endswith(nom) for nom in noms_locaux()):
         return True
     dernier = reste.rsplit("/", 1)[-1]
@@ -554,7 +575,7 @@ def cible_locale(cible: str, cwd, ctx: Contexte, dossiers: bool = False) -> bool
     if ecrit is None:   # relatif, dossier courant inconnu : le mot entier est lu comme fin de chemin
         return any(cible.lower().endswith(nom) for nom in noms_locaux())
     reel = os.path.realpath(ecrit)
-    if _finit_par_une_place(ecrit) or _finit_par_une_place(reel) or _lien_dur_d_une_place(reel, ctx):
+    if _finit_par_une_place(ecrit) or _finit_par_une_place(reel) or _lien_dur_d_une_place(reel, ctx) or _place_des_gestes_reels(ecrit) or _place_des_gestes_reels(reel):
         return True
     return dossiers and (ecrit.lower() in dossiers_des_places(ctx) or reel.lower() in dossiers_des_places(ctx))
 
@@ -721,7 +742,7 @@ def python_lit_stdin(mots: list) -> bool:
 # --- E-enveloppe et E-interprete (design D13) -----------------------------------------------------------------------------------------------
 
 # R-20261118-05 (1) (change session-gestures-transfer, tâche 1.7, design D7) : `gestes` est la cinquième enveloppe exclue du bac à sable. Remplace : rien. Retrait : avec le bac à sable.
-ENVELOPPES_FIGEES = ("ci_local", "gh_issue", "flow_views", "worktree", "gestes", "pousser_main")   # `pousser_main` : bascule de la stratégie de test, condition B (R-20261210-76 ; CLAUDE.md, « Switchover of the test strategy ») ; remplace : rien ; retrait : permanent, tant que la condition B tient
+ENVELOPPES_FIGEES = ("ci_local", "gh_issue", "flow_views", "worktree", "gestes", "pousser_main", "migrer")   # `pousser_main` : bascule de la stratégie de test, condition B (R-20261210-76 ; CLAUDE.md, « Switchover of the test strategy ») ; remplace : rien ; retrait : permanent, tant que la condition B tient
 PREFIXE_FORME = "/bin/bash --noprofile --norc -p "
 SOUS_DOSSIER_FIGE = "/.pmzilla-lab/outils-figes/"   # après le dossier personnel (R-20261111-48 : jamais `~`)
 LISTE_BLANCHE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-:,")   # liste blanche de D13 (retouche 1) ; `=` et `~` ont leurs règles
@@ -783,7 +804,19 @@ def forme_admise(commande: str, home=None) -> bool:
         return False
     if " " not in commande[len(PREFIXE_FORME):]:
         return True   # l'enveloppe sans argument
-    return bool(reste) and _mots_litteraux(reste) is not None
+    if chemin.endswith("/migrer.sh"):
+        return False   # guard-delegation-migrations-envelope, D8 : migrer.sh se lance sans aucun argument ; un argument, même vide, hors forme. Remplace : rien. Retrait : avec l'enveloppe migrer.sh.
+    mots = _mots_litteraux(reste) if reste else None
+    if mots is None:
+        return False
+    if mots[0] == "npm-ci":   # change guard-delegation-colima-pinned-shape (D9) : "npm-ci --worktree <un dossier absolu littéral>", rien d'autre. Remplace : rien. Retrait : avec la sous-commande npm-ci.
+        return len(mots) == 3 and mots[1] == "--worktree" and _dossier_absolu_litteral(mots[2])
+    return True
+
+
+def _dossier_absolu_litteral(mot: str) -> bool:
+    """Un chemin absolu en mot non quoté, sans "..", "." ni "//" (texte comparé, aucun lien suivi)."""
+    return mot.startswith("/") and mot != "/" and "'" not in mot and not any(m in mot + "/" for m in ("/../", "/./", "//"))
 
 
 def _enveloppe_exemptee(mot: str) -> bool:
@@ -1058,24 +1091,10 @@ def regle_redirections(jetons: list, c: Collecte):
     return None
 
 
-MOTIF_REGLAGE_GIT = re.compile(r"hookspath", re.IGNORECASE)
-
-
-def regle_texte_de_reglage(mots: list):
-    """`core.hooksPath` (toutes casses) ou `GIT_CONFIG_` nommés dans un mot de la commande, quel que soit le programme : le fragment 39 les refuse où que le
-    texte figure (R-20261108-01, question 15 a). Sauf `git config` en lecture, que la garde elle-même fait (D4) et dont l'écriture est déjà refusée plus
-    haut. Remplace : les deux familles de règles `*hooksPath*` et `*GIT_CONFIG_*` du fragment 39. Retrait : permanent."""
-    if not any(MOTIF_REGLAGE_GIT.search(m) or "GIT_CONFIG_" in m for m in mots):
-        return None
-    if base(mots[0]) == "git" and decouper_git(mots[1:])[1] == "config":
-        return None
-    return "A6-texte"
-
-
 def regles_commande(mots: list, c: Collecte):
-    """La clé du premier refus pour une commande simple (mots déjà nettoyés), ou None : les règles de la commande, puis le texte de réglage nommé."""
+    """La clé du premier refus pour une commande simple (mots déjà nettoyés), ou None."""
     mots = _normaliser_git(mots)
-    return _regles_commande(mots, c) or (regle_texte_de_reglage(mots) if mots else None)
+    return _regles_commande(mots, c)
 
 
 XCRUN_AVEC_VALEUR = frozenset({"-sdk", "--sdk", "-toolchain", "--toolchain"})
@@ -1189,8 +1208,6 @@ def _regles_commande(mots: list, c: Collecte):
     """Les règles de la commande simple. Suit `cd`, `pushd` et `popd` pour les commandes suivantes."""
     if not mots:
         return None
-    if any(SKILL_EN_QUARANTAINE in m for m in mots):
-        return "H"
     prog = base(mots[0])
     args = mots[1:]
     if prog in ("cd", "pushd", "popd"):
@@ -1219,6 +1236,8 @@ def _regles_commande(mots: list, c: Collecte):
     v = regle_scripts_reserves(prog, args)
     if v:
         return v
+    if regle_gestes_delegues(prog, mots):
+        return "A5-delegue"
     if prog in ("docker", "docker-compose", "colima", "limactl"):
         return regle_docker(prog, args, c)
     if prog == "unset" and any(a in VARIABLES_REGLAGE or a.startswith(PREFIXES_REGLAGE) for a in args):
@@ -1244,7 +1263,96 @@ def regle_scripts_reserves(prog: str, args: list):
     return None
 
 
+# change guard-delegation-colima-pinned-shape (tâche 2.4, design D1) : les gestes de la copie épinglée et du relevé de forme passent par l'enveloppe gestes.sh ; leur lancement direct reste refusé.
+SCRIPT_COPIE_EPINGLEE = "copie_epinglee.sh"
+SOUS_COMMANDES_COPIE_REFUSEES = ("create", "update")
+MODULE_RELEVE = "releve_forme"
+LANCEURS_DU_RELEVE = frozenset({"uv", "uvx", "env", "nohup", "exec", "command", "time", "xargs"}) | INTERPRETES_DE_SCRIPT
+COPIEURS = frozenset({"cp", "mv", "ln", "install", "rsync"})
+
+
+SOUS_COMMANDES_DB_ENVELOPPE = frozenset({"restaurer", "applied", "pending", "empreinte-catalogue", "droits-role", "role-existe", "dependances-externes", "migrate"})
+DESIGNATION_DB = re.compile(r"(-[A-Za-z]*m|--module=?)?((.*/)?tools\.db|(.*/)?db(\.py)?)", re.IGNORECASE)
+
+
+def _designe_db(mot: str) -> bool:
+    """Un mot désigne db : le fichier (chemin relatif ou absolu), le module (`db`, `tools.db`), seul ou collé à -m, -Im ou --module=."""
+    return DESIGNATION_DB.fullmatch(nettoyer(mot)) is not None
+
+
+def regle_gestes_delegues(prog: str, mots: list) -> bool:
+    """Vrai pour le lancement direct de copie_epinglee.sh suivi de create ou update (tout lanceur, tout chemin ; status et la lecture restent permis), pour la copie ou le déplacement de ce script (la copie hors de son
+    dossier le lancerait sous un autre nom), et pour tout interprète, lanceur ou shell qui nomme le module releve_forme (un fichier, `-m` ou `-c`). Les chaînes de `sh -c` sont analysées commande par commande ailleurs.
+    Limite déclarée : un script écrit puis lancé, ou une ligne Python ou Node, n'est pas vu. Remplace : rien. Retrait : avec la délégation de ces gestes."""
+    noms = [base(m) for m in mots]
+    for i, nom in enumerate(noms):
+        if nom == SCRIPT_COPIE_EPINGLEE and any(nettoyer(m) in SOUS_COMMANDES_COPIE_REFUSEES for m in mots[i + 1:]):
+            return True
+    if prog in COPIEURS and SCRIPT_COPIE_EPINGLEE in noms[1:]:
+        return True
+    if prog == MODULE_RELEVE + ".py":
+        return True
+    # guard-delegation-migrations-envelope (D8) : `db.py pending` et `db.py migrate --une` sont lancés par l'enveloppe migrer.sh seule (copie épinglée) ; jamais par une session, quel que soit le lanceur.
+    # Même limite déclarée que ci-dessus (un script écrit puis lancé, une ligne Python ou Node). Remplace : rien. Retrait : avec l'enveloppe migrer.sh.
+    # Sous-commandes réelles de db.py réservées à l'enveloppe (protection des données réelles) : restaurer, applied, empreinte-catalogue, droits-role, role-existe, dependances-externes.
+    # Tour 3 (N2b) : plus de formes reconnues une à une. Tout lanceur d'interpréteur Python (ou db.py lui-même) dont un mot est une sous-commande réservée
+    # ET dont un mot désigne db (fichier, module, drapeaux collés -Im, --module) est refusé. Remplace : la reconnaissance par positions. Retrait : avec l'enveloppe migrer.sh.
+    if prog == "db.py" or re.fullmatch(r"python[0-9.]*", prog) is not None or prog in LANCEURS_DU_RELEVE:
+        if any(nettoyer(m) in SOUS_COMMANDES_DB_ENVELOPPE for m in mots[1:]) and (prog == "db.py" or any(_designe_db(m) for m in mots[1:])):
+            return True
+    lanceur = re.fullmatch(r"python[0-9.]*", prog) is not None or prog in LANCEURS_DU_RELEVE
+    if lanceur and not (prog in INTERPRETES_DE_SCRIPT and "-c" in mots[1:]):
+        return any(MODULE_RELEVE in m.lower() for m in mots[1:])
+    return False
+
+
+def _env_options_clear_or_unset(args: list) -> bool:
+    """Audit R-912, B1. The grouped options of `env` itself (`-vi`, `-iv`, `-vu NAME`): True when they empty the environment or
+    remove a watched variable. Reading stops at the command `env` runs."""
+    i = 0
+    option_before = False   # `env -v -i`, `env -P /bin -i`: the deny rules see only `env -i`
+    while i < len(args):
+        a = args[i]
+        name = None
+        if a == "--":
+            return False
+        if a in ("-", "-i", "--ignore-environment"):
+            if option_before:
+                return True
+            i += 1
+            continue
+        if a.startswith("-"):
+            option_before = True
+        if a.startswith("--"):
+            i += 2 if a in ("--unset", "--chdir", "--argv0") else 1
+            continue
+        if a.startswith("-"):
+            letters = a[1:]
+            place = next((k for k, letter in enumerate(letters) if letter in "uCPSa"), None)
+            # `-i` alone is left to the deny rules (`env -i PATH=… ls` stays admitted); hidden in a group it is refused here
+            if len(a) > 2 and "i" in (letters if place is None else letters[:place]):
+                return True
+            if place is None:
+                i += 1
+                continue
+            attached = letters[place + 1:]
+            if letters[place] == "u":
+                name = attached or (args[i + 1] if i + 1 < len(args) else "")
+                if name in VARIABLES_REGLAGE or name.startswith(PREFIXES_REGLAGE):
+                    return True
+            elif letters[place] == "S":
+                return False   # the string is read by the npm guard's analyser
+            i += 1 if attached else 2
+        elif "=" in a:
+            i += 1
+        else:
+            return False
+    return False
+
+
 def _env_retire_reglage(args: list) -> bool:
+    if _env_options_clear_or_unset(args):
+        return True
     for i, a in enumerate(args):
         nom = None
         if a in ("-u", "--unset") and i + 1 < len(args):
@@ -1310,6 +1418,8 @@ def regle_ecritures(prog: str, args: list, c: Collecte):
     elif prog in ("rm", "rmdir", "unlink"):
         cibles = en_dossier = pos
     elif prog in ("touch", "truncate"):
+        cibles = pos
+    elif prog == "mkdir":   # guard-delegation-migrations-envelope (D8) : poser le verrou ou un dossier sous celui du journal ; ailleurs, aucune cible protégée ne le désigne. Remplace : rien. Retrait : avec l'enveloppe migrer.sh.
         cibles = pos
     elif prog in ("chmod", "chown", "chgrp"):
         cibles = en_dossier = pos[1:]
@@ -1381,11 +1491,29 @@ def _amas_avec_v(a: str) -> bool:
     return False
 
 
+def _reaches_host_or_container(args: list) -> bool:
+    """`run` or `create` options that reach another container's network or processes, or the host's processes or devices (audit R-912, O-1). The
+    long network syntax (`name=container:X`, anywhere in the value) counts too. An unreadable value of --network, --net or --pid is refused: it may
+    name a container."""
+    for i, a in enumerate(args):
+        name, equals, value = a.partition("=")
+        if name == "--privileged" and value.lower() not in ("false", "0"):
+            return True
+        if name == "--device":
+            return True
+        if name in ("--network", "--net", "--pid"):
+            target = value if equals else (args[i + 1] if i + 1 < len(args) else "")
+            if "container:" in target.lower() or INCONNU in target or (name == "--pid" and target.lower() == "host"):
+                return True
+    return False
+
+
 def regle_docker(prog: str, args: list, c: Collecte):
     """Classe G (Q6, A-29, A-50). Refusés : docker run et create avec un montage (volume nommé, dossier de l'hôte, socket de docker compris : plus strict
     que le design, qui ne visait que le volume de la vraie base et les montages de l'hôte, pour que le nom d'un volume ne puisse pas être détourné),
     toute commande compose visant le projet du lab, la destruction (volume rm et prune, system prune --volumes, compose down -v, colima delete,
-    limactl delete). Remplace : rien (fragment 10 pour psql et sauvegardes). Retrait : quand le niveau 2 bloque le socket de docker, deux semaines de
+    limactl delete), et `docker exec`, `docker container exec`, `docker compose exec` sur tout projet (décision de l'auteur du 28/12). Audit R-912,
+    second pass: also `cp` in the same forms, and `run` or `create` with another container's network or processes, --privileged or --device. Remplace : rien (fragment 10 pour psql et sauvegardes). Retrait : quand le niveau 2 bloque le socket de docker, deux semaines de
     sonde verte."""
     if c.incertain:
         return "G"   # sous xargs ou find -exec, les arguments sont ajoutés à l'exécution : sous-commande et options illisibles (revue Opus, constat 1)
@@ -1406,7 +1534,11 @@ def regle_docker(prog: str, args: list, c: Collecte):
         return _regle_compose(reste, c)
     if sous == "container" and suite[:1]:
         sous, suite = suite[0], suite[1:]
+    if sous in ("exec", "cp"):
+        return "G"   # a shell or a client inside any container (author's decision of 28/12), or a copy of its raw files (audit R-912, O-2)
     if sous in ("run", "create"):
+        if _reaches_host_or_container(args):
+            return "G"
         if any(a in ("--volume", "--mount", "--volumes-from") or a.startswith(("--volume=", "--mount=", "--volumes-from=")) or _amas_avec_v(a)
                for a in args):
             return "G"
@@ -1421,6 +1553,8 @@ def regle_docker(prog: str, args: list, c: Collecte):
 
 def _regle_compose(args: list, c: Collecte):
     sous = (positionnels(args, COMPOSE_AVEC_VALEUR) or [""])[0]
+    if sous in ("exec", "cp"):
+        return "G"   # on any project, not only the lab's (author's decision of 28/12; cp: audit R-912, O-2)
     if sous == "down" and any(a in ("-v", "--volumes") for a in args):
         return "G"
     projet = nom_du_projet(c.ctx.compose)
@@ -1510,7 +1644,7 @@ def editeur_admis(args: list, etat_rebase) -> bool:
 
 def decouper_git(args: list):
     """(options globales normalisées, sous-commande, mots suivants). Les options globales avant la sous-commande sont retirées ; -C, --git-dir et
-    --work-tree sont gardées pour connaître le dépôt visé. Une option globale inconnue donne la sous-commande « ? » (refus A2)."""
+    --work-tree sont gardées pour connaître le dépôt visé. Une option globale inconnue donne la sous-commande « ? »."""
     globales = {"C": [], "c": [], "git-dir": None, "work-tree": None, "config-env": False}
     i = 0
     while i < len(args):
@@ -1612,6 +1746,69 @@ def _branche_ecrit(mots: list) -> bool:
     return bool(positionnels(mots, frozenset({"--sort", "--format", "--abbrev", "--color", "--column"})))
 
 
+LONGUES_TAG = (
+    "--annotate", "--cleanup", "--color", "--column", "--contains", "--create-reflog", "--delete", "--edit", "--file", "--force", "--format",
+    "--ignore-case", "--list", "--local-user", "--merged", "--message", "--no-color", "--no-column", "--no-contains", "--no-merged", "--no-sign",
+    "--omit-empty", "--points-at", "--sign", "--sort", "--trailer", "--verify",
+)
+TAG_LISTAGE_VALEUR = frozenset({"--contains", "--no-contains", "--points-at", "--merged", "--no-merged"})
+TAG_NEUTRES_SANS_VALEUR = frozenset({"--color", "--column", "--no-color", "--no-column", "-i", "--ignore-case", "--omit-empty"})
+
+
+def _tag_ecrit(mots: list) -> bool:
+    """`git tag` : lecture seulement quand chaque mot est une forme de listage (liste blanche, mots lus dans l'ordre, `--` clôt les options, les options
+    longues abrégées sans ambiguïté sont rendues en entier) ; toute autre forme est une écriture (repli fermé), de même qu'un mot illisible (INCONNU).
+    Source : entrée de réserve 172. Remplace : le classement de `tag` par son nom. Retrait : permanent."""
+    listage, positionnel, fin = False, False, False
+    i = 0
+    while i < len(mots):
+        a = mots[i]
+        i += 1
+        if INCONNU in a:
+            return True
+        if fin or not a.startswith("-"):
+            positionnel = True
+            continue
+        if a == "--":
+            fin = True
+            continue
+        if a.startswith("--"):
+            nom, egal, _valeur = a.partition("=")
+            if nom not in LONGUES_TAG:
+                candidates = [o for o in LONGUES_TAG if o.startswith(nom)]
+                if len(candidates) != 1:
+                    return True
+                nom = candidates[0]
+            if nom == "--list":
+                if egal:
+                    return True
+                listage = True
+            elif nom in TAG_LISTAGE_VALEUR:
+                listage = True
+                if not egal:
+                    if i >= len(mots) or mots[i].startswith("-") or INCONNU in mots[i]:
+                        return True
+                    i += 1
+            elif nom in ("--sort", "--format"):
+                if not egal:
+                    if i >= len(mots) or INCONNU in mots[i]:
+                        return True
+                    i += 1
+            elif nom in TAG_NEUTRES_SANS_VALEUR:
+                continue
+            else:
+                return True
+        elif re.fullmatch(r"-n\d*", a):
+            listage = True
+        elif re.fullmatch(r"-[li]+", a):
+            listage = listage or "l" in a
+        else:
+            return True
+    if listage:
+        return False
+    return positionnel or fin
+
+
 def _branche_force_main(mots: list) -> bool:
     """`git branch` avec une écriture forcée (-M, -C, ou -m / -c / --move / --copy avec -f / --force, amas d'options courtes compris) et un mot qui commence
     par `main` ou `refs/heads/main`, dans n'importe quel ordre (fragment 39). Remplace : les règles `git branch … main` du fragment 39. Retrait : permanent."""
@@ -1655,26 +1852,13 @@ def _arbre_vise(globales: dict, c: Collecte):
     return cwd
 
 
-def _ecrit_l_arbre(sous: str, mots: list, arbre: str) -> bool:
-    pos = positionnels(mots, frozenset({"-b", "-B", "--orphan"}))
-    if sous in ("restore", "apply"):
-        return True
-    if sous == "stash":
-        return bool(pos) and pos[0] in ("pop", "apply")
-    if sous == "reset":
-        # Remplace : la lecture de --hard en toutes lettres. Retrait : permanent.
-        return any(a.startswith("--") and _prefixe_long(a.partition("=")[0], "--hard", 3) for a in mots)   # Git lit `--h` comme `--hard`
-    if sous == "checkout":
-        if any(a in ("-b", "-B", "--orphan") for a in mots):
-            return False
-        return "--" in mots or len(pos) >= 2 or any(p.startswith(".") or os.path.exists(os.path.join(arbre, p)) for p in pos)
-    return False
-
-
 def verifier_configuration(arbre, ctx: Contexte):
     """Configuration effective de Git avant une écriture (D4) : `git config --get-all core.hooksPath` lu par Git lui-même (tous les niveaux, include.path
-    compris) puis les six liens des crochets du dossier Git commun. Un échec de lecture lève : refus. Remplace : rien. Retrait : permanent, les crochets
-    tournent hors du bac à sable."""
+    compris) puis les six liens des crochets du dossier Git commun. Un échec de lecture lève : refus. Un arbre inconnu (None : `cd "$X" && git commit`, variable ou
+    substitution) ne permet pas de lire la configuration : refus sous la clé gardée A6-hookspath (le crochet pre-commit et sa vérification des noms sensibles
+    restent gardés). Remplace : rien. Retrait : permanent, les crochets tournent hors du bac à sable."""
+    if arbre is None:
+        return "A6-hookspath"
     if not arbre or not os.path.isdir(arbre):
         return None
     code, sortie = ctx.lecteur_git(["config", "--get-all", "core.hooksPath"], arbre)
@@ -1736,6 +1920,59 @@ def _option_qui_lance(sous: str, args: list, mots: list) -> bool:
                 if lettre in lettres_a_valeur:
                     saute = lettre in valeur_obligatoire and rang == len(a) - 1
                     break
+    return False
+
+
+def _reads_outside_index(sous: str, mots: list) -> bool:
+    """`git diff` or `git grep` with `--no-index` (unambiguous abbreviations included): it reads untracked files, closed paths included. The separate
+    value of a grep letter (`-e --no-index`) is a pattern, not an option."""
+    if sous not in ("diff", "grep"):
+        return False
+    valued = "efmABC" if sous == "grep" else ""
+    skip = False
+    for a in mots:
+        if skip:
+            skip = False
+            continue
+        if a == "--":
+            break
+        if a.startswith("--"):
+            if _prefixe_long(a.partition("=")[0], "--no-index", 8):
+                return True
+        elif a.startswith("-"):
+            for rank, letter in enumerate(a[1:], 1):
+                if letter in valued:
+                    skip = rank == len(a) - 1
+                    break
+    return False
+
+
+def _commande_qui_lance(sous: str, mots: list) -> bool:
+    """Sous-commande de git qui lance une autre commande, que la garde n'analyse pas : `bisect run`, `submodule foreach`, `filter-branch` avec un filtre,
+    `difftool -x` et `--extcmd`, `merge-index`, `for-each-repo`, `submodule--helper foreach`, `send-email` et `remote-ext` en entier. Un mot illisible
+    (INCONNU) à la place de l'action de `bisect` ou de `submodule` est refusé : il peut valoir `run` ou `foreach`."""
+    if sous in ("merge-index", "for-each-repo", "send-email", "remote-ext"):
+        return True
+    if sous == "bisect":
+        return bool(mots) and (mots[0] == "run" or INCONNU in mots[0])
+    if sous in ("submodule", "submodule--helper"):
+        action = next((a for a in mots if not a.startswith("-")), "")
+        return action == "foreach" or INCONNU in action
+    if sous == "filter-branch":
+        return any(a == "--setup" or (a.startswith("--") and a.partition("=")[0].endswith("-filter")) for a in mots)
+    if sous == "difftool":
+        for a in mots:
+            if a == "--":
+                break
+            if a.startswith("--"):
+                if _prefixe_long(a.partition("=")[0], "--extcmd", 5):
+                    return True
+            elif a.startswith("-"):
+                for lettre in a[1:]:
+                    if lettre == "x":
+                        return True
+                    if lettre == "t":   # `-t<outil>` : la fin de l'amas est le nom de l'outil
+                        break
     return False
 
 
@@ -1844,8 +2081,7 @@ def _regle_reset(mots: list, longues: set):
     `--soft` (reconnu dès `--s`, la seule option longue de git reset qui commence par s) et `--mixed` (dès `--mi`) sont refusés ; tout autre positionnel
     avant `--` aussi (repli fermé : `git reset <commit>` vaut `--mixed`), de même qu'un mot illisible (INCONNU : variable, substitution) avant `--`.
     `--keep` (dès `--k`) et `--merge` (dès `--me`) sont refusés comme `--soft` ; `--hard` suit la règle des positionnels (R-20261108-05, point 3 : `--hard`
-    est refusé sous toutes ses formes dans un worktree, avant d'arriver ici : R-20261108-06, point 2). `--hard` est en outre refusé par le refus A3 de la garde dans l'espace de
-    travail principal (reconnu dès `--h`), et par le crochet reference-transaction quand il déplacerait main. Remplace : rien. Retrait : permanent (voir FORMES_REPRISES)."""
+    est refusé sous toutes ses formes dans un worktree, avant d'arriver ici : R-20261108-06, point 2). `--hard` est en outre refusé sous A6-reset dans tout arbre (reconnu dès `--h`), et par le crochet reference-transaction quand il déplacerait main. Remplace : rien. Retrait : permanent (voir FORMES_REPRISES)."""
     if any(_prefixe_long(o, "--soft", 3) or _prefixe_long(o, "--mixed", 4) or _prefixe_long(o, "--keep", 3) or _prefixe_long(o, "--merge", 4)
            for o in longues):
         return "A6-reset"
@@ -1860,44 +2096,11 @@ def _regle_reset(mots: list, longues: set):
     return None if not avant_tiret or avant_tiret[0] == "HEAD" else "A6-reset"   # après HEAD, git lit le reste comme des chemins
 
 
-def _regle_reflog(mots: list):
-    """`git reflog` : la sous-commande est le premier mot ; seules `show`, `list`, `exists` et la forme sans sous-commande (rien, une option ou une
-    révision) passent. Les sous-commandes qui écrivent (`expire`, `delete`, `drop`, `write`) et une première valeur illisible sont refusées. Remplace :
-    rien. Retrait : permanent (voir FORMES_REPRISES)."""
-    if not mots:
-        return None
-    premier = mots[0]
-    if INCONNU in premier or premier in ("expire", "delete", "drop", "write"):
-        return "A6-reflog"
-    return None
-
-
-def _recree_une_branche(sous: str, mots: list) -> bool:
-    """`git checkout -B` et `git switch -C` (et `switch --force-create`, abrégé dès `--force-`) : forme collée (`-Bx`), amas (`-qB`), forme séparée.
-    La lettre est cherchée comme Git la lit : la première lettre qui prend une valeur (`b`, `B`) ferme l'amas, ce qui laisse passer `checkout -bBar`.
-    Refusé partout, espace de travail principal compris, comme `git reset --hard` (refusé par A3 dans l'espace de travail, par A6-reset dans un worktree).
-    R-20261109-09 (4 a). Remplace : rien. Retrait : permanent."""
-    recree, avec_valeur = ("B", "bB") if sous == "checkout" else ("C", "cC")
-    for a in mots:
-        if a == "--":
-            break
-        if a.startswith("--"):
-            if sous == "switch" and _prefixe_long(a.partition("=")[0], "--force-create", 8):
-                return True
-        elif re.fullmatch(r"-[A-Za-z]+", a):
-            for lettre in a[1:]:
-                if lettre == recree:
-                    return True
-                if lettre in avec_valeur:
-                    break   # le reste de l'amas est le nom de la branche
-    return False
-
-
 def _regle_destructive(sous: str, mots: list, globales: dict, c: Collecte):
     """Formes de git que la décision R-20261108-04 (3 a) refuse en plus de celles des règles deny : `clean` qui supprime (tout sauf l'essai -n ou
-    --dry-run effectif), `checkout -f`, `switch -f` et `--discard-changes`, `reset` qui déplace HEAD, `reflog` qui écrit, `--output` de toute sous-commande
+    --dry-run effectif), `checkout -f`, `switch -f` et `--discard-changes`, `reset` qui déplace HEAD, `--output` de toute sous-commande
     vers un chemin protégé (classe C), et `fetch` dont un refspec écrit main (avec ou sans +, -u ou --update-head-ok). Les options longues sont lues
-    abrégées, comme Git. `git reset --hard` est refusé par le refus A3 de la garde dans l'espace de travail principal, et par le crochet reference-transaction quand il déplacerait main. Remplace : rien (git stash reste aux règles deny). Retrait : permanent (voir FORMES_REPRISES)."""
+    abrégées, comme Git. `git reset --hard` est refusé sous A6-reset dans tout arbre (guard-radical-removal, D3). Remplace : rien (git stash reste aux règles deny). Retrait : permanent (voir FORMES_REPRISES)."""
     lettres, longues = _options_avant_tiret(mots)
     cle_sortie = _sortie_vers_chemin_protege(mots, globales, c)   # --output écrit un fichier : valable pour toute sous-commande (décision R-20261108-04, 3 a)
     if cle_sortie:
@@ -1909,20 +2112,13 @@ def _regle_destructive(sous: str, mots: list, globales: dict, c: Collecte):
             return "A6-destructif"
         if sous == "switch" and any(_prefixe_long(o, "--discard-changes", 4) for o in longues):
             return "A6-destructif"
-        if _recree_une_branche(sous, mots):
-            return "A6-recree"
         return None
     if sous == "reset":
         # Reconnaissance abrégée de --hard : remplace la lecture de --hard en toutes lettres. Refus de --hard dans un worktree
         # (R-20261108-06, 2) : remplace rien. Retrait : permanent.
         if any(_prefixe_long(o, "--hard", 3) for o in longues):
-            arbre = _arbre_vise(globales, c)
-            if arbre is None or dans(arbre, c.ctx.espace) or dans(arbre, c.ctx.run):
-                return None   # le refus A3 (écriture de l'arbre de l'espace de travail ou du run) juge `--hard` : sa clé est la plus précise
-            return "A6-reset"   # dans un worktree, `--hard` sous toutes ses formes efface le travail non commité (R-20261108-06, 2)
+            return "A6-reset"   # `--hard` sous toutes ses formes, dans tout arbre (guard-radical-removal, D3, H-6)
         return _regle_reset(mots, longues)
-    if sous == "reflog":
-        return _regle_reflog(mots)
     if sous == "fetch":
         positionnels_fetch = positionnels(mots)
         return "A6-fetch" if any(_destination_main(r) for r in positionnels_fetch[1:]) else None
@@ -1933,12 +2129,17 @@ def regle_git(args: list, c: Collecte):
     globales, sous, mots = decouper_git(args)
     if sous is None:
         # Remplace : rien. Retrait : permanent.
-        return "A2" if c.incertain else None   # `git` seul ou `git --version` : options globales seules (sous xargs, la sous-commande vient de l'entrée)
+        return "A1" if c.incertain else None   # `git` seul ou `git --version` : options globales seules (sous xargs, la sous-commande vient de l'entrée)
     if sous in GIT_POUSSEE:
         return "A1"
-    if c.incertain:
+    if c.incertain or INCONNU in sous or sous == "?":   # "?" : option globale inconnue ou sans sa valeur, sous-commande non lue (H-11)
         # Remplace : rien. Retrait : permanent.
-        return "A2"   # sous xargs ou find -exec, les arguments sont ajoutés à l'exécution : sous-commande et options illisibles (revue Opus, constat 1)
+        return "A1"   # sous xargs ou find -exec, les arguments sont ajoutés à l'exécution : sous-commande et options illisibles (revue Opus, constat 1)
+    famille = sous.lower()   # le disque du Mac ne distingue pas la casse : `git Credential-store` lance le même programme
+    if famille == "credential" or famille.startswith("credential-"):
+        return "A4-git"
+    if _commande_qui_lance(famille, mots):
+        return "A6-lance"
     if globales["config-env"]:
         return "A6-reglage"
     for reglage in globales["c"]:
@@ -1951,6 +2152,8 @@ def regle_git(args: list, c: Collecte):
         return "A6-reglage"
     if _option_qui_lance(sous, args, mots):
         return "A6-commande"
+    if _reads_outside_index(sous, mots):
+        return "A6-no-index"
     for a in args:
         if a == "--":
             break
@@ -1966,8 +2169,6 @@ def regle_git(args: list, c: Collecte):
         return "A6-force"
     if sous in GIT_FUSION:
         return "A1-fusion"
-    if (globales["C"] or globales["git-dir"]) and any(re.search(r"(?:^|\s)push", a) for a in mots):   # `git -C <chemin> … push` nommé en texte
-        return "A1-texte"
     v = _regle_destructive(sous, mots, globales, c)
     if v:
         return v
@@ -1975,6 +2176,8 @@ def regle_git(args: list, c: Collecte):
         return "A6-config" if _config_en_ecriture(mots) else None
     if sous == "branch":
         ecrit = _branche_ecrit(mots)
+    elif sous == "tag":
+        ecrit = _tag_ecrit(mots)
     elif sous == "worktree":
         ecrit = bool(mots) and mots[0] != "list"
     elif sous in GIT_LECTURE:
@@ -1982,14 +2185,8 @@ def regle_git(args: list, c: Collecte):
     elif sous in GIT_ECRITURE:
         ecrit = True
     else:
-        return "A2"
+        ecrit = True   # sous-commande lisible hors des listes, alias compris : classe écriture, contrôle de la configuration (guard-radical-removal, H-7)
     arbre = _arbre_vise(globales, c)
-    if ecrit and arbre is None:
-        # Remplace : rien. Retrait : permanent.
-        return "A3"   # arbre visé inconnu (`cd "$X"`, `-C "$(…)"`, `cd -`) : il peut être l'espace de travail ou le run (revue Opus, constat 7)
-    if arbre and ecrit and _ecrit_l_arbre(sous, mots, arbre):
-        if dans(arbre, c.ctx.espace) or dans(arbre, c.ctx.run):
-            return "A3"
     if ecrit and c.ctx.controle_configuration:
         return verifier_configuration(arbre, c.ctx)
     return None
@@ -2156,5 +2353,5 @@ if __name__ == "__main__":
         d'un module voisin ne tourne avant le verdict (design D4). Une entrée sans événement ni session n'écrit rien."""
         import journal_refus
         if journal_refus.entree_de_session(_texte):
-            journal_refus.consigner("session", "refus", cause)
+            journal_refus.consigner("session", "refus", cause, commande=journal_refus.commande_de_l_entree(_texte))   # D10 : la commande refusée, masquée par l'écrivain
     sys.exit(refuser(verdict("entree-illisible")) if _texte is None else main(sys.argv[1:], _texte, journaliser=_journaliser))

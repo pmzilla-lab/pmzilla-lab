@@ -3,29 +3,31 @@
 # dependencies = ["pyyaml"]
 # ///
 """
-PMZilla Lab : veille des composants (change components-watch, R-41).
+Veille des composants : inventaire et vérification des versions.
 
     uv run tools/composants.py inventory [--verify]
     uv run tools/composants.py status
     uv run tools/composants.py check [--if-due] [--only NOM] [--timeout SECONDES]
 
-`inventory` lit l'inventaire docs/pmzilla/composants.yaml, résout la version utilisée de chaque composant là où elle est fixée
-(verrous des scripts, .python-version, docker-compose.yml, bmod.toml des modules BMAD v7 et borne d'en-tête de leurs scripts, constante de l'outil
-de bibliothèque, configuration par défaut du pré-tri) et affiche une ligne par composant : nom · genre · version · où elle est fixée.
-Le Node de Mothra (genre node-runtime) est lu dans mothra/.node-version : trois segments numériques, sinon « version de Node de
-Mothra invalide » (code 1). Les genres npm-runtime (npm, version = engines.npm de mothra/package.json) et npm-package (une entrée par
-dépendance directe de la racine et des trois paquets de mothra/, version lue dans mothra/package-lock.json, absent toléré tant que
-l'auteur n'a pas lancé npm install) sont contrôlés par --verify : dépendance non épinglée, engines.node différent de mothra/.node-version,
-engines.npm non exact, verrou en désaccord. Aucun réseau, aucune écriture. `--verify` reconstitue en plus la liste des composants utilisés depuis les sources du dépôt (en-têtes
-PEP 723 et verrous de tools/, .python-version, docker-compose.yml, modèles Ollama, prérequis d'installation, bmod.toml des modules BMAD,
-en-têtes PEP 723 des scripts de _bmad/,
-configuration OpenSpec, dépendances du lanceur de tests, images et CLI OpenSpec de ci/Dockerfile) et nomme ce qu'il
-faut ajouter ou retirer ; il contrôle aussi que l'étiquette de l'image et l'empreinte notée en commentaire vont ensemble, et que
-ci/Dockerfile épingle chaque image par étiquette et empreinte sha256, la CLI OpenSpec à version exacte et le Python de .python-version
-(une valeur marquée A_REMPLIR est nommée « Valeur à remplir par l'auteur dans ci/Dockerfile »), et que l'étiquette de la base Node
-de ci/Dockerfile est égale, exactement, à la version de mothra/.node-version (contrôle sauté, avec sa raison, sans l'un des deux
-fichiers). Les dépendances d'un outil privé ne comptent que si
-l'outil est présent ; quand l'un manque (édition publique), un paquet de l'inventaire qu'aucune source ne déclare n'est pas signalé.
+Les lieux du projet sont lus dans `components_project.py`, à côté de l'outil (liens de l'outil suivis, jamais cherché sur le chemin d'import) ;
+docs/setup.md en donne les noms et les types. Module absent, qui échoue ou s'arrête au chargement, nom absent ou d'un autre type : une ligne sur la
+sortie d'erreur et le code 2, avant tout accès au réseau et toute écriture ; de même quand `data_folder` s'arrête ou ne rend pas un chemin.
+
+`inventory` lit l'inventaire (INVENTORY), résout la version utilisée de chaque composant là où elle est fixée (verrous des scripts,
+.python-version, docker-compose.yml, bmod.toml des modules BMAD et borne d'en-tête de leurs scripts, constante de l'outil de bibliothèque,
+configuration par défaut du tri) et affiche une ligne par composant : nom · genre · version · où elle est fixée. Le Node du projet (genre
+node-runtime) est lu dans NODE_VERSION_FILE : trois segments numériques, sinon « version de <NODE_LABEL> invalide » (code 1). Les genres
+npm-runtime (npm, version = engines.npm du package.json de NPM_ROOT) et npm-package (une entrée par dépendance directe de la racine et des
+espaces de travail, version lue dans le package-lock.json, absent toléré tant que npm install n'a pas été lancé) sont contrôlés par --verify :
+dépendance non épinglée, engines.node différent du fichier de version, engines.npm non exact, verrou en désaccord. Aucun réseau, aucune
+écriture. `--verify` reconstitue en plus la liste des composants utilisés depuis les sources du dépôt (en-têtes PEP 723 et verrous de tools/,
+.python-version, docker-compose.yml, modèles Ollama, prérequis d'installation, bmod.toml des modules BMAD, en-têtes PEP 723 de leurs scripts,
+configuration OpenSpec, dépendances du lanceur de tests, images et CLI OpenSpec du fichier d'image de la CI) et nomme ce qu'il faut ajouter ou
+retirer ; il contrôle aussi que l'étiquette de l'image et l'empreinte notée en commentaire vont ensemble, et que le fichier d'image de la CI
+épingle chaque image par étiquette et empreinte sha256, la CLI OpenSpec à version exacte et le Python de .python-version (une valeur marquée
+A_REMPLIR est nommée « Valeur à remplir »), et que l'étiquette de la base Node est égale, exactement, à la version du fichier de version
+(contrôle sauté, avec sa raison, sans l'un des deux fichiers). Les dépendances d'un outil privé (PRIVATE_TOOLS) ne comptent que si l'outil est
+présent ; quand l'un manque, un paquet de l'inventaire qu'aucune source ne déclare n'est pas signalé.
 
 `check` compare chaque composant à la dernière version publiée (PyPI, registre npm, API de Homebrew, publications GitHub, étiquettes
 de Docker Hub, registre d'Ollama ; `uv python list` pour Python ; version locale par --version pour un outil non épinglé ; empreinte
@@ -35,27 +37,23 @@ Seules les nouveautés pas encore notifiées sont affichées et proposées en jo
 chaque paire notifiée (notified_dates). Il lance `uv lock --script <copie> --upgrade` (à blanc si uv le permet) sur des copies
 temporaires de chaque script et de son verrou. Il n'installe, ne met à jour, ne tire et ne démarre rien, n'écrit aucun fichier du dépôt, n'envoie aucune
 authentification et ne relance aucune requête ; une source injoignable rend le composant incomplet, jamais la veille en échec.
-Résultat : fichier d'état $PMZILLA_LAB_DATA/composants-etat.json (défaut ~/.pmzilla-lab ; droits du seul propriétaire, écriture
-atomique), lu par la commande `status`. --if-due : seulement si aucune tentative aujourd'hui et si c'est le jour hebdomadaire ou que la
+Résultat : fichier d'état composants-etat.json du dossier de données du projet (droits du seul propriétaire, écriture atomique), lu par la commande `status`. --if-due : seulement si aucune tentative aujourd'hui et si c'est le jour hebdomadaire ou que la
 dernière vérification complète a plus de 7 jours (ou n'existe pas). --only NOM : un composant, sans toucher à l'état. Le code 1 dit
 une nouveauté pas encore notifiée, ou, le jour hebdomadaire, aucune vérification complète depuis plus de N semaines (au plus une
-fois par semaine). Lancé par la veille (tools/watch.sh, avec --if-due) ou par l'utilisateur dans le Terminal ; la session ne le lance
-pas (fiche C18).
+fois par semaine). Lancé par une tâche planifiée (avec --if-due) ou par l'utilisateur dans le Terminal.
 
-`status` (retrait de la page HTML locale, R-147, design D6) imprime, en français, ce que `check` a enregistré dans composants-etat.json : la dernière
+`status` imprime, en français, ce que `check` a enregistré dans composants-etat.json : la dernière
 vérification complète (« (périmée) » au-delà de la limite de l'état, « jamais (périmée) » sans vérification), la dernière tentative, « Vérification
 incomplète : N source(s) injoignable(s) » le cas échéant, « Composants à jour : N », puis une ligne par nouveauté, déjà notifiée comprise
 (`nom · utilisée → disponible · nature · drapeaux · travail`, les drapeaux omis quand il n'y en a pas) ou « Aucune nouveauté ». Hors réseau, sans
 lancer de commande ni de vérification, sans rien écrire, sans adresse. Code 0 quand l'état est lu, quel qu'il soit ; code 2 avec « État des composants
 absent : lancer uv run tools/composants.py check » (fichier absent) ou « État des composants illisible » (illisible ou autre version), sur la sortie d'erreur.
 La logique est dans `resume_etat` (l'état et le jour rendent un dictionnaire) ; l'impression ne fait que la mettre en forme.
-Remplace : la section des composants de la page retirée, son seul lecteur. Retrait : avec la veille des composants.
+Remplace : la relecture à la main du fichier d'état. Retrait : avec la veille des composants.
 
-Variables d'environnement : PMZILLA_LAB_DATA, PMZILLA_LAB_TODAY (AAAA-MM-JJ, tests), PMZILLA_COMPOSANTS_DAY (jour hebdomadaire,
-lundi par défaut), PMZILLA_COMPOSANTS_STALE_WEEKS (3 par défaut), PMZILLA_COMPOSANTS_TIMEOUT (secondes, 5 par défaut ; une valeur
-invalide vaut le défaut), et pour les tests les adresses de base PMZILLA_COMPOSANTS_PYPI, PMZILLA_COMPOSANTS_NPM,
-PMZILLA_COMPOSANTS_HOMEBREW, PMZILLA_COMPOSANTS_GITHUB, PMZILLA_COMPOSANTS_DOCKER_HUB, PMZILLA_COMPOSANTS_OLLAMA_REGISTRY,
-PMZILLA_COMPOSANTS_OLLAMA_LOCAL, PMZILLA_COMPOSANTS_NODE.
+Variables d'environnement, où <P> est VARIABLES_PREFIX : <P>DAY (jour hebdomadaire, lundi par défaut), <P>STALE_WEEKS (3 par défaut),
+<P>TIMEOUT (secondes, 5 par défaut ; une valeur invalide vaut le défaut), TODAY_VARIABLE (AAAA-MM-JJ, tests), et pour les tests les adresses de
+base <P>PYPI, <P>NPM, <P>HOMEBREW, <P>GITHUB, <P>DOCKER_HUB, <P>OLLAMA_REGISTRY, <P>OLLAMA_LOCAL, <P>NODE.
 
 Codes de sortie
 inventory : 0 inventaire lisible (et, avec --verify, cohérent avec les sources), 1 différences ou champs fautifs, 2 usage ou inventaire absent ou illisible
@@ -71,6 +69,7 @@ import ast
 import datetime as dt
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 import re
@@ -90,48 +89,108 @@ import yaml
 
 RACINE = Path(__file__).resolve().parents[1]
 
-INVENTAIRE = "docs/pmzilla/composants.yaml"
-GUIDE = "docs/pmzilla/installation.md"
+PROJECT_FILE = "components_project.py"
+
+
+def _text(value) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _texts(value) -> bool:
+    return isinstance(value, tuple) and all(map(_text, value))
+
+
+def _constant_of_a_file(value) -> bool:
+    return _texts(value) and len(value) == 2
+
+
+# Each name of the project module, with the check of its type.
+PROJECT_NAMES = {
+    "INVENTORY": _text, "GUIDE": _text,
+    "NODE_VERSION_FILE": _text, "NODE_COMPONENT": _text, "NODE_LABEL": _text, "NPM_ROOT": _text, "NPM_WORKSPACES": _texts,
+    "SKILLS_FOLDER": _text, "EXTERNAL_MODULE": _text, "MODULE_SCRIPTS": _texts,
+    "TEST_LAUNCHER": _text, "CI_IMAGE_FILE": _text, "INSTALL_SCRIPT": _text, "INSTALL_PREREQUISITES": _text,
+    "LIBRARY_MODEL": _constant_of_a_file, "SORTING_MODEL": _constant_of_a_file,
+    "PRIVATE_TOOLS": lambda value: isinstance(value, set) and all(map(_text, value)),
+    "VARIABLES_PREFIX": _text, "TODAY_VARIABLE": _text, "USER_AGENT": _text,
+    "data_folder": callable,
+}
+
+
+def _stop_on_project(sentence: str):
+    print(f"composants : {sentence}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def load_project():
+    """The project module beside the tool, loaded by its file path; code 2 when it cannot serve."""
+    refused = f"module du projet refusé ({PROJECT_FILE}) : "
+    path = Path(__file__).resolve().parent / PROJECT_FILE
+    if not path.is_file():
+        _stop_on_project(refused + "absent")
+    try:
+        spec = importlib.util.spec_from_file_location("components_project", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["components_project"] = module
+        spec.loader.exec_module(module)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:   # a stop of the module, whatever its code, is a failure
+        _stop_on_project(refused + "illisible")
+    for name, right in PROJECT_NAMES.items():
+        if not hasattr(module, name):
+            _stop_on_project(refused + f"{name} absent")
+        if not right(getattr(module, name)):
+            _stop_on_project(refused + f"{name} inattendu")
+    return module
+
+
+PROJECT = load_project()
+
+INVENTORY = PROJECT.INVENTORY
+GUIDE = PROJECT.GUIDE
 COMPOSE = "docker-compose.yml"
 PYTHON_VERSION = ".python-version"
-NODE_MOTHRA = "mothra/.node-version"                  # Node de Mothra, une version exacte (change mothra-node-lts)
-NOM_NODE_MOTHRA = "node-mothra"
-MOTIF_NODE_MOTHRA = re.compile(r"^\d+\.\d+\.\d+$")
-APERCU_NODE_MOTHRA = 40                               # caractères cités d'un fichier de version invalide
-NPM_PACKAGE = "mothra/package.json"                   # espace de travail npm de Mothra : engines.npm et dépendances directes
-NPM_VERROU = "mothra/package-lock.json"               # verrou npm, créé par le npm install de l'auteur (absent toléré avant)
+NODE_VERSION_FILE = PROJECT.NODE_VERSION_FILE         # Node du projet, une version exacte
+NODE_COMPONENT = PROJECT.NODE_COMPONENT
+NODE_LABEL = PROJECT.NODE_LABEL
+NODE_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
+NODE_PREVIEW = 40                                     # caractères cités d'un fichier de version invalide
+NPM_ROOT = PROJECT.NPM_ROOT
+NPM_PACKAGE = f"{NPM_ROOT}/package.json"              # espace de travail npm : engines.npm et dépendances directes
+NPM_LOCK = f"{NPM_ROOT}/package-lock.json"            # verrou npm, créé par npm install (absent toléré avant)
 NOM_NPM = "npm"
-PAQUETS_NPM_MOTHRA = ("contract", "server", "front")  # espaces de travail par défaut (champ workspaces du package.json racine)
+NPM_WORKSPACES = PROJECT.NPM_WORKSPACES               # espaces de travail par défaut (champ workspaces du package.json racine)
 MOTIF_NPM_EXACT = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 RUBRIQUES_NPM = ("dependencies", "devDependencies", "optionalDependencies")
-IMAGE_NODE = "library/node"                           # base Node de ci/Dockerfile, nom rendu par _nom_image
-SKILLS_BMAD = ".claude/skills"                        # BMAD v7 : un bmod-<module>/bmod.toml par module installé (code, version)
-MODULE_BMB = ".claude/skills/bmad-bmb-setup/assets/module.yaml"   # module externe bmb : code et module_version (aucun bmod.toml)
-SCRIPTS_BMAD = ("_bmad/scripts", "_bmad/method/scripts")   # scripts copiés par `bmad setup`, en-tête PEP 723
+IMAGE_NODE = "library/node"                           # base Node de l'image de la CI, nom rendu par _nom_image
+SKILLS_FOLDER = PROJECT.SKILLS_FOLDER                 # un bmod-<module>/bmod.toml par module installé (code, version)
+EXTERNAL_MODULE = PROJECT.EXTERNAL_MODULE             # module externe : code et module_version (aucun bmod.toml)
+MODULE_SCRIPTS = PROJECT.MODULE_SCRIPTS               # scripts copiés par le module, en-tête PEP 723
 LIEU_BMOD = "bmod.toml"
-LIEU_MODULE_YAML = "module.yaml"                      # module externe bmb : sa version est la module_version de son module.yaml
-LIEU_ENTETE_BMAD = "BMAD script header"               # borne d'un paquet dans l'en-tête PEP 723 d'un script de _bmad/ (sans verrou)
+LIEU_MODULE_YAML = "module.yaml"                      # module externe : sa version est la module_version de son module.yaml
+LIEU_ENTETE_BMAD = "BMAD script header"               # borne d'un paquet dans l'en-tête PEP 723 d'un script de module (sans verrou)
 CONFIG_OPENSPEC = "openspec/config.yaml"
-LANCEUR = "tests/run_all.sh"
-INSTALL_SH = "tools/install_lab.sh"
-INSTALL_PREREQS = "tools/install_lab_prereqs.py"
-OUTIL_BIBLIOTHEQUE = "tools/pmzilla_lab_library.py"   # constante EMBED_MODEL (modèle d'embedding)
-OUTIL_TRI = "tools/watch_triage.py"                   # DEFAULT_CONFIG, clé model (modèle du pré-tri)
-DOCKERFILE_CI = "ci/Dockerfile"                       # image de la CI locale (local-ci-container D4)
+TEST_LAUNCHER = PROJECT.TEST_LAUNCHER
+INSTALL_SCRIPT = PROJECT.INSTALL_SCRIPT
+INSTALL_PREREQUISITES = PROJECT.INSTALL_PREREQUISITES
+LIBRARY_MODEL = PROJECT.LIBRARY_MODEL                 # (fichier, nom de la constante) du modèle d'embedding
+SORTING_MODEL = PROJECT.SORTING_MODEL                 # (fichier, nom de la constante) du modèle de tri
+CI_IMAGE_FILE = PROJECT.CI_IMAGE_FILE                 # image de la CI locale
 LIEU_CI = "CI Dockerfile"
 PAQUET_OPENSPEC = "@fission-ai/openspec"              # CLI OpenSpec installée dans l'image de la CI à version exacte
-A_REMPLIR = "A_REMPLIR"                               # valeur laissée à l'auteur (empreinte ou version lue hors session)
+A_REMPLIR = "A_REMPLIR"                               # valeur laissée à remplir (empreinte ou version)
 DEPOTS_GITHUB = {"ghcr.io/astral-sh/uv": "astral-sh/uv"}   # image publiée au rythme des publications GitHub de son outil
 
-# Outils du dépôt privé seulement (le manifeste de l'édition les exclut) : leurs dépendances ne comptent que s'ils sont là.
-PRIVES = {"build_edition", "publish_edition"}
+# Outils qui peuvent manquer (édition publique) : leurs dépendances ne comptent que s'ils sont là.
+PRIVATE_TOOLS = PROJECT.PRIVATE_TOOLS
 
 CHAMPS = ("name", "kind", "pinned_in", "channel", "upstream", "procedure", "flags", "pin")
-MOTIF_PIN = re.compile(r"^==\d+\.\d+\.\d+$")   # pin : version exacte d'un paquet sans verrou (borne d'en-tête BMAD), R-20261127-53
+MOTIF_PIN = re.compile(r"^==\d+\.\d+\.\d+$")   # pin : version exacte d'un paquet sans verrou (borne d'en-tête BMAD)
 OBLIGATOIRES = ("name", "kind", "pinned_in", "upstream", "procedure")
 GENRES = ("python-package", "python-runtime", "node-runtime", "npm-package", "npm-runtime", "tool", "docker-image", "ollama-model",
           "bmad-module")
-LIEUX = ("lock files", ".python-version", NODE_MOTHRA, NPM_PACKAGE, NPM_VERROU, "docker-compose.yml", LIEU_BMOD, LIEU_MODULE_YAML, LIEU_ENTETE_BMAD,
+LIEUX = ("lock files", ".python-version", NODE_VERSION_FILE, NPM_PACKAGE, NPM_LOCK, "docker-compose.yml", LIEU_BMOD, LIEU_MODULE_YAML, LIEU_ENTETE_BMAD,
          "library tool constant", "sorting configuration", LIEU_CI, "not pinned")
 CANAUX = ("Homebrew formula", "Homebrew cask", "official installer", "npm registry", "Xcode Command Line Tools", "fnm")
 SOURCES = ("PyPI", "uv Python list", "npm registry", "Homebrew API", "GitHub releases", "Docker Hub tags", "Ollama registry",
@@ -189,8 +248,8 @@ def scripts_python(racine: Path) -> list[Path]:
     return sorted(dossier.glob("*.py")) if dossier.is_dir() else []
 
 
-def prive_absent(racine: Path) -> bool:
-    return any(not (racine / "tools" / f"{nom}.py").exists() for nom in PRIVES)
+def private_tool_missing(racine: Path) -> bool:
+    return any(not (racine / "tools" / f"{nom}.py").exists() for nom in PRIVATE_TOOLS)
 
 
 def chaine_constante(arbre: ast.AST, nom: str) -> ast.AST | None:
@@ -200,13 +259,13 @@ def chaine_constante(arbre: ast.AST, nom: str) -> ast.AST | None:
     return None
 
 
-def modele_bibliotheque(racine: Path) -> str | None:
-    """Modèle d'embedding : valeur par défaut de EMBED_MODEL (os.environ.get(variable, défaut) ou chaîne) ; structure seulement."""
-    texte = lire(racine, OUTIL_BIBLIOTHEQUE)
+def library_model(racine: Path) -> str | None:
+    """Modèle d'embedding : valeur par défaut de la constante (os.environ.get(variable, défaut) ou chaîne) ; structure seulement."""
+    texte = lire(racine, LIBRARY_MODEL[0])
     if texte is None:
         return None
     try:
-        valeur = chaine_constante(ast.parse(texte), "EMBED_MODEL")
+        valeur = chaine_constante(ast.parse(texte), LIBRARY_MODEL[1])
     except SyntaxError:
         return None
     if isinstance(valeur, ast.Call) and len(valeur.args) >= 2:
@@ -214,14 +273,14 @@ def modele_bibliotheque(racine: Path) -> str | None:
     return valeur.value if isinstance(valeur, ast.Constant) and isinstance(valeur.value, str) else None
 
 
-def modele_tri(racine: Path) -> str | None:
+def sorting_model(racine: Path) -> str | None:
     """Modèle du pré-tri : clé model de la configuration par défaut de l'outil de tri (la copie locale de l'utilisateur, dans le
-    dossier de la veille, n'est jamais lue)."""
-    texte = lire(racine, OUTIL_TRI)
+    dossier de données, n'est jamais lue)."""
+    texte = lire(racine, SORTING_MODEL[0])
     if texte is None:
         return None
     try:
-        valeur = chaine_constante(ast.parse(texte), "DEFAULT_CONFIG")
+        valeur = chaine_constante(ast.parse(texte), SORTING_MODEL[1])
         config = yaml.safe_load(valeur.value) if isinstance(valeur, ast.Constant) else None
     except (SyntaxError, yaml.YAMLError):
         return None
@@ -234,22 +293,22 @@ def separer_modele(reference: str) -> tuple[str, str]:
     return nom, etiquette or "latest"
 
 
-def node_mothra(racine: Path) -> tuple[str | None, str | None]:
-    """(version, problème) du fichier de version de Node de Mothra : (None, None) s'il est absent, (version, None) s'il est valide,
-    (None, phrase) sinon. Trois segments numériques, sans préfixe v, borne ni alias (design.md D2). La phrase ne cite que la première
-    ligne du contenu, coupée à APERCU_NODE_MOTHRA caractères, suivie de « … » quand il en reste : un fichier invalide n'est jamais
+def node_version(racine: Path) -> tuple[str | None, str | None]:
+    """(version, problème) du fichier de version de Node : (None, None) s'il est absent, (version, None) s'il est valide,
+    (None, phrase) sinon. Trois segments numériques, sans préfixe v, borne ni alias. La phrase ne cite que la première
+    ligne du contenu, coupée à NODE_PREVIEW caractères, suivie de « … » quand il en reste : un fichier invalide n'est jamais
     affiché en entier."""
-    texte = lire(racine, NODE_MOTHRA)
+    texte = lire(racine, NODE_VERSION_FILE)
     if texte is None:
         return None, None
     texte = texte.strip()
-    if MOTIF_NODE_MOTHRA.match(texte):
+    if NODE_PATTERN.match(texte):
         return texte, None
     premiere = texte.splitlines()[0].strip() if texte else ""
-    apercu = premiere[:APERCU_NODE_MOTHRA]
+    apercu = premiere[:NODE_PREVIEW]
     if apercu != texte:
         apercu += " …"
-    return None, f"version de Node de Mothra invalide : {apercu} (attendu MAJEUR.MINEUR.CORRECTIF)"
+    return None, f"version de {NODE_LABEL} invalide : {apercu} (attendu MAJEUR.MINEUR.CORRECTIF)"
 
 
 def json_npm(racine: Path, relatif: str) -> tuple[dict | None, bool]:
@@ -269,7 +328,7 @@ def fichiers_npm(racine: Path) -> list[str]:
     racine_json, _ = json_npm(racine, NPM_PACKAGE)
     declares = racine_json.get("workspaces") if racine_json else None
     noms = [w for w in declares if isinstance(w, str) and re.fullmatch(r"[\w.-]+", w)] if isinstance(declares, list) else []
-    return [NPM_PACKAGE] + [f"mothra/{n}/package.json" for n in (noms or PAQUETS_NPM_MOTHRA)]
+    return [NPM_PACKAGE] + [f"{NPM_ROOT}/{n}/package.json" for n in (noms or NPM_WORKSPACES)]
 
 
 def dependances_npm(racine: Path) -> list[tuple[str, str, str]]:
@@ -289,9 +348,9 @@ def dependances_npm(racine: Path) -> list[tuple[str, str, str]]:
 
 def verrou_npm_chemins(racine: Path) -> tuple[dict[str, str] | None, bool, list[str]]:
     """({chemin du verrou: version installée} des paquets téléchargés, illisible, liens refusés) ; (None, False, []) sans verrou.
-    Un lien (`link`) n'est accepté que s'il pointe un espace de travail de Mothra (`resolved` égal à contract, server ou front) ;
+    Un lien (`link`) n'est accepté que s'il pointe un espace de travail du projet (`resolved` parmi NPM_WORKSPACES) ;
     sinon son paquet est refusé, comme un paquet hors du registre public."""
-    donnees, illisible = json_npm(racine, NPM_VERROU)
+    donnees, illisible = json_npm(racine, NPM_LOCK)
     if donnees is None:
         return None, illisible, []
     paquets = donnees.get("packages")
@@ -300,7 +359,7 @@ def verrou_npm_chemins(racine: Path) -> tuple[dict[str, str] | None, bool, list[
         if "node_modules/" not in chemin or not isinstance(entree, dict):
             continue
         if entree.get("link"):
-            if entree.get("resolved") not in PAQUETS_NPM_MOTHRA:
+            if entree.get("resolved") not in NPM_WORKSPACES:
                 refuses.append(chemin[chemin.rindex("node_modules/") + len("node_modules/"):])
         elif entree.get("version"):
             versions[chemin] = str(entree["version"])
@@ -319,27 +378,26 @@ def verrou_npm_versions(racine: Path) -> tuple[dict[str, str] | None, bool]:
 def version_du_verrou(versions: dict[str, str], fichier: str, nom: str) -> str | None:
     """Version installée d'une dépendance déclarée dans `fichier` : sous l'espace de travail (`<espace>/node_modules/<nom>`) d'abord,
     puis sous la racine (`node_modules/<nom>`) ; une dépendance de la racine se lit sous la racine seule."""
-    reste = fichier.removeprefix("mothra/").removesuffix("/package.json")
+    reste = fichier.removeprefix(f"{NPM_ROOT}/").removesuffix("/package.json")
     espace = reste if fichier != NPM_PACKAGE else None
     chemins = ([f"{espace}/node_modules/{nom}"] if espace else []) + [f"node_modules/{nom}"]
     return next((versions[c] for c in chemins if c in versions), None)
 
 
 def controle_npm(racine: Path) -> list[str]:
-    """Contrôles de l'espace npm de Mothra (tâche 2.4, ADR 0005 point 4) : dépendance directe non épinglée, engines.node égal à
-    mothra/.node-version, engines.npm exact, verrou d'accord avec les versions déclarées (absent toléré tant que l'auteur n'a pas lancé
-    npm install). Les versions déclarées ne sont jamais recopiées dans les messages, sauf celles de engines et du verrou."""
+    """Contrôles de l'espace npm du projet : dépendance directe non épinglée, engines.node égal au fichier de version de Node,
+    engines.npm exact, verrou d'accord avec les versions déclarées (absent toléré tant que npm install n'a pas été lancé). Les versions déclarées ne sont jamais recopiées dans les messages, sauf celles de engines et du verrou."""
     if not (racine / NPM_PACKAGE).is_file():
         return []
     lignes = [f"{f} illisible" for f in fichiers_npm(racine) if (racine / f).is_file() and json_npm(racine, f)[1]]
     donnees = json_npm(racine, NPM_PACKAGE)[0]
     if donnees is not None:
         engines = donnees.get("engines") if isinstance(donnees.get("engines"), dict) else {}
-        version, _ = node_mothra(racine)
+        version, _ = node_version(racine)
         if not engines.get("node"):
             lignes.append(f"engines.node de {NPM_PACKAGE} absent")
         elif version is not None and str(engines["node"]) != version:
-            lignes.append(f"engines.node de {NPM_PACKAGE} différent de {NODE_MOTHRA} : {engines['node']} contre {version}")
+            lignes.append(f"engines.node de {NPM_PACKAGE} différent de {NODE_VERSION_FILE} : {engines['node']} contre {version}")
         if not engines.get("npm"):
             lignes.append(f"engines.npm de {NPM_PACKAGE} absent")
         elif not MOTIF_NPM_EXACT.match(str(engines["npm"])):
@@ -350,7 +408,7 @@ def controle_npm(racine: Path) -> list[str]:
             lignes.append(f"Dépendance npm non épinglée : {nom} ({fichier})")
     versions, illisible, refuses = verrou_npm_chemins(racine)
     if illisible:
-        lignes.append(f"{NPM_VERROU} illisible")
+        lignes.append(f"{NPM_LOCK} illisible")
     elif versions is not None:
         lignes.extend(f"registre non public : {nom}" for nom in refuses)
         for nom, plage, fichier in directes:
@@ -397,15 +455,15 @@ def _nom_image(reference: str) -> tuple[str, str | None, str]:
 
 
 def lignes_ci(racine: Path) -> list[str] | None:
-    """Instructions de ci/Dockerfile, sans commentaires ni lignes vides ; None sans fichier."""
-    texte = lire(racine, DOCKERFILE_CI)
+    """Instructions du fichier d'image de la CI, sans commentaires ni lignes vides ; None sans fichier."""
+    texte = lire(racine, CI_IMAGE_FILE)
     if texte is None:
         return None
     return [l.strip() for l in texte.splitlines() if l.strip() and not l.strip().startswith("#")]
 
 
 def images_ci(racine: Path) -> list[tuple[str, str | None, str]]:
-    """[(nom, étiquette, empreinte)] des images de ci/Dockerfile (FROM et COPY --from), étapes nommées exclues."""
+    """[(nom, étiquette, empreinte)] des images du fichier d'image de la CI (FROM et COPY --from), étapes nommées exclues."""
     etapes, images = set(), []
     for ligne in lignes_ci(racine) or []:
         m = re.match(r"(?i)^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", ligne)
@@ -422,7 +480,7 @@ def images_ci(racine: Path) -> list[tuple[str, str | None, str]]:
 
 
 def openspec_ci(racine: Path) -> str | None:
-    """Version de la CLI OpenSpec installée par ci/Dockerfile ('' sans version) ; None si elle n'y est pas."""
+    """Version de la CLI OpenSpec installée par le fichier d'image de la CI ('' sans version) ; None si elle n'y est pas."""
     for ligne in lignes_ci(racine) or []:
         m = re.search(re.escape(PAQUET_OPENSPEC) + r"(?:@(\S+))?", ligne)
         if m:
@@ -435,7 +493,7 @@ def modules_bmad(racine: Path) -> dict[str, tuple[str, str]]:
     et version) ; le module externe bmb, qui n'a pas de bmod.toml, dit son code et sa module_version dans son module.yaml. Un fichier
     illisible, ou sans code ou sans version en texte, ne déclare rien. Aucun script de BMAD n'est lancé : lecture seule."""
     modules: dict[str, tuple[str, str]] = {}
-    dossier = racine / SKILLS_BMAD
+    dossier = racine / SKILLS_FOLDER
     for chemin in sorted(dossier.glob("bmod-*/bmod.toml")) if dossier.is_dir() else []:
         relatif = chemin.relative_to(racine).as_posix()
         try:
@@ -445,7 +503,7 @@ def modules_bmad(racine: Path) -> dict[str, tuple[str, str]]:
         if isinstance(table, dict) and isinstance(table.get("code"), str) and table["code"] \
                 and isinstance(table.get("version"), str) and table["version"]:
             modules[table["code"]] = (table["version"], relatif)
-    texte = lire(racine, MODULE_BMB)
+    texte = lire(racine, EXTERNAL_MODULE)
     if texte is not None:
         try:
             donnees = yaml.safe_load(texte)
@@ -453,7 +511,7 @@ def modules_bmad(racine: Path) -> dict[str, tuple[str, str]]:
             donnees = None
         if isinstance(donnees, dict) and isinstance(donnees.get("code"), str) and donnees["code"] \
                 and donnees.get("module_version") is not None:
-            modules[donnees["code"]] = (str(donnees["module_version"]), MODULE_BMB)
+            modules[donnees["code"]] = (str(donnees["module_version"]), EXTERNAL_MODULE)
     return modules
 
 
@@ -479,7 +537,7 @@ def bornes_entete(texte: str) -> dict[str, str]:
 def scripts_bmad(racine: Path) -> list[Path]:
     """Scripts .py copiés par `bmad setup` sous _bmad/ (en-têtes PEP 723 lus, jamais lancés)."""
     scripts: list[Path] = []
-    for dossier in SCRIPTS_BMAD:
+    for dossier in MODULE_SCRIPTS:
         if (racine / dossier).is_dir():
             scripts += sorted((racine / dossier).glob("*.py"))
     return scripts
@@ -489,11 +547,11 @@ def prerequis(racine: Path) -> list[tuple[str, str]]:
     """[(outil, fichier)] des prérequis d'installation : boucle « for outil in … » du script shell, OUTILS, listes « brew install »
     et installateur de Claude Code du module des prérequis."""
     trouves: list[tuple[str, str]] = []
-    texte = lire(racine, INSTALL_SH)
+    texte = lire(racine, INSTALL_SCRIPT)
     if texte:
         for m in re.finditer(r"^\s*for\s+outil\s+in\s+([^;\n]+);", texte, re.M):
-            trouves += [(o, INSTALL_SH) for o in m.group(1).split()]
-    texte = lire(racine, INSTALL_PREREQS)
+            trouves += [(o, INSTALL_SCRIPT) for o in m.group(1).split()]
+    texte = lire(racine, INSTALL_PREREQUISITES)
     if texte:
         try:
             arbre = ast.parse(texte)
@@ -502,26 +560,26 @@ def prerequis(racine: Path) -> list[tuple[str, str]]:
         if arbre is not None:
             outils = chaine_constante(arbre, "OUTILS")
             if isinstance(outils, (ast.Tuple, ast.List)):
-                trouves += [(e.value, INSTALL_PREREQS) for e in outils.elts if isinstance(e, ast.Constant)]
+                trouves += [(e.value, INSTALL_PREREQUISITES) for e in outils.elts if isinstance(e, ast.Constant)]
             for noeud in ast.walk(arbre):
                 if isinstance(noeud, ast.List) and len(noeud.elts) > 2 and all(isinstance(e, ast.Constant) for e in noeud.elts):
                     mots = [e.value for e in noeud.elts]
                     if mots[:2] == ["brew", "install"]:
                         locaux = {amont: local for local, amont in NOMS_HOMEBREW.items()}   # nom amont de la cask -> nom de l'outil
-                        trouves += [(locaux.get(m, m), INSTALL_PREREQS) for m in mots[2:] if not str(m).startswith("-")]
+                        trouves += [(locaux.get(m, m), INSTALL_PREREQUISITES) for m in mots[2:] if not str(m).startswith("-")]
             if chaine_constante(arbre, "INSTALLATEUR_CLAUDE") is not None:
-                trouves.append(("claude", INSTALL_PREREQS))
+                trouves.append(("claude", INSTALL_PREREQUISITES))
     return trouves
 
 
 def dependances_lanceur(racine: Path) -> list[str]:
-    texte = lire(racine, LANCEUR) or ""
+    texte = lire(racine, TEST_LAUNCHER) or ""
     m = re.search(r"^DEPS=.*$", texte, re.M)
     return [normaliser(p) for p in re.findall(r"--with\s+\"?([^\s\"}]+)", m.group(0))] if m else []
 
 
 def sources_utilisees(racine: Path) -> dict[str, tuple[str, str]]:
-    """{nom: (genre, source qui le déclare)} reconstitué depuis les sources du dépôt (design.md D2)."""
+    """{nom: (genre, source qui le déclare)} reconstitué depuis les sources du dépôt."""
     utilises: dict[str, tuple[str, str]] = {}
 
     def ajouter(nom, genre, source):
@@ -531,23 +589,23 @@ def sources_utilisees(racine: Path) -> dict[str, tuple[str, str]]:
         for paquet in dependances_en_tete(script.read_text(encoding="utf-8", errors="replace")):
             ajouter(paquet, "python-package", f"tools/{script.name}")
     for paquet in dependances_lanceur(racine):
-        ajouter(paquet, "python-package", LANCEUR)
+        ajouter(paquet, "python-package", TEST_LAUNCHER)
     if (racine / PYTHON_VERSION).is_file():
         ajouter("python", "python-runtime", PYTHON_VERSION)
-    if (racine / NODE_MOTHRA).is_file():
-        ajouter(NOM_NODE_MOTHRA, "node-runtime", NODE_MOTHRA)
+    if (racine / NODE_VERSION_FILE).is_file():
+        ajouter(NODE_COMPONENT, "node-runtime", NODE_VERSION_FILE)
     if (racine / NPM_PACKAGE).is_file():
         ajouter(NOM_NPM, "npm-runtime", NPM_PACKAGE)
         for nom, _, fichier in dependances_npm(racine):
             ajouter(nom, "npm-package", fichier)
     for nom, _ in images_compose(racine):
         ajouter(nom, "docker-image", COMPOSE)
-    if modele := modele_bibliotheque(racine):
-        ajouter(separer_modele(modele)[0], "ollama-model", OUTIL_BIBLIOTHEQUE)
-    if modele := modele_tri(racine):
-        ajouter(separer_modele(modele)[0], "ollama-model", OUTIL_TRI)
-    if (racine / INSTALL_SH).is_file() or (racine / INSTALL_PREREQS).is_file():
-        ajouter("homebrew", "tool", INSTALL_SH)
+    if modele := library_model(racine):
+        ajouter(separer_modele(modele)[0], "ollama-model", LIBRARY_MODEL[0])
+    if modele := sorting_model(racine):
+        ajouter(separer_modele(modele)[0], "ollama-model", SORTING_MODEL[0])
+    if (racine / INSTALL_SCRIPT).is_file() or (racine / INSTALL_PREREQUISITES).is_file():
+        ajouter("homebrew", "tool", INSTALL_SCRIPT)
     for outil, source in prerequis(racine):
         ajouter(outil, "tool", source)
     for code, (_, source) in modules_bmad(racine).items():
@@ -558,9 +616,9 @@ def sources_utilisees(racine: Path) -> dict[str, tuple[str, str]]:
     if (racine / CONFIG_OPENSPEC).is_file():
         ajouter("openspec", "tool", CONFIG_OPENSPEC)
     for nom, _, _ in images_ci(racine):
-        ajouter(nom, "docker-image", DOCKERFILE_CI)
+        ajouter(nom, "docker-image", CI_IMAGE_FILE)
     if openspec_ci(racine) is not None:
-        ajouter(PAQUET_OPENSPEC, "tool", DOCKERFILE_CI)
+        ajouter(PAQUET_OPENSPEC, "tool", CI_IMAGE_FILE)
     return utilises
 
 
@@ -585,14 +643,15 @@ def titres_du_guide(racine: Path) -> set[str]:
 
 def charger_inventaire(racine: Path) -> tuple[list[Composant], list[str]]:
     """(composants valides, problèmes de format). Lève InventaireIllisible si le fichier manque ou n'est pas une liste."""
-    chemin = racine / INVENTAIRE
+    chemin = racine / INVENTORY
     try:
         donnees = yaml.safe_load(chemin.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise InventaireIllisible(type(e).__name__) from None
     if not isinstance(donnees, dict) or not isinstance(donnees.get("components"), list) or set(donnees) != {"components"}:
         raise InventaireIllisible("structure")
-    titres = titres_du_guide(racine)
+    # Without a guide there is nothing to compare a procedure with: commande_inventory says it once.
+    titres = titres_du_guide(racine) if (racine / GUIDE).exists() else None
     problemes, composants, vus = [], [], set()
     for i, entree in enumerate(donnees["components"], 1):
         if not isinstance(entree, dict):
@@ -633,7 +692,7 @@ def charger_inventaire(racine: Path) -> tuple[list[Composant], list[str]]:
         if not isinstance(marques, list) or any(m not in MARQUES for m in marques):
             problemes.append(f"Valeur inconnue : {nom}, flags")
         procedure = entree.get("procedure")
-        if procedure and str(procedure).strip() not in titres:
+        if procedure and titres is not None and str(procedure).strip() not in titres:
             problemes.append(f"Procédure introuvable dans le guide d'installation : {nom}")
         if len(problemes) == avant:
             composants.append(Composant(name=nom, kind=kind, pinned_in=lieu, upstream=source, procedure=str(procedure),
@@ -655,7 +714,7 @@ def versions_verrouillees(racine: Path) -> dict[str, dict[str, list[str]]]:
 
 
 class Resolveur:
-    """Version utilisée de chaque composant, lue là où elle est fixée (fiche C15) ; None si introuvable."""
+    """Version utilisée de chaque composant, lue là où elle est fixée ; None si introuvable."""
 
     def __init__(self, racine: Path):
         self.racine = racine
@@ -678,12 +737,12 @@ class Resolveur:
         if c.pinned_in == ".python-version":
             texte = lire(self.racine, PYTHON_VERSION)
             return texte.strip() if texte else None
-        if c.pinned_in == NODE_MOTHRA:
-            return node_mothra(self.racine)[0]
+        if c.pinned_in == NODE_VERSION_FILE:
+            return node_version(self.racine)[0]
         if c.pinned_in == NPM_PACKAGE:
             engines = (json_npm(self.racine, NPM_PACKAGE)[0] or {}).get("engines")
             return str(engines["npm"]) if isinstance(engines, dict) and engines.get("npm") else None
-        if c.pinned_in == NPM_VERROU:
+        if c.pinned_in == NPM_LOCK:
             return (verrou_npm_versions(self.racine)[0] or {}).get(c.name)
         if c.pinned_in == "docker-compose.yml":
             return next((etiquette for nom, etiquette in images_compose(self.racine) if nom == c.name), None)
@@ -699,7 +758,7 @@ class Resolveur:
                     return bornes[c.name] or "sans borne"
             return None
         if c.pinned_in in ("library tool constant", "sorting configuration"):
-            modele = modele_bibliotheque(self.racine) if c.pinned_in == "library tool constant" else modele_tri(self.racine)
+            modele = library_model(self.racine) if c.pinned_in == "library tool constant" else sorting_model(self.racine)
             if modele and separer_modele(modele)[0] == c.name:
                 return separer_modele(modele)[1]
         if c.pinned_in == LIEU_CI:
@@ -730,7 +789,7 @@ def differences(racine: Path, composants: list[Composant]) -> list[str]:
     listes = {c.name for c in composants}
     lignes = [f"Composant à ajouter à l'inventaire : {nom} (déclaré dans {source})"
               for nom, (_, source) in sorted(utilises.items()) if nom not in listes]
-    tolerer = prive_absent(racine)
+    tolerer = private_tool_missing(racine)
     for c in composants:
         if c.name in utilises:
             continue
@@ -745,30 +804,30 @@ def differences(racine: Path, composants: list[Composant]) -> list[str]:
 
 
 def controle_node_image(racine: Path) -> tuple[list[str], list[str]]:
-    """(écarts, sauts) du contrôle « même Node dans l'image de la CI et dans mothra/.node-version » (mothra-node-lts, design.md D4).
-    L'étiquette de la base library/node de ci/Dockerfile, lue par images_ci (préfixes du registre retirés par _nom_image), sans son
-    suffixe de variante (-slim), doit être égale, exactement, à la version du fichier. L'empreinte sha256, qui fixe l'image, est
-    contrôlée par controle_ci et change avec l'étiquette (procédure « Update the Node of Mothra »). Aucun registre interrogé."""
-    absent = DOCKERFILE_CI if lire(racine, DOCKERFILE_CI) is None else NODE_MOTHRA if not (racine / NODE_MOTHRA).is_file() else None
+    """(écarts, sauts) du contrôle « même Node dans l'image de la CI et dans le fichier de version ».
+    L'étiquette de la base library/node, lue par images_ci (préfixes du registre retirés par _nom_image), sans son suffixe de variante
+    (-slim), doit être égale, exactement, à la version du fichier. L'empreinte sha256, qui fixe l'image, est contrôlée par controle_ci et
+    change avec l'étiquette. Aucun registre interrogé."""
+    absent = CI_IMAGE_FILE if lire(racine, CI_IMAGE_FILE) is None else NODE_VERSION_FILE if not (racine / NODE_VERSION_FILE).is_file() else None
     if absent:
         return [], [f"contrôle Node de l'image sauté : {absent} absent"]
-    version, _ = node_mothra(racine)
+    version, _ = node_version(racine)
     if version is None:
         return [], []                      # contenu invalide : déjà signalé par la lecture du fichier
     etiquette = next((e for nom, e, _ in images_ci(racine) if nom == IMAGE_NODE), None)
     image = etiquette.split("-")[0] if etiquette else "introuvable"
     if image != version:
-        return [f"Node de l'image de CI différent du Node de Mothra : {image} contre {version}"], []
+        return [f"Node de l'image de CI différent du {NODE_LABEL} : {image} contre {version}"], []
     return [], []
 
 
 def controle_ci(racine: Path) -> list[str]:
-    """ci/Dockerfile épingle chaque image par étiquette et empreinte sha256, la CLI OpenSpec à version exacte, et installe le Python
-    de .python-version (local-ci-container D4). Une valeur marquée A_REMPLIR est nommée à part : l'auteur la lit hors session."""
+    """Le fichier d'image de la CI épingle chaque image par étiquette et empreinte sha256, la CLI OpenSpec à version exacte, et installe le Python
+    de .python-version. Une valeur marquée A_REMPLIR est nommée à part : elle est à remplir à la main."""
     lignes = lignes_ci(racine)
     if lignes is None:
         return []
-    manque, a_remplir = "Épinglage manquant dans ci/Dockerfile", "Valeur à remplir par l'auteur dans ci/Dockerfile"
+    manque, a_remplir = f"Épinglage manquant dans {CI_IMAGE_FILE}", f"Valeur à remplir par l'auteur dans {CI_IMAGE_FILE}"
     sortie = []
     for nom, etiquette, empreinte in images_ci(racine):
         if not etiquette or etiquette == "latest":
@@ -787,12 +846,12 @@ def controle_ci(racine: Path) -> list[str]:
     autre = any(re.search(r"\buv\s+python\s+install\s+(?!-)\S", l) or re.search(r"\bUV_PYTHON=", l) for l in lignes)
     installe = any(re.search(r"\buv\s+python\s+install\b", l) for l in lignes)
     if not copie or autre or not installe:
-        sortie.append(f"Python de {DOCKERFILE_CI} différent de {PYTHON_VERSION} (copier le fichier, puis « uv python install » sans version)")
+        sortie.append(f"Python de {CI_IMAGE_FILE} différent de {PYTHON_VERSION} (copier le fichier, puis « uv python install » sans version)")
     return sortie
 
 
 def controle_image(racine: Path) -> list[str]:
-    """L'étiquette de chaque image et l'empreinte notée en commentaire vont ensemble (design.md D9) ; aucun registre interrogé."""
+    """L'étiquette de chaque image et l'empreinte notée en commentaire vont ensemble ; aucun registre interrogé."""
     phrase = "Empreinte de l'image à mettre à jour avec l'étiquette"
     etiquettes, digest = empreinte_notee(racine)
     lignes = []
@@ -806,7 +865,7 @@ def controle_image(racine: Path) -> list[str]:
     return lignes
 
 
-# --- sémantique des versions (design.md D8) -------------------------------------------------------------------------------------
+# --- sémantique des versions -----------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Version:
@@ -882,7 +941,7 @@ NATURES_FR = {"update": "mise à jour", "major": "version majeure", "republished
 
 def classer(ecosysteme: str, utilisee: str, candidates: list[tuple[str, bool]]) -> list[Nouveaute]:
     """Nouveautés d'un composant : mise à jour (même majeure), version majeure ; une préversion n'est jamais une nouveauté
-    (décision de l'auteur, #457) et une majeure n'est jamais fondue dans une mise à jour. Une version illisible est ignorée."""
+    et une majeure n'est jamais fondue dans une mise à jour. Une version illisible est ignorée."""
     u = lire_version(ecosysteme, utilisee)
     if u is None:
         return []
@@ -901,18 +960,20 @@ def classer(ecosysteme: str, utilisee: str, candidates: list[tuple[str, bool]]) 
     return resultat
 
 
-# --- sources amont (design.md D5) -----------------------------------------------------------------------------------------------
+# --- sources amont --------------------------------------------------------------------------------------------------------------
 
 # Adresses de base : constantes du script, remplaçables par une variable d'environnement (tests), jamais par un fichier de réglages.
 BASES = {
-    "pypi": ("PMZILLA_COMPOSANTS_PYPI", "https://pypi.org/pypi"),
-    "npm": ("PMZILLA_COMPOSANTS_NPM", "https://registry.npmjs.org"),
-    "homebrew": ("PMZILLA_COMPOSANTS_HOMEBREW", "https://formulae.brew.sh/api"),
-    "node": ("PMZILLA_COMPOSANTS_NODE", "https://nodejs.org/dist"),
-    "github": ("PMZILLA_COMPOSANTS_GITHUB", "https://api.github.com"),
-    "docker_hub": ("PMZILLA_COMPOSANTS_DOCKER_HUB", "https://hub.docker.com/v2"),
-    "ollama_registry": ("PMZILLA_COMPOSANTS_OLLAMA_REGISTRY", "https://registry.ollama.ai/v2"),
-    "ollama_local": ("PMZILLA_COMPOSANTS_OLLAMA_LOCAL", "http://127.0.0.1:11434"),
+    cle: (PROJECT.VARIABLES_PREFIX + suffixe, adresse) for cle, suffixe, adresse in (
+        ("pypi", "PYPI", "https://pypi.org/pypi"),
+        ("npm", "NPM", "https://registry.npmjs.org"),
+        ("homebrew", "HOMEBREW", "https://formulae.brew.sh/api"),
+        ("node", "NODE", "https://nodejs.org/dist"),
+        ("github", "GITHUB", "https://api.github.com"),
+        ("docker_hub", "DOCKER_HUB", "https://hub.docker.com/v2"),
+        ("ollama_registry", "OLLAMA_REGISTRY", "https://registry.ollama.ai/v2"),
+        ("ollama_local", "OLLAMA_LOCAL", "http://127.0.0.1:11434"),
+    )
 }
 DEPOT_HOMEBREW = "Homebrew/brew"
 PAQUETS_NPM = {"claude": "@anthropic-ai/claude-code", "openspec": "@fission-ai/openspec"}
@@ -937,7 +998,7 @@ class SourceInjoignable(Exception):
 
 
 def delai(option: str | None, env) -> float:
-    for valeur in (option, env.get("PMZILLA_COMPOSANTS_TIMEOUT")):
+    for valeur in (option, env.get(PROJECT.VARIABLES_PREFIX + "TIMEOUT")):
         if valeur is None:
             continue
         try:
@@ -959,7 +1020,7 @@ class Lecteur:
         if chemin.startswith(("http://", "https://")) and not chemin.startswith(self.bases[cle] + "/"):
             raise SourceInjoignable("ValueError")          # page suivante hors de la base : jamais suivie
         url = chemin if chemin.startswith(("http://", "https://")) else self.bases[cle] + chemin
-        requete = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "pmzilla-lab-composants"})
+        requete = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": PROJECT.USER_AGENT})
         try:
             with urllib.request.urlopen(requete, timeout=self.secondes) as reponse:
                 return reponse.read(), {k.lower(): v for k, v in reponse.headers.items()}
@@ -1021,8 +1082,8 @@ def candidates_node(lecteur: Lecteur) -> list[tuple[str, bool]]:
 
 
 def candidates_node_lts(lecteur: Lecteur, utilisee: str) -> list[tuple[str, bool]]:
-    """Publications de Node.js retenues pour Node de Mothra : celles de sa ligne, et celles des lignes plus récentes dont une
-    publication au moins porte le marqueur LTS ; une ligne « Current » n'est jamais retenue (design.md D3). Une liste sans le
+    """Publications de Node.js retenues pour le Node du projet : celles de sa ligne, et celles des lignes plus récentes dont une
+    publication au moins porte le marqueur LTS ; une ligne « Current » n'est jamais retenue. Une liste sans le
     marqueur LTS est inexploitable."""
     publications = lecteur.json("node", "/index.json")
     if not isinstance(publications, list) or not any(isinstance(p, dict) and "lts" in p for p in publications):
@@ -1122,14 +1183,23 @@ def essai_a_blanc(racine: Path, secondes: float) -> dict[str, dict]:
     return resultats
 
 
-# --- état (design.md D6) ----------------------------------------------------------------------------------------------------------
+# --- état -------------------------------------------------------------------------------------------------------------------------
 
 class EtatIllisible(Exception):
     pass
 
 
-def dossier_donnees(env) -> Path:
-    return Path(env.get("PMZILLA_LAB_DATA") or Path(env.get("HOME") or Path.home()) / ".pmzilla-lab").expanduser()
+def data_folder_of(env) -> Path:
+    """The data folder the project module answers; a stop or an answer that is not a path ends the command with code 2."""
+    try:
+        folder = PROJECT.data_folder(env)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        _stop_on_project(f"arrêt du module du projet ({PROJECT_FILE}) : data_folder")
+    if not (isinstance(folder, (str, Path)) and str(folder)):
+        _stop_on_project(f"réponse du module du projet refusée ({PROJECT_FILE}) : data_folder")
+    return Path(folder)
 
 
 def lire_etat(chemin: Path) -> dict:
@@ -1166,14 +1236,14 @@ def date_ou_none(texte) -> dt.date | None:
 
 
 def jour_hebdomadaire(env) -> int:
-    valeur = str(env.get("PMZILLA_COMPOSANTS_DAY", "")).strip().lower()
+    valeur = str(env.get(PROJECT.VARIABLES_PREFIX + "DAY", "")).strip().lower()
     if valeur.isdigit() and int(valeur) < 7:
         return int(valeur)
     return JOURS.get(valeur, 0)
 
 
 def semaines_max(env) -> int:
-    valeur = str(env.get("PMZILLA_COMPOSANTS_STALE_WEEKS", ""))
+    valeur = str(env.get(PROJECT.VARIABLES_PREFIX + "STALE_WEEKS", ""))
     return int(valeur) if valeur.isdigit() and int(valeur) > 0 else SEMAINES_DEFAUT
 
 
@@ -1254,7 +1324,7 @@ def verifier_composant(c: Composant, racine: Path, resolveur: Resolveur, lecteur
         elif c.kind in ("npm-package", "npm-runtime"):
             r.nouveautes = classer("semver", utilisee, candidates_npm(lecteur, c.name))
         elif c.kind == "bmad-module":
-            pass          # BMAD v7 (R-20261127-41, -42) : commit figé, ni paquet npm ni source amont ; une montée est une décision de l'auteur
+            pass          # commit figé, ni paquet npm ni source amont ; une montée est une décision de l'utilisateur
         elif c.kind == "tool":
             if c.upstream == "Homebrew API":
                 r.nouveautes = classer("homebrew", utilisee, candidates_homebrew(lecteur, c.name, c.channel == "Homebrew cask"))
@@ -1288,13 +1358,13 @@ def commande_check(racine: Path, si_due: bool, seulement: str | None, option_del
     if seulement and seulement not in {c.name for c in composants}:
         print(f"Composant inconnu de l'inventaire : {seulement}", file=sys.stderr)
         return 2
-    chemin = dossier_donnees(env) / FICHIER_ETAT
+    chemin = data_folder_of(env) / FICHIER_ETAT
     try:
         etat = lire_etat(chemin)
     except EtatIllisible as e:
         print(f"{impossible} : état illisible ({e})")
         return 2
-    aujourdhui = date_ou_none(env.get("PMZILLA_LAB_TODAY")) or dt.date.today()
+    aujourdhui = date_ou_none(env.get(PROJECT.TODAY_VARIABLE)) or dt.date.today()
     jour = jour_hebdomadaire(env)
     if si_due and not seulement and not due(etat, aujourdhui, jour):
         print("Veille des composants : pas due")
@@ -1316,7 +1386,7 @@ def commande_check(racine: Path, si_due: bool, seulement: str | None, option_del
 
     nouveautes = [(r, n) for r in resultats for n in r.nouveautes]
     incomplets = [r for r in resultats if r.incomplet]
-    # paires (composant, version) déjà notifiées ; un état ancien n'a que `notified`, sans date (#397)
+    # paires (composant, version) déjà notifiées ; un état ancien n'a que `notified`, sans date
     dates_notifiees = {(p[0], p[1]): p[2] for p in etat.get("notified_dates", [])
                        if isinstance(p, list) and len(p) == 3 and all(isinstance(x, str) for x in p)}
     deja = {tuple(p) for p in etat.get("notified", []) if isinstance(p, list) and len(p) == 2} | set(dates_notifiees)
@@ -1385,7 +1455,7 @@ def commande_check(racine: Path, si_due: bool, seulement: str | None, option_del
     return 1 if nouvelles or alerte else 0
 
 
-# --- état lu hors réseau : la commande `status` (retrait de la page HTML locale, R-147, design D6) -------------------------------------
+# --- état lu hors réseau : la commande `status` -----------------------------------------------------------------------------------
 
 DRAPEAUX_FR = {"requires-reindex": "réindexation nécessaire", "major-watch-only": "veille seule : migration nécessaire"}
 
@@ -1445,7 +1515,7 @@ def lignes_etat(resume: dict) -> list[str]:
 
 def commande_status() -> int:
     env = os.environ
-    chemin = dossier_donnees(env) / FICHIER_ETAT
+    chemin = data_folder_of(env) / FICHIER_ETAT
     if not chemin.exists():
         print("État des composants absent : lancer uv run tools/composants.py check", file=sys.stderr)
         return 2
@@ -1453,7 +1523,7 @@ def commande_status() -> int:
         etat = lire_etat(chemin)
         if etat.get("version") != 1:
             raise EtatIllisible("version")
-        aujourdhui = date_ou_none(env.get("PMZILLA_LAB_TODAY")) or dt.date.today()
+        aujourdhui = date_ou_none(env.get(PROJECT.TODAY_VARIABLE)) or dt.date.today()
         lignes = lignes_etat(resume_etat(etat, aujourdhui))
     except (EtatIllisible, AttributeError, TypeError, ValueError):
         print("État des composants illisible", file=sys.stderr)
@@ -1469,7 +1539,7 @@ def commande_inventory(racine: Path, verifier: bool) -> int:
     try:
         composants, problemes = charger_inventaire(racine)
     except InventaireIllisible as e:
-        print(f"Inventaire illisible : {INVENTAIRE} ({e})", file=sys.stderr)
+        print(f"Inventaire illisible : {INVENTORY} ({e})", file=sys.stderr)
         return 2
     resolveur = Resolveur(racine)
     for c in composants:
@@ -1477,10 +1547,15 @@ def commande_inventory(racine: Path, verifier: bool) -> int:
         print(f"{c.name} · {c.kind} · {resolveur.affichage(c)} · {lieu}")
     for p in problemes:
         print(p)
-    invalide = node_mothra(racine)[1]
+    invalide = node_version(racine)[1]
     if invalide:
         print(invalide)
         problemes = problemes + [invalide]
+    if not (racine / GUIDE).exists():
+        absent = f"Guide d'installation absent, procédures non contrôlées : {GUIDE}"
+        print(absent, file=sys.stderr)
+        if verifier:
+            problemes = problemes + [absent]
     ecarts = differences(racine, composants) if verifier else []
     if verifier:
         for saut in controle_node_image(racine)[1]:

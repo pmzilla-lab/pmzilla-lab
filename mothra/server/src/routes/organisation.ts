@@ -14,7 +14,8 @@ import { LIMITE_NOM_PRODUIT, nomAccepte, requeteInvalide } from "./noms-libres.t
 import { Reponse500 } from "./refus-masquage.ts";
 import { nettoyer } from "./serveur.ts";
 
-// The team-names setting of the instance and the names of the teams seen in the import (R-20261205-22): the opaque identifier is what the page works with.
+// The team-names setting of the instance and the names of the teams seen in the import (R-20261205-22): the opaque identifier is what the page works with, the
+// name or else the lasting number is what it shows.
 export interface NomsEquipes {
   ouvert(): boolean;
   nom(equipe: string): string | undefined;
@@ -49,7 +50,7 @@ const SchemaProduit = Type.Object(
   { additionalProperties: false },
 );
 const SchemaEquipe = Type.Object(
-  { id: Type.String(), name: Type.Optional(Type.String()), valueStreamId: Type.Union([Type.String(), Type.Null()]) },
+  { id: Type.String(), name: Type.Optional(Type.String()), teamNumber: Type.Optional(Type.Integer()), valueStreamId: Type.Union([Type.String(), Type.Null()]) },
   { additionalProperties: false },
 );
 const SchemaPage = Type.Object({ products: Type.Array(SchemaProduit), teams: Type.Array(SchemaEquipe) }, { additionalProperties: false });
@@ -98,17 +99,20 @@ export function enregistrerOrganisation(instance: FastifyInstance, options: Opti
     async (requete, reponse) =>
       proteger(requete, reponse, async () => {
         const org = await depot.lireOrganisation();
-        // The names of the teams: the setting open and the caller holds the account role agile_lead (R-20261205-22); otherwise the opaque identifier only.
+        // The names of the teams: the setting open and the caller holds the account role agile_lead (R-20261205-22); otherwise the lasting number.
         const appelant = String(requete.headers[EN_TETE_UTILISATEUR]);
         const avecNoms = nomsEquipes.ouvert() && (await roles.rolesDe(appelant)).includes("agile_lead");
         const rattachees = new Map<string, string>();
         for (const p of org.produits) for (const f of p.valueStreams) for (const t of f.teams) rattachees.set(t, f.id);
-        const equipes = [...new Set(org.equipesVues)].sort().map((id) => {
+        const vues = [...new Set(org.equipesVues)];
+        const numbers = await depot.numerosEquipes(vues);
+        // The unattached teams first, then by number for every caller (design D6).
+        const rank = (id: string) => numbers.get(id)!;
+        vues.sort((a, b) => Number(rattachees.has(a)) - Number(rattachees.has(b)) || rank(a) - rank(b));
+        const equipes = vues.map((id) => {
           const nom = avecNoms ? nomsEquipes.nom(id) : undefined;
-          return { id, ...(nom === undefined ? {} : { name: nom }), valueStreamId: rattachees.get(id) ?? null };
+          return { id, ...(nom === undefined ? { teamNumber: rank(id) } : { name: nom }), valueStreamId: rattachees.get(id) ?? null };
         });
-        // The unattached teams first.
-        equipes.sort((a, b) => Number(b.valueStreamId === null) - Number(a.valueStreamId === null));
         return { products: org.produits, teams: equipes };
       }),
   );

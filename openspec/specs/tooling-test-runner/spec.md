@@ -761,7 +761,7 @@ The system SHALL fail a test when a line under `tests/` writes `serve_forever` w
 - **WHEN** a helper under `tests/` calls `serve_forever` with no `poll_interval`
 - **THEN** the guard test fails and names the file and line
 
-Source: tests/run_all/test_sondage_serveur.py (SondageDesFauxServeurs)
+Source: tests/run_all_balayages/test_balayages.py (SondageDesFauxServeurs); tests/run_all_balayages/test_detecteurs.py (SondageDesFauxServeurs, mutant)
 
 ### Requirement: A red suite lists all its failures
 The system SHALL print, for a red suite and before the usual tail, every `FAIL:` and `ERROR:` line of a Python suite with its first exception line, or every `ECHEC`, `ÉCHEC` and `not ok` line of a shell suite. It SHALL print nothing the suite did not print.

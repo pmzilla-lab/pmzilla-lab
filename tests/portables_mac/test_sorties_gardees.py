@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_portables import PREFIXE, SCRIPT, Laboratoire, appeler  # noqa: E402
+from aide_portables import PREFIXE, SCRIPT, Laboratoire, appeler, sans_doublures  # noqa: E402
 
 VERT = ["ci_passage : phase portable : verte · 5 s", "ci_passage : phase base : verte · 5 s", "ci_passage : phase e2e : verte · 5 s · 3 tests"]
 MAC_VERT = ["TOTAL : 3 tests dans 1 suites · tous réussis · durée totale 1,0 s"]
@@ -46,7 +46,7 @@ class AvecSorties(unittest.TestCase):
 
     def lancer(self, lab=None, **supplement):
         lab = lab or self.lab
-        env = {"PORTABLES_MAC_SANS_LOURDE": None, "PORTABLES_MAC_CONTENEUR": str(lab.faux / "conteneur"), "PORTABLES_MAC_MAC": str(lab.faux / "mac"),
+        env = {"PORTABLES_MAC_CONTENEUR": str(lab.faux / "conteneur"), "PORTABLES_MAC_MAC": str(lab.faux / "mac"),
                "PORTABLES_MAC_MECANIQUE": str(lab.faux / "mecanique"), "PORTABLES_MAC_COLIMA": str(lab.faux / "colima")}
         env.update(supplement)
         return lab.lancer(**env)
@@ -86,7 +86,8 @@ class SortiesGardees(AvecSorties):
         self.assertTrue((dossier / "sortie-conteneur.txt").exists(), "la sortie du conteneur, étape qui a tourné avant le Mac, est gardée aussi")
         self.assertLessEqual({p.name for p in dossier.iterdir()}, FICHIERS_ADMIS)
         self.assertIn(PREFIXE + "sortie de la preuve lourde gardée : " + nom, sortie)
-        self.assertEqual(lab.lignes_resultats()[-1][4], "vert", "la passe portable suit, comme avant")
+        self.assertEqual(lab.appels("lanceur"), 0, "aucun rejeu ne suit la preuve lourde")
+        self.assertEqual(lab.lignes_resultats(), [], "aucune ligne de rejeu")
 
     def test_modes_700_et_600_et_aucun_chemin_dans_la_ligne(self):
         lab = self.lab
@@ -102,7 +103,7 @@ class SortiesGardees(AvecSorties):
         brut = (lab.job / "preuve-lourde.tsv").read_text(encoding="utf-8")
         for morceau in ("sorties-lourdes", str(lab.job), nom, "/", "sortie-"):
             self.assertNotIn(morceau, brut)
-        self.assertEqual(len(lab.lignes_lourde()[-1]), 11)
+        self.assertEqual(len(lab.lignes_lourde()[-1]), 12)
 
     def test_impossible_a_l_etape_conteneur_garde_la_sortie_du_conteneur_et_aucune_du_mac(self):
         lab = self.lab
@@ -211,7 +212,7 @@ class Borne(AvecSorties):
 
     def test_la_variable_de_test_est_refusee_sous_launchd(self):
         lab = Laboratoire(self)
-        code, sortie, _ = lab.lancer(PORTABLES_MAC_SORTIES_GARDEES="2", XPC_SERVICE_NAME="com.pmzilla.portables-mac", PORTABLES_MAC_SANS_LOURDE=None)
+        code, sortie, _ = lab.lancer(PORTABLES_MAC_SORTIES_GARDEES="2", XPC_SERVICE_NAME="com.pmzilla.portables-mac", **sans_doublures())
         self.assertEqual(code, 6, sortie)
         self.assertEqual(lab.lignes_resultats() if lab.resultats.exists() else [], [])
         self.assertFalse((lab.job / "sorties-lourdes").exists())
@@ -234,10 +235,20 @@ class CopieImpossible(AvecSorties):
         self.assertNotIn("sortie de la preuve lourde gardée :", sortie)
         self.assertNotIn("non gardée", sortie_t)
         ligne, ligne_t = lab.lignes_lourde()[-1], temoin.lignes_lourde()[-1]
-        self.assertEqual(ligne[5:], ligne_t[5:], "verdict, étape, suites, instables et lentes : ceux d'un lancement avec copie")
+        self.assertEqual(len(ligne), 12, ligne)
+        self.assertEqual(ligne[5:11], ligne_t[5:11], "verdict, étape, suites, instables, lentes et suites vertes : ceux d'un lancement avec copie")
+        # colonne 12 (phases) : durées mesurées, donc jamais identiques d'un lancement à l'autre ; mêmes clés dans le même ordre, valeurs entières >= 0
+        def cles(colonne):
+            return [morceau.split("=")[0] for morceau in colonne.split(",")]
+        def valeurs(colonne):
+            return [morceau.split("=")[1] for morceau in colonne.split(",")]
+        self.assertEqual(cles(ligne[11]), cles(ligne_t[11]), "mêmes phases, dans le même ordre, qu'un lancement avec copie")
+        for valeur in valeurs(ligne[11]):
+            self.assertRegex(valeur, r"^[0-9]+$", "durée entière et non négative : " + ligne[11])
         self.assertEqual((ligne[5], ligne[6], ligne[7]), ("rouge", "mac", "hooks"))
         self.assertFalse((lab.donnees / "ci" / "preuve-nuit-rouge").exists(), "la nuit n'écrit plus aucune marque (voie 1)")
-        self.assertEqual(lab.lignes_resultats()[-1][4], "vert", "la passe portable suit")
+        self.assertEqual(lab.appels("lanceur"), 0, "aucun rejeu ne suit la preuve lourde")
+        self.assertEqual(lab.lignes_resultats(), [], "aucune ligne de rejeu")
         self.assertTrue(self.gardees.is_file(), "le fichier étranger n'est pas touché")
 
 

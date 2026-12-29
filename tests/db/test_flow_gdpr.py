@@ -239,18 +239,28 @@ class VuesSansTicketsMarques(BaseJetable):
         c.commit()
         self.assertEqual(self.vue(c, "SELECT * FROM flow.v_team_status"), [])
 
-    def test_resolutions_par_semaine(self):
+    def test_resolutions_le_debit_de_l_application_ecarte_les_marques(self):
+        """masking-optional (D9) : la vue hebdomadaire est retirée ; la règle « un ticket hors export n'est pas compté résolu » est jouée sur le débit de flow_app."""
         c = self.conn()
         self.equipes(c)
+        resolu = c.execute("SELECT ((date_trunc('quarter', now() AT TIME ZONE 'UTC') - interval '1 month') AT TIME ZONE 'UTC')::text").fetchone()[0]
         c.execute("SET ROLE pmzilla_flow")
         for i in range(1, 7):
-            self.inserer(c, f"PROJ-{i}", 1, categorie="Done", resolu=SEMAINE)
+            self.inserer(c, f"PROJ-{i}", 1, categorie="Done", resolu=resolu, cree="'2020-01-01T00:00:00+00:00'::timestamptz")
         c.execute("RESET ROLE")
         c.commit()
-        self.assertEqual(self.vue(c, "SELECT tickets FROM flow.v_team_weekly_resolved"), [(6,)])
+
+        def debit():
+            c.execute("SET ROLE pmzilla_mothra_views")
+            try:
+                return c.execute("SELECT throughput FROM flow_app.v_team_lead_time_throughput WHERE team = 'Alpha' AND period = 'quarter'").fetchall()
+            finally:
+                c.execute("RESET ROLE")
+
+        self.assertEqual(debit(), [(6,)])
         self.marquer(c, "PROJ-1")
         c.commit()
-        self.assertEqual(self.vue(c, "SELECT tickets FROM flow.v_team_weekly_resolved"), [(5,)])
+        self.assertEqual(debit(), [(5,)])
 
     def test_age_des_tickets_ouverts(self):
         c = self.conn()

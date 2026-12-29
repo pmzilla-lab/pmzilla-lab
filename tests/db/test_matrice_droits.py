@@ -38,7 +38,7 @@ PRIVILEGES_SEQUENCE = ("USAGE", "SELECT", "UPDATE")
 PRIVILEGES_SCHEMA = ("USAGE", "CREATE")
 PRIVILEGES_BASE = ("CONNECT", "CREATE", "TEMPORARY")
 GENRE_PAR_RELKIND = {"r": "table", "p": "table", "f": "table", "v": "vue", "m": "vue", "S": "sequence"}
-SCHEMAS_DU_PROJET = ("flow", "quality", "cases", "knowledge", "mothra")
+SCHEMAS_DU_PROJET = ("flow", "flow_app", "quality", "cases", "knowledge", "mothra")
 
 
 def charger() -> dict:
@@ -59,7 +59,10 @@ VUES_INTERNES = {"v_team_weekly_resolved"}
 
 # La vue de l'attente de gouvernance des epics (conviction 2, tâche 3.1, D22, R-20261124-58 D1 (a)) : dans le contrat de Mothra, accordée au rôle de Mothra par sa propre
 # migration et non par 0039 : élément ajouté à la liste fermée par une décision (R-20261116-09), aucune assertion retirée. Retrait : jamais, tant que sa migration l'accorde.
-VUES_ACCORDEES_APRES_0039 = {"v_epic_governance_wait"}
+VUES_ACCORDEES_APRES_0039 = {"v_epic_governance_wait", "v_wip_flow_weekly"}      # + la vue de la conviction C (migration 0058, tâche 5.1 de mothra-conviction-wip-age ; liste fermée alignée, R-20261116-09)
+VUES_ACCORDEES_APRES_0039 |= {"v_team_backlog_age", "v_team_unplanned_share"}     # + les deux vues de la migration 0060 (mothra-slice-2 ; liste fermée alignée, R-20261116-09)
+VUES_ACCORDEES_APRES_0039 |= {"v_wip_age_monthly", "v_wip_cycle_time_reference"}      # change mothra-conviction-wip-age, tranche 1, task 9.2 (closed list aligned, R-20261116-09)
+VUES_ACCORDEES_APRES_0039 |= {"v_wip_cycle_time_monthly"}      # change mothra-conviction-wip-cycle-time, task 4.1 (closed list aligned, R-20261116-09)
 
 
 def vues_attendues() -> set:
@@ -194,17 +197,19 @@ class SansBase(unittest.TestCase):
             self.assertNotEqual(exception["cible"]["genre"], "fonction",
                                 f"matrice_droits.json : exception PUBLIC sur une fonction : {exception['nom']}")
 
-    def test_le_role_de_mothra_lit_exactement_les_vues_du_contrat_et_la_vue_interne_dans_la_matrice(self):
-        """La matrice n'est pas une copie libre : les vues de pmzilla_mothra_views sont celles de contrats/vues.json plus la vue interne, avec SELECT seul."""
-        lues = {nom: droits["pmzilla_mothra_views"] for nom, droits in self.matrice["relations"]["flow"]["objets"].items()
-                if "pmzilla_mothra_views" in droits}
-        self.assertEqual(set(lues), vues_lues_par_mothra())
+    def test_le_role_de_mothra_lit_exactement_les_vues_du_contrat_dans_flow_app_dans_la_matrice(self):
+        """La matrice n'est pas une copie libre : les vues de pmzilla_mothra_views sont celles de contrats/vues.json, dans flow_app, avec SELECT seul."""
+        objets = self.matrice["relations"]["flow_app"]["objets"]
+        self.assertEqual(set(objets), vues_du_contrat())
+        lues = {nom: droits["pmzilla_mothra_views"] for nom, droits in objets.items()}
+        for nom, droits in objets.items():
+            self.assertEqual(set(droits), {"pmzilla_mothra_views"}, nom)
         for nom, droits in lues.items():
             self.assertEqual(set(droits), {"SELECT"}, nom)
         for schema, config in self.matrice["relations"].items():
             for defaut in ("table_defaut", "vue_defaut", "sequence_defaut"):
                 self.assertNotIn("pmzilla_mothra_views", config[defaut], f"{schema}.{defaut}")
-            if schema != "flow":
+            if schema != "flow_app":
                 for nom, droits in config["objets"].items():
                     self.assertNotIn("pmzilla_mothra_views", droits, f"{schema}.{nom}")
         for cle, droits in self.matrice["fonctions"].items():
@@ -221,6 +226,16 @@ class SansBase(unittest.TestCase):
         self.assertEqual(vues, vues_attendues())
         self.assertEqual(len(re.findall(r"GRANT SELECT", code)), 1)
         self.assertNotRegex(code, r"(?i)GRANT[^;]*\b(INSERT|UPDATE|DELETE|TRUNCATE|CREATE|ALL)\b[^;]*TO[^;]*pmzilla_mothra_views")
+
+
+    def test_la_migration_0060_accorde_au_role_de_mothra_ses_deux_vues_seules(self):
+        """Statique : la migration des vues de mothra-slice-2 n'accorde au rôle de Mothra que SELECT sur ses deux vues."""
+        chemin = RACINE / "db" / "migrations" / "0060_flow_slice2_views.sql"
+        code = "\n".join(ligne.split("--", 1)[0] for ligne in chemin.read_text(encoding="utf-8").splitlines())
+        accordes = [(droits.strip(), {morceau.strip() for morceau in objets.split(",")})
+                    for droits, objets, roles in re.findall(r"GRANT\s+([^;]*?)\s+ON\s+([^;]*?)\s+TO\s+([^;]*);", code)
+                    if "pmzilla_mothra_views" in roles]
+        self.assertEqual(accordes, [("SELECT", {"flow.v_team_backlog_age", "flow.v_team_unplanned_share"})])
 
 
 class DroitsReels(unittest.TestCase):

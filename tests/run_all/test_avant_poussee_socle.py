@@ -1,6 +1,6 @@
 """
 Change test-strategy-escapes (design D3 ; spec tooling-test-escapes, « The floor runs before every push ») : le plancher dans `bash tests/run_all.sh --avant-poussee`.
-Scenarios : « Floor added and catch recorded », « Floor unavailable », plus : jamais coupe au plafond, rien ajoute sous le code 3, aucune prise pour une suite que le selecteur a choisie, releve inchange.
+Scenarios : « Floor added and catch recorded », « Floor unavailable », plus : jamais coupe au plafond, le plancher n'ajoute rien dans le repli complet du code 3 (liste douteuse, D3 de test-strategy-code3-touched-first ; sous une liste valide il s'applique, voir test_avant_poussee_code3.py), aucune prise pour une suite que le selecteur a choisie, releve inchange.
 
     python3 -m unittest discover -s tests/run_all -v
 
@@ -26,7 +26,7 @@ if reponse["code"] == 0:
     print(json.dumps({"format": 1, "socle": reponse["socle"], "duree_s": 10, "budget_s": 60, "sorties": []}))
 sys.exit(reponse["code"])
 """
-CLES = {"format", "arbre", "base", "debut", "duree_s", "gardes", "produit", "masquage", "heritees", "verdict"}
+CLES = {"format", "arbre", "base", "branche", "categorie", "debut", "duree_s", "gardes", "produit", "masquage", "heritees", "verdict"}
 
 
 class AvecPlancher(DepotFaux):
@@ -107,7 +107,8 @@ class PlancherAjoute(AvecPlancher):
 
 
 class PlancherSousLeCode3(AvecPlancher):
-    def test_sous_le_code_3_le_plancher_n_ajoute_rien(self):
+    def test_dans_le_repli_complet_du_code_3_le_plancher_n_ajoute_rien(self):
+        # tâche 0 (R-20261220-27) : avant le change « sous le code 3, rien » ; maintenant seul le repli complet (ce faux sélecteur ne nomme aucune garde : liste douteuse) n'ajoute rien. Assertions inchangées.
         self.ecrire("tools/select_suites.py", selecteur((), 3))
         self.plancher(["beta"])
         resultat = self.lancer("--avant-poussee")
@@ -131,6 +132,15 @@ class PlancherIndisponible(AvecPlancher):
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
         self.assertIn("socle : liste entière (calcul impossible)", resultat.stdout)
         self.assertIn("beta", self.suites_lancees())
+
+
+class ExigeeEtPlancher(AvecPlancher):
+    def test_scenario_une_suite_exigee_et_au_plancher_tourne_une_fois_et_rien_d_autre(self):
+        self.plancher(["alpha", "beta"], liste=("alpha", "beta"))
+        resultat = self.lancer("--avant-poussee")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        debuts = [l.split()[1] for l in self.journal.read_text().splitlines() if l.startswith("debut ")]
+        self.assertEqual((debuts.count("alpha"), debuts.count("beta"), debuts.count("gamma")), (1, 1, 0), resultat.stdout)
 
 
 if __name__ == "__main__":

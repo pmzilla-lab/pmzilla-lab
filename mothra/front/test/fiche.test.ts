@@ -66,13 +66,12 @@ test("the simulated answers are declared as such", () => {
   assert.match(source, /SIMULATED ANSWERS/);
 });
 
-test("the management face shows the effect, the cause, the verdict, a reserved chart area and the three explanations", () => {
+test("the management face shows the effect, the cause, the verdict, no reserved chart area and the three explanations", () => {
   const html = ecran({}, "en");
   const direction = texte(face(html, "fiche-direction"));
   assert.match(direction, /Simulated effect: deliveries slowed down/);
   assert.match(direction, /Simulated cause: work waits before it starts/);
-  assert.match(html, /<div class="fiche-graphique" data-emplacement="graphique"[^>]*>Chart area reserved\.<\/div>/);
-  assert.equal((html.match(/data-emplacement="graphique"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /fiche-graphique|data-emplacement="graphique"|Chart area reserved/);
   assert.match(texte(zoneVerdict(html)), /not settled/);
   for (const nom of ["Unplanned work", "Lack of capacity", "Dependencies"]) assert.match(direction, new RegExp(nom));
   assert.equal((html.match(/data-explication="/g) ?? []).length, EXPLICATIONS.length);
@@ -98,7 +97,9 @@ test("aria-controls points to an id that exists: absent while the method face is
 });
 
 test("the method action comes after the method face, never before it", () => {
-  const html = rendre(h(Fiche, { fiche: ficheSimulee({ state: "draft" }), methodeOuverte: true, onRelire: () => ({ ok: true as const }) }), "en");
+  const fiche = { ...ficheSimulee({ state: "draft" }), managementQuestion: "predictability" as const };
+  const html = rendre(h(Fiche, { fiche, methodeOuverte: true, onRelire: () => ({ ok: true as const }) }), "en");
+  assert.ok(html.includes("Mark as reviewed"));
   assert.ok(html.indexOf("Hide the method") < html.indexOf("Mark as reviewed"));
   assert.ok(html.indexOf('class="fiche-methode"') < html.indexOf("Mark as reviewed"));
 });
@@ -396,10 +397,10 @@ test("the thresholds show their fixing date, the author alone, and the statement
   assert.match(html, /Minimum number of items for a P85/);
   assert.match(html, /Oct 28, 2026/);
   assert.match(html, /The author alone/);
-  assert.match(html, /Thresholds fixed on Oct 28, 2026: set by the author alone, before any reading of real data by Mothra\./);
+  assert.match(html, /Thresholds fixed on October 28, 2026: set by the author alone, before any reading of real data by Mothra\./);
   assert.match(html, /The author had already seen real aggregated data in the monthly flow reports\./);
   const francais = texte(face(ecran({}, "fr", true), "fiche-methode"));
-  assert.match(francais, /Seuils fixés le 28 oct\. 2026 : fixés par l'auteur seul, avant toute lecture de données réelles par Mothra\./);
+  assert.match(francais, /Seuils fixés le 28 octobre 2026 : fixés par l'auteur seul, avant toute lecture de données réelles par Mothra\./);
   assert.match(francais, /rapports de flux mensuels/);
 });
 
@@ -515,7 +516,9 @@ test("empty lists of the method face say so", () => {
       "fiche-methode",
     ),
   );
-  assert.equal(html.split("None.").length - 1, 6);
+  // masking-optional D7: with no masked cell the "masked cells" line is absent, so five lists, not six.
+  assert.equal(html.split("None.").length - 1, 5);
+  assert.ok(!html.includes(en["fiche.method.maskedCells"]));
 });
 
 // ---- free text, language, no flow vocabulary -----------------------------------------------------------------------------------
@@ -594,8 +597,8 @@ test("the three states show their label in each language", () => {
 
 test("a published sheet shows its publication date; a draft shows none", () => {
   const publiee = ecran({ state: "published", publishedOn: "2026-11-05" }, "en");
-  assert.match(texte(publiee), /Published on Nov 5, 2026/);
-  assert.match(texte(ecran({ state: "published", publishedOn: "2026-11-05" }, "fr")), /Publiée le 5 nov\. 2026/);
+  assert.match(texte(publiee), /Published on November 5, 2026/);
+  assert.match(texte(ecran({ state: "published", publishedOn: "2026-11-05" }, "fr")), /Publiée le 5 novembre 2026/);
   assert.doesNotMatch(texte(ecran({ state: "draft" }, "en")), /Published on/);
 });
 
@@ -603,7 +606,11 @@ test("a draft offers the review action, a reviewed sheet the publish action, onl
   const sans = rendre(h(Fiche, { fiche: ficheSimulee({ state: "draft" }) }), "en");
   assert.doesNotMatch(sans, /Mark as reviewed|Publish</);
   const actions = { onRelire: () => ({ ok: true }) as ResultatAction, onPublier: () => ({ ok: true }) as ResultatAction };
-  const brouillon = rendre(h(Fiche, { fiche: ficheSimulee({ state: "draft" }), ...actions }), "en");
+  // A draft without its management question cannot be reviewed: the action is not offered, the screen says what is missing.
+  const incomplet = rendre(h(Fiche, { fiche: ficheSimulee({ state: "draft" }), ...actions }), "en");
+  assert.doesNotMatch(incomplet, /Mark as reviewed|>Publish<\/button>/);
+  assert.match(incomplet, /data-brouillon-manque/);
+  const brouillon = rendre(h(Fiche, { fiche: { ...ficheSimulee({ state: "draft" }), managementQuestion: "predictability" as const }, ...actions }), "en");
   assert.match(brouillon, />Mark as reviewed<\/button>/);
   assert.doesNotMatch(brouillon, />Publish<\/button>/);
   const relue = rendre(h(Fiche, { fiche: ficheSimulee({ state: "reviewed" }), ...actions }), "en");
@@ -772,7 +779,7 @@ function assemblerService(entree: {
 // The explanations as the service builds them: the unplanned work one by its own function, a dependencies one not ruled out.
 function EXPLICATIONS_SERVICE(): Explication[] {
   return [
-    unplannedWorkExplanation({ scope: "team", defectsCarryTeam: false, productState: "ruled_out" }),
+    unplannedWorkExplanation({ scope: "team", productState: "ruled_out", teamState: "ruled_out" }),
     { name: "capacity", state: "ruled_out" },
     { name: "dependencies", state: "not_ruled_out" },
   ];
@@ -783,7 +790,7 @@ function verifierExplications(html: string): void {
   const travail = ligneExplication(html, "unplanned_work");
   assert.match(travail, /data-etat-explication="not_measurable"/);
   assert.match(texte(travail), /Unplanned work: Not measurable/);
-  assert.match(texte(travail), /Reason: defects carry no team/);
+  assert.match(texte(travail), /Reason: unplanned work not measurable per team: the defects' team field is not filled often enough/);
   const dependances = ligneExplication(html, "dependencies");
   assert.match(dependances, /data-etat-explication="not_ruled_out"/);
   assert.match(texte(dependances), /Dependencies: Not ruled out/);
@@ -846,5 +853,21 @@ test("the sheet styles hold dedicated tokens, no spacing token borrowed for a ch
   assert.doesNotMatch(css, /calc\(var\(--space-4\) \* 8\)/);
   assert.doesNotMatch(css, /\.fiche-verdict\[[^\]]*\]\s*\{[^}]*var\(--space-/);
   assert.doesNotMatch(css, /\.fiche-signal\s*\{[^}]*border:\s*var\(--space-/);
-  assert.match(css, /var\(--fiche-chart-min-height\)/);
+  // No chart area is reserved: its rule is gone.
+  assert.doesNotMatch(css, /\.fiche-graphique|var\(--fiche-chart-min-height\)/);
+});
+
+test("masking-one-sheet: a blocked share without its counts shows its percentage alone", () => {
+  const explanations = [{ name: "dependencies", state: "not_ruled_out", reason: "at_or_above_threshold", measure: { state: "value", value: 30, countsHiddenAt: 5 } }];
+  const line = texte(ligneExplication(ecran({ explanations } as never, "en"), "dependencies"));
+  assert.match(line, /30/);
+  assert.doesNotMatch(line, /\(\d/);
+});
+
+test("masking-one-sheet: a masked blocked share with its total shows the masked label, then the item count", () => {
+  const explanations = [{ name: "dependencies", state: "not_ruled_out", reason: "at_or_above_threshold", measure: { state: "masked", threshold: 5, items: 60 } }];
+  for (const [language, label] of [["en", /masked[^\d]*60/], ["fr", /masqué[^\d]*60/]] as const) {
+    const html = ligneExplication(ecran({ explanations } as never, language), "dependencies");
+    assert.match(texte(html), label, language);
+  }
 });

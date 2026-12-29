@@ -11,6 +11,7 @@ import contextlib
 import datetime as dt
 import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +23,9 @@ import flow_import  # noqa: E402
 import flow_raw  # noqa: E402
 from test_reconstruction import FausseConnexion, instantane, vivant  # noqa: E402
 
+_REGLAGES_SYNTHETIQUES = tempfile.TemporaryDirectory()          # la liste des projets interdits est exigée avant toute connexion (verrou) : réglages fictifs, clé fictive
+REGLAGES_FICTIFS = Path(_REGLAGES_SYNTHETIQUES.name) / "flux.yaml"
+REGLAGES_FICTIFS.write_text("forbidden_projects: [SUPX]\n", encoding="utf-8")
 UTC = dt.timezone.utc
 MAINTENANT = dt.datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
 
@@ -47,7 +51,7 @@ class FausseConnexionDerivation(FausseConnexion):
         elif sql.startswith("UPDATE flow.issues SET history_not_found = 0, history_gone_at = NULL"):
             self.rowcount = self.disparus_revus
             self.ecritures.append((sql, params))
-        elif sql.startswith("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL AND NOT"):
+        elif sql.startswith("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL AND NOT (key = ANY"):       # le décompte du total porte désormais lui aussi un AND NOT (verrou) : le candidat se reconnaît à sa clause key = ANY
             self.derniere = [(self.candidats,)]
         elif sql.startswith("SELECT count(*) FROM flow.issues WHERE out_of_export_at IS NULL"):
             self.derniere = [(self.total,)]
@@ -69,7 +73,8 @@ def lancer(*argv, connexion=None):
     with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur), \
             mock.patch.object(db, "connect", side_effect=(lambda *a, **k: connexion) if connexion is not None
                               else AssertionError("aucune connexion attendue")), \
-            mock.patch.object(flow_import, "lire_reglages", return_value={}):
+            mock.patch.object(flow_import, "lire_reglages", return_value={}), \
+            mock.patch.object(flow_import, "CONFIG_FILE", REGLAGES_FICTIFS):
         try:
             flow_import.main(list(argv))
         except SystemExit as arret:
@@ -89,17 +94,32 @@ class Derivation(unittest.TestCase):
                                                "Tickets out of the export: 0 marked, 0 back",
                                                "tickets marked gone, sighted again by the export: 0"])
         self.assertEqual(connexion.valide, 1)
-        propre = FausseConnexionDerivation([instantane("PROJ-1")], [vivant("PROJ-1")], passage=(1, True), visites=["PROJ-1"])
+        propre = FausseConnexionDerivation([instantane("PROJ-1")], [vivant("PROJ-1")], passage=(1, True), visites=["PROJ-1"],
+                                           liste_interdits=["SUPX"])      # liste de la base = liste des réglages : rien à réécrire
         code, sortie, erreur = lancer("--language", "en", connexion=propre)
         self.assertEqual((code, sortie.splitlines()[0]), (0, "raw layer: no new run to apply"))
         self.assertEqual([s for s, _ in propre.ecritures if not s.startswith(("UPDATE flow.issues SET out_of_export_at = NULL",
                                                                               "UPDATE flow.issues SET history_not_found = 0"))], [])
         code, sortie, _ = lancer(connexion=FausseConnexionDerivation([instantane("PROJ-1")], [vivant("PROJ-1")], passage=(1, True),
-                                                                        visites=["PROJ-1"]))
+                                                                        visites=["PROJ-1"], liste_interdits=["SUPX"]))
         self.assertEqual(sortie.splitlines()[0], "couche brute : aucun nouveau passage à appliquer")
 
+    def test_liste_interdite_reecrite_seulement_si_elle_change(self):
+        ecrit = lambda c: [s for s, _ in c.ecritures if "flow.forbidden_projects" in s]
+        meme = FausseConnexionDerivation(liste_interdits=["SUPX"])
+        self.assertEqual(lancer("--language", "en", connexion=meme)[0], 0)
+        self.assertEqual(ecrit(meme), [])
+        autre = FausseConnexionDerivation(liste_interdits=["ANCIEN"])
+        self.assertEqual(lancer("--language", "en", connexion=autre)[0], 6)
+        self.assertEqual(ecrit(autre), [])
+        self.assertEqual(autre.liste_interdits, ["ANCIEN"])
+        vide = FausseConnexionDerivation()
+        self.assertEqual(lancer("--language", "en", connexion=vide)[0], 0)
+        self.assertEqual([s.split(" (")[0] for s in ecrit(vide)], ["INSERT INTO flow.forbidden_projects"])
+        self.assertEqual(vide.liste_interdits, ["SUPX"])
+
     def test_couche_brute_vide_rien_a_appliquer(self):
-        code, sortie, erreur = lancer("--language", "en", connexion=FausseConnexionDerivation())
+        code, sortie, erreur = lancer("--language", "en", connexion=FausseConnexionDerivation(liste_interdits=["SUPX"]))      # liste de la base = liste des réglages : rien à réécrire
         self.assertEqual((code, sortie.splitlines()[0]), (0, "raw layer: no new run to apply"))
         self.assertIn("tickets marked gone, sighted again by the export: 0", sortie)         # la phrase est écrite à chaque passage, 0 compris
 
@@ -267,7 +287,8 @@ class Derivation(unittest.TestCase):
             appels.append(k)
             return FausseConnexionDerivation()
         with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(db, "connect", side_effect=connecter), \
-                mock.patch.object(flow_import, "lire_reglages", return_value={}), self.assertRaises(SystemExit) as arret:
+                mock.patch.object(flow_import, "lire_reglages", return_value={}), \
+                mock.patch.object(flow_import, "CONFIG_FILE", REGLAGES_FICTIFS), self.assertRaises(SystemExit) as arret:
             flow_import.main([])
         self.assertEqual(arret.exception.code, 0)
         self.assertEqual(appels, [{"role": "pmzilla_flow"}])           # son propre mot de passe, jamais celui du propriétaire

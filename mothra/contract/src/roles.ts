@@ -24,6 +24,11 @@ export const ACTIONS = Object.freeze([
   "read_big_room_release",
   // The documents of the event of a release (mothra-bigroom-event-documents, BR32): the same organiser, one more element of the closed list.
   "export_big_room_documents",
+  // The reach of the work by release (mothra-reach-by-release, D2, D3): declaring and reading it, the account role `agile_lead` only.
+  "declare_reach",
+  "read_reach",
+  // The contest of a published version (mothra-slice-2, design D7); its correction is `create_sheet`.
+  "contest_sheet",
 ] as const);
 export type Action = (typeof ACTIONS)[number];
 
@@ -40,6 +45,9 @@ export const DROIT_REQUIS: Readonly<Record<Action, Role | "any_known_user">> = O
   manage_big_room_calendar: "agile_lead",
   read_big_room_release: "agile_lead",
   export_big_room_documents: "agile_lead",
+  declare_reach: "agile_lead",
+  read_reach: "agile_lead",
+  contest_sheet: "agile_lead",
 });
 
 // The codes of the account routes and of the guard (summary of the codes). Strings equal to their key.
@@ -57,10 +65,14 @@ export const CODES_COMPTES = Object.freeze({
 export const ACTION_ORGANISATION = "manage_organisation" as const;
 export type ActionOrganisation = typeof ACTION_ORGANISATION;
 
+// The action of the "Small numbers" page (masking-optional D6): the designated administrator only, like the organisation page.
+export const ACTION_PETITS_NOMBRES = "manage_small_numbers" as const;
+export type ActionPetitsNombres = typeof ACTION_PETITS_NOMBRES;
+
 // Whether the roles of a known user allow the action (L3). `manage_accounts` also needs the caller to be the designated administrator
 // (`estAdministrateur`, L5): holding `admin` is not enough on its own. An unknown role or action allows nothing.
-export function roleAutorise(roles: readonly string[], action: Action | ActionOrganisation, estAdministrateur: boolean): boolean {
-  if (action === ACTION_ORGANISATION) return estAdministrateur && roles.includes("admin");
+export function roleAutorise(roles: readonly string[], action: Action | ActionOrganisation | ActionPetitsNombres, estAdministrateur: boolean): boolean {
+  if (action === ACTION_ORGANISATION || action === ACTION_PETITS_NOMBRES) return estAdministrateur && roles.includes("admin");
   if (!Object.hasOwn(DROIT_REQUIS, action)) return false;
   const requis = DROIT_REQUIS[action];
   if (requis === "any_known_user") return true;

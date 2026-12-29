@@ -289,7 +289,7 @@ class MothraPython(unittest.TestCase):
             self.assertIn(racine, code)
 
     def test_conteneur_le_chemin_de_l_image_est_celui_de_ci_dockerfile_par_assertion(self):
-        dans_le_script = re.findall(r"^\s*brut=(/[^\s;]+)", RUN_ALL.read_text(), re.M)
+        dans_le_script = re.findall(r"^\s*brut=(/[^\s;]+)", RUN_ALL.read_text() + "\n" + (DEPOT / "tools" / "suite_engine.sh").read_text(), re.M)
         self.assertEqual(len(dans_le_script), 1, "une seule constante d'interpréteur d'image attendue dans le lanceur")
         dans_le_dockerfile = re.findall(r'^RUN ln -s "\$\(.*uv python find\)" (/\S+)(?:\s+&&.*)?\s*$', (DEPOT / "ci" / "Dockerfile").read_text(), re.M)
         self.assertEqual(len(dans_le_dockerfile), 1, "une seule ligne de ci/Dockerfile fixe l'interpréteur de l'image")

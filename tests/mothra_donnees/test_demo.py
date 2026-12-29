@@ -301,7 +301,7 @@ class ProfilDemoAvecBase(aide_base.AvecBase):
 
     def lire(self, requete):
         self.conn.rollback()
-        self.conn.execute("SET ROLE pmzilla_flow_views")
+        self.conn.execute("SET ROLE pmzilla_mothra_views" if "FROM flow_app." in requete else "SET ROLE pmzilla_flow_views")
         try:
             return self.conn.execute(requete).fetchall()
         finally:
@@ -320,7 +320,7 @@ class ProfilDemoAvecBase(aide_base.AvecBase):
         lignes = self.lire("SELECT team, tickets FROM flow.v_team_status")
         self.assertTrue(lignes)
         self.assertTrue(any(ligne[1] is None for ligne in lignes), "au moins une cellule masquée (valeur absente) sur une équipe de démo")
-        for vue in ("flow.v_team_status", "flow.v_team_lead_time_throughput", "flow.v_team_weekly_resolved"):
+        for vue in ("flow.v_team_status", "flow_app.v_team_status", "flow_app.v_team_lead_time_throughput", "flow_app.v_team_flow_inout"):
             self.assertNotIn("SYN-", repr(self.lire(f"SELECT * FROM {vue}")), vue)
 
     def test_les_epics_et_leurs_stories_sont_chargees_sans_cle_dans_les_vues(self):

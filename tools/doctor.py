@@ -9,7 +9,7 @@ PMZilla Lab : commande doctor, un contrôle de santé du laboratoire en lecture 
 
 Lance les contrôles du design D5 et affiche une ligne par contrôle (`<contrôle> : <niveau> : <raison>`), puis une phrase de
 résumé. Niveaux : ok, avertissement, problème, ignoré (avec sa raison). Contrôles : db, ollama, models, launchd, watch,
-backup, offsite, disk, jira, branches, run-worktree, mothra-npm (change mothra-npm-ready, D3 : avertissement seulement, une ligne
+backup, sanctum-backup (change guard-sanctum-backup : âge de la dernière sauvegarde datée du sanctum, par les noms de dossiers seulement), offsite, disk, jira, branches, run-worktree, mothra-npm (change mothra-npm-ready, D3 : avertissement seulement, une ligne
 par constat ; la commande `node` est prise dans le PATH), pretooluse (idée 399 : la version de `claude --version` comparée à celle du
 dernier essai conforme du crochet PreToolUse, `essai-crochet-pretooluse.json` du dossier de données, écrit par
 tools/essai_crochet_pretooluse.sh ; le doctor ne lance jamais l'essai), ci-container (R-20261103-6, Q9 : `colima status` rend-il 0, et
@@ -40,7 +40,7 @@ absent (yaml sans pyyaml) rend le contrôle concerné « ignoré : module <nom> 
 Variables d'environnement (pour les tests et le réglage) : PMZILLA_LAB_DATA, PMZILLA_LAB_LOGS, PMZILLA_LAB_TODAY (AAAA-MM-JJ),
 PMZILLA_LAB_NOW (HH:MM), PMZILLA_LAB_WORKSPACE (copie principale, qui porte aussi le contenu : Flux-Lab), PMZILLA_LAB_RUN (dossier d'exécution, D3), HOME ; PMZILLA_LAB_DB_URL ou PMZILLA_LAB_DB_PORT ;
 DOCTOR_OLLAMA_URL, DOCTOR_FLUX, DOCTOR_RUN_WORKTREE, DOCTOR_NOTIFIER (posée par l'enveloppeur planifié seulement), et les seuils
-et heures DOCTOR_WATCH_DUE, DOCTOR_WATCH_LATEST, DOCTOR_BACKUP_DUE, DOCTOR_SCHEMAS, DOCTOR_OFFSITE_WARN_DAYS, DOCTOR_OFFSITE_PROBLEM_DAYS,
+et heures DOCTOR_WATCH_DUE, DOCTOR_WATCH_LATEST, DOCTOR_BACKUP_DUE, DOCTOR_SCHEMAS, DOCTOR_SANCTUM_WARN_DAYS, DOCTOR_OFFSITE_WARN_DAYS, DOCTOR_OFFSITE_PROBLEM_DAYS,
 DOCTOR_DISK_PATH, DOCTOR_DISK_FREE_GB (mesure simulée), DOCTOR_DISK_WARN_GB, DOCTOR_DISK_PROBLEM_GB, DOCTOR_JIRA_WARN_DAYS,
 DOCTOR_STALE_DAYS.
 
@@ -94,6 +94,7 @@ TOUTES_LES_RAISONS = [
     ("watch", "ok"), ("watch", "failed"), ("watch", "missing"), ("watch", "running"), ("watch", "not_due"),
     ("watch", "interrupted"), ("watch", "postponed"), ("watch", "missed"), ("watch", "record_not_writable"),
     ("backup", "ok"), ("backup", "missing"), ("backup", "short"), ("backup", "not_due"),
+    ("sanctum-backup", "ok"), ("sanctum-backup", "warn_old"), ("sanctum-backup", "never"),
     ("offsite", "ok"), ("offsite", "warn_old"), ("offsite", "problem_old"), ("offsite", "never"), ("offsite", "not_set_up"),
     ("offsite", "not_permitted"), ("offsite", "incomplete"),
     ("disk", "ok"), ("disk", "low"), ("disk", "critical"),
@@ -117,7 +118,7 @@ TOUTES_LES_RAISONS = [
 ]
 
 
-ORDRE = ["db", "ollama", "models", "launchd", "watch", "backup", "offsite", "disk", "jira", "branches", "run-worktree", "mothra-npm",
+ORDRE = ["db", "ollama", "models", "launchd", "watch", "backup", "sanctum-backup", "offsite", "disk", "jira", "branches", "run-worktree", "mothra-npm",
          "pretooluse", "ci-container", "interpreteur-crochets", "crochet-reference-transaction", "sandbox"]
 
 
@@ -391,9 +392,13 @@ def controle_backup(ctx: Contexte, _precedents) -> Resultat:
     racine = Path(ctx.env.get("DOCTOR_BACKUPS") or ctx.donnees / "sauvegardes")
     dossier = racine / f"db-{ctx.aujourdhui.isoformat()}"
     # un dump par schéma, plus le dump partiel de quality, obligatoire (tools/db_backup.sh, change story-quality-audit, D10)
-    attendus = len((ctx.env.get("DOCTOR_SCHEMAS") or "knowledge cases flow mothra").split()) + 1
+    attendus = len(schemas := (ctx.env.get("DOCTOR_SCHEMAS") or "knowledge cases flow flow_app mothra").split()) + 1
+    dumps_attendus = {f"{schema}.dump" for schema in schemas} | {"quality-sans-texte.dump"}
     try:
-        trouves = sum(1 for nom in os.listdir(dossier) if nom.endswith(".dump"))
+        noms = os.listdir(dossier)
+        trouves = sum(1 for nom in noms if nom in dumps_attendus)
+        if "flow_app" in schemas and "flow_app.absent" in noms:   # sauvegarde antérieure à la migration de flow_app : aucun dump attendu pour lui
+            attendus -= 1
     except OSError:
         if ctx.heure < ctx.heure_due("DOCTOR_BACKUP_DUE", "08:30"):
             return Resultat("backup", "skipped", "not_due")
@@ -401,6 +406,30 @@ def controle_backup(ctx: Contexte, _precedents) -> Resultat:
     if trouves < attendus:
         return Resultat("backup", "problem", "short", {"found": trouves, "expected": attendus})
     return Resultat("backup", "ok", "ok", {"found": trouves})
+
+
+SANCTUM_BACKUP_NAME = re.compile(r"bmad-memory-(\d{4}-\d{2}-\d{2})")
+
+
+def controle_sanctum_backup(ctx: Contexte, _precedents) -> Resultat:
+    """Âge de la dernière sauvegarde datée du sanctum, par les noms de dossiers seulement : aucune sauvegarde n'est ouverte, les
+    étiquetées et les copies inachevées ne comptent pas. Jamais un problème."""
+    try:
+        names = os.listdir(Path(ctx.env.get("DOCTOR_BACKUPS") or ctx.donnees / "sauvegardes"))
+    except OSError:
+        names = []
+    days_saved = []
+    for match in filter(None, map(SANCTUM_BACKUP_NAME.fullmatch, names)):
+        try:
+            days_saved.append(dt.date.fromisoformat(match[1]))
+        except ValueError:
+            continue
+    if not days_saved:
+        return Resultat("sanctum-backup", "warning", "never")
+    age = (ctx.aujourdhui - max(days_saved)).days
+    if age > ctx.reglage("DOCTOR_SANCTUM_WARN_DAYS", 1):
+        return Resultat("sanctum-backup", "warning", "warn_old", {"days": age})
+    return Resultat("sanctum-backup", "ok", "ok", {"days": age})
 
 
 LIGNES_JOURNAL_OFFSITE = 40
@@ -942,7 +971,7 @@ def controle_crochet_reference_transaction(ctx: Contexte, _precedents) -> Result
 
 
 # --- les contrôles, dans l'ordre d'affichage ---------------------------------------------------------------------------
-CONTROLES: list = [controle_db, controle_ollama, controle_models, controle_launchd, controle_watch, controle_backup, controle_offsite,
+CONTROLES: list = [controle_db, controle_ollama, controle_models, controle_launchd, controle_watch, controle_backup, controle_sanctum_backup, controle_offsite,
                    controle_disk, controle_jira, controle_branches, controle_run_worktree, controle_mothra_npm, controle_pretooluse,
                    controle_ci_container, controle_sandbox, controle_interpreteur_crochets,
                    controle_crochet_reference_transaction]

@@ -120,9 +120,20 @@ test("each read page shows the Retry button next to the SERVER_UNREACHABLE alert
   }
 });
 
-test("no Retry button for any other code: INTERNAL and a refusal of the service are not cured by trying again", () => {
+test("each read page shows the Retry button for a failed database and a failed service (R-1108)", () => {
   for (const page of PAGES) {
     for (const code of ["INTERNAL", "DATABASE_UNAVAILABLE"]) {
+      const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+      const html = nettoyer(rendre(h(QueryClientProvider, { client }, page.monter(client, code)), "en"));
+      assert.ok(html.includes(catalogues.en[`error.${code}`]!), `${page.nom} ${code}: the message is shown`);
+      assert.ok(html.includes(`>${catalogues.en["page.retry"]}</button>`), `${page.nom} ${code}: the Retry button is shown`);
+    }
+  }
+});
+
+test("no Retry button for a refusal of a right or of an input: it is not cured by trying again", () => {
+  for (const page of PAGES) {
+    for (const code of ["ROLE_REQUIRED", "INVALID_REQUEST"]) {
       const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
       const html = nettoyer(rendre(h(QueryClientProvider, { client }, page.monter(client, code)), "en"));
       assert.ok(html.includes(catalogues.en[`error.${code}`]!), `${page.nom} ${code}: the message is shown`);

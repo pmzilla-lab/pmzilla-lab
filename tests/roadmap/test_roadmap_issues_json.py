@@ -42,9 +42,9 @@ class LectureParFichier(Base):
         return self.lance(*args, "--issues-json", str(self.fichier))
 
     def test_check_lit_le_fichier_sans_appeler_gh(self):
-        self.ecrit(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
+        self.ecrit(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
                            bloc={"done_on": "2026-10-01"}),
-                   feature(2, blocked_by=[101]), feature(3, status="Todo"))
+                   feature(2, blocked_by=[101]), feature(3, status="To do"))
         code, sortie, erreur = self.lance_fichier("check")
         self.assertEqual(code, 0, sortie + erreur)
         self.assertEqual(self.appels(), [])
@@ -58,7 +58,7 @@ class LectureParFichier(Base):
         self.assertEqual(self.appels(), [])
 
     def test_status_et_show_lisent_le_fichier(self):
-        self.ecrit(feature(1, status="In progress", bloc={"started_on": "2026-10-10"}), feature(2, status="Ready"),
+        self.ecrit(feature(1, status="Code", bloc={"started_on": "2026-10-10"}), feature(2, status="To do"),
                    sous_issue(1, 1, 101))
         code, sortie, _ = self.lance_fichier("status")
         self.assertEqual(code, 0, sortie)
@@ -86,7 +86,7 @@ class LectureParFichier(Base):
         self.assertEqual(self.appels(), [])
 
     def test_jalon_ferme_du_fichier_refuse_le_lot(self):
-        self.ecrit(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
+        self.ecrit(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
                            bloc={"done_on": "2026-10-01"}), jalons={"Tarasque": "closed"})
         code, _, erreur = self.lance_fichier("batch", "--milestone", "Tarasque", "--today", "2026-10-12")
         self.assertEqual(code, 2)
@@ -101,7 +101,7 @@ class LectureParFichier(Base):
         self.origin = ""            # sans origin : la lecture par fichier ne le résout pas
         instantane = self.cache()
         instantane.parent.mkdir(parents=True)
-        instantane.write_text(json.dumps({"date": "2026-01-01", "issues": [roadmap.normalise(feature(9, status="Ready"))],
+        instantane.write_text(json.dumps({"date": "2026-01-01", "issues": [roadmap.normalise(feature(9, status="To do"))],
                                           "milestones": {"Hydra": "open"}}), encoding="utf-8")
         avant = instantane.read_text(encoding="utf-8")
         self.ecrit(feature(1, bloc={"estimate": "1h"}))
@@ -129,7 +129,7 @@ class LectureParFichier(Base):
 
     def test_une_issue_qui_n_a_pas_les_dix_cles_code_2(self):
         """R5 : chaque issue du fichier porte les dix clés de normalise_node ; une clé absente, ou une entrée qui n'est pas un objet, donne 2."""
-        complete = roadmap.normalise(feature(1, status="Ready"))
+        complete = roadmap.normalise(feature(1, status="To do"))
         self.assertEqual(set(complete), set(rm.ISSUE_KEYS))
         self.assertEqual(len(rm.ISSUE_KEYS), 10)
         for cle in rm.ISSUE_KEYS:
@@ -152,7 +152,7 @@ class SansOption(Base):
 
     def test_les_alias_du_modele_partage(self):
         self.assertIs(roadmap.REQUETE, rm.GRAPHQL_ISSUES_QUERY)
-        noeud = feature(1, status="Ready")
+        noeud = feature(1, status="To do")
         self.assertEqual(roadmap.normalise(noeud), rm.normalise_node(noeud, roadmap.PROJECT_TITLE))
 
 

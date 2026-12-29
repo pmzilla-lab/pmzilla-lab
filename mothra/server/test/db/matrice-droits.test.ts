@@ -19,6 +19,7 @@ import { construireServeur, exigerDroitDeclare, garderRoutes } from "../../src/r
 import type { MatriceDroits } from "../../src/routes/serveur.ts";
 import { AccesFictif, contrat, sautBaseJetable } from "../aide.ts";
 import { corpsSynthetique } from "../depot-memoire.ts";
+import { readContent } from "../review-read.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
 import type { BaseJetable } from "./base-jetable.ts";
 
@@ -63,9 +64,9 @@ function serveur() {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-11-12" },
   });
   return app;
 }
@@ -134,6 +135,7 @@ const ROUTES: Route[] = [
   {
     nom: "review_sheet",
     methode: "POST",
+    corps: readContent(),
     url: (id) => `/api/sheets/${id}/review`,
     preparer: brouillon,
     permis: [["author-synth", 403, "SELF_REVIEW_REFUSED"], ["reviewer-synth", 200], ["lead-b", 200]],

@@ -49,6 +49,45 @@ cat "{aux}/version-installee" 2>/dev/null
 EN_PLUS = base.AJOUTES_PAR_LES_INTERPRETEURS
 
 
+def partage_colima_reglages(lignes):
+    """Groupe 0 de guard-delegation-colima-pinned-shape (tâche 0.1, design D4) : sépare les lignes de code de gestes.sh en (celles de la seule sous-commande `colima-reglages`,
+    les autres). La sous-commande est une branche de case (`colima-reglages)` jusqu'au `;;`) ou une fonction (`colima_reglages() {` jusqu'à l'accolade fermante en colonne 0)."""
+    dedans, dehors, ouvert = [], [], None
+    for ligne in lignes:
+        s = ligne.strip()
+        if ouvert is None:
+            if re.match(r"colima-reglages\)", s):
+                ouvert = "case"
+            elif re.match(r"(function\s+)?colima_reglages\s*\(\)", s):
+                ouvert = "fonction"
+            else:
+                dehors.append(ligne)
+                continue
+        dedans.append(ligne)
+        if (ouvert == "case" and s.endswith(";;")) or (ouvert == "fonction" and ligne.rstrip() == "}"):
+            ouvert = None
+    return dedans, dehors
+
+
+def partage_npm_ci(lignes):
+    """Revue b7d57ded8 F3 (design D9) : rend (les noms des fonctions qui portent une ligne `npm ci` ; `<hors fonction>` pour une ligne en colonne 0 ou dans un case), les lignes qui APPELLENT
+    npm_ci (hors sa définition). Une fonction s'ouvre par `nom() {` en colonne 0 et se ferme par `}` en colonne 0."""
+    courante, fonctions, appels = None, [], []
+    for ligne in lignes:
+        m = re.match(r"^(?:function\s+)?([A-Za-z_][\w]*)\s*\(\)\s*\{", ligne)
+        if m:
+            courante = m.group(1)
+            continue
+        if ligne.rstrip() == "}":
+            courante = None
+            continue
+        if re.search(r"(?<![\w-])npm\s+ci(?![\w-])", ligne):
+            fonctions.append(courante or "<hors fonction>")
+        if re.search(r"(?<![\w-])npm_ci(?![\w-])", ligne):
+            appels.append(ligne)
+    return fonctions, appels
+
+
 class Gestes(base.Dossier):
     def setUp(self):
         super().setUp()
@@ -83,6 +122,19 @@ class Gestes(base.Dossier):
         (dossier / "pid").unlink(missing_ok=True)
         if pid is not None:
             (dossier / "pid").write_text(f"{pid}\n", encoding="utf-8")
+
+
+class PartageNpmCi(unittest.TestCase):
+    def test_le_cas_synthetique_prouve_que_npm_ci_hors_de_sa_fonction_est_vu(self):
+        """Le cas qui rend le test Cli rouge pour la bonne raison (revue b7d57ded8 F3) : un `npm ci` placé dans une autre fonction ou dans un case est rendu hors de npm_ci."""
+        bon = ["npm_ci() {", "  npm ci --no-audit --no-fund", "}", 'case "$sous" in', "  npm-ci) npm_ci ;;", "esac"]
+        self.assertEqual(partage_npm_ci(bon), (["npm_ci"], ["  npm-ci) npm_ci ;;"]))
+        dans_cli = ["npm_ci() {", "  true", "}", "cli() {", "  npm ci --no-audit --no-fund", "}", 'case "$sous" in', "  npm-ci) npm_ci ;;", "esac"]
+        self.assertEqual(partage_npm_ci(dans_cli)[0], ["cli"])
+        dans_case = ["npm_ci() {", "  true", "}", 'case "$sous" in', "  cli) npm ci --no-audit --no-fund ;;", "  npm-ci) npm_ci ;;", "esac"]
+        self.assertEqual(partage_npm_ci(dans_case)[0], ["<hors fonction>"])
+        appel_ailleurs = bon + ["  cli) npm_ci ;;"]
+        self.assertEqual(len(partage_npm_ci(appel_ailleurs)[1]), 2)
 
 
 class SousCommandes(Gestes):
@@ -137,7 +189,8 @@ class ColimaStart(Gestes):
         """R-20261118-12 : gestes.sh n'écrit aucun `colima start` ; il lance la copie figée de tools/ci_local.sh (`up --colima-seulement`), qui porte l'unique appel nu, sous un
         environnement fermé et depuis un chemin figé relevé au code 97."""
         code = [l for l in (base.SOURCE / "gestes.sh").read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
-        self.assertEqual([l for l in code if re.search(r"colima\s+start", l)], [])
+        _, dehors = partage_colima_reglages(code)       # groupe 0 (tâche 0.1) : seule la sous-commande colima-reglages porte `colima start`
+        self.assertEqual([l for l in dehors if re.search(r"colima\s+start", l)], [])
         appels = [l for l in code if 'copie/tools/ci_local.sh" up --colima-seulement' in l]
         self.assertEqual(len(appels), 1, appels)
         self.assertIn('/usr/bin/env -i "${ENV_COLIMA[@]}" /bin/bash "$FIGES/copie/tools/ci_local.sh"', appels[0])
@@ -161,12 +214,49 @@ class ColimaStart(Gestes):
         self.assertNotIn("fnm", env["PATH"])
         self.assertEqual(env["PATH"].split(":")[0], str(self.maison / ".local" / "bin"))
 
+    def test_colima_reglages_est_la_seule_sous_commande_qui_porte_stop_start_et_les_options(self):
+        """Tâche 0.1 : la sous-commande existe dans gestes.sh et porte `colima stop`, `colima start` et --cpu, --memory, --disk (rouge tant qu'elle n'est pas écrite)."""
+        code = [l for l in (base.SOURCE / "gestes.sh").read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        dedans, dehors = partage_colima_reglages(code)
+        self.assertTrue(dedans, "la sous-commande colima-reglages n'est pas dans gestes.sh")
+        texte = "\n".join(dedans)
+        for attendu in (r"colima\s+stop", r"colima\s+start\s+\S", r"--cpu", r"--memory", r"--disk"):
+            self.assertRegex(texte, attendu)
+        for ligne in dehors:
+            self.assertIsNone(re.search(r"colima\s+stop|--(cpu|memory|disk)", ligne), ligne)
+
+    def test_le_partage_refuse_un_stop_ou_une_option_hors_de_colima_reglages(self):
+        """Le cas qui prouve que l'interdiction tient ailleurs : sur un texte synthétique, un stop ou --cpu hors de la branche colima-reglages tombe dans « dehors »."""
+        script = ["case \"$1\" in", "  colima-reglages)", "    colima stop", "    colima start --cpu 4 --memory 8 --disk 100", "    ;;", "  cli)", "    colima stop", "    npm i --cpu 2", "    ;;", "esac"]
+        dedans, dehors = partage_colima_reglages(script)
+        self.assertEqual([l.strip() for l in dedans], ["colima-reglages)", "colima stop", "colima start --cpu 4 --memory 8 --disk 100", ";;"])
+        self.assertEqual([l.strip() for l in dehors if re.search(r"colima\s+stop|--cpu", l)], ["colima stop", "npm i --cpu 2"])
+        fonction = ["colima_reglages() {", "  colima stop", "}", "autre() {", "  colima stop", "}"]
+        dedans, dehors = partage_colima_reglages(fonction)
+        self.assertEqual(len(dedans), 3)
+        self.assertEqual([l.strip() for l in dehors if "stop" in l], ["colima stop"])
+
+    def test_les_options_cpu_memory_disk_sont_refusees_hors_de_colima_reglages(self):
+        """Tâche 0.1, cas comportemental : les formes de l'enveloppe qui ne sont pas colima-reglages refusent toujours --cpu, --memory et --disk (96, rien n'est lancé)."""
+        for sous, args in (("colima-start", ("--cpu", "4")), ("colima-start", ("--memory", "8")), ("colima-start", ("--disk", "100")), ("cli", ("openspec", "--cpu", "4")),
+                           ("dbtest", ("--memory", "8")), ("dbtest", ("--disk", "100"))):
+            with self.subTest(sous=sous, args=args):
+                r = self.lance_gestes(sous, *args)
+                self.assertEqual(r.returncode, 96, r.stderr)
+        self.assertEqual(self.trace_txt("trace-colima.txt"), [])
+
     def test_le_code_n_a_ni_stop_ni_delete_ni_option_de_colima(self):
         code = [l for l in (base.SOURCE / "gestes.sh").read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        # Groupe 0 (tâche 0.1, design D4) : `colima stop`, `colima start` et les options --cpu, --memory, --disk ne sont admis que dans la sous-commande colima-reglages ;
+        # partout ailleurs dans gestes.sh ils restent interdits, et `colima delete` (comme kill, prune, template, ssh, nerdctl) l'est partout, colima-reglages comprise.
+        dedans, dehors = partage_colima_reglages(code)
         for ligne in code:
-            self.assertIsNone(re.search(r"colima\s+(stop|delete|kill|prune|template|ssh|nerdctl)\b", ligne), ligne)
-            self.assertIsNone(re.search(r"colima\s+start\s+\S", ligne), ligne)
+            self.assertIsNone(re.search(r"colima\s+(delete|kill|prune|template|ssh|nerdctl)\b", ligne), ligne)
+        for ligne in dehors:
+            self.assertIsNone(re.search(r"colima\s+(stop|start\s+\S)", ligne), ligne)
             self.assertIsNone(re.search(r"--(cpu|memory|disk|runtime|profile|vm-type|mount|network|edit|force)", ligne), ligne)
+        for ligne in dedans:
+            self.assertIsNone(re.search(r"--(runtime|profile|vm-type|mount|network|edit|force)", ligne), ligne)     # même dedans : pas d'autre option que cpu, memory, disk
         # R-20261118-12 (réécriture de cette dernière assertion, R-20261112-42 : application littérale d'une décision, aucune vérification retirée ; elle est PLUS stricte) : le démarrage nu
         # n'est plus une ligne de gestes.sh, c'est l'appel de la mise en œuvre unique ; l'unique `colima start` nu est dans la copie figée de tools/ci_local.sh, dont aucune ligne ne porte
         # d'option de configuration de Colima ni de stop ou de delete.
@@ -274,8 +364,22 @@ class Cli(Gestes):
         self.assertEqual(len(appels), 1, appels)
         self.assertIn('npm install -g "$paquet@$version"', appels[0])
         self.assertEqual(len([l for l in code if "npm install -g" in l]), 1)
+        # D9 : npm ci n'est admis que dans la sous-commande npm-ci, sous la forme exacte « npm ci --no-audit --no-fund » ; partout ailleurs toujours refusé.
+        admis = []
         for ligne in code:
-            self.assertIsNone(re.search(r"(?<![\w-])(npx|yarn|pnpm|npm\s+(ci|i|update|uninstall|exec))(?![\w-])", ligne), ligne)
+            if re.search(r"(?<![\w-])npm\s+ci(?![\w-])", ligne):
+                admis.append(ligne)
+                self.assertRegex(ligne, r"(?<![\w-])npm ci --no-audit --no-fund(?![\w-])", ligne)
+                self.assertNotRegex(ligne, r"npm ci(?! --no-audit --no-fund)", ligne)
+        self.assertEqual(len(admis), 1, admis)
+        # revue b7d57ded8, F3 : la ligne unique est DANS la fonction npm_ci, et npm_ci n'est appelée que par la branche `npm-ci)` du case de distribution.
+        fonctions, appels = partage_npm_ci(code)
+        self.assertEqual(fonctions, ["npm_ci"], fonctions)
+        self.assertEqual(len(appels), 1, appels)
+        self.assertRegex(appels[0], r"^\s*npm-ci\)\s*npm_ci\b", appels[0])
+        self.assertIsNone(re.search(r"(?<![\w-])(npx|yarn|pnpm|npm\s+(i|update|uninstall|exec))(?![\w-])", " ".join(code)))
+        self.assertFalse([l for l in code if re.search(r"(?<![\w-])npm\s+ci(?![\w-])", l) and re.search(r"\bcli\)|\bdbtest\)|colima", l)])
+        for ligne in code:
             self.assertIsNone(re.search(r"\$[{]?[3-9]", ligne), ligne)          # aucun argument au-delà du nom n'est lu
 
 

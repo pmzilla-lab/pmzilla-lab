@@ -43,7 +43,7 @@ test("every route under /api/accounts and /api/me, walked as the administrator, 
   const { app, routes } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
     administrateur: "admin-a",
     comptes: { depot, motifsIdentifiants: [] },

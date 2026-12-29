@@ -117,7 +117,7 @@ printf 'services:\n  db:\n    image: exemple.invalid/base:7777\n' > "$depot/dock
 depot=$depot_avant; ARBRE_MAIN=$arbre_main_avant
 
 # --- D2 : ci/passage.sh, phases portable puis base (arbre : faux lanceur, vraie ligne de tools/dbtest.sh, vraie liste des suites Mac)
-verifie "ci_passage : garde de dérive : la ligne par défaut de tools/dbtest.sh nomme db, mothra et posture_evals, et tests/suites_mac.txt nomme posture_evals" "$(grep -E '^SUITES_PAR_DEFAUT=\(db .*posture_evals.* mothra simulation_geste\)' "$racine/tools/dbtest.sh" >/dev/null && grep -q '^posture_evals:python' "$racine/tests/suites_mac.txt"; echo $?)"
+verifie "ci_passage : garde de dérive : la ligne par défaut de tools/dbtest.sh nomme db, mothra et posture_evals, et tests/suites_mac.txt nomme posture_evals" "$(grep -E '^SUITES_PAR_DEFAUT=\(db .*posture_evals.* mothra simulation_geste outils_figes\)' "$racine/tools/dbtest.sh" >/dev/null && grep -q '^posture_evals:python' "$racine/tests/suites_mac.txt"; echo $?)"
 verifie "ci_passage : une seule source de la liste par défaut : ci/passage.sh n'en recopie aucune suite" "$(! grep -Eq 'flow_import|flow_store|hybrid_search' "$PASSAGE"; echo $?)"
 PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
 nb=$(( $(grep -c '^ARGS=' "$tmp/spq") - 1 ))
@@ -127,7 +127,7 @@ verifie "ci_passage : la phase portable n'a ni repère ni mot de passe de base ;
 FAUX_BASE_INJOIGNABLE=1 PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
 verifie "ci_passage : base injoignable au bout de 120 sondes : phrase de D2, phase base rouge, code 1, aucune suite de la phase base lancée" "$([ $code -eq 1 ] && grep -qxF 'ci_passage : base du conteneur injoignable au bout de 120 s' "$tmp/spq" && grep -Eq '^ci_passage : phase base : rouge · [0-9]+ s : base injoignable$' "$tmp/spq" && [ "$(wc -l < "$tmp/sondes" | tr -d ' ')" -eq 120 ] && [ "$(grep -c '^ARGS=' "$tmp/spq")" -eq 1 ]; echo $?)"
 FAUX_PORTABLE_ROUGE=1 PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
-verifie "ci_passage : phase portable rouge : la phase base est sautée (phrase de D2), la base n'est pas sondée, code 1" "$([ $code -eq 1 ] && grep -qxF 'ci_passage : phase base : sautée (phase précédente rouge)' "$tmp/spq" && [ ! -s "$tmp/sondes" ] && [ "$(grep -c '^ARGS=' "$tmp/spq")" -eq 1 ]; echo $?)"
+verifie "ci_passage : phase portable rouge : la phase base est lancée quand même (base sondée, suites lancées, ligne verte), le verdict reste rouge (code 1) et nomme la phase portable" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase portable : rouge · [0-9]+ s' "$tmp/spq" && grep -Eq '^ci_passage : phase base : verte · [0-9]+ s$' "$tmp/spq" && [ -s "$tmp/sondes" ] && grep -qx 'ARGS=db' "$tmp/spq" && grep -qx 'ARGS=mothra' "$tmp/spq" && ! grep -q 'sautée (phase précédente rouge)' "$tmp/spq"; echo $?)"
 FAUX_SUITES_ROUGES="flow_store" PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
 verifie "ci_passage : une suite de la phase base en échec : phase base rouge qui la nomme, code 1, les suites suivantes sont lancées quand même" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase base : rouge · [0-9]+ s : flow_store$' "$tmp/spq" && grep -qx 'ARGS=mothra' "$tmp/spq"; echo $?)"
 PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q0.tar"
@@ -149,7 +149,7 @@ verifie "ci_passage marque : l'instruction de pose ne porte ni le mot de passe d
 : > "$tmp/poses"; : > "$tmp/ordre-marque"
 FAUX_MARQUE_CODE=1 FAUX_POSES="$tmp/poses" FAUX_ORDRE="$tmp/ordre-marque" PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
 verifie "ci_passage marque : pose en échec : code 1 et la ligne « phase base : rouge · <durée> s : marque de la base jetable non posée »" "$([ $code -eq 1 ] && grep -Eq '^ci_passage : phase base : rouge · [0-9]+ s : marque de la base jetable non posée$' "$tmp/spq" && ! grep -q 'phase base : verte' "$tmp/spq"; echo $?)"
-verifie "ci_passage marque : pose en échec : aucune suite de la phase base lancée (la phase portable seule) et la phase e2e sautée" "$([ "$(grep -c '^ARGS=' "$tmp/spq")" -eq 1 ] && ! grep -q '^suite db$' "$tmp/ordre-marque" && ! grep -qx 'ARGS=db' "$tmp/spq"; echo $?)"
+verifie "ci_passage marque : pose en échec : aucune suite de la phase base lancée (la phase portable seule)" "$([ "$(grep -c '^ARGS=' "$tmp/spq")" -eq 1 ] && ! grep -q '^suite db$' "$tmp/ordre-marque" && ! grep -qx 'ARGS=db' "$tmp/spq"; echo $?)"
 : > "$tmp/poses"; : > "$tmp/ordre-marque"
 FAUX_TRUST=1 FAUX_POSES="$tmp/poses" FAUX_ORDRE="$tmp/ordre-marque" PMZILLA_LAB_DB_PASSWORD="$pw_q" CI_PASSAGE_CPUS=3 lance_passage_q "$tmp/arbre-q.tar"
 verifie "ci_passage marque : base en trust : la garde ferme avant la pose, aucune instruction de pose envoyée" "$([ $code -eq 1 ] && [ ! -s "$tmp/poses" ]; echo $?)"
@@ -369,6 +369,15 @@ remise; lance_borne run
 verifie "ci_local : place tenue et verrou de fin d'une autre fin : code 7 tout de suite, aucun ticket" "$([ $code -eq 7 ] && [ -z "$(ls "$PMZILLA_LAB_DATA/ci/file" 2>/dev/null)" ]; echo $?)"
 rm -rf "$verrou"
 lacher_places
+
+# --- interruption : conteneur retiré, aucune ligne pour l'arbre (cas déplacé de la suite ci_local, test-strategy-ci-local-overlap D1 ; assertion inchangée)
+export CI_LOCAL_VERDICTS="$tmp/verdicts-int"
+autre_ligne="$(printf 'b%.0s' $(seq 40))${TAB}vert${TAB}$(printf 'c%.0s' $(seq 64))"
+printf '%s\n' "$autre_ligne" > "$CI_LOCAL_VERDICTS"
+unset FAUX_INFO
+remise; lance run >/dev/null
+remise; FAUX_PASSAGE=interrompre lance_relais run
+verifie "ci_local : interruption : code 130, conteneur retiré, aucune ligne pour l'arbre testé" "$([ $code -eq 130 ] && grep -q '^docker rm -f pmzilla-ci-' "$FAUX_LOG" && ! grep -q "^${ARBRE_MAIN}${TAB}" "$CI_LOCAL_VERDICTS" && grep -qxF "$autre_ligne" "$CI_LOCAL_VERDICTS"; echo $?)"
 
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

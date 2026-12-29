@@ -44,7 +44,7 @@
 #
 # Variables (pour les tests) : DB_BACKUP_SAUVEGARDES (dossier des sauvegardes, comme db_backup.sh ; défaut : « sauvegardes » sous
 # PMZILLA_LAB_DATA, par tools/lab_paths.sh), PMZILLA_LAB_DATA (dossier de données du labo, défaut ~/.pmzilla-lab), DB_RESTORE_SCHEMAS
-# (défaut : knowledge cases flow mothra, la même liste que db_backup.sh), DB_RESTORE_ATTENTE (secondes max d'attente du conteneur, défaut 120).
+# (défaut : knowledge cases flow flow_app mothra, la même liste que db_backup.sh), DB_RESTORE_ATTENTE (secondes max d'attente du conteneur, défaut 120).
 set -uo pipefail
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RACINE" || exit 2
@@ -52,7 +52,7 @@ cd "$RACINE" || exit 2
 . "$RACINE/tools/lab_paths.sh"
 lab_paths_init || exit $?
 DEST="$LAB_BACKUPS_FOLDER"   # DB_BACKUP_SAUVEGARDES, sinon <dossier de données du labo>/sauvegardes (tools/lab_paths.sh)
-SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow mothra}"
+SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow flow_app mothra}"
 ATTENTE="${DB_RESTORE_ATTENTE:-120}"
 MIGRATIONS_ATTENTE=""   # migrations en attente admises (noms séparés par des espaces) : seulement par l'argument --migrations-attente, jamais par l'environnement
 for schema in $SCHEMAS; do
@@ -186,6 +186,16 @@ echec=0
 echo "Restauration :"
 for schema in $SCHEMAS; do
   fichier="$SAUVEGARDE/$schema.dump"
+  if [ "$schema" = "flow_app" ] && [ ! -e "$fichier" ] && [ -e "$SAUVEGARDE/flow_app.absent" ]; then
+    # Sauvegarde antérieure à la migration de flow_app : le schéma est supprimé et rien n'est restauré à sa place.
+    case "$CONTENEUR" in "$PREFIXE"-*) ;; *) echo "Refus : le conteneur visé n'est pas un conteneur jetable"; exit 1 ;; esac
+    if docker exec "$CONTENEUR" psql -U postgres -d pmzilla -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS flow_app CASCADE" > /dev/null 2> "$TMP/vidage-flow_app.err"; then
+      echo "  OK flow_app (absent de la sauvegarde, antérieure à sa migration)"
+    else
+      echo "  ÉCHEC flow_app : le vidage du schéma dans le conteneur jetable a échoué (détail masqué, relancer avec --detail)"; echec=1
+    fi
+    continue
+  fi
   if [ ! -s "$fichier" ]; then
     echo "  ÉCHEC $schema : fichier $schema.dump absent ou vide"
     [ "$schema" = "mothra" ] && echo "  (la sauvegarde précède probablement l'ajout de mothra : en faire une nouvelle avec bash tools/db_backup.sh)"
@@ -199,7 +209,8 @@ for schema in $SCHEMAS; do
     [ "$DETAIL" -eq 1 ] && sed 's/^/    /' "$TMP/vidage-$schema.err" | head -10
     echec=1; continue
   fi
-  if docker exec -i "$CONTENEUR" pg_restore -U postgres -d pmzilla --clean --if-exists --exit-on-error --single-transaction \
+  # pg_restore sans travailleur parallèle de maintenance : la construction parallèle de l'index HNSW de knowledge.chunks remplit /dev/shm (incident du 22/12).
+  if docker exec -i "$CONTENEUR" env PGOPTIONS='-c max_parallel_maintenance_workers=0' pg_restore -U postgres -d pmzilla --clean --if-exists --exit-on-error --single-transaction \
        < "$fichier" > /dev/null 2> "$TMP/restore-$schema.err"; then
     echo "  OK $schema"
   else
@@ -217,7 +228,7 @@ if [ "$echec" -ne 0 ]; then
 elif [ ! -s "$fichier" ]; then
   echo "  ÉCHEC quality-sans-texte : fichier quality-sans-texte.dump absent ou vide"
   echo "  (la sauvegarde précède probablement le dump partiel de quality : en faire une nouvelle avec bash tools/db_backup.sh)"; echec=1
-elif docker exec -i "$CONTENEUR" pg_restore -U postgres -d pmzilla --data-only --exit-on-error --single-transaction \
+elif docker exec -i "$CONTENEUR" env PGOPTIONS='-c max_parallel_maintenance_workers=0' pg_restore -U postgres -d pmzilla --data-only --exit-on-error --single-transaction \
        < "$fichier" > /dev/null 2> "$TMP/restore-quality.err"; then
   echo "  OK quality-sans-texte"
 else

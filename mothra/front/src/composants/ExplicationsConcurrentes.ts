@@ -1,6 +1,6 @@
 // The block "Competing explanations" of the conviction page (mothra-demo-habillage D6, D17): a grid of rows, each with the name of the
 // explanation, its state as a pill and, when the service gives one, its reason; the state of the attachment signal is the last row of the same
-// grid. Only states and reasons are shown, never a measure, so the block reads the same on the full and the reduced form. An unknown name,
+// grid. Only states and reasons are shown, never a measure, whatever the dataset. An unknown name,
 // state or reason has a fallback key, never the raw code. The pill of each state is told apart by its fill or outline, never by colour alone.
 import { createElement as h } from "react";
 import type { ReactElement } from "react";
@@ -8,7 +8,7 @@ import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 
 import type { ExplicationFiche, ExplicationGouvernanceFiche } from "../api/fiche.ts";
-import { cleExplication, CLES_MOTIF, PRESENTATION_ETAT_EXPLICATION } from "./Fiche.ts";
+import { cleExplication, explanationStateKey, reasonKey } from "./Fiche.ts";
 import { Icone } from "./FicheEtats.ts";
 import { TitreSection } from "./TitreSection.ts";
 import { Mentions } from "./FicheMentions.ts";
@@ -18,7 +18,7 @@ export interface PropsExplicationsConcurrentes {
   // The attachment signal: shown, or not; and the reason codes the service gives with it.
   signalMontre: boolean;
   motifsSignal: readonly string[];
-  // The row of the attachment signal belongs to the sheets of the lead time dashboard: conviction 2 has none (design D7b), `false` leaves it out.
+  // The attachment signal is computed for hypothesis 5 only (R-1108): `false` leaves its row out on every other sheet.
   avecSignal?: boolean;
 }
 
@@ -33,12 +33,8 @@ function nom(intl: IntlShape, code: string): string {
   return intl.formatMessage({ id: cleExplication(code) });
 }
 
-function motif(intl: IntlShape, code: string): string {
-  return intl.formatMessage({ id: Object.hasOwn(CLES_MOTIF, code) ? CLES_MOTIF[code as keyof typeof CLES_MOTIF] : "fiche.reason.unknown" });
-}
-
-function etat(intl: IntlShape, code: string): string {
-  return intl.formatMessage({ id: Object.hasOwn(PRESENTATION_ETAT_EXPLICATION, code) ? PRESENTATION_ETAT_EXPLICATION[code as keyof typeof PRESENTATION_ETAT_EXPLICATION].cle : "fiche.reason.unknown" });
+function etat(intl: IntlShape, code: string, reason: string | undefined): string {
+  return intl.formatMessage({ id: explanationStateKey(code, reason) });
 }
 
 // The sentence about the attachment signal: shown; or masked when the service gives that reason; or not raised.
@@ -70,12 +66,12 @@ export function ExplicationsConcurrentes({ explications, signalMontre, motifsSig
             // A state ruled out has a mark besides its outline (hidden from assistive technology: the word keeps the meaning); the other states
             // are told apart by their fill (not ruled out) or by their dashed outline (not measurable).
             explication.state === "ruled_out" ? h(Icone, { nom: "check" }) : null,
-            etat(intl, explication.state),
+            etat(intl, explication.state, explication.reason),
           ),
           h(
             "span",
             { className: "explication-motif" },
-            explication.reason === undefined ? null : h("span", { className: "fiche-motif" }, intl.formatMessage({ id: "fiche.reason.line" }, { reason: motif(intl, explication.reason) })),
+            explication.reason === undefined ? null : h("span", { className: "fiche-motif" }, intl.formatMessage({ id: "fiche.reason.line" }, { reason: intl.formatMessage({ id: reasonKey(explication.name, explication.reason) }) })),
             // The blocked share rests on current links without history: the mention goes with the explanation when the answer carries its measure.
             explication.name === "dependencies" && explication.measure !== undefined ? h(Mentions, { codes: ["blocked_share_current_links"] }) : null,
           ),

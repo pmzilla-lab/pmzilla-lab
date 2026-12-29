@@ -67,7 +67,7 @@ GESTES_DIR = "etapes"
 GESTES_NAME = "gestes.md"
 GIT_TIMEOUT = 30
 # Même motif que tools/gh_issue.py (TICKET_KEY) : copié ici pour garder l'outil sans dépendance tierce.
-TICKET_KEY = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}-\d+")
+TICKET_KEY = re.compile(r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]+-\d+")
 
 
 class Stop(Exception):

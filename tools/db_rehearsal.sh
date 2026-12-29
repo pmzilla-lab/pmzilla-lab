@@ -14,13 +14,15 @@
 #   2. démarre UN conteneur de l'image fixée de docker-compose.yml (même shm_size), au nom unique pmzilla-lab-rehearsal-…, étiquette
 #      pmzilla-lab-rehearsal=1, port publié sur 127.0.0.1 seulement ; le superutilisateur y reçoit son mot de passe par l'environnement ;
 #   3. applique les migrations (uv run tools/db.py migrate, Trousseau neutralisé), sans restaurer, vider ni supprimer aucune donnée :
-#      le schéma flow de la copie est la structure des migrations, sans ligne ;
+#      le schéma flow de la copie est la structure des migrations, sans ligne hors la liste des projets interdits ;
 #   4. active la connexion, dans la copie seulement, de chaque rôle de ROLES_AVEC_MOT_DE_PASSE (lus dans tools/db.py) dont la variable
 #      PMZILLA_LAB_DB_PASSWORD_<ROLE> est posée : ALTER ROLE … LOGIN PASSWORD, SQL envoyé sur l'entrée standard de psql (jamais dans un
 #      argument) ; la fin de `up` dit pour chaque rôle « ouvert » ou « laissé fermé » (noms seulement). L'export, l'import et la reconstruction se connectent
 #      sous le rôle d'import avec le mot de passe de ce rôle (db.connect(role=...)) ; seule la conservation (flow_retention.py) se
 #      connecte en superutilisateur puis fait SET ROLE ;
-#   5. affiche chaque table de flow avec son nombre de lignes (toutes à 0) et compare l'empreinte des migrations (fichiers, copie, vraie
+#      puis contrôle que les listes de projets interdits de flow et de quality, remplies par la 0055, sont identiques au réglage
+#      (uv run tools/db.py verifier-liste-interdite ; des comptes seulement, jamais un nom) ;
+#   5. affiche chaque table de flow avec son nombre de lignes (toutes à 0, sauf flow.forbidden_projects, contrôlée ci-dessus) et compare l'empreinte des migrations (fichiers, copie, vraie
 #      base lue en lecture seule, comme tools/db_restore_test.sh). Avec --migrations-attente, la copie doit égaler tous les fichiers et la vraie base
 #      les fichiers MOINS exactement ces migrations (les dernières, nommées dans l'ordre) ; toute autre différence reste un échec. Sans l'option, rien ne change.
 # Après un échec, la copie est supprimée avec son volume. Après un succès, elle reste en place jusqu'à `down`.
@@ -186,6 +188,12 @@ echo "Migrations :"
 printf '%s\n' "$sortie" | grep -E '^Appliquée : [A-Za-z0-9_.-]+$' | sed 's/^/  /'
 sortie=""
 
+# --- up : listes des projets interdits, identiques au réglage (sinon échec, copie supprimée) ----------------------------------------
+if ! PMZILLA_LAB_DB_URL="postgresql://postgres@127.0.0.1:$PORT_COPIE/pmzilla" \
+     PMZILLA_LAB_DB_SECURITY_BIN="$(command -v false || echo /usr/bin/false)" uv run tools/db.py verifier-liste-interdite >/dev/null 2>&1; then
+  echo "ÉCHEC : les listes des projets interdits de la copie diffèrent du réglage ou sont illisibles"; exit 1
+fi
+
 # --- up : connexion des rôles à mot de passe, dans la copie seulement ----------------------------------------------------------------
 # Les rôles sont ceux de ROLES_AVEC_MOT_DE_PASSE de tools/db.py (lus dans le fichier, jamais recopiés ici) ; un rôle est ouvert si sa
 # variable PMZILLA_LAB_DB_PASSWORD_<ROLE> est posée, laissé fermé sinon. SQL sur l'entrée standard (printf est interne au shell :
@@ -211,14 +219,17 @@ if ! printf '%s' "$SQL_ROLES" \
 fi
 SQL_ROLES=""
 
-# --- up : tables de flow, toutes vides --------------------------------------------------------------------------------------------
+# --- up : tables de flow, toutes vides sauf la liste des projets interdits (contrôlée plus haut) ------------------------------------
 REQUETE_COMPTES="select schemaname || '.' || tablename || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', schemaname, tablename), false, true, '')))[1]::text from pg_tables where schemaname = 'flow' order by 1"
 comptes="$(docker exec "$NOM" psql -U postgres -d pmzilla -At -c "$REQUETE_COMPTES" 2>/dev/null | grep -E '^flow\.[a-z_]+\|[0-9]+$' || true)"
 if [ -z "$comptes" ]; then echo "ÉCHEC : aucune table du schéma flow lue dans la copie"; exit 1; fi
-TABLES="Tables du schéma flow :"; non_vides=""
+TABLES="Tables du schéma flow :"; non_vides=""; ETAT_FLOW="schéma flow vide"
 while IFS='|' read -r table lignes; do
   TABLES="$TABLES"$'\n'"  $table $lignes"
-  [ "$lignes" -ne 0 ] && non_vides="$non_vides $table"
+  if [ "$lignes" -ne 0 ]; then
+    if [ "$table" = "flow.forbidden_projects" ]; then ETAT_FLOW="schéma flow vide hors la liste des projets interdits, identique au réglage"
+    else non_vides="$non_vides $table"; fi
+  fi
 done <<< "$comptes"
 if [ -n "$non_vides" ]; then
   echo "$TABLES"
@@ -261,7 +272,7 @@ fi
 
 # --- up : succès, la copie reste en place ---------------------------------------------------------------------------------------------
 CONTENEUR=""
-echo "copie de répétition prête : $NOM (127.0.0.1:$PORT_COPIE), schéma flow vide"
+echo "copie de répétition prête : $NOM (127.0.0.1:$PORT_COPIE), $ETAT_FLOW"
 echo "adresse : postgresql://postgres@127.0.0.1:$PORT_COPIE/pmzilla (sans mot de passe)"
 echo "$TABLES"
 echo "$BILAN_ROLES"

@@ -95,7 +95,7 @@ class FermetureEnDoublon(Base):
     # --- close-feature -----------------------------------------------------------------------------------------------
 
     def feature_ouverte(self, n=1, **kw):
-        return self.add_feature(n, status="Todo", **kw)
+        return self.add_feature(n, status="Backlog", **kw)
 
     def test_feature_doublon_sans_done_ni_done_on(self):
         f = self.feature_ouverte(1)
@@ -106,7 +106,7 @@ class FermetureEnDoublon(Base):
         corps = self.raw(f["number"])
         self.assertEqual((corps["state"], corps["state_reason"]), ("closed", "duplicate"))
         self.assertNotIn("done_on", rm.parse_block(corps["body"]))
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertNotIn("edition:public", [l["name"] for l in corps["labels"]])
         self.assertEqual(self.commentaires(f["number"]), [f"{MARQUEUR}\nDuplicate of #{cible['number']}"])
 
@@ -152,7 +152,7 @@ class FermetureEnDoublon(Base):
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_feature_fermee_autrement(self):
-        f = self.add_feature(1, state="closed", status="Done", done_on="2026-10-01")
+        f = self.add_feature(1, state="closed", status="Delivered", done_on="2026-10-01")
         cible = self.feature_ouverte(2)
         code, _, err = self.run_cli("close-feature", "R-1", "--duplicate-of", str(cible["number"]))
         self.assertEqual(code, 7, err)

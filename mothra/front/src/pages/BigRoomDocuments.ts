@@ -10,6 +10,7 @@ import type { ChangeEvent, ReactElement } from "react";
 import { useIntl } from "react-intl";
 
 import type { NomDocument, ReleaseLue, SourceEvenement } from "../api/bigRoom.ts";
+import { ErreurAvecReessai } from "../composants/ErreurAvecReessai.ts";
 import { cleEtiquette, messageDuRefus } from "../i18n/bigRoom.ts";
 
 export interface PropsDocuments {
@@ -61,6 +62,10 @@ export const CLES_TEXTES_DOCUMENTS: readonly string[] = [
   "bigRoom.doc.criterion.lowerItemsCreated",
   "bigRoom.doc.criterion.netCapacityEntered",
   "bigRoom.doc.criterion.rankedListFrozen",
+  "bigRoom.doc.criterion.solutionEpicsAssumptionTests",
+  "bigRoom.doc.criterion.solutionEpicsChecked",
+  "bigRoom.doc.criterion.solutionEpicsRiskiestAssumptions",
+  "bigRoom.doc.criterion.solutionEpicsStoryMap",
   "bigRoom.doc.day",
   "bigRoom.doc.event.date",
   "bigRoom.doc.guide.milestones",
@@ -116,6 +121,23 @@ function telecharger(nom: string, contenu: string, type: string): void {
   URL.revokeObjectURL(adresse);
 }
 
+// The effects of the click step, passed as parameters so that the step is exercised without a rendering tool (design D3).
+export type EffetsClic = {
+  changerRefus: (code: string | undefined) => void;
+  telecharger: (nom: string, contenu: string, type: string) => void;
+};
+
+// The step of a click that follows the read of the route: composes every file, then sets the refusal and downloads nothing, or clears the refusal and downloads every text.
+export function appliquerClic(fichiers: readonly Fichier[], donnees: DonneesDocuments, catalogue: CatalogueDocument, role: string, effets: EffetsClic): void {
+  const composition = composerFichiersDuClic(fichiers, donnees, catalogue, role);
+  if (!composition.ok) {
+    effets.changerRefus(composition.code);
+    return;
+  }
+  effets.changerRefus(undefined);
+  for (const t of composition.textes) effets.telecharger(t.nom, t.contenu, t.type);
+}
+
 export function DocumentsEvenement({ source, release }: PropsDocuments): ReactElement | null {
   const intl = useIntl();
   const lire = source.lireDocuments;
@@ -138,7 +160,7 @@ export function DocumentsEvenement({ source, release }: PropsDocuments): ReactEl
   const sansDate = donnees !== undefined && donnees.eventDate === null;
   const roles = donnees?.roles ?? [];
   const roleChoisi = role !== "" ? role : (roles[0] ?? "");
-  const code = refus ?? (apercu.data?.ok === false ? apercu.data.code : undefined);
+  const readingCode = apercu.data?.ok === false ? apercu.data.code : undefined;
   const libelleRole = (r: string): string => {
     const cle = cleEtiquette(r, r);
     return cle === undefined ? r : intl.formatMessage({ id: cle });
@@ -153,13 +175,7 @@ export function DocumentsEvenement({ source, release }: PropsDocuments): ReactEl
         changerRefus(issue.code);
         return;
       }
-      const composition = composerFichiersDuClic(telechargement.fichiers, issue.valeur, catalogue, roleChoisi);
-      if (!composition.ok) {
-        changerRefus(composition.code);
-        return;
-      }
-      changerRefus(undefined);
-      for (const t of composition.textes) telecharger(t.nom, t.contenu, t.type);
+      appliquerClic(telechargement.fichiers, issue.valeur, catalogue, roleChoisi, { changerRefus, telecharger });
     } finally {
       changerEnCours(false);
     }
@@ -170,7 +186,12 @@ export function DocumentsEvenement({ source, release }: PropsDocuments): ReactEl
     { className: "big-room-documents" },
     h("h3", null, intl.formatMessage({ id: "bigRoom.doc.heading" })),
     h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.doc.local" })),
-    code === undefined ? null : h("p", { role: "alert", className: "page-erreur" }, messageDuRefus(intl, { code })),
+    // The reading that failed can be asked again; the refusal of a download is answered by its own button.
+    refus !== undefined
+      ? h("p", { role: "alert", className: "page-erreur" }, messageDuRefus(intl, { code: refus }))
+      : readingCode !== undefined
+        ? h(ErreurAvecReessai, { code: readingCode, message: messageDuRefus(intl, { code: readingCode }), reessayer: () => void apercu.refetch() })
+        : null,
     sansDate ? h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.doc.noEvent" })) : null,
     roles.length === 0
       ? null
@@ -191,7 +212,7 @@ export function DocumentsEvenement({ source, release }: PropsDocuments): ReactEl
         h(
           "li",
           { key: t.cle },
-          h("button", { type: "button", className: "bouton", disabled: enCours || donnees === undefined || sansDate, onClick: () => void demander(t) }, intl.formatMessage({ id: t.cle })),
+          h("button", { type: "button", className: "bouton button-quiet", disabled: enCours || donnees === undefined || sansDate, onClick: () => void demander(t) }, intl.formatMessage({ id: t.cle })),
         ),
       ),
     ),

@@ -9,7 +9,7 @@ import {
   CODES_SEUILS,
   COLONNES_MESURE,
   EXPLICATIONS_DE_FICHE,
-  GRAPHIQUES_DE_FICHE,
+  SHEET_CHARTS,
   LIENS_DE_FICHE,
   METHODES,
   MOTIFS_DE_FICHE,
@@ -33,7 +33,7 @@ function auxiliaires(table: Record<string, string>, contrat: readonly string[]):
 }
 
 test("the lists the front re-exports are the contract's own", () => {
-  assert.deepEqual([...GRAPHIQUES_FICHE], [...GRAPHIQUES_DE_FICHE]);
+  assert.deepEqual([...GRAPHIQUES_FICHE], [...SHEET_CHARTS]);
   assert.deepEqual([...EXPLICATIONS], [...EXPLICATIONS_DE_FICHE]);
   assert.deepEqual([...LIENS], [...LIENS_DE_FICHE]);
   assert.deepEqual([...VERDICTS_AFFICHES], [...VERDICTS_DE_FICHE]);

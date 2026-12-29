@@ -26,7 +26,6 @@ GROS, PETIT = 913, 2
 
 COLONNES = {
     "v_team_status": ["team", "type", "status_category", "status", "tickets"],
-    "v_team_weekly_resolved": ["team", "type", "week_start", "tickets"],
     "v_team_open_age": ["team", "status_category", "age_bucket", "tickets"],
     "v_team_dependencies": ["source_team", "target_team", "link_type", "links"],
     "v_teams": ["team", "team_type", "tickets"],
@@ -38,21 +37,18 @@ COLONNES = {
                                 "released", "found", "found_open", "corrected_at_week", "corrected_now", "reopened", "defects_created",
                                 "defects_without_affects", "resolved_week", "resolved_week_defects", "correction_share_percent",
                                 "without_affects_share_percent"],
-    "v_team_lead_time_throughput": ["team", "period", "quarter_start", "throughput", "items_lt", "lead_median_days", "lead_p85_days", "items_ct",
-                                    "cycle_median_days", "cycle_p85_days", "items_old", "items_without_commitment"],
     "v_task_without_team_share": ["quarter_start", "tasks_done", "tasks_without_team", "share_percent"],
     "v_team_ready_queue": ["team", "quarter_start", "ready"],
     "v_team_blocked_share": ["team", "quarter_start", "blocked_n", "blocked", "share_percent"],
     "v_unplanned_share": ["quarter_start", "unplanned_n", "unplanned", "share_percent"],
-    "v_team_flow_inout": ["team", "quarter_start", "type_group", "created", "done"],
-    # conviction 2, tranche 0 (tâche 3.1, D6) : colonnes de l'attente de gouvernance des epics, refusée dès sa création (D19)
-    "v_epic_governance_wait": ["period", "epics_n", "skipped_governance_n", "truncated_history_n", "median_days", "p85_days", "median_share_pct", "p85_share_pct"],
     # jira-delivery-fields, R-20261102-16 à -36 : colonnes de la vue de couverture, dans l'ordre de la migration 0033
     "v_team_delivery_fields_coverage": ["team", "quarter_start", "item_kind", "items", "with_sprint", "with_target_version",
                                         "with_resolution_version", "with_epic_version_a", "with_epic_version_b", "with_category_nature",
                                         "with_workflow_option", "with_release_target", "with_verification_required", "with_product_safety",
                                         "with_isp", "with_code_review_status", "with_portfolio_rank", "with_customer_commitment",
                                         "with_source_commitment", "with_strategic_objective"],
+    "v_team_backlog_age": ["team", "kind", "quarter_start", "items", "age_mean_days", "age_median_days", "items_over_year", "share_percent"],
+    "v_team_unplanned_share": ["team", "quarter_start", "done", "unplanned", "share_percent", "coverage_percent"],
     "quality_by_team": ["team", "item_kind", "criterion_code", "origin", "link", "audited", "met", "not_met", "not_applicable", "undetermined"],
     "quality_coverage_by_team": ["team", "item_kind", "collected", "audited", "empty_acceptance_criteria", "single_po", "core_grid_version",
                                  "overlay_version"],

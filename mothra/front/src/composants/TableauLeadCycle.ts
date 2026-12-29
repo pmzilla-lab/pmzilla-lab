@@ -1,7 +1,7 @@
 // The table of the lead time / cycle time dashboard: one scope (the product or one team), one row per quarter, in the order received.
-// The masking threshold is stated once, from the catalogue. Each measure is a value, a masked cell or an insufficient sample, told
-// apart as in the chart; no total, no ratio and no comparison is computed here.
-import { createElement as h, useId } from "react";
+// The masking threshold is stated once, from the catalogue, and only while masking is on. Each measure is a value, a masked cell, an
+// insufficient sample or "no data", told apart as in the chart; no total, no ratio and no comparison is computed here.
+import { createElement as h, Fragment, useId } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 
@@ -9,23 +9,33 @@ import { estPointSansDonnees } from "@mothra/contract/reponse";
 import type { Mesure, PointDeFiche, PointSansDonnees } from "@mothra/contract";
 
 import type { Effectif } from "../api/leadCycle.ts";
-import { CelluleInsuffisante, CelluleMasquee, CelluleSimple } from "./Cellule.ts";
+import { CelluleInsuffisante, CelluleMasquee, CelluleSansDonnees, CelluleSimple, Effectif as EffectifDeMesure } from "./Cellule.ts";
+import { TableRegion } from "./TableRegion.ts";
 import { libelleTrimestre } from "./trimestre.ts";
 
 const COLONNES = ["tableau.column.quarter", "tableau.column.lead", "tableau.column.cycle"] as const;
 const COLONNE_EFFECTIFS = "tableau.column.items";
 
+function ValeurEtEffectif({ valeur, items }: { valeur: number; items: number }): ReactElement {
+  const intl = useIntl();
+  return h(Fragment, null, intl.formatNumber(valeur), h(EffectifDeMesure, { items }));
+}
+
 function CelluleMesure({ mesure }: { mesure: Mesure | Effectif }): ReactElement {
   if (mesure.state === "masked") return h(CelluleMasquee);
-  if (mesure.state === "insufficient_sample") return h(CelluleInsuffisante);
-  return h(CelluleSimple, { valeur: mesure.value });
+  if (mesure.state === "insufficient_sample") return h(CelluleInsuffisante, { items: "items" in mesure ? mesure.items : undefined });
+  if (mesure.state === "no_data") return h(CelluleSansDonnees);
+  const items = "items" in mesure ? mesure.items : undefined;
+  if (items === undefined) return h(CelluleSimple, { valeur: mesure.value });
+  return h("td", { className: "cellule cellule-valeur", "data-state": "value" }, h(ValeurEtEffectif, { valeur: mesure.value, items }));
 }
 
 interface PropsTableau {
-  // On real data the points carry no count (D34): the Items column is shown only when a point carries one.
+  // The Items column is shown only when a point carries one.
   // A gap point (a quarter without a row of the view) is one row with the label `tableau.noData` in each measure cell.
   points: readonly (PointDeFiche | PointSansDonnees)[];
-  seuil: number;
+  // `null` while masking is off: no sentence about it.
+  seuil: number | null;
   // The ids shared with the chart (aria-describedby): the table, and the sentence that states the masking threshold.
   id?: string;
   idSeuil?: string;
@@ -61,10 +71,9 @@ export function TableauLeadCycle({ points, seuil, id, idSeuil: idSeuilDonne }: P
     ),
   );
   return h(
-    "div",
-    // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
-    h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: seuil })),
-    h("table", { className: "tableau", id: id ?? idPropre, "aria-describedby": idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
+    TableRegion,
+    { label: intl.formatMessage({ id: "table.region" }) },
+    seuil === null ? null : h("p", { className: "tableau-seuil", id: idSeuil }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: seuil })),
+    h("table", { className: "tableau", id: id ?? idPropre, "aria-describedby": seuil === null ? undefined : idSeuil }, h("thead", null, entete), h("tbody", null, corps)),
   );
 }

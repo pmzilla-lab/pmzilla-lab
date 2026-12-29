@@ -49,7 +49,7 @@ The system SHALL fail a check when an exempted entry script needs, directly or t
 Source: tests/script_dependencies/test_script_dependencies.py (test_les_scripts_d_entree_exemptes_declarent_aussi_leurs_dependances)
 
 ### Requirement: No pinned versions in the headers
-The system SHALL declare dependencies by package name without pinned versions in the script headers, except a documented version bound on the MCP SDK, and SHALL keep no project manifest nor root lock file. Versions are pinned only by the per-script lock files of the next requirement.
+The system SHALL declare dependencies by package name without pinned versions in the script headers, except a documented version bound on the MCP SDK, and SHALL keep no project manifest nor root lock file. The versions of the scripts are pinned only by the per-script lock files; those of the test runner's extra packages are pinned on the runner's own line.
 
 #### Scenario: Declaration
 - WHEN a script header is read
@@ -122,3 +122,57 @@ The system SHALL treat a fixed set of private-repository tools, which the editio
 - **THEN** it is checked as the controlled or exempted script it is listed as
 
 Source: tests/script_dependencies/test_script_dependencies.py (presents, PRIVES, test_les_exemptions_et_les_controles_existent)
+
+### Requirement: The project Python is one exact release
+The system SHALL fix the project Python at one exact final release (three numeric segments) in the root version file, and SHALL fail a check that names the value read when the file is absent or empty, or holds a series or a pre-release.
+
+#### Scenario: Exact release
+- **WHEN** the version file holds `3.12.4`
+- **THEN** the check passes
+
+#### Scenario: Series instead of a release
+- **WHEN** the version file holds `3.12`
+- **THEN** the check fails and its message holds `3.12`
+
+#### Scenario: Pre-release
+- **WHEN** the version file holds `3.13.0rc1`
+- **THEN** the check fails and its message holds `3.13.0rc1`
+
+#### Scenario: Version file empty or absent
+- **WHEN** the version file is empty, or does not exist
+- **THEN** the check fails and names the version file
+
+### Requirement: The runner's packages are pinned at versions of the lock files
+The system SHALL pin each extra package of the test runner at one exact version. When at least one lock file of the tree holds the package, that version SHALL be one of the versions the lock files hold, except for a package of the declared exception list, which SHALL still be exact. The check SHALL fail, naming the package, otherwise. A pin held only for another Python SHALL be declared in that list by hand.
+
+#### Scenario: Pins held by the locks
+- **WHEN** the runner asks for `alpha==1.2.0` and two lock files hold `alpha` at `1.2.0` and `1.3.0`
+- **THEN** the check passes
+
+#### Scenario: Bound instead of an exact version
+- **WHEN** the runner asks for `alpha`, `alpha<2` or `alpha==1.*`
+- **THEN** the check fails and names `alpha`
+
+#### Scenario: Extra in brackets
+- **WHEN** the runner asks for `beta[fast]==2.0.1` and a lock file holds `beta` at `2.0.1`
+- **THEN** the check passes
+
+#### Scenario: Package pinned twice
+- **WHEN** the runner asks for `alpha==1.2.0` and for `alpha==1.3.0`
+- **THEN** the check fails and names `alpha`
+
+#### Scenario: Version that no lock holds
+- **WHEN** the runner asks for `alpha==1.4.0` and the lock files hold only `1.2.0` and `1.3.0`
+- **THEN** the check fails and names `alpha`, `1.4.0` and the versions held
+
+#### Scenario: Declared exception
+- **WHEN** `gamma` is in the exception list, the runner asks for `gamma==1.9.0` and the lock files hold only `2.1.0`
+- **THEN** the check passes, and it fails if the runner asks for `gamma<2`
+
+#### Scenario: Edition without the private locks
+- **WHEN** the runner asks for `delta==4.0.0` and no lock file of the tree holds `delta`
+- **THEN** the check passes
+
+#### Scenario: Runner line not found
+- **WHEN** the line that lists the runner's packages is missing from the runner
+- **THEN** the check fails and names the runner; it never passes on an empty list

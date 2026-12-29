@@ -84,9 +84,9 @@ function serveur(fichierModele: string | null) {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     administrateur: "admin-a",
     organisation: { depot, motifsNoms, nomsEquipes: { ouvert: () => false, nom: () => undefined } },
     bigRoom: { depot, motifsNoms, fichierModele, fichierFeries: FERIES() },
@@ -177,8 +177,8 @@ test("a date on a holiday of the organiser's calendar is stored with event_on_ho
   assert.ok(depot !== null);
   const feries = ecrire({ calendars: { "cal-a": ["2027-03-08"] } });
   const app = construireServeur({
-    contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, journal: false,
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     bigRoom: { depot, fichierModele: fichier, fichierFeries: feries },
   } as unknown as Parameters<typeof construireServeur>[0]).app;
   try {

@@ -4,7 +4,7 @@
 
 Building and maintaining the library index from Markdown collections, written directly into the knowledge schema of the database: incremental indexing, passage splitting, figure passages, forced recomputation, collection renaming, the BM25 probe and status counts, and the caption diagnostic.
 
-Source of truth: `tests/pmzilla_lab_library/test_pmzilla_lab_library.py`, `tests/pmzilla_lab_library/test_figures.py`, `tests/pmzilla_lab_library/test_serve_wrapper.py` (catalogue), `tests/pmzilla_lab_library/test_caption_diagnostic.py`, `tests/convert_books/test_noms_options.py`, `tools/pmzilla_lab_library.py`, `tools/caption_diagnostic.py`.
+Source of truth: `tests/pmzilla_lab_library/test_pmzilla_lab_library.py`, `tests/pmzilla_lab_library/test_figures.py`, `tests/pmzilla_lab_library/test_serve_wrapper.py` (catalogue), `tests/pmzilla_lab_library/test_caption_diagnostic.py`, `tools/pmzilla_lab_library.py`, `tools/caption_diagnostic.py`. The import of PDF and EPUB books is not yet provided in this edition.
 
 ## Requirements
 

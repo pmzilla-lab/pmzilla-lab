@@ -50,9 +50,9 @@ function serveur() {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => AUJOURDHUI },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => AUJOURDHUI },
     administrateur: "admin-a",
     organisation: { depot, motifsNoms, nomsEquipes: { ouvert: () => false, nom: () => undefined } },
     bigRoom: { depot, motifsNoms, fichierModele: EXEMPLES + "big-room-modele-demo.json", fichierFeries: EXEMPLES + "big-room-feries-exemple.json" },

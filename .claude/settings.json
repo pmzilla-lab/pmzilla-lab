@@ -3322,8 +3322,6 @@
       "Edit(~/PMZilla-Lab/workspace/tools/hooks/**)",
       "Edit(~/PMZilla-Lab/workspace/.claude/deny/**)",
       "Edit(~/PMZilla-Lab/workspace/.claude/quarantaine/**)",
-      "Edit(~/PMZilla-Lab/workspace/.claude/skills/pmzilla-*/**)",
-      "Edit(~/PMZilla-Lab/workspace/.claude/agents/pmzilla-critic.md)",
       "Edit(~/PMZilla-Lab/workspace/tools/npm_guard.py)",
       "Edit(~/PMZilla-Lab/workspace/tools/npm_ci_conditions.py)",
       "Edit(~/PMZilla-Lab/workspace/tools/garde_session.py)",
@@ -3343,11 +3341,10 @@
       "Edit(~/PMZilla-Lab/workspace/tools/journal_refus.py)",
       "Edit(~/PMZilla-Lab/workspace/tools/secret_scan_exemples.txt)",
       "Edit(~/PMZilla-Lab/workspace/tools/relais_session.py)",
+      "Edit(~/PMZilla-Lab/workspace/tools/python_projet.sh)",
       "Edit(//**/PMZilla-Lab/workspace/tools/hooks/**)",
       "Edit(//**/PMZilla-Lab/workspace/.claude/deny/**)",
       "Edit(//**/PMZilla-Lab/workspace/.claude/quarantaine/**)",
-      "Edit(//**/PMZilla-Lab/workspace/.claude/skills/pmzilla-*/**)",
-      "Edit(//**/PMZilla-Lab/workspace/.claude/agents/pmzilla-critic.md)",
       "Edit(//**/PMZilla-Lab/workspace/tools/npm_guard.py)",
       "Edit(//**/PMZilla-Lab/workspace/tools/npm_ci_conditions.py)",
       "Edit(//**/PMZilla-Lab/workspace/tools/garde_session.py)",
@@ -3367,11 +3364,10 @@
       "Edit(//**/PMZilla-Lab/workspace/tools/journal_refus.py)",
       "Edit(//**/PMZilla-Lab/workspace/tools/secret_scan_exemples.txt)",
       "Edit(//**/PMZilla-Lab/workspace/tools/relais_session.py)",
+      "Edit(//**/PMZilla-Lab/workspace/tools/python_projet.sh)",
       "Edit(~/PMZilla-Lab/run/tools/hooks/**)",
       "Edit(~/PMZilla-Lab/run/.claude/deny/**)",
       "Edit(~/PMZilla-Lab/run/.claude/quarantaine/**)",
-      "Edit(~/PMZilla-Lab/run/.claude/skills/pmzilla-*/**)",
-      "Edit(~/PMZilla-Lab/run/.claude/agents/pmzilla-critic.md)",
       "Edit(~/PMZilla-Lab/run/tools/npm_guard.py)",
       "Edit(~/PMZilla-Lab/run/tools/npm_ci_conditions.py)",
       "Edit(~/PMZilla-Lab/run/tools/garde_session.py)",
@@ -3391,11 +3387,10 @@
       "Edit(~/PMZilla-Lab/run/tools/journal_refus.py)",
       "Edit(~/PMZilla-Lab/run/tools/secret_scan_exemples.txt)",
       "Edit(~/PMZilla-Lab/run/tools/relais_session.py)",
+      "Edit(~/PMZilla-Lab/run/tools/python_projet.sh)",
       "Edit(//**/PMZilla-Lab/run/tools/hooks/**)",
       "Edit(//**/PMZilla-Lab/run/.claude/deny/**)",
       "Edit(//**/PMZilla-Lab/run/.claude/quarantaine/**)",
-      "Edit(//**/PMZilla-Lab/run/.claude/skills/pmzilla-*/**)",
-      "Edit(//**/PMZilla-Lab/run/.claude/agents/pmzilla-critic.md)",
       "Edit(//**/PMZilla-Lab/run/tools/npm_guard.py)",
       "Edit(//**/PMZilla-Lab/run/tools/npm_ci_conditions.py)",
       "Edit(//**/PMZilla-Lab/run/tools/garde_session.py)",
@@ -3415,6 +3410,7 @@
       "Edit(//**/PMZilla-Lab/run/tools/journal_refus.py)",
       "Edit(//**/PMZilla-Lab/run/tools/secret_scan_exemples.txt)",
       "Edit(//**/PMZilla-Lab/run/tools/relais_session.py)",
+      "Edit(//**/PMZilla-Lab/run/tools/python_projet.sh)",
       "Edit(./.claude/settings*.json)",
       "Edit(//**/.claude/settings*.json)",
       "Edit(~/**/.claude/settings*.json)",
@@ -3439,7 +3435,15 @@
       "Edit(~/**/.pmzilla/identifiants.txt)",
       "Edit(./.pmzilla/cases.yaml)",
       "Edit(//**/.pmzilla/cases.yaml)",
-      "Edit(~/**/.pmzilla/cases.yaml)"
+      "Edit(~/**/.pmzilla/cases.yaml)",
+      "Bash(uv run *releve_forme*)",
+      "Bash(python *releve_forme*)",
+      "Bash(python3 *releve_forme*)",
+      "Bash(uv run --script *releve_forme*)",
+      "Edit(~/.pmzilla-lab/gestes-delegues.tsv)",
+      "Edit(//Users/*/.pmzilla-lab/gestes-delegues.tsv)",
+      "Edit(~/PMZilla-Lab/portables-mac/preuve-lourde.tsv)",
+      "Edit(//Users/*/PMZilla-Lab/portables-mac/preuve-lourde.tsv)"
     ],
     "allow": [
       "Bash(uv run tools/story_quality.py grid*)",
@@ -3467,7 +3471,7 @@
           },
           {
             "type": "command",
-            "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" reprendre --hook",
+            "command": "\"$(\"$HOME/PMZilla-Lab/workspace/tools/python_projet.sh\")\" -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" reprendre --hook",
             "timeout": 10
           }
         ]
@@ -3478,7 +3482,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" rappel --hook",
+            "command": "\"$(\"$HOME/PMZilla-Lab/workspace/tools/python_projet.sh\")\" -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" rappel --hook",
             "timeout": 5
           }
         ]
@@ -3489,7 +3493,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" rappel --hook",
+            "command": "\"$(\"$HOME/PMZilla-Lab/workspace/tools/python_projet.sh\")\" -I \"$HOME/PMZilla-Lab/workspace/tools/relais_session.py\" rappel --hook",
             "timeout": 5
           }
         ]
@@ -3501,13 +3505,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -I \"$HOME/PMZilla-Lab/workspace/tools/npm_guard.py\"",
-            "onFailure": "block",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "/Library/Developer/CommandLineTools/usr/bin/python3 -I \"$HOME/PMZilla-Lab/workspace/tools/garde_session.py\"",
+            "command": "\"$(\"$HOME/PMZilla-Lab/workspace/tools/python_projet.sh\")\" -I \"$HOME/PMZilla-Lab/workspace/tools/garde_session.py\" || exit 2",
             "onFailure": "block",
             "timeout": 10
           }

@@ -15,7 +15,7 @@ With the sanctum built, the structure is there but the files are mostly seeds an
 
 ## What to Achieve
 
-By the end of this conversation you know which hospital-software teams and products the user brings to Discovery, what is already framed, hypothesised or being tested, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Discovery. This should feel like a first working session, not a form.
+By the end of this conversation you know which teams and products the user brings to Discovery, what is already framed, hypothesised or being tested, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Discovery. This should feel like a first working session, not a form.
 
 ## Save As You Go
 
@@ -35,7 +35,7 @@ Open with the posture tag (`[Posture : Discovery]`, or `[Posture: Discovery]` in
 
 Weave these into conversation; skip any that get answered organically. Use the headings and status values MEMORY.md already contains, whatever their language; write a new register or value in English, as listed in `references/memory-guidance.md` (which gives the French equivalents used by sanctums created in French).
 
-- Which hospital-software teams and products are they bringing to Discovery right now? Write each to MEMORY.md, `Hospital-software teams and products`.
+- Which teams and products are they bringing to Discovery right now? Write each to MEMORY.md, `Teams and products`.
 - Is a problem already framed, a hypothesis already formulated, an experiment already run? Seed `Framed problems`, `Hypotheses` (with status: `to test`, `validated`, `invalidated`) and `Experiments` (with result) in MEMORY.md, using the formats shown there.
 - When do they want to be challenged hard, and when accompanied? How deep should a framing go? Write to BOND.md.
 
@@ -57,7 +57,7 @@ Confirm the `pmzilla-library` MCP server is reachable. Ask if there are other to
 |-----------------|----------|
 | Teams, products, problems, hypotheses, experiments | MEMORY.md |
 | How they want to be challenged, depth of framing | BOND.md |
-| Refinement of the mission for their hospital-software context | CREED.md (Mission section) |
+| Refinement of the mission for their context | CREED.md (Mission section) |
 | Tools or services available | CAPABILITIES.md |
 
 ## Wrapping Up the Birthday

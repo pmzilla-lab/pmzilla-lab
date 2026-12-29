@@ -24,7 +24,7 @@ class Reouverture(Base):
         return [c["body"] for c in self.load().get("comments", []) if c["issue"] == n]
 
     def feature_fermee(self, n=1, milestone="Hydra", **kw):
-        return self.add_feature(n, state="closed", status="Done", milestone=milestone, done_on="2026-10-01", **kw)
+        return self.add_feature(n, state="closed", status="Delivered", milestone=milestone, done_on="2026-10-01", **kw)
 
     # --- reopen-idea -------------------------------------------------------------------------------------------------
 
@@ -80,27 +80,28 @@ class Reouverture(Base):
         corps = self.raw(f["number"])
         self.assertEqual(corps["state"], "open")
         self.assertNotIn("done_on", rm.parse_block(corps["body"]))
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertEqual(self.commentaires(f["number"]), [f"{MARQUEUR}\nReopened: fermée par erreur"])
-        self.assertEqual(rm.validate_block(rm.parse_block(corps["body"]), is_open=True, marker_key="R-1"), [])
+        block = rm.parse_block(corps["body"])
+        self.assertNotIn("rank", block)
+        self.assertEqual((corps["milestone"] or {}).get("title"), "Hydra")      # R-20261225-43: the release stays
+        self.assertEqual(rm.validate_block(block, is_open=True, marker_key="R-1", rank_required=False), [])
 
     def test_feature_rang_libre_attribue_et_rang_pris_refuse(self):
         self.add_feature(2, rank=20)
         f = self.feature_fermee(1)
         self.assertEqual(self.run_cli("reopen-feature", "R-1", "--reason", "x")[0], 0)
-        rang = rm.parse_block(self.raw(f["number"])["body"])["rank"]
-        self.assertNotEqual(rang, 20)
+        self.assertNotIn("rank", rm.parse_block(self.raw(f["number"])["body"]))      # reopened in Backlog: no rank
         bloc = {"id": "R-3", "theme": "outillage", "estimate": "1h", "method": "openspec", "model": "sonnet", "conditions": "",
                 "rank": 20, "done_on": "2026-10-01"}
         g = self.add_issue("R-3", "R-3 · Feature 3", ["type:feature", "theme:outillage"], state="closed", milestone="Hydra", block=bloc)
         code, _, err = self.run_cli("reopen-feature", "R-3", "--reason", "x")
-        self.assertEqual(code, 7, err)
-        self.assertIn("rank already used by R-2", err)
-        self.assertIn("edit R-3 --set rank=<free>", err)
-        self.assertEqual(self.raw(g["number"])["state"], "closed")
+        self.assertEqual(code, 0, err)      # its old rank, taken by R-2, is dropped, not reused
+        self.assertNotIn("rank", rm.parse_block(self.raw(g["number"])["body"]))
+        self.assertEqual(rm.parse_block(self.issue("R-2")["body"])["rank"], 20)
 
     def test_feature_deja_ouverte(self):
-        self.add_feature(1, status="Todo")
+        self.add_feature(1, status="Backlog")
         code, out, err = self.run_cli("reopen-feature", "R-1", "--reason", "x")
         self.assertEqual(code, 0, err)
         self.assertIn("nothing to do: R-1 is already open", out)
@@ -139,8 +140,9 @@ class Reouverture(Base):
         self.assertEqual(self.run_cli("reopen-feature", "R-1", "--reason", "x")[0], 0)
         patchs = [json.loads(c["stdin"]) for c in self.calls(writes_only=True) if "PATCH" in c["args"]]
         self.assertEqual(len(patchs), 1)
-        self.assertEqual(patchs[0]["state"], "open")
+        self.assertEqual(patchs[0]["state"], "open")      # state and body still travel together
         self.assertNotIn("done_on", rm.parse_block(patchs[0]["body"]))
+        self.assertNotIn("milestone", patchs[0])      # R-20261225-43: no request touches the release
 
     def test_feature_relance_apres_coupure_avant_le_status(self):
         f = self.feature_fermee(1)
@@ -148,22 +150,22 @@ class Reouverture(Base):
         code, _, _ = self.run_cli("reopen-feature", "R-1", "--reason", "x")
         self.assertNotEqual(code, 0)
         self.assertEqual(self.raw(f["number"])["state"], "open")
-        self.assertEqual(self.status_of("R-1"), "Done")
+        self.assertEqual(self.status_of("R-1"), "Delivered")
         self.reseau_revenu()
         code, out, err = self.run_cli("reopen-feature", "R-1", "--reason", "x")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertEqual(len(self.commentaires(f["number"])), 1)
         self.assertNotIn("done_on", rm.parse_block(self.raw(f["number"])["body"]))
         code, out, err = self.run_cli("reopen-feature", "R-1", "--reason", "x")      # puis plus rien à faire
         self.assertIn("nothing to do: R-1 is already open", out)
 
     def test_feature_ouverte_avec_done_on_reste_est_nettoyee(self):
-        f = self.add_feature(1, status="Done", done_on="2026-10-01")
+        f = self.add_feature(1, status="Delivered", done_on="2026-10-01")
         code, out, err = self.run_cli("reopen-feature", "R-1", "--reason", "x")
         self.assertEqual(code, 0, err)
         self.assertNotIn("done_on", rm.parse_block(self.raw(f["number"])["body"]))
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertEqual(self.commentaires(f["number"]), [])      # rien n'est reposté : l'issue était déjà ouverte
 
     def relance_sans_second_commentaire(self, issue, *argv):
@@ -194,9 +196,9 @@ class Reouverture(Base):
         self.assertEqual(len(self.commentaires(idee["number"])), 2)
 
     def test_feature_pas_de_status_done_garde_son_status(self):
-        f = self.add_feature(1, state="closed", status="In progress", done_on="2026-10-01")
+        f = self.add_feature(1, state="closed", status="Code", done_on="2026-10-01")
         self.assertEqual(self.run_cli("reopen-feature", "R-1", "--reason", "x")[0], 0)
-        self.assertEqual(self.status_of("R-1"), "In progress")
+        self.assertEqual(self.status_of("R-1"), "Backlog")      # review of the ticket tool: every reopened entry arrives in Backlog
 
 
 if __name__ == "__main__":

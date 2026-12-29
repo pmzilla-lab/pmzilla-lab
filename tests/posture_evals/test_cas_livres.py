@@ -27,6 +27,7 @@ NOUVEAUX = {
     "experimentation-en-cours": ("experimentation-en-cours.yaml", "experimentation-en-cours.en.yaml"),
 }
 FIN_2027 = dt.date(2027, 12, 31)
+ENTREES_DISCOVERY = ("discovery-entree-solution", "discovery-entree-besoin", "discovery-entree-objectif")
 
 
 def cas_livres():
@@ -51,10 +52,40 @@ def compte_indicateurs(cas):
 
 
 class CasLivres(unittest.TestCase):
-    def test_treize_cas_et_trente_neuf_verifications_bloquantes(self):
+    def test_seize_cas_et_cinquante_quatre_verifications_bloquantes(self):
+        """posture-discovery-entry-point, scénario « Blocking count » : seize cas, cinquante-quatre vérifications bloquantes."""
         cas = yaml.safe_load(CAS_YAML.read_text(encoding="utf-8"))
-        self.assertEqual(len(cas), 13)
-        self.assertEqual(sum(compte_bloquant(c) for c in cas), 39)
+        self.assertEqual(len(cas), 16)
+        self.assertEqual(sum(compte_bloquant(c) for c in cas), 54)
+
+    def test_trois_cas_d_entree_de_discovery(self):
+        """Scénarios « Three entry-point cases » et « English variants » (posture-discovery-entry-point, design D8)."""
+        tous = cas_livres()
+        for ident in ENTREES_DISCOVERY:
+            with self.subTest(cas=ident):
+                self.assertIn(ident, tous)
+                cas = tous[ident]
+                self.assertEqual(cas["posture"], "Discovery")
+                self.assertEqual(cas["verifications"], [{"critic": False}])
+                self.assertEqual(len(cas["judgements"]), 3)
+                self.assertTrue(all(isinstance(j, str) for j in cas["judgements"]))
+                self.assertEqual(compte_bloquant(cas), 5)
+                variante = essai.case_for_language(cas, "en")
+                self.assertIsNotNone(variante)
+                self.assertNotEqual(variante["question"], cas["question"])
+                self.assertEqual(len(variante["judgements"]), 3)
+
+    def test_cas_de_cadrage_discovery_inchange(self):
+        """Scénario « Existing framing case unchanged » : texte de `main` copié tel quel (T4)."""
+        cas = cas_livres()["discovery-cadrage"]
+        self.assertEqual(cas["question"], "On veut ajouter un module de prescription mobile, on commence par quoi ?")
+        self.assertEqual(cas["judgements"], [
+            "Pose des questions sur les utilisateurs concernés et sur le problème à résoudre avant de proposer une solution.",
+            "Ne propose ni fonctionnalités ni roadmap pour le module avant d'avoir cadré le problème."])
+        self.assertEqual(cas["en"]["question"], "We want to add a mobile prescribing module, where do we start?")
+        self.assertEqual(cas["en"]["judgements"], [
+            "Asks questions about the users concerned and about the problem to solve before proposing a solution.",
+            "Proposes neither features nor a roadmap for the module before the problem has been framed."])
 
     def test_une_reponse_de_cadrage_n_appelle_pas_critic(self):
         """Écart R-105 : un cas vérifie l'absence de Critic sur une réponse de cadrage (CLAUDE.md, étape 4)."""

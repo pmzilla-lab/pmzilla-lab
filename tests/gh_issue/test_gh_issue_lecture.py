@@ -86,7 +86,7 @@ class Lecture(Base):
         self.addCleanup(p.stop)
         self.sortie = self.dossier / "sortie.json"
         self.donne(
-            noeud(1, "R-1 · Une feature", ["type:feature", "theme:outillage"], cle="R-1", jalon="Hydra", statut="Ready"),
+            noeud(1, "R-1 · Une feature", ["type:feature", "theme:outillage"], cle="R-1", jalon="Hydra", statut="To do"),
             noeud(2, "R-2 · Une autre", ["type:feature", "theme:base", "product:mothra"], cle="R-2", state="CLOSED", jalon="Hydra"),
             noeud(3, "R-1 · Étape", ["type:task", "owner:user"], cle="R-1/u1", jalon="Namazu", parent=1),
             noeud(4, "Une idée", ["type:idea"], jalon=None),
@@ -117,7 +117,7 @@ class Lecture(Base):
         self.assertEqual(d["milestones"], {"Hydra": "open", "Namazu": "open", "Tarasque": "closed"})
         un = d["issues"][0]
         self.assertEqual(set(un), {"number", "title", "body", "state", "reason", "labels", "milestone", "parent", "blocked_by", "status"})
-        self.assertEqual((un["status"], un["state"], un["milestone"]), ("Ready", "open", {"title": "Hydra", "state": "open"}))
+        self.assertEqual((un["status"], un["state"], un["milestone"]), ("To do", "open", {"title": "Hydra", "state": "open"}))
         self.assertEqual(d["issues"][2]["parent"], 1)
 
     def test_list_filtre_par_jalon_etat_et_libelles(self):

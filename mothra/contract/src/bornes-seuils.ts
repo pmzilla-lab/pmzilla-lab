@@ -4,8 +4,6 @@
 // Replaces: the free code and the free value of POST /api/thresholds (a code matching a pattern, any finite number). Removal: permanent
 // while the history is written by the author through the route; the bounds change only on a decision of the author.
 // The values are bounds of validity, not adopted values: the adopted values come from the history (D21), never from this package.
-import { PLANCHER } from "./plancher.ts";
-
 interface Borne {
   min: number;
   max: number;
@@ -14,9 +12,10 @@ interface Borne {
 
 // Ratios and bands: from 0 to 10 (a relative gap above ten times the reference is not a threshold); counts: whole numbers.
 const RATIO: Borne = { min: 0, max: 10, entier: false };
-// The sample size of a median or a P85: a whole number, never under the floor of five of the contract (plancher.ts): a published count is at
-// least five, a sample under it is never reliable, and a size of 0 would remove the guard (A-63). A size above 10000 is not a sample.
-const TAILLE: Borne = { min: Math.max(1, PLANCHER), max: 10_000, entier: true };
+// The sample size of a median or a P85: a whole number, never under five: a sample under it is never reliable, and a size of 0 would remove
+// the guard (A-63). A matter of statistics, not of masking. A size above 10000 is not a sample.
+const TAILLE_MINIMALE_FIABILITE = 5;
+const TAILLE: Borne = { min: TAILLE_MINIMALE_FIABILITE, max: 10_000, entier: true };
 
 export const BORNES_SEUILS: Readonly<Record<string, Borne>> = {
   h5_band: RATIO,
@@ -33,6 +32,23 @@ export const BORNES_SEUILS: Readonly<Record<string, Borne>> = {
   // Conviction 2 (design D10): a wait in days (a wait above ten years is not a threshold) and a share in percent.
   c2_governance_days_max: { min: 0, max: 3650, entier: false },
   c2_governance_share_max: { min: 0, max: 100, entier: false },
+  // mothra-slice-2 (design D3): validity bounds of the codes of hypothesis 2, the coverage (0 would remove the guard) and the freshness.
+  h2_size: { min: TAILLE_MINIMALE_FIABILITE, max: 10_000, entier: true },
+  h2_size_lower: { min: TAILLE_MINIMALE_FIABILITE, max: 10_000, entier: true },
+  h2_age: { min: 0, max: 100, entier: false },
+  h2_age_lower: { min: 0, max: 100, entier: false },
+  defects_team_coverage_min: { min: 1, max: 100, entier: false },
+  freshness_days: { min: 1, max: 365, entier: true },
+  // R-1109: the thresholds of the competing explanations.
+  capacity_ready_weeks_max: { min: 0, max: 52, entier: false },
+  dependencies_blocked_share_max: { min: 0, max: 100, entier: false },
+  unplanned_share_max: { min: 0, max: 100, entier: false },
+  // WIP-cycle-time conviction (design D5), served since task 5.2; wip_start_coverage_min is shared with conviction C.
+  wip_cycle_rank_min: { min: 0, max: 1, entier: false },
+  wip_cycle_rank_null_max: { min: 0, max: 1, entier: false },
+  wip_level_spread_min: { min: 0, max: 100, entier: false },
+  wip_cycle_pairs_min: { min: 6, max: 120, entier: true },
+  wip_start_coverage_min: { min: 0, max: 100, entier: false },
 };
 
 // Conviction C, WIP age (design D6): ratios, a rise in percent, a whole number of month ends, a rank coefficient and a coverage in percent. Held apart
@@ -42,12 +58,12 @@ const BORNES_SEUILS_WIP: Readonly<Record<string, Borne>> = {
   wip_inflow_ratio_min: RATIO,
   wip_inflow_ratio_balance_max: RATIO,
   wip_age_rise_min: { min: 0, max: 1000, entier: false },
-  wip_age_month_ends_min: { min: 1, max: 120, entier: true },
+  wip_age_month_ends_min: { min: 6, max: 120, entier: true },
   wip_age_trend_rank_min: { min: 0, max: 1, entier: false },
-  wip_start_coverage_min: { min: 0, max: 100, entier: false },
 };
 
-const borneDe = (code: string): Borne | undefined => (Object.hasOwn(BORNES_SEUILS, code) ? BORNES_SEUILS[code] : Object.hasOwn(BORNES_SEUILS_WIP, code) ? BORNES_SEUILS_WIP[code] : undefined);
+const borneDe = (code: string): Borne | undefined =>
+  Object.hasOwn(BORNES_SEUILS, code) ? BORNES_SEUILS[code] : Object.hasOwn(BORNES_SEUILS_WIP, code) ? BORNES_SEUILS_WIP[code] : undefined;
 
 // The keys above are the codes of the closed list CODES_SEUILS (listes-fiche.ts), which is the source; a gap between the two is detected by
 // contract/test/bornes-seuils.test.ts (same keys as TOUS_LES_CODES_SEUILS).
@@ -68,10 +84,14 @@ export function seuilDansLesBornes(code: string, value: number): boolean {
 // the pairs of hypothesis 5, band under double band and low floor under floor, equal values allowed (third item: strictly ordered or not).
 export const COUPLES_SEUILS: ReadonlyArray<readonly [string, string, boolean]> = [
   ["h1_lower", "h1_upper", true],
+  ["h2_size_lower", "h2_size", true],
+  ["h2_age_lower", "h2_age", true],
   ["h5_band", "h5_double_band", false],
   ["h5_low_floor", "h5_floor", false],
   // Conviction C (design D6, ordered pair): the balance maximum strictly under the minimum, so the neutral zone is never empty.
   ["wip_inflow_ratio_balance_max", "wip_inflow_ratio_min", true],
+  // Conviction WIP-cycle-time (design D5, ordered pair): no positive association strictly under the rank minimum.
+  ["wip_cycle_rank_null_max", "wip_cycle_rank_min", true],
 ];
 
 // Same rounding as the verdict service, so that "equal" means the same thing there and here.

@@ -1,5 +1,5 @@
 """Constat A-80 de l'audit #629 (reproduction G-04 de la passe git grep, audit-kraken/lots/grep.md, moyenne, L3) : le rôle sous lequel Mothra lit
-les vues ne doit lire que les vues du contrat de Mothra (contrats/vues.json) plus la vue interne que le serveur lit sans la servir
+les vues ne doit lire que les vues du contrat de Mothra (contrats/vues.json), dans flow_app, et aucune vue de flow
 (v_team_weekly_resolved), et toutes.
 
 Historique : la reproduction G-04 est née rouge sur la branche jetable chasse/kraken, contre le rôle `pmzilla_flow_views`, partagé entre Mothra et
@@ -25,16 +25,9 @@ CONTRAT = Path(__file__).resolve().parents[2] / "contrats" / "vues.json"
 ROLE = "pmzilla_mothra_views"
 
 
-# Vue interne que le serveur lit sans la servir (constante VUE_HEBDO de mothra/server/src/service.ts : relation T3 de v_team_lead_time_throughput).
-VUES_INTERNES = {"v_team_weekly_resolved"}
-
 
 def vues_du_contrat() -> set:
     return {v["name"] for v in json.loads(CONTRAT.read_text(encoding="utf-8"))["views"] if v.get("roleKind") == "flow"}
-
-
-def vues_attendues() -> set:
-    return vues_du_contrat() | VUES_INTERNES
 
 
 class ChasseGrepDroitsVues(unittest.TestCase):
@@ -43,19 +36,22 @@ class ChasseGrepDroitsVues(unittest.TestCase):
     conn = fs.SchemaFlow.conn
     essaie = fs.SchemaFlow.essaie
 
-    def vues_lues(self) -> set:
+    def vues_lues(self, schema: str = "flow_app") -> set:
         c = self.conn()
         lignes = c.execute(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE n.nspname = 'flow' AND c.relkind IN ('v', 'm') AND has_table_privilege(%s, c.oid, 'SELECT')", (ROLE,)).fetchall()
+            "WHERE n.nspname = %s AND c.relkind IN ('v', 'm') AND has_table_privilege(%s, c.oid, 'SELECT')", (schema, ROLE)).fetchall()
         return {ligne[0] for ligne in lignes}
 
-    def test_G_04_le_role_de_mothra_ne_lit_que_les_vues_du_contrat_et_la_vue_interne(self):
-        en_trop = sorted(self.vues_lues() - vues_attendues())
+    def test_G_04_le_role_de_mothra_ne_lit_aucune_vue_du_schema_flow_vue_interne_comprise(self):
+        self.assertEqual(sorted(self.vues_lues("flow")), [])
+
+    def test_G_04_le_role_de_mothra_ne_lit_que_les_vues_du_contrat(self):
+        en_trop = sorted(self.vues_lues() - vues_du_contrat())
         self.assertEqual(en_trop, [], f"{ROLE} lit {len(en_trop)} vue(s) absente(s) du contrat de Mothra et de ses vues internes")
 
-    def test_G_04_le_role_de_mothra_lit_toutes_les_vues_du_contrat_et_la_vue_interne(self):
-        manquantes = sorted(vues_attendues() - self.vues_lues())
+    def test_G_04_le_role_de_mothra_lit_toutes_les_vues_du_contrat(self):
+        manquantes = sorted(vues_du_contrat() - self.vues_lues())
         self.assertEqual(manquantes, [], f"{ROLE} ne lit pas {len(manquantes)} vue(s) du contrat de Mothra ou de ses vues internes")
 
     def test_G_04_le_role_de_mothra_ne_lit_aucune_table_du_schema_flow(self):

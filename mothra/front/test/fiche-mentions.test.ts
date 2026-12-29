@@ -44,10 +44,12 @@ test("the three mentions have a label in both languages, those of D29", () => {
   assert.equal(fr["fiche.mention.indirect_indicator"], "Indicateur indirect.");
 });
 
-test("the management face shows the cycle time mention next to the chart, in each language", () => {
+test("the management face shows the cycle time mention on the management face, in each language", () => {
   const anglais = ecran({}, "en");
-  const zone = bloc(anglais, 'data-emplacement="graphique"', "div");
-  assert.ok(anglais.indexOf('data-mention="cycle_time_includes_ready_queue"') > anglais.indexOf(zone));
+  // No chart area is drawn: the mention follows the management question line.
+  assert.doesNotMatch(anglais, /data-emplacement="graphique"/);
+  assert.ok(anglais.indexOf("Management question") >= 0);
+  assert.ok(anglais.indexOf('data-mention="cycle_time_includes_ready_queue"') > anglais.indexOf("Management question"));
   assert.match(texte(anglais), /Time in the ready queue counts in the cycle time/);
   assert.match(texte(ecran({}, "fr")), /Le temps en file prête compte dans le cycle time/);
   // on the management face, before the verdict zone: never only on the method face (methodeOuverte is false here)

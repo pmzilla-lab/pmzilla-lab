@@ -88,6 +88,30 @@ class RefusTronc(unittest.TestCase):
         self.assertEqual(code, 1, d)
         self.assertEqual(d["listes"], ["tools/voie_protegee_paths.txt"])
 
+    # test-strategy-db-guards-sensitive, tâche 1.3 (R-20261218-30, design D3) : la liste des suites de protection est une liste de données surveillée
+    def avec_suites(self, texte):
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / "tests" / "suites_protection.txt").write_text(texte, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base avec la liste des suites de protection")
+        return self.git("rev-parse", "HEAD")
+
+    def test_une_suite_de_protection_retiree_est_nommee(self):
+        base = self.avec_suites("secret_scan # garde\ndb # garde : base jetable\ndb_scripts # garde : base jetable\n")
+        code, d = self.lance(self.sommet(**{"tests/suites_protection.txt": "secret_scan # garde\ndb_scripts # garde : base jetable\n"}), base=base)
+        self.assertEqual(code, 1, d)
+        self.assertEqual(d["listes"], ["tests/suites_protection.txt"])
+
+    def test_une_suite_de_protection_ajoutee_n_est_pas_nommee(self):
+        base = self.avec_suites("secret_scan # garde\n")
+        code, d = self.lance(self.sommet(**{"tests/suites_protection.txt": "secret_scan # garde\ndb # garde : base jetable\n"}), base=base)
+        self.assertEqual((code, d["listes"]), (0, []), d)
+
+    def test_le_texte_de_raison_change_n_est_pas_nomme(self):
+        base = self.avec_suites("secret_scan # garde\ndb # garde : base jetable\n")
+        code, d = self.lance(self.sommet(**{"tests/suites_protection.txt": "secret_scan # garde\ndb # autre raison, mieux dite\n"}), base=base)
+        self.assertEqual((code, d["listes"]), (0, []), d)
+
     def test_la_garde_jira_touchee_est_nommee(self):
         texte = (self.repo / "tools" / "history_jira.py").read_text(encoding="utf-8").replace("= 0", "= 1", 1)
         code, d = self.lance(self.sommet(**{"tools/history_jira.py": texte}))
@@ -114,6 +138,59 @@ class RefusTronc(unittest.TestCase):
         code, d = self.lance(self.sommet(**{"tools/causes_r2.py": "def (:\n"}))
         self.assertEqual(code, 1, d)
         self.assertTrue(d["raison"] or d["listes"] or d["garde_jira"])
+
+
+class SuitesProtectrices(RefusTronc):
+    """test-strategy-protective-suites-trunk-refusal, groupe 1 : tests/suites_protectrices.txt est une liste de données surveillée (retrait d'un nom ou suppression : code 1 ; ajout, raison, création : pas de refus).
+    Hérite de RefusTronc pour ses dépôts jetables ; ses propres cas de la classe parente sont neutralisés ci-dessous pour ne pas être rejoués."""
+    LISTE = "tests/suites_protectrices.txt"
+    DEUX = "db # raison\nflux_config # autre\n"
+
+    def _base_avec_liste(self):
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / self.LISTE).write_text(self.DEUX, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base avec la liste des suites protectrices")
+        return self.git("rev-parse", "HEAD")
+
+    def test_nom_retire(self):
+        base = self._base_avec_liste()
+        code, d = self.lance(self.sommet(**{self.LISTE: "db # raison\n"}), base=base)
+        self.assertEqual(code, 1, d)
+        self.assertIn(self.LISTE, d["listes"])
+
+    def test_nom_ajoute(self):
+        base = self._base_avec_liste()
+        code, d = self.lance(self.sommet(**{self.LISTE: self.DEUX + "settings_deny # regles\n"}), base=base)
+        self.assertEqual(code, 0, d)
+        self.assertNotIn(self.LISTE, d["listes"])
+
+    def test_raison_changee(self):
+        base = self._base_avec_liste()
+        code, d = self.lance(self.sommet(**{self.LISTE: "db # une autre raison\nflux_config # autre\n"}), base=base)
+        self.assertEqual(code, 0, d)
+        self.assertNotIn(self.LISTE, d["listes"])
+
+    def test_liste_supprimee_au_sommet(self):
+        base = self._base_avec_liste()
+        code, d = self.lance(self.sommet(**{self.LISTE: None}), base=base)
+        self.assertEqual(code, 1, d)
+        self.assertIn(self.LISTE, d["listes"])
+
+    def test_liste_creee_sur_la_branche(self):
+        code, d = self.lance(self.sommet(**{self.LISTE: self.DEUX}))
+        self.assertNotIn(self.LISTE, d["listes"])
+        self.assertEqual(code, 0, d)
+
+    def test_liste_surveillee(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("refus_tronc_sous_test_sp", OUTIL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue({"tests/suites_protection.txt", self.LISTE} <= set(module.LISTES_DE_DONNEES), module.LISTES_DE_DONNEES)
+
+for _nom in [n for n in dir(RefusTronc) if n.startswith("test_")]:
+    setattr(SuitesProtectrices, _nom, None)  # ne rejoue pas les cas de la classe parente
 
 
 class ListesAlignees(unittest.TestCase):
@@ -148,6 +225,11 @@ class ListesAlignees(unittest.TestCase):
         outil = self._outil()
         self.assertTrue({"tools/voie_protegee_paths.txt", "tools/finish_masking_paths.txt"} <= set(outil.LISTES_DE_DONNEES), outil.LISTES_DE_DONNEES)
         self.assertNotIn("tools/finish_protected.txt", outil.LISTES_DE_DONNEES)
+
+    def test_la_liste_des_suites_de_protection_est_surveillee(self):
+        # test-strategy-db-guards-sensitive, tâche 1.3 (design D3) : scénario « Watched list »
+        outil = self._outil()
+        self.assertTrue({"tests/suites_protection.txt", "tools/voie_protegee_paths.txt", "tools/finish_masking_paths.txt"} <= set(outil.LISTES_DE_DONNEES), outil.LISTES_DE_DONNEES)
 
     @staticmethod
     def _couvre(motifs, chemin):

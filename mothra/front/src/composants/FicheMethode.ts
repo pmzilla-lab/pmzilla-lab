@@ -9,23 +9,27 @@ import { useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
 
 import { lireCodeMesure } from "@mothra/contract/listes-fiche";
-import type { CodeLimite, CodeMethode, CodeSeuil, ColonneMesure, ETATS_COUVERTURE } from "@mothra/contract/listes-fiche";
+import type { CodeLimite, CodeMethode, CodeSeuil, ColonneMesure } from "@mothra/contract/listes-fiche";
 
 import type { GraphiqueFiche } from "@mothra/contract";
 
 import type { ExclusionsH5, LienId, MethodeFiche, Seuil, Trimestre } from "../api/fiche.ts";
+import { longDate, shortDate } from "../i18n/dates.ts";
 import { CelluleDeTableau, CelluleMasquee } from "./Cellule.ts";
 import { ECHANTILLON_INSUFFISANT, Icone } from "./FicheEtats.ts";
 import { Mentions, mentionsDeColonne } from "./FicheMentions.ts";
 import { libelleEquipe } from "./libelleEquipe.ts";
 import type { TableauEnMemoire } from "./libelleEquipe.ts";
 import { etatDuTrimestre } from "./optionsGraphique.ts";
+import { TableRegion } from "./TableRegion.ts";
+import { ThresholdMention } from "./ThresholdMention.ts";
 import { libelleTrimestre } from "./trimestre.ts";
 import { valeurSeuil } from "./valeurSeuil.ts";
 
 // The tables below are typed on the lists of the contract (subpath `./listes-fiche`): a code added to a list without its label fails the
 // compilation (task 19.3, review B1), and a test (fiche-listes.test.ts) checks that no table holds a code the contract lacks.
 export const CLES_MESURE: Record<ColonneMesure, string> = {
+  backlog_items: "fiche.measure.backlog_items",
   unplanned_share: "fiche.measure.unplanned_share",
   ready: "fiche.measure.ready",
   blocked_share: "fiche.measure.blocked_share",
@@ -60,11 +64,26 @@ export const CLES_SEUIL: Record<CodeSeuil, string> = {
   sample_p85_min_items: "fiche.threshold.sample_p85_min_items",
   c2_governance_days_max: "fiche.threshold.c2_governance_days_max",
   c2_governance_share_max: "fiche.threshold.c2_governance_share_max",
+  h2_size: "fiche.threshold.h2_size",
+  h2_size_lower: "fiche.threshold.h2_size_lower",
+  h2_age: "fiche.threshold.h2_age",
+  h2_age_lower: "fiche.threshold.h2_age_lower",
+  defects_team_coverage_min: "fiche.threshold.defects_team_coverage_min",
+  freshness_days: "fiche.threshold.freshness_days",
+  capacity_ready_weeks_max: "fiche.threshold.capacity_ready_weeks_max",
+  dependencies_blocked_share_max: "fiche.threshold.dependencies_blocked_share_max",
+  unplanned_share_max: "fiche.threshold.unplanned_share_max",
+  wip_cycle_rank_min: "fiche.threshold.wip_cycle_rank_min",
+  wip_cycle_rank_null_max: "fiche.threshold.wip_cycle_rank_null_max",
+  wip_level_spread_min: "fiche.threshold.wip_level_spread_min",
+  wip_cycle_pairs_min: "fiche.threshold.wip_cycle_pairs_min",
+  wip_start_coverage_min: "fiche.threshold.wip_start_coverage_min",
 };
 
 export const CLES_METHODE: Record<CodeMethode, string> = {
   lead_time_against_cycle_time: "fiche.methodName.lead_time_against_cycle_time",
   governance_wait_before_commitment: "fiche.methodName.governance_wait_before_commitment",
+  backlog_size_and_age: "fiche.methodName.backlog_size_and_age",
 };
 
 export const CLES_PERIMETRE: Record<string, string> = {
@@ -79,19 +98,11 @@ export const CLES_LIMITE: Record<CodeLimite, string> = {
   views_last_three_closed_quarters: "fiche.limit.views_last_three_closed_quarters",
   attachment_signal_product_level: "fiche.limit.attachment_signal_product_level",
   throughput_own_past_only: "fiche.limit.throughput_own_past_only",
-  reduced_form: "fiche.limit.reduced_form",
   governance_sum_only: "fiche.limit.governance_sum_only",
   entry_date_not_decision_date: "fiche.limit.entry_date_not_decision_date",
   truncated_history_left_out: "fiche.limit.truncated_history_left_out",
   thresholds_set_after_reading_real_values: "fiche.limit.thresholds_set_after_reading_real_values",
   correlation_not_causation: "fiche.limit.correlation_not_causation",
-};
-
-// The label of each coverage state of the reduced form (D29, D34): the service sends the code, the screen only translates it.
-export const CLES_ETAT_COUVERTURE: Record<(typeof ETATS_COUVERTURE)[number], string> = {
-  coverage_sufficient: "fiche.coverageState.coverage_sufficient",
-  coverage_insufficient: "fiche.coverageState.coverage_insufficient",
-  coverage_masked: "fiche.coverageState.coverage_masked",
 };
 
 export const CLES_LIEN: Record<LienId, string> = {
@@ -119,10 +130,6 @@ function traduit(intl: IntlShape, cles: Record<string, string>, code: string, re
   return intl.formatMessage({ id: Object.hasOwn(cles, code) ? cles[code] : repli }, valeurs);
 }
 
-function date(intl: IntlShape, iso: string): string {
-  return intl.formatDate(iso, { dateStyle: "medium", timeZone: "UTC" });
-}
-
 // A measure code of the body is `<column>@<quarter start>` or `<column>@pooled_year` (read by the contract's reader, never by hand);
 // a code with no `@` is looked up as it is.
 function mesure(intl: IntlShape, code: string): string {
@@ -131,7 +138,7 @@ function mesure(intl: IntlShape, code: string): string {
   const nom = traduit(intl, CLES_MESURE, lue.column, "fiche.measure.unknown");
   return lue.when === "pooled_year"
     ? intl.formatMessage({ id: "fiche.measure.atPooledYear" }, { measure: nom })
-    : intl.formatMessage({ id: "fiche.measure.atQuarter" }, { measure: nom, date: date(intl, lue.when) });
+    : intl.formatMessage({ id: "fiche.measure.atQuarter" }, { measure: nom, date: shortDate(intl, lue.when) });
 }
 
 // A measure code of the body with its mentions (D35): the cycle time carries `cycle_time_includes_ready_queue`, the blocked share its
@@ -168,49 +175,46 @@ function liste(intl: IntlShape, elements: string[]): ReactNode {
 
 function Seuils({ methode }: { methode: MethodeFiche }): ReactElement {
   const intl = useIntl();
+  // A threshold flagged as set or modified after reading denies "before any reading": the statement then leaves that claim out.
+  const flagged = methode.thresholds.some((t) => t.modifiedAfterReading !== undefined || t.firstSetAfterReading !== undefined) || methode.thresholdFixedAfterReading === true;
   return h(
     "div",
     { className: "fiche-seuils" },
-    h("p", null, intl.formatMessage({ id: "fiche.method.thresholdsStatement" }, { date: date(intl, methode.thresholdsFixedOn) })),
+    h("p", null, intl.formatMessage({ id: flagged ? "fiche.method.thresholdsStatementFlagged" : "fiche.method.thresholdsStatement" }, { date: longDate(intl, methode.thresholdsFixedOn) })),
     h(
-      "table",
-      { className: "tableau", "data-tableau": "seuils" },
+      TableRegion,
+      { label: intl.formatMessage({ id: "fiche.method.thresholds" }) },
       h(
-        "thead",
-        null,
+        "table",
+        { className: "tableau", "data-tableau": "seuils" },
         h(
-          "tr",
+          "thead",
           null,
-          ["fiche.column.threshold", "fiche.column.value", "fiche.column.fixedOn", "fiche.column.fixedBy"].map((cle) =>
-            h("th", { key: cle, scope: "col" }, intl.formatMessage({ id: cle })),
-          ),
-        ),
-      ),
-      h(
-        "tbody",
-        null,
-        methode.thresholds.map((seuil) =>
           h(
             "tr",
-            { key: seuil.code },
-            h(
-              "td",
-              { className: "cellule" },
-              traduit(intl, CLES_SEUIL, seuil.code, "fiche.threshold.unknown"),
-              seuil.modifiedAfterReading === undefined
-                ? null
-                : h(
-                    "p",
-                    { className: "fiche-seuil-modifie" },
-                    intl.formatMessage(
-                      { id: "fiche.thresholdModifiedLine" },
-                      { value: valeurSeuil(intl, seuil.code, seuil.modifiedAfterReading.formerValue), date: date(intl, seuil.modifiedAfterReading.formerDate) },
-                    ),
-                  ),
+            null,
+            ["fiche.column.threshold", "fiche.column.value", "fiche.column.fixedOn", "fiche.column.fixedBy"].map((cle) =>
+              h("th", { key: cle, scope: "col" }, intl.formatMessage({ id: cle })),
             ),
-            h("td", { className: "cellule cellule-valeur" }, valeurSeuil(intl, seuil.code, seuil.value)),
-            h("td", { className: "cellule" }, date(intl, seuil.fixedOn)),
-            h("td", { className: "cellule" }, intl.formatMessage({ id: CLES_FIXE_PAR[seuil.fixedBy] })),
+          ),
+        ),
+        h(
+          "tbody",
+          null,
+          methode.thresholds.map((seuil) =>
+            h(
+              "tr",
+              { key: seuil.code },
+              h(
+                "td",
+                { className: "cellule" },
+                traduit(intl, CLES_SEUIL, seuil.code, "fiche.threshold.unknown"),
+                h(ThresholdMention, { threshold: seuil }),
+              ),
+              h("td", { className: "cellule cellule-valeur" }, valeurSeuil(intl, seuil.code, seuil.value)),
+              h("td", { className: "cellule" }, shortDate(intl, seuil.fixedOn)),
+              h("td", { className: "cellule" }, intl.formatMessage({ id: CLES_FIXE_PAR[seuil.fixedBy] })),
+            ),
           ),
         ),
       ),
@@ -225,15 +229,13 @@ function legendeSeuil(intl: IntlShape, seuil: number): ReactElement {
 
 function CellulesMasquees({ methode }: { methode: MethodeFiche }): ReactElement {
   const intl = useIntl();
-  if (methode.maskedCells.length === 0) return h("p", null, intl.formatMessage({ id: "fiche.method.none" }));
   const seuils = new Set(methode.maskedCells.map((c) => c.cell.threshold));
   // One threshold for the whole table: stated once. Several: no statement that would be wrong for a row, each row shows its own.
   const commun = seuils.size === 1 ? methode.maskedCells[0].cell.threshold : undefined;
   const colonnes = ["fiche.column.measure", "cellState.masked", ...(commun === undefined ? ["fiche.column.threshold"] : [])];
   return h(
-    "div",
-    // The scrolling container is reached by the keyboard (A-85).
-    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
+    TableRegion,
+    { label: intl.formatMessage({ id: "table.region" }) },
     commun === undefined ? null : legendeSeuil(intl, commun),
     h(
       "table",
@@ -259,15 +261,10 @@ function CellulesMasquees({ methode }: { methode: MethodeFiche }): ReactElement 
 function Couverture({ methode }: { methode: MethodeFiche }): ReactElement {
   const intl = useIntl();
   const couverture = methode.coverage;
-  // The reduced form (D34) holds the coverage state, computed by the service, and no count.
-  if (couverture === undefined) {
-    const etat = methode.coverageState;
-    return h("p", { "data-etat-couverture": etat }, traduit(intl, CLES_ETAT_COUVERTURE, etat ?? "", "fiche.coverageState.unknown"));
-  }
   return h(
     Fragment,
     null,
-    h("table", { className: "tableau" }, h("tbody", null, h("tr", null, h(CelluleDeTableau, { valeur: couverture })))),
+    h(TableRegion, { label: intl.formatMessage({ id: "fiche.method.coverage" }) }, h("table", { className: "tableau" }, h("tbody", null, h("tr", null, h(CelluleDeTableau, { valeur: couverture }))))),
     couverture.state === "masked" ? legendeSeuil(intl, couverture.threshold) : null,
   );
 }
@@ -276,26 +273,30 @@ function EchantillonsInsuffisants({ methode }: { methode: MethodeFiche }): React
   const intl = useIntl();
   if (methode.insufficientSamples.length === 0) return h("p", null, intl.formatMessage({ id: "fiche.method.noneMasculine" }));
   return h(
-    "table",
-    { className: "tableau", "data-tableau": "insuffisants" },
+    TableRegion,
+    { label: intl.formatMessage({ id: "fiche.method.insufficientSamples" }) },
     h(
-      "thead",
-      null,
-      h("tr", null, ["fiche.column.measure", ECHANTILLON_INSUFFISANT.cle].map((cle) => h("th", { key: cle, scope: "col" }, intl.formatMessage({ id: cle })))),
-    ),
-    h(
-      "tbody",
-      null,
-      methode.insufficientSamples.map((code) =>
-        h(
-          "tr",
-          { key: code },
-          h("td", { className: "cellule" }, h(MesureAvecMentions, { code })),
+      "table",
+      { className: "tableau", "data-tableau": "insuffisants" },
+      h(
+        "thead",
+        null,
+        h("tr", null, ["fiche.column.measure", ECHANTILLON_INSUFFISANT.cle].map((cle) => h("th", { key: cle, scope: "col" }, intl.formatMessage({ id: cle })))),
+      ),
+      h(
+        "tbody",
+        null,
+        methode.insufficientSamples.map((code) =>
           h(
-            "td",
-            { className: "cellule cellule-insuffisante", "data-state": "insufficient" },
-            h(Icone, { nom: ECHANTILLON_INSUFFISANT.icone }),
-            intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle }),
+            "tr",
+            { key: code },
+            h("td", { className: "cellule" }, h(MesureAvecMentions, { code })),
+            h(
+              "td",
+              { className: "cellule cellule-insuffisante", "data-state": "insufficient" },
+              h(Icone, { nom: ECHANTILLON_INSUFFISANT.icone }),
+              intl.formatMessage({ id: ECHANTILLON_INSUFFISANT.cle }),
+            ),
           ),
         ),
       ),
@@ -357,10 +358,11 @@ export function FicheMethode({ methode, id, jeu, graphique, tableau }: { methode
       ligne(intl, "fiche.method.scope", h(Perimetre, { methode, tableau })),
       ligne(intl, "fiche.method.period", periode(intl, methode.period.quarters)),
       ligne(intl, "fiche.method.thresholds", h(Seuils, { methode })),
-      ligne(intl, "fiche.method.dataDate", date(intl, methode.dataDate)),
+      ligne(intl, "fiche.method.dataDate", shortDate(intl, methode.dataDate)),
       ligne(intl, "fiche.method.fingerprint", h("code", null, methode.fingerprint)),
       ligne(intl, "fiche.method.coverage", h(Couverture, { methode })),
-      ligne(intl, "fiche.method.maskedCells", h(CellulesMasquees, { methode })),
+      // Nothing about masking on a sheet that holds no masked cell.
+      methode.maskedCells.length === 0 ? null : ligne(intl, "fiche.method.maskedCells", h(CellulesMasquees, { methode })),
       ligne(intl, "fiche.method.insufficientSamples", h(EchantillonsInsuffisants, { methode })),
       insuffisants.length === 0 ? null : ligne(intl, "fiche.method.insufficientQuarters", intl.formatList(insuffisants)),
       ligne(intl, "fiche.method.excluded", h(TrimestresEcartes, { methode })),

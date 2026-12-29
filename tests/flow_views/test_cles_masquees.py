@@ -31,12 +31,12 @@ from test_masked_cells import COLONNES, GROS, IDENTIFIANTS, NOM_DISTINCTIF, PETI
 
 # Les trois vues du cycle, retirées avec la page de préparation d'un cycle (hydra#37, R38 a du 17/12 : la garde 38.3 et les trois vues partent ensemble ; comme CHEMINS_MASQUAGE_RETIRES).
 VUES_CYCLE_RETIREES = ("v_cycle_keys", "v_cycle_summary", "v_cycle_columns")
-# Les vingt vues qui restent, nommées : aucune ne doit sortir de la liste (la couverture n'est pas affaiblie).
+# Les seize vues qui restent, nommées : aucune ne doit sortir de la liste (la couverture n'est pas affaiblie).
 VUES_RESTANTES = {
-    "v_team_status", "v_team_weekly_resolved", "v_team_open_age", "v_team_dependencies", "v_teams", "v_team_jira_ids", "v_team_fix_version_share",
-    "v_version_quality_photo", "v_team_fix_version_lag", "quality_by_team", "quality_coverage_by_team", "quality_by_product", "v_team_lead_time_throughput",
-    "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share", "v_team_flow_inout", "v_team_delivery_fields_coverage",
-    "v_epic_governance_wait",
+    "v_team_status", "v_team_open_age", "v_team_dependencies", "v_teams", "v_team_jira_ids", "v_team_fix_version_share",
+    "v_version_quality_photo", "v_team_fix_version_lag", "quality_by_team", "quality_coverage_by_team", "quality_by_product",
+    "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share", "v_team_delivery_fields_coverage",
+    "v_team_backlog_age", "v_team_unplanned_share",
 }
 LIGNE_CLE = re.compile(r"^cle (\w+) (\w+) ([0-9a-f]{64}) (masquee|publiee)$")
 VARIABLES = ("CLAUDECODE", "DBTEST_PORT", "PMZILLA_LAB_DB_PORT", "PMZILLA_LAB_DB_URL")
@@ -67,7 +67,7 @@ class ClesDUneVue(unittest.TestCase):
     def test_chaque_ligne_a_la_forme_fixe_et_la_vue_servie_a_ses_cles(self):
         """Scénario « Keys of a view » : chaque ligne a la forme `cle <vue> <colonne> <64 hexadécimaux> masquee|publiee` ; v_team_status, servie, a une ligne par cellule comptée."""
         code, sortie, erreur = cles()
-        self.assertIn(code, (0, 5, 6), erreur)      # les codes de masked-cells ; 5 tant que des vues sont refusées
+        self.assertEqual(code, 5, erreur)      # 5 tant que des vues sont refusées ; passe à 0 quand la liste est vidée (levée du refus), jamais 6 (masking-code-six-remnants, D3)
         lignes = [l for l in sortie.splitlines() if l.startswith("cle ")]
         self.assertTrue(lignes, sortie)
         for ligne in lignes:
@@ -176,7 +176,7 @@ class GardeBaseDeTest(unittest.TestCase):
         """Contre-épreuve : repère et port égaux hors 5432 : la commande sert, dehors comme dedans une session."""
         for env in (BASE_JETABLE, {**BASE_JETABLE, "CLAUDECODE": "1"}, {**BASE_JETABLE, "PMZILLA_LAB_DB_URL": "postgresql://u@127.0.0.1:55432/pmzilla"}):
             code, sortie, erreur, simulee = lancer(["masked-cell-keys"], env=env)
-            self.assertIn(code, (0, 5, 6), (env, erreur))
+            self.assertEqual(code, 5, (env, erreur))      # 5 tant que des vues sont refusées ; passe à 0 quand la liste est vidée (levée du refus), jamais 6 (masking-code-six-remnants, D3)
             self.assertTrue(simulee.called)
 
     def test_base_sur_le_bon_port_sans_la_marque_refusee_sans_lecture_de_vue(self):
@@ -200,10 +200,10 @@ class ColonnesDeRegroupement(unittest.TestCase):
         groupement = getattr(fv, "COLONNES_GROUPEMENT", None)
         self.assertIsInstance(groupement, dict)
         self.assertEqual(set(groupement), set(fv.VUES))
-        self.assertEqual(len(fv.VUES), 20)
-        self.assertEqual(len(set(fv.VUES)), 20)
+        self.assertEqual(len(fv.VUES), 18)      # masking-optional, D9 : cinq vues sans lecteur retirées
+        self.assertEqual(len(set(fv.VUES)), 18)
         self.assertFalse(set(fv.VUES) & set(VUES_CYCLE_RETIREES), "une vue du cycle retirée est revenue dans la liste")
-        self.assertEqual(set(fv.VUES), VUES_RESTANTES, "une des vingt vues restantes est sortie de la liste, ou une vue y est entrée")
+        self.assertEqual(set(fv.VUES), VUES_RESTANTES, "une des seize vues restantes est sortie de la liste, ou une vue y est entrée")
         for vue, colonnes in groupement.items():
             self.assertIsInstance(colonnes, tuple, vue)
 
@@ -212,7 +212,11 @@ class ColonnesDeRegroupement(unittest.TestCase):
         contrat = json.loads((RACINE / "contrats" / "vues.json").read_text(encoding="utf-8"))["views"]
         groupement = getattr(fv, "COLONNES_GROUPEMENT", {})
         self.assertTrue(contrat)
-        for vue in contrat:
+        # masking-optional D9 : le contrat nomme les vues de flow_app ; quatre d'entre elles ont quitté le lecteur des sessions (tâches 5.1 et 5.3), liste fermée.
+        self.assertEqual({v["name"] for v in contrat} - set(fv.VUES),
+                         {"v_team_lead_time_throughput", "v_team_flow_inout", "v_epic_governance_wait", "v_wip_flow_weekly",
+                          "v_wip_age_monthly", "v_wip_cycle_time_reference", "v_wip_cycle_time_monthly"})   # mothra-conviction-wip-age, tranche 1, task 9.2: in flow_app only (closed list aligned, R-20261116-09)
+        for vue in [v for v in contrat if v["name"] in fv.VUES]:
             with self.subTest(vue["name"]):
                 self.assertEqual(tuple(groupement[vue["name"]]), tuple(vue["plainColumns"]))
 

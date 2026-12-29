@@ -13,16 +13,16 @@ import type { ModeDonnees } from "../src/service.ts";
 import { AccesFictif, contrat } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
-const MODE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
+const MODE: ModeDonnees = { jeu: "synthetic" };
 
 // The server with all its options: the sheet routes, the dashboard route and the four panel routes. Only the registration is exercised.
 function serveurComplet() {
   return construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot: new DepotMemoire(), calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-16" },
+    fiches: { depot: new DepotMemoire(), calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-16" },
     tableaux: {
       calculerTableau: async () => {
         throw new Error("non appelé");
@@ -54,8 +54,11 @@ test("each route other than GET holds an action code of the contract, never `ope
   assert.deepEqual(ecritures.map(cle).sort(), [
     "PATCH /api/sheets/:id",
     "POST /api/sheets",
+    "POST /api/sheets/:id/contests/:contest/withdraw",
+    "POST /api/sheets/:id/corrections",
     "POST /api/sheets/:id/publish",
     "POST /api/sheets/:id/review",
+    "POST /api/sheets/:id/versions/:version/contests",
     "POST /api/thresholds",
   ]);
   for (const route of ecritures) {
@@ -72,6 +75,7 @@ test("the open routes are those of the design, and the writing routes hold the a
   assert.deepEqual(ouvertes, [
     "GET /",
     "GET /*",
+    "GET /api/dashboards/backlog_age",
     "GET /api/dashboards/lead_cycle",
     "GET /api/panels/blocked-share",
     "GET /api/panels/correction-share",
@@ -79,6 +83,7 @@ test("the open routes are those of the design, and the writing routes hold the a
     "GET /api/panels/stories-inout",
     "GET /api/sheets",
     "GET /api/sheets/:id",
+    "GET /api/sheets/to-review",
     "GET /api/thresholds",
     "GET /api/views/:view",
   ]);
@@ -87,6 +92,9 @@ test("the open routes are those of the design, and the writing routes hold the a
   assert.equal(MATRICE_DROITS["POST /api/sheets/:id/review"], "review_sheet");
   assert.equal(MATRICE_DROITS["POST /api/sheets/:id/publish"], "publish_sheet");
   assert.equal(MATRICE_DROITS["POST /api/thresholds"], "set_threshold");
+  assert.equal(MATRICE_DROITS["POST /api/sheets/:id/versions/:version/contests"], "contest_sheet");
+  assert.equal(MATRICE_DROITS["POST /api/sheets/:id/contests/:contest/withdraw"], "contest_sheet");
+  assert.equal(MATRICE_DROITS["POST /api/sheets/:id/corrections"], "create_sheet");
 });
 
 test("a route registered without an entry refuses the registration, naming the method and the URL", async () => {

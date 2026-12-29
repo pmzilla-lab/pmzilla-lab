@@ -37,13 +37,13 @@ class LectureDeLaBase(base.AvecBase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.dossier, ignore_errors=True))
 
     def reglages_flux(self, fuseau=None):
-        reglages = {**fj.DEFAULT_CONFIG}
+        reglages = {**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]}      # liste interdite exigée (verrou), clé fictive
         if fuseau:
             reglages["export_fuseau"] = fuseau
         return reglages
 
     def reglages_dependances(self, fuseau=None):
-        reglages = {**dj.DEFAULTS}
+        reglages = {**dj.DEFAULTS, "forbidden_projects": ["SUPX"]}      # liste interdite exigée (verrou), clé fictive
         if fuseau:
             reglages["export_fuseau"] = fuseau
         return reglages

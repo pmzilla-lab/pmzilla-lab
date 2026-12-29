@@ -180,7 +180,22 @@ def _serve(args, stdin, environ, stdin_devnull, out_buf, err_buf):
                 proj["items"].append(it)
             save()
             out({"data": {"addProjectV2ItemById": {"item": {"id": it["id"]}}}})
+        if "IssueFieldValue(" in q and mode.get("issue_field_mutations_forbidden"):
+            fail("gh: Resource not accessible by personal access token (HTTP 403)")
+        if "updateIssueFieldValue(" in q:      # public schema allows delete: true, GitHub refuses it on a date field (seen 25/12)
+            fail("gh: You must provide a valid value to match the selected type.")
+        if "deleteIssueFieldValue(" in q:      # DeleteIssueFieldValueInput {issueId, fieldId}; payload {issue, success}
+            if "issueFieldValue" in q.split("deleteIssueFieldValue(", 1)[1]:
+                fail("gh: Field 'issueFieldValue' doesn't exist on type 'DeleteIssueFieldValuePayload'")
+            number = next(i["number"] for i in state["issues"] if i["node_id"] == v["issue"])
+            field = next(f for f in state["issue_fields"] if f["node_id"] == v["field"])
+            state.setdefault("field_values", {}).setdefault(str(number), {}).pop(str(field["id"]), None)
+            save()
+            out({"data": {"deleteIssueFieldValue": {"success": True}}})
         if "updateProjectV2ItemFieldValue" in q:
+            if "date" in v:      # a date field is an issue field of the organisation: GitHub refuses this mutation
+                fail("gh: Issue field values cannot be updated using the updateProjectV2ItemFieldValue mutation, "
+                     "they must be updated using the updateIssueFieldValue mutation")
             it = next(x for x in proj["items"] if x["id"] == v["item"])
             if proj.get("horizon_field_id") and v["field"] == proj["horizon_field_id"]:
                 it["horizon"] = next(o["name"] for o in proj["horizon_options"] if o["id"] == v["option"])
@@ -191,6 +206,10 @@ def _serve(args, stdin, environ, stdin_devnull, out_buf, err_buf):
         fail("fake gh: requête GraphQL inconnue", 2)
 
     method = args[args.index("-X") + 1] if "-X" in args else "GET"
+    if mode.get("issue_fields_forbidden") and any("issue-field" in a for a in args):
+        fail("gh: Resource not accessible by personal access token (HTTP 403)")
+    if any(a.startswith("orgs/") and a.endswith("/issue-fields") for a in args):
+        out(state.get("issue_fields", []))
     path = next(a for a in args[1:] if a.startswith("repos/"))
     route, _, query = path.split("/", 3)[3].partition("?")
     parts = route.split("/")
@@ -229,6 +248,15 @@ def _serve(args, stdin, environ, stdin_devnull, out_buf, err_buf):
             issue["milestone"] = {"title": m["title"], "number": m["number"]}
         save()
         out(issue)
+    if parts[0] == "issues" and len(parts) >= 3 and parts[2] == "issue-field-values":
+        values = state.setdefault("field_values", {}).setdefault(parts[1], {})
+        if method == "GET":
+            out(page([{"issue_field_id": int(i), "value": value} for i, value in values.items()], query))
+        if method != "POST":
+            fail("fake gh: only POST writes values (PUT would drop the other issue fields)", 2)
+        values.update({str(x["field_id"]): x["value"] for x in body["issue_field_values"]})
+        save()
+        out([])
     if parts[0] == "issues" and len(parts) == 3 and parts[2] == "comments" and method == "GET":
         out([{"id": k + 1, "body": c["body"]} for k, c in enumerate(state.get("comments", [])) if c["issue"] == int(parts[1])])
     if parts[0] == "issues" and len(parts) == 3 and parts[2] == "comments":

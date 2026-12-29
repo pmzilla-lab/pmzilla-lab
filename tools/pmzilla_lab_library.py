@@ -5,8 +5,8 @@
 """
 PMZilla Lab — library server.
 
-Gives Claude Code access to the digital library (Markdown files produced by
-convert_books.py and sorted by sort_by_domain.py) through an MCP server.
+Gives Claude Code access to the digital library (Markdown files sorted by
+sort_by_domain.py) through an MCP server.
 
 Commands:
 
@@ -88,7 +88,7 @@ Environment variables (all optional):
     PMZILLA_LAB_MODEL     embedding model         (default bge-m3)
     PMZILLA_LAB_CATALOGUE book catalogue          (default book_catalog.yaml beside this file, resolved through links)
 
-Figures: a Markdown block written by convert_books.py (`<!-- figure id=… source=… page=… image="…" -->` followed
+Figures: a Markdown figure block (`<!-- figure id=… source=… page=… image="…" -->` followed
 by "Légende : …" and "Texte alternatif : …") is never indexed as running text. It becomes a passage of its own
 (kind "figure"): the caption, the useful alternative text and, when it can be found, the sentence of the book that
 refers to the figure ("Figure 1.2"). Its `ref` carries the figure id, label, page, section, the path of the
@@ -192,7 +192,7 @@ class Passage:
 
 
 def read_title(text: str, fallback: str) -> tuple[str, str]:
-    """Returns (title, body) — the title comes from the YAML header written by convert_books.py."""
+    """Returns (title, body) — the title comes from the YAML header of the Markdown file."""
     match = FRONT_MATTER.match(text)
     if not match:
         return fallback, text
@@ -237,12 +237,12 @@ def clean_heading(raw: str) -> str:
     return re.sub(r"[*_`]+", "", raw).strip()
 
 
-# A figure block written by convert_books.py: a one-line comment, then "Légende : …" and "Texte alternatif : …".
+# A figure block: a one-line comment, then "Légende : …" and "Texte alternatif : …".
 FIGURE_COMMENT = re.compile(r"^\s*<!--\s*figure\b(.*?)-->\s*$")
 FIGURE_START = re.compile(r"^\s*<!--\s*figure\b")
 FIGURE_FIELD = re.compile(r'(\w+)=(?:"([^"]*)"|(\S+))')
 FIGURE_LINE = re.compile(r"^(Légende|Texte alternatif)\s*:\s*(.*)$")
-# same pattern as convert_books.LABEL (a test keeps them identical): « Figure 1.2 », « Fig. 3-4 », « Exhibit 5 »…
+# figure labels (a test keeps the pattern aligned where its other copy exists): « Figure 1.2 », « Fig. 3-4 », « Exhibit 5 »…
 LABEL = re.compile(r"^\s*(?:figure|fig\.?|exhibit|illustration|sch[ée]ma|diagramme|diagram|graphique|chart)\s*"
                    r"(?:[A-Z](?=[.\-]?\d)[.\-]?)?\s*\d+(?:\s*[.\-–]\s*\d+)*[a-z]?\b", re.IGNORECASE)
 CAPTION_LOOKBACK = 40       # paragraphs scanned backwards, at most, for the page-text copy of a PDF caption

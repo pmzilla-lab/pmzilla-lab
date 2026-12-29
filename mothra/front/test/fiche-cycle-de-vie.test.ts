@@ -240,7 +240,9 @@ test("an empty state is a sentence of the catalogue, a failing state is a transl
   assert.doesNotMatch(html, /<ul/);
   const panne: SourceCycleFiche = { ...source(vide, undefined), lister: async () => Promise.reject(new ErreurApi("DATABASE_UNAVAILABLE")) };
   const enPanne = await pageFiches(panne);
-  assert.match(enPanne, /<p role="alert" class="page-erreur">/);
+  const alerte = /<div role="alert" class="page-erreur"><p>([^<]*)<\/p><button type="button" class="bouton">([^<]*)<\/button><\/div>/.exec(enPanne);
+  assert.ok(alerte, "the alert holds its message and the Retry button");
+  assert.deepEqual([alerte[1], alerte[2]], [en["error.DATABASE_UNAVAILABLE"], en["page.retry"]]);
   assert.ok(texte(enPanne).includes(en["error.DATABASE_UNAVAILABLE"]));
   assert.doesNotMatch(enPanne, /DATABASE_UNAVAILABLE/);
   const charge = propre(rendre(h(QueryClientProvider, { client: nouveauClient() }, h(PageFiches, { cycle: source(vide, undefined) })), "en"));
@@ -346,7 +348,7 @@ async function application(props: Partial<Parameters<typeof Application>[0]>, se
   const val = (v: number) => ({ state: "value" as const, value: v });
   const ligne = (debut: string | null) => ({ team: EQUIPE_SYNTHETIQUE, period: debut === null ? "pooled_year" : "quarter", quarter_start: debut, items_lt: val(30), items_ct: val(30), lead_median_days: val(40), cycle_median_days: val(10) });
   const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows: ["2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01", null].map(ligne), sources: ["flow"] };
-  const reponse = servirTableau(tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe), { jeu: "synthetic", comptesAutorises: false, afficherNoms: false });
+  const reponse = servirTableau(tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe), { jeu: "synthetic", afficherNoms: false });
   const lireTableau = async () => reponse;
   const client = nouveauClient();
   await client.prefetchQuery(optionsLeadCycle(lireTableau));
@@ -445,7 +447,7 @@ test("the way is made of native links and buttons: no tab stop forced, no button
 });
 
 test("every key of the life cycle screens is in both catalogues, with a text in each language, and nothing else carries the prefix", () => {
-  const cles = ["nav.sheets", "fiche.list.title", "fiche.list.intro", "fiche.list.section.draft", "fiche.list.section.reviewed", "fiche.list.empty.draft", "fiche.list.empty.reviewed", "fiche.list.item", "fiche.cycle.open", "fiche.cycle.back", "fiche.cycle.read"] as const;
+  const cles = ["nav.sheets", "fiche.list.title", "fiche.list.intro", "fiche.list.section.draft", "fiche.list.section.reviewed", "fiche.list.empty.draft", "fiche.list.empty.reviewed", "fiche.list.item", "fiche.cycle.open", "fiche.cycle.contested", "fiche.cycle.back", "fiche.cycle.read"] as const;
   for (const cle of cles) {
     assert.ok(typeof en[cle] === "string" && en[cle] !== "", `en ${cle}`);
     assert.ok(typeof fr[cle] === "string" && fr[cle] !== "", `fr ${cle}`);

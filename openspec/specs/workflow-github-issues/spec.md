@@ -244,29 +244,45 @@ The system SHALL create every sub-issue with the milestone of its feature, and t
 - **THEN** the feature and both sub-issues end in `Namazu`
 
 ### Requirement: Starting a feature moves it to the current release
-The system SHALL, when a feature's Status is set to `In progress` and a current release is configured, move the feature and all its sub-issues to that release's milestone before setting the Status. With no release configured, or no settings file, it SHALL move nothing and say so in one line. It SHALL refuse with code 7 and write nothing when the configured release is not an open milestone, and when the settings file is unreadable or invalid.
+The system SHALL never change the milestone of a feature that has one when its Status changes, `Backlog` and a reopening included. It SHALL, when a feature without a milestone is set to `Spec` or `Code`, first move it and its sub-issues to the current release, or say in one line that none is configured. For a feature without a milestone, it SHALL refuse with code 7 and write nothing when the release is not an open milestone or the settings file is invalid.
+
+#### Scenario: Ticket of the next release in Spec, then in Code
+- **WHEN** the current release is `Golem` and a feature of the milestone `Leviathan`, with two sub-issues, is set `Spec`, then `Code`
+- **THEN** its Status becomes `Spec`, then `Code`, the feature and its sub-issues stay in `Leviathan`, and no milestone request is sent
+
+#### Scenario: Ticket put back in Backlog
+- **WHEN** a `Code` feature of the milestone `Leviathan`, with the rank 40 and two sub-issues, is set `Backlog`
+- **THEN** its Status becomes `Backlog`, its rank is removed, the feature and its sub-issues stay in `Leviathan`, and no milestone request is sent
 
 #### Scenario: Release configured
-- **WHEN** the current release is `Namazu` and a `Ready` feature of `Hydra` with two sub-issues is set `In progress`
-- **THEN** the tool prints `moved R-<n> and 2 sub-issue(s) to Namazu` and the Status becomes `In progress`
+- **WHEN** the current release is `Namazu` and a feature without a milestone, with two sub-issues, is set `Code`
+- **THEN** the tool prints `moved R-<n> and 2 sub-issue(s) to Namazu` and the Status becomes `Code`
 
 #### Scenario: Already in the release
 - **WHEN** the feature and its sub-issues are already in the current release
 - **THEN** no move request is sent
 
+#### Scenario: Release changed by its own command
+- **WHEN** `edit R-<n> --milestone Golem` runs on a `Code` feature of `Leviathan`
+- **THEN** the feature and its sub-issues move to `Golem` and its Status stays `Code`
+
 #### Scenario: No release configured
-- **WHEN** the current-release setting is empty
+- **WHEN** the current-release setting is empty and the feature has no milestone
 - **THEN** the tool prints `no current release; milestone unchanged` and sets the Status
 
 #### Scenario: Closed release
-- **WHEN** the configured release is a closed milestone
+- **WHEN** the configured release is a closed milestone and the feature has no milestone
 - **THEN** the tool exits with code 7 with `current release <name> is not an open milestone; nothing was sent` and writes nothing
 
 #### Scenario: Invalid settings file
-- **WHEN** the settings file holds a key other than the current release
+- **WHEN** the settings file holds an unknown key and the feature has no milestone
 - **THEN** the tool exits with code 7 with `is invalid; nothing was sent`, writes nothing and the Status is unchanged
 
-Source: tests/gh_issue/test_gh_issue.py (ReleaseEnCours)
+#### Scenario: Closed ticket reopened
+- **WHEN** `reopen-feature R-<n> --reason "closed too early"` runs on a feature closed in the open milestone `Leviathan`, or runs again after a cut
+- **THEN** the feature is open in Backlog, without a rank, still in `Leviathan`, and no milestone request is sent
+
+Source: author's decision R-20261225-43, which replaces W5 and W6 (design D12) of `workflow-tooling-fixes` on this point; tests/gh_issue/test_gh_issue.py (ReleaseEnCours), tests/gh_issue/test_gh_issue_status_release.py, tests/gh_issue/test_gh_issue_reouverture.py
 
 ### Requirement: Closing a feature records it and names its branch
 The system SHALL, when it closes a feature, write the closing date into its block, set its Status to `Done`, post one comment naming the current branch, close it as completed and list the open features whose blockers are now all closed, without changing their Status. It SHALL NOT post that comment twice nor when there is nothing to do, and the guard SHALL check the comment before any write.
@@ -936,3 +952,41 @@ The system SHALL let `edit-milestone <M> [--description-file F] [--due YYYY-MM-D
 #### Scenario: Closed milestone
 - **WHEN** `edit-milestone Cerberus --due 2026-12-01` runs on a closed milestone
 - **THEN** the tool exits 7 and sends no write
+
+### Requirement: A sub-issue without a release takes the one of its feature
+The system SHALL, when a feature that has a milestone is set to `Spec` or `Code`, give that milestone, never the current release, to its sub-issues that have none. A sub-issue that has a milestone SHALL keep it.
+
+#### Scenario: Sub-issue without a release
+- **WHEN** the current release is `Golem` and a feature of `Leviathan` is set `Code`, with one sub-issue without a milestone and one in `Hydra`
+- **THEN** the first sub-issue goes to `Leviathan`, the second stays in `Hydra`, the feature stays in `Leviathan`, and the tool prints `moved 1 sub-issue(s) of R-<n> to Leviathan`
+
+Source: requirement "Sub-issues carry the milestone of their feature" and author's decision R-20261225-43; tests/gh_issue/test_gh_issue_status_release.py
+
+### Requirement: A command stopped midway says what is missing and completes on a rerun
+The system SHALL, after `status`, `edit`, `reopen-feature` or `new-feature` has sent a write, read the ticket again at the end and name each requested field that is not in place. The same `status`, `edit` or `reopen-feature` run again SHALL send only what is missing and undo nothing.
+
+#### Scenario: Stopped after the first write
+- **WHEN** `status R-900 Code --agent amelia` sets the Status, then GitHub refuses the agent field
+- **THEN** the command keeps the code of the refusal and prints `R-900 incomplete: missing agent; run the same command again`
+
+#### Scenario: Rerun completes
+- **WHEN** the same command runs again and GitHub accepts
+- **THEN** only the agent field is sent, the Status, the release, the rank and the text are unchanged, and the command exits 0
+
+#### Scenario: Everything in place
+- **WHEN** every requested field is read back in place
+- **THEN** no `incomplete` line is printed and the output is the one of today
+
+#### Scenario: Value not kept by GitHub
+- **WHEN** every write was accepted but the ticket read back has another milestone than the one asked by `edit R-900 --milestone Golem`
+- **THEN** the command exits 8 and prints `R-900 incomplete: missing milestone; run the same command again`
+
+#### Scenario: Final read impossible
+- **WHEN** GitHub stops answering after one confirmed write
+- **THEN** the command exits 8 with its `state unknown` message, and adds `R-900 not read back; run the same command again, it completes what is missing`
+
+#### Scenario: New ticket stopped midway
+- **WHEN** `new-feature` has created `R-900` and stops before its status is set
+- **THEN** the command prints `R-900 incomplete: missing status; complete it with status or edit, do not run new-feature again`
+
+Source: author's decision of 2026-12-25 (milestones, Backlog, point 2); tests/gh_issue/test_gh_issue_midway.py

@@ -1,10 +1,6 @@
 {
   "additionalProperties": false,
   "properties": {
-    "minThreshold": {
-      "minimum": 0,
-      "type": "integer"
-    },
     "views": {
       "items": {
         "additionalProperties": false,
@@ -14,7 +10,6 @@
               "pattern": "^[a-z][a-z0-9_]*$",
               "type": "string"
             },
-            "minItems": 1,
             "type": "array"
           },
           "maskableColumns": {
@@ -40,7 +35,7 @@
             "type": "string"
           },
           "schema": {
-            "pattern": "^(flow|quality)$",
+            "pattern": "^(flow|flow_app|quality)$",
             "type": "string"
           }
         },

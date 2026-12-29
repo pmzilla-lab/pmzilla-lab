@@ -79,11 +79,11 @@ export function fiche(chart: "lead_cycle_h1" | "lead_cycle_h5", trimestres: Arra
     leadCycle: reponse("v_team_lead_time_throughput", rows),
     sansEquipe: reponse(
       "v_task_without_team_share",
-      DEBUTS.map((d) => ({ quarter_start: d, tasks_done: c(30), share_percent: c(10) })),
+      DEBUTS.map((d) => ({ quarter_start: d, tasks_done: c(30), tasks_without_team: c(3), share_percent: c(10) })),
     ),
     nonPlanifie: reponse(
       "v_unplanned_share",
-      DEBUTS.map((d) => ({ quarter_start: d, unplanned_n: c(30), share_percent: c(12) })),
+      DEBUTS.map((d) => ({ quarter_start: d, unplanned_n: c(30), unplanned: c(4), share_percent: c(12) })),
     ),
     fileEnAttente: reponse("v_team_ready_queue", [{ team: EQUIPE, quarter_start: DEBUTS[2], ready: c(12) }]),
     bloque: reponse("v_team_blocked_share", [{ team: EQUIPE, quarter_start: DEBUTS[2], blocked_n: c(30), blocked: c(9), share_percent: c(30) }]),

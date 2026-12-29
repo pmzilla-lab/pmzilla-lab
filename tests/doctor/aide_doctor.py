@@ -33,7 +33,7 @@ import sandbox_config  # noqa: E402
 SENTINELLE = "SENTINELLE-CONTENU-DE-SAUVEGARDE-9f3a"
 AUJOURDHUI = "2026-10-14"
 HEURE = "10:00"
-SCHEMAS = ("knowledge", "cases", "flow", "mothra", "quality-sans-texte")   # les dumps de tools/db_backup.sh, dump partiel de quality compris
+SCHEMAS = ("knowledge", "cases", "flow", "flow_app", "mothra", "quality-sans-texte")   # les dumps de tools/db_backup.sh, dump partiel de quality compris
 VERSION_CLAUDE = "2.1.303"   # la version de la doublure `claude`, celle de l'essai du crochet PreToolUse dans l'état sain
 MODELES = {"embedding": None, "watch triage": None}   # remplis par modeles_du_depot()
 
@@ -265,6 +265,7 @@ class Labo(unittest.TestCase):
         self.ecrire_journal_veille(AUJOURDHUI, "07:10", "ok")
         self.ecrire_repere("termine")
         self.ecrire_sauvegarde(AUJOURDHUI, SCHEMAS)
+        self.ecrire_sanctum(AUJOURDHUI)
         self.ecrire_hors_mac(derniere_reussite="2026-10-13")
         self.ecrire_flux("2027-06-01")
         self.ecrire_essai_crochet(VERSION_CLAUDE, "lu")
@@ -322,6 +323,13 @@ class Labo(unittest.TestCase):
         dossier.mkdir(parents=True, exist_ok=True)
         for schema in schemas:
             (dossier / f"{schema}{suffixe}").write_text(SENTINELLE, encoding="utf-8")
+        return dossier
+
+    def ecrire_sanctum(self, nom):
+        """Sauvegarde factice du sanctum (contrôle sanctum-backup) : `nom` est la date, ou la date et une étiquette."""
+        dossier = self.donnees / "sauvegardes" / f"bmad-memory-{nom}"
+        dossier.mkdir(parents=True, exist_ok=True)
+        (dossier / f"{SENTINELLE}.md").write_text(SENTINELLE, encoding="utf-8")
         return dossier
 
     def ecrire_hors_mac(self, derniere_reussite="2026-10-13", configure=True):

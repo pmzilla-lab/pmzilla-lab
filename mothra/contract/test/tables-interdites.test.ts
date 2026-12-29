@@ -13,7 +13,7 @@ const MIGRATIONS = new URL("../../../db/migrations/", import.meta.url);
 // If the contract ever allows another schema, the tables of that schema enter the comparison below and the test fails until the list holds them.
 const MOTIF_SCHEMAS = (SchemaVues as unknown as { properties: { views: { items: { properties: { schema: { pattern: string } } } } } }).properties.views.items.properties
   .schema.pattern;
-const SCHEMAS = (/^\^\(([a-z|]+)\)\$$/.exec(MOTIF_SCHEMAS)?.[1] ?? "").split("|").filter((s) => s !== "");
+const SCHEMAS = (/^\^\(([a-z_|]+)\)\$$/.exec(MOTIF_SCHEMAS)?.[1] ?? "").split("|").filter((s) => s !== "");
 const RE_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\.(\w+)/gi;
 // R-20261116-09 (closed list aligned with a removal, change mothra-cycle-preparation-removal): a table a later migration drops (flow.ref_cycles, 0054) no longer exists.
 const RE_TABLE_RETIREE = /DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)\.(\w+)/gi;
@@ -36,8 +36,8 @@ function tablesDesMigrations(): Array<{ schema: string; nom: string }> {
   return trouvees;
 }
 
-test("the schemas compared are the two of the contract, flow and quality (read from its schema, so a widening shows here)", () => {
-  assert.deepEqual([...SCHEMAS].sort(), ["flow", "quality"], `motif du contrat : ${MOTIF_SCHEMAS} ; la liste du chargeur doit couvrir les tables de tout schéma permis`);
+test("the schemas compared are those a view can be read from, flow, flow_app and quality (read from its schema, so a widening shows here)", () => {
+  assert.deepEqual([...SCHEMAS].sort(), ["flow", "flow_app", "quality"], `motif du contrat : ${MOTIF_SCHEMAS} ; la liste du chargeur doit couvrir les tables de tout schéma permis`);
 });
 
 test("the migrations are read: at least 40 tables, from both schemas (an empty path must not give a green test)", () => {
@@ -45,6 +45,11 @@ test("the migrations are read: at least 40 tables, from both schemas (an empty p
   assert.ok(tables.length >= 40, `tables extraites : ${tables.length}`);
   assert.ok(tables.some((t) => t.schema === "flow"));
   assert.ok(tables.some((t) => t.schema === "quality"));
+});
+
+// masking-optional D1: flow_app holds unmasked views only, never a table.
+test("no migration creates a table in flow_app", () => {
+  assert.deepEqual(tablesDesMigrations().filter((t) => t.schema === "flow_app"), []);
 });
 
 test("the forbidden tables of the loader are the tables of the migrations, in both directions", () => {
@@ -60,8 +65,10 @@ test("a contract whose view bears the name of a table is refused", () => {
   assert.doesNotThrow(() =>
     validerContrat({ views: [{ name: "v_temoin", schema: "flow", roleKind: "flow", countColumns: ["tickets"], plainColumns: ["team"] }] }),
   );
-  for (const { schema, nom } of tablesDesMigrations()) {
-    const contrat = { views: [{ name: nom, schema, roleKind: schema, countColumns: ["tickets"], plainColumns: ["team"] }] };
+  // A table name is refused as well when the contract declares it read from flow_app.
+  const enApplication = tablesDesMigrations().filter((t) => t.schema === "flow").map((t) => ({ nom: t.nom, schema: "flow_app", roleKind: "flow" }));
+  for (const { schema, nom, roleKind } of [...tablesDesMigrations().map((t) => ({ ...t, roleKind: t.schema })), ...enApplication]) {
+    const contrat = { views: [{ name: nom, schema, roleKind, countColumns: ["tickets"], plainColumns: ["team"] }] };
     try {
       validerContrat(contrat);
       assert.fail(`accepté : ${schema}.${nom}`);

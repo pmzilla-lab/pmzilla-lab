@@ -27,7 +27,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0)
         lab.lanceur([{"code": 0}, {"code": 0, "lignes": VERT}], dormir={1: 8})
-        proc = lab.demarrer()
+        proc = lab.demarrer_rejeu()
         pgid_du_script = os.getpgid(proc.pid)
         sortie, erreur = proc.communicate(timeout=120)
         self.assertEqual(proc.returncode, 0, sortie + erreur)   # le script a survécu au TERM envoyé au groupe du lanceur
@@ -49,7 +49,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0)
         lab.lanceur([{"code": 0}], dormir={1: 30})
-        proc = lab.demarrer()
+        proc = lab.demarrer_rejeu()
         pid_fichier = lab.faux / "lanceur.pid.1"
         limite = time.time() + 60
         while not pid_fichier.exists() and time.time() < limite:
@@ -71,7 +71,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0)
         lab.lanceur([{"code": 0, "lignes": [ligne_durees("ESSAI-1", "alpha", "python", "1.0", "ok")]}], dormir={1: 8})
-        code, sortie, _ = lab.lancer(PORTABLES_MAC_PLAFOND="5")
+        code, sortie, _ = lab.rejouer(PORTABLES_MAC_PLAFOND="5")
         self.assertEqual(code, 0, sortie)
         lignes = lab.lignes_resultats()
         self.assertEqual([(ligne[4], ligne[5]) for ligne in lignes], [("impossible", "attente")])
@@ -83,7 +83,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0, dormir=8)
         lab.lanceur([{"code": 0, "lignes": [ligne_durees("ESSAI-1", "alpha", "python", "1.0", "ok")]}])
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertTrue((lab.faux / "npm.term").exists(), "l'étape npm n'a pas été arrêtée")
         self.assertEqual(lab.appels("npm"), 2)        # l'étape recommence avec la passe
@@ -99,7 +99,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0)
         lab.lanceur([{"code": 0}, {"code": 0}], dormir={1: 8, 2: 8})
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertEqual(lab.appels("lanceur"), 2)
         self.assertTrue((lab.faux / "lanceur.term.1").exists())
@@ -116,7 +116,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.garde([0])
         lab.npm(0)
         lab.lanceur([{"code": 0, "lignes": [ligne_durees("ESSAI-1", "alpha", "python", "1.0", "ok")]}], dormir={1: 4})
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertGreaterEqual(lab.appels("lecteur"), 3)   # l'attente, puis au moins deux relectures pendant les quatre secondes du lanceur
         for n in range(1, lab.appels("lecteur") + 1):
@@ -135,7 +135,7 @@ class TrainPendantLaPasse(unittest.TestCase):
         lab.npm(0)
         lab.lanceur([{"code": 1, "lignes": rouge}, {"code": 1}, {"code": 1, "lignes": rouge}, {"code": 0, "lignes": [ligne_durees("ESSAI-2", "alpha", "python", "1.0", "ok")]}],
                     dormir={2: 8})
-        code, sortie, _ = lab.lancer()
+        code, sortie, _ = lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertTrue((lab.faux / "lanceur.term.2").exists(), "le relancement n'a pas été arrêté")
         self.assertEqual(lab.appels("lanceur"), 4)

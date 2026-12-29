@@ -3,7 +3,7 @@
 // (with the context columns of the migration 0027) and `mothra.published_versions`. The test double (test/depot-memoire.ts) implements both.
 import { createHash } from "node:crypto";
 
-import type { CorpsFiche, EtatDeLaFiche, QuestionDeDirection, TexteLibre } from "@mothra/contract";
+import type { CodeJeuDeDonnees, Contest, ContestClosingCause, CorpsAgeTravailEnCours, CorpsFiche, EtatDeLaFiche, QuestionDeDirection, TexteLibre, WipCycleTimeBody } from "@mothra/contract";
 
 export interface SeuilStocke {
   code: string;
@@ -22,14 +22,34 @@ export interface DepotSeuils {
 }
 
 // The computed body of a sheet (verdict, explanations, signal, shares, method face): what the verdict service gives, aggregates only.
-export type CorpsCalcule = Omit<CorpsFiche, "id" | "effect" | "cause">;
+// The body of a WIP-age sheet as the service layer serves it (design D11): the body of the contract, the kind and the scope, and the dataset code. It has no
+// method face (the field `method` tells the two bodies apart).
+export type CorpsAgeTravailServi = CorpsAgeTravailEnCours & { chart: string; scope: string; dataset: CodeJeuDeDonnees };
+
+// The body of the other kinds (the five-view sheets), which has the method face.
+export type CorpsFicheCalcule = Omit<CorpsFiche, "id" | "effect" | "cause">;
+
+// The body of a WIP-cycle-time sheet as served: no method face either.
+export type ServedWipCycleTimeBody = WipCycleTimeBody & { chart: string; scope: string; dataset: CodeJeuDeDonnees };
+
+export type CorpsCalcule = CorpsFicheCalcule | CorpsAgeTravailServi | ServedWipCycleTimeBody;
 
 // The content frozen at publication (author's decision of 2026-10-29): the computed body and the written parts, effect, cause and management
 // question, all in the fingerprint. A published sheet is read from this alone; the table is not read again for it.
-export type ContenuFige = CorpsCalcule & { effect: TexteLibre; cause: TexteLibre; managementQuestion: QuestionDeDirection };
+// `maskingThreshold` is the small numbers setting at publication (`null`: off), absent from the versions frozen before it was stored. It is kept
+// to compare verdicts and is never sent.
+export type ContenuFige = CorpsCalcule & { effect: TexteLibre; cause: TexteLibre; managementQuestion: QuestionDeDirection; maskingThreshold?: number | null };
 
 // Thrown by the depot when the sheet is no longer a reviewed one at the moment of the freeze (already published by another request): the
 // route answers VERSION_FROZEN (409).
+// A correction whose corrected sheet is no longer the published one (another correction came first, or it changed): 409 VERSION_REPLACED.
+export class SheetNoLongerPublished extends Error {
+  constructor() {
+    super("sheet no longer published");
+    this.name = "SheetNoLongerPublished";
+  }
+}
+
 export class FicheDejaPubliee extends Error {
   constructor() {
     super("sheet already published");
@@ -48,7 +68,16 @@ export interface FicheStockee {
   cause?: TexteLibre;
   createdBy: string;
   reviewedBy?: string;
+  // The sheet this one corrects (mothra-slice-2, design D7).
+  replaces?: string;
   published?: { version: number; content: ContenuFige; fingerprint: string; publishedBy: string; publishedOn: string };
+}
+
+// The written content a review names.
+export interface ReviewedContent {
+  managementQuestion: string;
+  effect: { text: string; lang: string };
+  cause: { text: string; lang: string };
 }
 
 // One sheet of a list (audit #629, A-04): enough to find it and open it, nothing written and nothing computed.
@@ -63,9 +92,17 @@ export interface FicheListee {
 // The most sheets a list holds (the newest first): a list is a way to find a sheet, not a report.
 export const LIMITE_LISTE_FICHES = 100;
 
-export interface DepotFiches {
-  // The sheets of one state, the newest first, at most `LIMITE_LISTE_FICHES`.
-  lister(etat: EtatDeLaFiche): Promise<FicheListee[]>;
+export interface SheetListFilter {
+  // One kind.
+  chart?: string;
+  // The kinds that may be listed (the others are closed on this dataset).
+  openCharts?: readonly string[];
+}
+
+export interface SheetStore {
+  // The sheets of one state, the newest first, at most `limit` of them (`LIMITE_LISTE_FICHES` by default, `null` for all of them). The filter
+  // applies before the limit; the published sheets of one kind are ordered by data date, then by publication (R-1112).
+  lister(etat: EtatDeLaFiche, limit?: number | null, filter?: SheetListFilter): Promise<FicheListee[]>;
   creer(entree: {
     chart: string;
     scope: string;
@@ -74,6 +111,7 @@ export interface DepotFiches {
     effect?: TexteLibre;
     cause?: TexteLibre;
     createdBy: string;
+    replaces?: string;
   }): Promise<string>;
   lire(id: string): Promise<FicheStockee | null>;
   // The day the sheet was created (`created_at`, ISO date), the first reading of its data for "threshold modified after reading" (Q8);
@@ -81,9 +119,23 @@ export interface DepotFiches {
   creeeLe(id: string): Promise<string | null>;
   // Completes a draft: only the fields given change. Touches nothing but a draft.
   modifier(id: string, changement: { managementQuestion?: QuestionDeDirection; effect?: TexteLibre; cause?: TexteLibre }): Promise<void>;
-  relire(id: string, reviewer: string): Promise<void>;
-  // Inserts the frozen version and sets the state `published`; the version number is the next one of the sheet.
-  publier(id: string, entree: { content: ContenuFige; fingerprint: string; publishedBy: string }): Promise<{ version: number; publishedOn: string }>;
+  // `read` is the written content the reviewer names: the draft is marked only if it still holds it, in the same write; false otherwise.
+  relire(id: string, reviewer: string, read?: ReviewedContent): Promise<boolean | void>;
+  // Inserts the frozen version and sets the state `published`; the version number is the next one of the sheet, or the one given for a
+  // correction, whose publication also sets the former sheet `replaced` and closes its open contests, in one transaction.
+  publier(
+    id: string,
+    entree: { content: ContenuFige; fingerprint: string; publishedBy: string; version?: number; replaces?: string },
+  ): Promise<{ version: number; publishedOn: string }>;
+}
+
+// The contests of the published versions (mothra-slice-2, design D7): insert only, a closing being a row of its own. Kept apart from the sheet
+// port: a storage without them serves no contest route.
+export interface DepotContests {
+  addContest(entry: Omit<Contest, "id" | "date" | "closedCause"> & { sheet: string; version: number }): Promise<Contest>;
+  listContests(sheet: string): Promise<Contest[]>;
+  // `false`: the contest was already closed (another request came first), nothing written.
+  closeContest(id: string, cause: ContestClosingCause): Promise<boolean | void>;
 }
 
 // The users of the application (`mothra.users`) and their roles (`mothra.user_roles`): a header that names none is refused (UNKNOWN_USER).
@@ -132,4 +184,27 @@ function canonique(valeur: unknown): string {
 // the shape the column `published_versions.fingerprint` accepts.
 export function empreinte(contenu: unknown): string {
   return createHash("sha256").update(canonique(contenu)).digest("hex");
+}
+
+// What an answer holds of the explanations (R-1109, masking-optional D15): a number goes out only when an element shows it. The page shows the
+// measure of the dependencies alone, so the capacity (weeks, ready count, throughput) and the unplanned share of the team stay in the store, as
+// does the smallest quarterly count kept for the masking at reading.
+export function sentExplanations<B extends object>(body: B): B {
+  const { explanations } = body as { explanations?: ReadonlyArray<{ name?: string; measure?: unknown; smallestPeriodCount?: number }> };
+  if (explanations === undefined) return body;
+  const sent = explanations.map((explanation) => {
+    const { smallestPeriodCount: _, measure, ...rest } = explanation;
+    return measure === undefined || rest.name === "capacity" || rest.name === "unplanned_work" ? rest : { ...rest, measure };
+  });
+  return { ...body, explanations: sent };
+}
+
+// The fingerprint of a body computed while masking is on covers what the sheet sends, its numbers and codes, masked cells as masked: a number read
+// and not sent would be found again by trying its few values against it (masking-optional D15). Masking off: the body is kept as it is.
+export function fingerprintSent<B extends object>(body: B, threshold: number | null): B {
+  if (threshold === null) return body;
+  const { method, fingerprint } = body as { method?: { fingerprint?: string }; fingerprint?: string };
+  const sent = sentExplanations(body);
+  if (method !== undefined) return { ...body, method: { ...method, fingerprint: empreinte({ ...sent, method: { ...method, fingerprint: undefined } }) } };
+  return fingerprint === undefined ? body : { ...body, fingerprint: empreinte({ ...sent, fingerprint: undefined }) };
 }

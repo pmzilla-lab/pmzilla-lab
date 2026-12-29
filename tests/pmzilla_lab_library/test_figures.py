@@ -3,14 +3,17 @@ Tests des figures dans la bibliothèque (tools/pmzilla_lab_library.py) : passage
 figure, légende PDF sans doublon, paramètre `types` de la recherche, `ref` et chemin de l'image en texte,
 aucun accès aux images.
 
-    uv run --with numpy --with httpx --with pyyaml --with "pymupdf4llm<2" --with ebooklib --with markdownify \
-        --with beautifulsoup4 python -m unittest discover -s tests/pmzilla_lab_library -v
+    uv run --with numpy --with httpx --with pyyaml --with markdownify --with beautifulsoup4 \
+        python -m unittest discover -s tests/pmzilla_lab_library -v
+
+(The two tests that call the book converter also need its dependencies, see tests/run_all.sh; they are skipped where the
+converter is not provided.)
 
 Livres Markdown inventés dans un dossier temporaire ; l'embedding d'Ollama est remplacé par un plongement
 déterministe ; l'indexeur écrit dans un faux magasin en mémoire (fake_store.FakeStore) ; les tests de recherche par
 `types` (classe Types) indexent dans une base jetable et lisent par PostgresLibrary (sautés sans base, lancés par
 tools/dbtest.sh). Jamais Bibliotheque-MD, Bibliotheque-Images, le vrai index ni la vraie base. (Le test d'intégration sur un vrai PDF
-fabriqué est ignoré quand PyMuPDF n'est pas installé.)
+fabriqué est ignoré quand la bibliothèque PDF du convertisseur n'est pas installée.)
 """
 import ast
 import builtins
@@ -31,9 +34,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pmzilla_lab_library as library  # noqa: E402
 from fake_store import FakeStore  # noqa: E402
 import knowledge_library  # noqa: E402
+from decoupe_consignes import texte_assemble  # noqa: E402  (groupe 0 de guard-claude-md-split ; tools/ est déjà sur sys.path)
 from test_pmzilla_lab_library import fake_embed, fake_embed_1024  # noqa: E402
 
 RACINE = Path(__file__).resolve().parents[2]
+
+
+def arbre_public() -> bool:
+    """True in the generated public tree (the edition manifest is not published), where the book converter is not provided."""
+    return not (RACINE / "edition" / "manifest.yaml").is_file()
+
 
 TEXTE = ("Un paragraphe de texte courant assez long pour former un passage : le flux, la limite de travail en "
          "cours, le délai de livraison et la prévision, expliqués avec soin pour dépasser le seuil de longueur. ")
@@ -398,6 +408,7 @@ class LegendePdfSansDoublon(Livres):
             "<!-- figure id=fig-0001 source=epub -->\nLégende : Figure 1.1 Une légende\n")
         self.assertTrue(any("Figure 1.1 Une légende" in p.text for p in passages if p.kind == "texte"))
 
+    @unittest.skipIf(arbre_public(), "convert_books is not provided in the public edition")
     @unittest.skipUnless(importlib.util.find_spec("pymupdf4llm"), "PyMuPDF absent")
     def test_integration_sur_un_vrai_pdf_converti(self):
         import pymupdf
@@ -420,6 +431,7 @@ class LegendePdfSansDoublon(Livres):
         self.assertEqual([p.kind for p in legendes], ["figure"])               # une seule fois, dans le passage figure
         self.assertIn("La Figure 1.1 montre un diagramme inventé du flux.", legendes[0].text)   # phrase de renvoi
 
+    @unittest.skipIf(arbre_public(), "convert_books is not provided in the public edition")
     def test_motif_de_libelle_identique_a_celui_de_la_conversion(self):
         import convert_books as cb
         self.assertEqual((library.LABEL.pattern, library.LABEL.flags), (cb.LABEL.pattern, cb.LABEL.flags))
@@ -587,7 +599,7 @@ class ServeurSansImages(unittest.TestCase):
 
 class Regles(unittest.TestCase):
     def test_regle_de_citation_d_une_figure_dans_claude_md(self):
-        regle = (Path(__file__).resolve().parents[2] / "CLAUDE.md").read_text(encoding="utf-8")
+        regle = texte_assemble(Path(__file__).resolve().parents[2] / "CLAUDE.md")  # groupe 0 de guard-claude-md-split : imports dépliés
         for attendu in ("**Figures.**", 'types ["figure"]', "Figure X.Y", "page", "section", "inference formula",
                         "you cannot open", "caption", "redrawn"):
             self.assertIn(attendu, regle, attendu)

@@ -11,7 +11,6 @@
 components:
   # --- dépendances directes des scripts (en-têtes PEP 723 de tools/ et options du lanceur de tests), versions dans les verrous
   - {name: beautifulsoup4, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
-  - {name: ebooklib, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: feedparser, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: httpx, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: jsonschema, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
@@ -19,8 +18,6 @@ components:
   - {name: mcp, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: numpy, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: psycopg, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
-  - {name: pymupdf, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
-  - {name: pymupdf4llm, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: pyyaml, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: requests, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}
   - {name: trafilatura, kind: python-package, pinned_in: lock files, upstream: PyPI, procedure: Update a Python package of the scripts}

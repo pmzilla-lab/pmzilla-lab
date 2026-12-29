@@ -20,13 +20,13 @@ import story_quality_engine as engine  # noqa: E402
 import story_quality_review as review  # noqa: E402
 
 
-def selectionner(args, elements: list[dict]) -> tuple[list[dict] | None, int]:
+def selectionner(args, elements: list[dict], cles=None) -> tuple[list[dict] | None, int]:
     """(éléments choisis par clé croissante, nombre de clés inconnues). None à la place des éléments : équipe sans élément collecté."""
     if args.team is not None:
         equipe = args.team.strip()
         choisis = [e for e in elements if equipe in e["teams"]]
         return (choisis or None), 0
-    voulues = {k.strip() for k in args.keys if k.strip()}
+    voulues = {k.strip() for k in (args.keys if cles is None else cles) if k.strip()}
     par_cle = {e["key"]: e for e in elements}
     connus = [par_cle[k] for k in sorted(voulues) if k in par_cle]
     return connus, len(voulues) - len(connus)
@@ -49,7 +49,8 @@ def montrer(args, t) -> int:
     """`--show` : le retour enregistré, sans moteur, sans clé, sans confirmation."""
     magasin = engine.ouvrir_magasin()
     try:
-        choisis, inconnus = selectionner(args, engine.base(magasin.elements))
+        elements, cles = engine.elements_gardes(magasin, t, args.keys or ())          # design D9 : jamais un retour enregistré d'un élément interdit
+        choisis, inconnus = selectionner(args, elements, cles)
         print(t("coaching_header"))
         if choisis is None:
             print(t("no_item_for_team"))
@@ -79,7 +80,8 @@ def executer(args, environ, t) -> int:
             print(t("coaching_header"))
         for cle in contexte.infos:
             print(t(cle))
-        choisis, inconnus = selectionner(args, engine.base(magasin.elements))
+        elements, cles = engine.elements_gardes(magasin, t, args.keys or ())          # design D9 : un élément interdit n'est ni choisi ni estimé ni envoyé
+        choisis, inconnus = selectionner(args, elements, cles)
         if choisis is None:
             print(t("no_item_for_team"))
             return 0
@@ -104,6 +106,8 @@ def executer(args, environ, t) -> int:
                 print(t("engine_error", kind=str(erreur)), file=sys.stderr)
                 return 1
             refus += int(refusee)
+            if resultat is None:                  # unfinished answer: the feedback stored earlier is kept
+                continue
             lignes = [(c["code"], *resultat[c["code"]]) for c in engine.criteres_du_genre(contexte, e["kind"])]
             engine.base(magasin.enregistrer_coaching, e["key"], contexte.paire, lignes)
             afficher_retour(e["key"], lignes, t)

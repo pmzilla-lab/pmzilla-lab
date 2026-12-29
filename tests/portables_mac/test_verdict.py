@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aide_portables import (ENTETE_RESULTATS, sans_horodatage, appeler, ecrire_durees, ecrire_resultats, ligne_durees, ligne_resultat,  # noqa: E402
                             lire_resultats)
+from test_rejeu_par_test import Laboratoire2  # noqa: E402
 
 SOMMET = "a" * 40
 AUTRE = "b" * 40
@@ -34,33 +35,48 @@ class AvecDossier(unittest.TestCase):
 
 
 class Verdict(AvecDossier):
+    def replay(self, premiere, *seules):
+        """The verdict the pass writes, from the real script: `premiere` is the first run, `seules` the lines of each red suite relaunched alone, in order.
+        Returns (verdict, confirmed reds, non reproduced reds) of the result line."""
+        lab = Laboratoire2(self)
+        code_de = lambda lignes: 0 if all("\tok\t" in ligne for ligne in lignes) else 1
+        lab.lanceur([{"code": code_de(lignes), "lignes": lignes} for lignes in (premiere, *seules)])
+        code, sortie, _ = lab.rejouer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(lab.appels("lanceur"), 1 + len(seules), sortie)
+        (ligne,) = lab.lignes_resultats()
+        return (ligne[4], ligne[7], ligne[8])
+
     def test_premier_lancement_vert(self):
         f = self.durees([ligne_durees("A", "alpha", "python", "2.0", "ok"), ligne_durees("A", "beta", "shell", "3.0", "ok")])
-        self.assertEqual(self.sortie('pm_verdict "$1" A', f), "vert")
         self.assertEqual(self.sortie('pm_rouges "$1" A', f), "")
+        self.assertEqual(self.replay([ligne_durees("A", "alpha", "python", "2.0", "ok"), ligne_durees("A", "beta", "shell", "3.0", "ok")]),
+                         ("vert", "", ""))
 
     def test_rouge_non_reproduit(self):
-        f = self.durees([ligne_durees("A", "alpha", "python", "2.0", "échec"), ligne_durees("A", "beta", "shell", "3.0", "ok"),
-                         ligne_durees("B", "alpha", "python", "2.0", "ok")])
-        self.assertEqual(self.sortie('pm_verdict "$1" A B', f), "rouge non reproduit")
+        self.assertEqual(self.replay([ligne_durees("A", "alpha", "python", "2.0", "échec"), ligne_durees("A", "beta", "shell", "3.0", "ok")],
+                                     [ligne_durees("B", "alpha", "python", "2.0", "ok")]),
+                         ("rouge non reproduit", "", "alpha"))
 
     def test_rouge_confirme(self):
-        f = self.durees([ligne_durees("A", "alpha", "python", "2.0", "échec"), ligne_durees("B", "alpha", "python", "2.0", "échec")])
-        self.assertEqual(self.sortie('pm_verdict "$1" A B', f), "rouge confirmé")
+        self.assertEqual(self.replay([ligne_durees("A", "alpha", "python", "2.0", "échec")], [ligne_durees("B", "alpha", "python", "2.0", "échec")]),
+                         ("rouge confirmé", "alpha", ""))
 
     def test_delai_depasse_est_un_rouge(self):
         f = self.durees([ligne_durees("A", "alpha", "python", "1800.0", "délai"), ligne_durees("B", "alpha", "python", "2.0", "ok")])
         self.assertEqual(self.sortie('pm_rouges "$1" A', f), "alpha")
-        self.assertEqual(self.sortie('pm_verdict "$1" A B', f), "rouge non reproduit")
+        self.assertEqual(self.replay([ligne_durees("A", "alpha", "python", "1800.0", "délai")], [ligne_durees("B", "alpha", "python", "2.0", "ok")]),
+                         ("rouge non reproduit", "", "alpha"))
 
     def test_un_nom_a_deux_genres(self):
         # « alpha » existe en Python et en shell : le nom couvre les deux ; il est rouge si l'une des deux lignes l'est, et compté une fois.
         f = self.durees([ligne_durees("A", "alpha", "python", "2.0", "échec"), ligne_durees("A", "alpha", "shell", "3.0", "ok"),
                          ligne_durees("B", "alpha", "python", "2.0", "ok"), ligne_durees("B", "alpha", "shell", "3.0", "échec")])
         self.assertEqual(self.sortie('pm_rouges "$1" A', f), "alpha")
-        self.assertEqual(self.sortie('pm_verdict "$1" A B', f), "rouge confirmé")
         self.assertEqual(self.sortie('pm_confirmees "$1" A B', f), "alpha")
-        self.assertEqual(self.sortie('pm_non_reproduites "$1" A B', f), "")
+        self.assertEqual(self.replay([ligne_durees("A", "alpha", "python", "2.0", "échec"), ligne_durees("A", "alpha", "shell", "3.0", "ok")],
+                                     [ligne_durees("B", "alpha", "python", "2.0", "ok"), ligne_durees("B", "alpha", "shell", "3.0", "échec")]),
+                         ("rouge confirmé", "alpha", ""))
 
     def test_listes_de_noms_separees_par_une_virgule(self):
         f = self.durees([ligne_durees("A", "alpha", "python", "2", "échec"), ligne_durees("A", "beta", "python", "2", "échec"),
@@ -69,7 +85,11 @@ class Verdict(AvecDossier):
                          ligne_durees("B", "gamma", "shell", "2", "ok")])
         self.assertEqual(self.sortie('pm_rouges "$1" A', f), "alpha\nbeta\ngamma")
         self.assertEqual(self.sortie('pm_confirmees "$1" A B', f), "beta")
-        self.assertEqual(self.sortie('pm_non_reproduites "$1" A B', f), "alpha,gamma")
+        premiere = [ligne_durees("A", "alpha", "python", "2", "échec"), ligne_durees("A", "beta", "python", "2", "échec"),
+                    ligne_durees("A", "gamma", "shell", "2", "échec"), ligne_durees("A", "delta", "python", "2", "ok")]
+        self.assertEqual(self.replay(premiere, [ligne_durees("B", "alpha", "python", "2", "ok")], [ligne_durees("C", "beta", "python", "2", "échec")],
+                                     [ligne_durees("D", "gamma", "shell", "2", "ok")]),
+                         ("rouge confirmé", "beta", "alpha,gamma"))
 
     def test_identifiants_dans_l_ordre_du_fichier(self):
         f = self.durees([ligne_durees("A", "alpha", "python", "2", "ok"), ligne_durees("A", "beta", "python", "2", "ok"),
@@ -218,7 +238,7 @@ class Phrases(AvecDossier):
         "autre-passe": ("une autre passe est en cours",),
         "verrou-perime": ("verrou de la passe périmé, retiré",),
         "dossiers": ("dossiers du lab inutilisables ou ligne de résultat non inscriptible",),
-        "usage": ("usage : bash tools/portables_mac.sh",),
+        "usage": ("usage : bash tools/portables_mac.sh [--release-replay]",),
         "test-launchd": ("variable de test posée sous launchd, lancement refusé",),
         "inchange": ("main inchangé depuis la dernière passe verte : rien à faire",),
         "attente-train": ("attente : train en cours",),

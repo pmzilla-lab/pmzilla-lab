@@ -18,18 +18,18 @@ def noms(issue):
 
 class Creation(Base):
     def test_new_feature_pose_le_label(self):
-        code, out, err = self.run_cli("new-feature", "--title", "Écran", "--theme", "outillage", "--milestone", "Hydra",
+        code, out, err = self.run_cli("new-feature", "--title", "Écran", "--theme", "outillage", "--kind", "produit",
                                       "--product", "mothra")
         self.assertEqual(code, 0, err)
         self.assertIn(MOTHRA, noms(self.issue("R-1")))
         self.assertIn(MOTHRA, [l["name"] for l in self.load()["labels"]])
 
     def test_new_feature_sans_option_pas_de_label(self):
-        self.run_cli("new-feature", "--title", "Écran", "--theme", "outillage", "--milestone", "Hydra")
+        self.run_cli("new-feature", "--title", "Écran", "--theme", "outillage", "--kind", "produit")
         self.assertEqual([l for l in noms(self.issue("R-1")) if l.startswith("product:")], [])
 
     def test_produit_inconnu_refuse(self):
-        for cmd in (("new-feature", "--title", "X", "--theme", "outillage", "--milestone", "Hydra"),
+        for cmd in (("new-feature", "--title", "X", "--theme", "outillage", "--kind", "produit"),
                     ("new-idea", "--title", "X", "--body", "Texte.")):
             code, _, err = self.run_cli(*cmd, "--product", "autre")
             self.assertEqual(code, 2, cmd)
@@ -68,8 +68,8 @@ class Edition(Base):
     def test_edit_conserve_le_label_quand_le_theme_change(self):
         self.add_feature(1)
         self.run_cli("edit", "R-1", "--product", "mothra")
-        self.run_cli("edit", "R-1", "--set", "theme=veille")
-        self.assertEqual(noms(self.issue("R-1")), [MOTHRA, "theme:veille", "type:feature"])
+        self.run_cli("edit", "R-1", "--set", "theme=mesures")
+        self.assertEqual(noms(self.issue("R-1")), [MOTHRA, "theme:mesures", "type:feature"])
 
     def test_edit_idea_pose_et_retire(self):
         self.run_cli("new-idea", "--title", "Une idée", "--body", "Résumé.", "--value", "1")
@@ -115,7 +115,7 @@ class EtiquettesEtSync(Base):
 
     def test_garde_sur_le_titre_inchange_avec_le_produit(self):
         code, out, err = self.run_cli("new-feature", "--title", f"{NAME} Écran", "--theme", "outillage",
-                                      "--milestone", "Hydra", "--product", "mothra")
+                                      "--kind", "produit", "--product", "mothra")
         self.assertEqual(code, 3)
         self.assertEqual(self.calls(writes_only=True), [])
 

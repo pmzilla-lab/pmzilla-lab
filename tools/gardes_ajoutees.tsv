@@ -1,0 +1,12 @@
+garde	date d'entrée	décision
+tools/voie_protegee_paths.txt : tests/outils_figes_pousser/, tests/outils_figes_worktree/, tests/outils_figes_environnement/ (chemins sensibles, revue d'Argus)	2026-12-21	R-20261221-29
+tools/finish_protected.txt : mêmes trois dossiers classés #[juge]	2026-12-21	R-20261221-29
+tests/socle_poussee.txt : outils_figes_pousser, outils_figes_worktree, outils_figes_environnement (plancher avant poussée)	2026-12-21	R-20261221-29
+tools/voie_protegee_paths.txt : 9 entrées garde de la base jetable et crochets Git (tests/db/garde_base_jetable.py, tools/dbtest.sh, tools/ci_local.sh, tools/e2e_steps.sh, tools/hooks/, deux tests marque jetable, aide_base.py, base-jetable.ts)	2026-12-21	R-20261221-29
+tools/select_suites.py : liste des familles tests/suites_familles.txt illisible ou mal formée = code 3 (exécution complète, fermé par défaut)	2026-12-21	R-20261221-29
+tests/select_suites/test_familles.py et test_listes_de_famille.py : contrôle de forme de la liste des familles	2026-12-21	R-20261221-29
+tests/voie_protegee/test_membres_sensibles.py : contrôle des membres sensibles de la liste	2026-12-21	R-20261221-29
+tests/voie_protegee/test_voie_protegee_paths_ajouts.py : classes GardesBaseJetable et GardesBaseJetablePlage, contrôle des 9 entrées de la garde de la base jetable	2026-12-21	R-20261221-29
+tools/voie_protegee_paths.txt : workshop.json (chemin sensible, revue d'Argus)	2026-12-27	R-20261227-94
+tools/voie_protegee_paths.txt : entrées du lot 5 (17 fichiers des gestes et des règles deny, workshop.json, tests/simulation_geste/, tests/settings_assemble/, tests/fin_piege/, copie de PhaseBase)	2026-12-27	R-20261227-169
+tools/finish_masking_paths.txt : motif tests/simulation_geste/*step_header*	2026-12-27	R-20261227-169

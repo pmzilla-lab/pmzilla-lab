@@ -41,6 +41,7 @@ class ColonnesIgnorees(Base):
         self.addCleanup(self.tmp2.cleanup)
         self.ws = Path(self.tmp2.name)
         (self.ws / "Flux-Lab").mkdir()
+        self.reglages("")                  # liste des projets interdits exigée (verrou) : fichier synthétique, clé fictive
         export = self.ws / "export.csv"
         ecrire_manuel(export, TICKETS)
         if avec_colonnes:

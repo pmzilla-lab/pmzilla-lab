@@ -17,7 +17,7 @@ import roadmap_model as rm
 class EditTask(Base):
     def setUp(self):
         super().setUp()
-        self.add_feature(1, status="Todo")
+        self.add_feature(1, status="Backlog")
         self.st = self.load()
         self.add_issue("R-1/g1", "R-1 · 1. Groupe", ["type:task", "owner:user"], milestone="Hydra")
         self.add_issue("R-1/t1.1", "R-1 · 1.1 Tâche", ["type:task", "owner:user"], milestone="Hydra")

@@ -4,7 +4,9 @@ import { test } from "node:test";
 
 import { BORNES_SEUILS, codeDeSeuilConnu, couplesIncoherents, seuilDansLesBornes } from "../src/bornes-seuils.ts";
 import { SeuilsIncoherents, TOUS_LES_CODES_SEUILS, lireSeuils } from "../src/corps-fiche.ts";
-import { PLANCHER } from "../src/plancher.ts";
+
+// The smallest sample size of a median or a P85: a matter of statistics, held by the bounds themselves (not the former masking floor).
+const TAILLE_MINIMALE = 5;
 
 test("les bornes couvrent exactement la liste fermée CODES_SEUILS (source : listes-fiche.ts)", () => {
   assert.deepEqual(Object.keys(BORNES_SEUILS).sort(), [...TOUS_LES_CODES_SEUILS].sort());
@@ -12,12 +14,12 @@ test("les bornes couvrent exactement la liste fermée CODES_SEUILS (source : lis
   assert.equal(codeDeSeuilConnu("toString"), false);
 });
 
-test("une taille d'échantillon n'est jamais sous le plancher du contrat, ni fractionnaire", () => {
+test("une taille d'échantillon n'est jamais sous la taille minimale de fiabilité, ni fractionnaire", () => {
   for (const code of ["sample_median_min_items", "sample_p85_min_items"]) {
     assert.equal(seuilDansLesBornes(code, 0), false, code);
-    assert.equal(seuilDansLesBornes(code, PLANCHER - 1), false, code);
+    assert.equal(seuilDansLesBornes(code, TAILLE_MINIMALE - 1), false, code);
     assert.equal(seuilDansLesBornes(code, 7.5), false, code);
-    assert.equal(seuilDansLesBornes(code, PLANCHER), true, code);
+    assert.equal(seuilDansLesBornes(code, TAILLE_MINIMALE), true, code);
     assert.equal(seuilDansLesBornes(code, 20), true, code);
   }
 });

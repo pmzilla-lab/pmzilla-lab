@@ -182,8 +182,21 @@ function svg(langue: "en" | "fr", points: Points): string {
 }
 
 test("F1 the rendered chart shows the no-data label in English and in French, and the three quarters on the axis", () => {
-  assert.match(svg("en", AVEC_TROU), />No data for this quarter</);
-  assert.match(svg("fr", AVEC_TROU), />Aucune donnée pour ce trimestre</);
+// Assertion modifiée sous mothra-curve-gaps-review-points (D1, spec « A band label stays inside its band ») : avant, le libellé était un seul <text> contenant la phrase entière (trous-graphique.test.ts) ; après, le libellé peut passer sur plusieurs <text>/<tspan> : on concatène les morceaux et on vérifie la phrase complète.
+  // A label is one <text> element, or a contiguous run of <text> elements (wrapped lines, tspans inside) whose joined content is exactly the label: never a substring.
+  const libelleExact = (s: string, libelle: string): boolean => {
+    const textes = [...s.matchAll(/<text[^>]*>(.*?)<\/text>/gs)].map((m) => m[1].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim());
+    for (let i = 0; i < textes.length; i++) {
+      let joint = "";
+      for (let j = i; j < Math.min(textes.length, i + 8); j++) {
+        joint = (joint + " " + textes[j]).trim();
+        if (joint === libelle) return true;
+      }
+    }
+    return false;
+  };
+  assert.ok(libelleExact(svg("en", AVEC_TROU), "No data for this quarter"), "the no-data label is exact");
+  assert.ok(libelleExact(svg("fr", AVEC_TROU), "Aucune donnée pour ce trimestre"), "le libellé sans donnée est exact");
   const axe = [...svg("en", AVEC_TROU).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
   for (const etiquette of ["Q3 2026", "Q4 2026", "Q1 2027"]) assert.ok(axe.includes(etiquette), `${etiquette} on the axis: ${axe.join(" | ")}`);
 });

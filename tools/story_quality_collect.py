@@ -6,7 +6,8 @@ Lancée par l'utilisateur seul, dans le Terminal : le répartiteur la refuse dan
 Ordre : réglages (bloc story_quality de Flux-Lab/flux.yaml, lecture stricte), liste des noms sensibles, référentiel d'organisation,
 base (schéma quality), client Jira (jeton du Trousseau, passerelle api.atlassian.com), contrôle des champs configurés contre la liste des
 champs de Jira (un champ de personne arrête avec le code 3 avant la lecture du moindre ticket), lecture des requêtes nommées, nettoyage,
-écriture en UNE transaction.
+écriture en UNE transaction. Après la connexion à la base et avant le client Jira : refus (code 6) quand une interdiction de projet de
+la base manque au réglage forbidden_projects, ou (code 1) quand la liste de la base est illisible ; rien n'est lu ni écrit.
 
 Couche 1 de D4 : la requête ne demande que le titre, la description, le champ des critères d'acceptation configuré, le type, le statut, le
 champ d'équipe configuré, le parent, la création, la mise à jour et la date de résolution. Jamais un responsable, un rapporteur, un
@@ -50,8 +51,9 @@ TYPES_DE_PERSONNE = ("userpicker", "multiuserpicker", "people", "participants", 
 
 
 class RefusJira(Exception):
-    """Refus du client Jira en lecture seule (code 5) ou de la garde du périmètre (code 6) : la phrase fixe est celle de history_jira,
-    écrite en entier sur la sortie d'erreur (jamais un chemin, une clé ni une valeur)."""
+    """Refus du client Jira en lecture seule (code 5) ou de la garde du périmètre (code 6) : la phrase fixe est celle de history_jira ;
+    ou refus sur la liste des projets interdits de la base (codes 6 et 1, phrases de flux_config). Écrite en entier sur la sortie d'erreur
+    (jamais un chemin, une clé ni une valeur)."""
 
     def __init__(self, phrase: str, code: int):
         super().__init__(phrase)
@@ -203,12 +205,21 @@ def _collecter(args, environ, t) -> int:
 def _lire_et_ecrire(t, settings, sq, requetes, complet, jours, fuseau, champ_equipe, nettoyeur, traduction, magasin) -> int:
     configures = {cle: v for cle, v in ((CLE_CRITERES, sq["acceptance_criteria_field"]), (CLE_EQUIPE, champ_equipe)) if v}
     champs = champs_demandes(sq["acceptance_criteria_field"], champ_equipe)
+    refusal = flux_config.forbidden_list_refusal(flux_config.forbidden_list(settings), magasin.forbidden_bans, t.language)
+    if refusal is not None:          # une interdiction de la base absente des réglages : avant le client Jira et la lecture du jeton
+        raise RefusJira(refusal[1], refusal[0])
     tickets: dict[str, dict] = {}
+    interdits_tickets: set = set()
+    interdits_references: set = set()
     try:
         client = hj.construire_client(settings)
+        interdits = flux_config.forbidden_list(settings) or ()          # second verrou (D1, D2) : le client a déjà refusé une liste illisible
         verifier_champs(client, configures)
         for _, jql in requetes:
             lus, _ = eja.interroger(client, jql, champs)
+            lus, ecartes_t, ecartes_r = eja.ecarter_interdits(lus, interdits)          # avant tout nettoyage, tout stockage
+            interdits_tickets |= ecartes_t
+            interdits_references |= ecartes_r
             for ticket in lus:
                 tickets.setdefault(str(ticket.get("key")), ticket)
     except hj.RequeteRefusee as erreur:        # avant l'erreur Jira : code 5, phrase fixe en entier, rien n'est stocké
@@ -236,6 +247,7 @@ def _lire_et_ecrire(t, settings, sq, requetes, complet, jours, fuseau, champ_equ
     for e in elements:                       # la désignation « (équipe inconnue) » est comptée, jamais écrite
         e.teams = [equipe for equipe in e.teams if equipe != eja.EQUIPE_INCONNUE]
     attributs = {equipe: bool(drapeaux.get(forme_de_nom(equipe), False)) for e in elements for equipe in e.teams}
+    magasin.interdits = interdits          # D3 : la liste de la base est complétée dans la transaction de la collecte (magasin réel seulement)
     try:
         marques, revenus = magasin.enregistrer_collecte(elements, attributs, complet, vus)
     except Exception as erreur:              # la transaction est annulée par le magasin ; seul le type est écrit
@@ -243,6 +255,8 @@ def _lire_et_ecrire(t, settings, sq, requetes, complet, jours, fuseau, champ_equ
     print(t("collect_done", n=len(elements), r=sum(e.replacements for e in elements)))
     if client.tickets_hors_perimetre:            # un nombre seulement, jamais une clé (design D9)
         print(hj.t("out_of_scope_count", count=client.tickets_hors_perimetre))
+    if interdits_tickets or interdits_references:          # des nombres seulement : jamais une clé ni un projet (D2)
+        print(flux_config.forbidden_line(len(interdits_tickets), len(interdits_references), t.language))
     print(t("past_retention", n=ecartes))
     if illisibles:
         print(t("unreadable_dates", n=illisibles))

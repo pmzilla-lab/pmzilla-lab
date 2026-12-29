@@ -40,7 +40,7 @@ declared_labels:
   epic_review: {{prefix: "ze-", labels: ["ze-revue"]}}
   confirmation: {{prefix: "zf-", labels: ["zf-pris", "zf-non"], meanings: {{zf-pris: taken_in, zf-non: not_taken_in}}}}
 """
-REGLAGES = flux_config.to_internal(charger(REGLAGES_TEXTE))
+REGLAGES = flux_config.to_internal(charger(REGLAGES_TEXTE + "forbidden_projects: [SUPX]\n"))       # liste interdite exigée (verrou), clé fictive
 MOTIFS = {"won't do distinctif"}
 
 
@@ -145,13 +145,13 @@ class SansBase(unittest.TestCase):
             self.assertEqual(parametres["tz"], "Europe/Paris")
 
     def test_sans_bloc_d_etiquettes_aucune_periode(self):
-        reglages = flux_config.to_internal(charger("export_timezone: Europe/Paris\nepic_types: [Epic]\n"))
+        reglages = flux_config.to_internal(charger("export_timezone: Europe/Paris\nepic_types: [Epic]\nforbidden_projects: [SUPX]\n"))
         e1, _ = lire_avec(self.connexion, reglages=reglages)
         self.assertEqual(e1["periodes"], [])
         self.assertFalse([r for r, _ in self.connexion.requetes if "issue_label_periods" in r])
 
     def test_types_d_epic_des_reglages(self):
-        reglages = flux_config.to_internal(charger("epic_types: [Epic, Feature]\nexport_timezone: Europe/Paris\n"))
+        reglages = flux_config.to_internal(charger("epic_types: [Epic, Feature]\nexport_timezone: Europe/Paris\nforbidden_projects: [SUPX]\n"))
         lire_avec(self.connexion, reglages=reglages)
         self.assertEqual(self.connexion.requetes[0][1]["types"], ["epic", "feature"])
 

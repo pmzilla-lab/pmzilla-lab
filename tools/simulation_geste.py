@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PMZilla Lab : la simulation d'un fichier d'étape de l'auteur avant remise (change reduire-gestes-auteur-session, D7 ; R-20261205-45 G3).
+"""la simulation d'un fichier d'étape de l'auteur avant remise.
 
     python3 -I tools/simulation_geste.py exemple-etape.zsh
 
@@ -7,7 +7,8 @@ où le fichier est un fichier d'étape zsh bâti sur le gabarit.
 
 Dans l'ordre :
   1. le marqueur « # modele-geste v1 » du gabarit tools/etapes/modele-geste.zsh et son marqueur « CORPS DU FICHIER » : sinon code 3
-     « simulation : script hors gabarit (…) » ;
+     « simulation : script hors gabarit (…) » ; le bloc (de « DEBUT DU BLOC » à « CORPS DU FICHIER ») est celui du gabarit suivi et le corps ne redéfinit aucune de ses
+     fonctions : même refus, avant tout essai ;
   2. `zsh -n` : sinon code 3 « simulation : syntaxe zsh refusée : <ligne de zsh> » ;
   3. la vérification statique du corps (après « CORPS DU FICHIER ») : chaque commande simple hors d'une ligne `faire` (chaque commande d'un tube ou d'une liste
      `&&`, `||`, `;`, et chaque commande dans `$(…)`, des apostrophes inverses, `<(…)` ou `>(…)`, n'importe où dans la ligne, affectations comprises) commence par un mot de la liste
@@ -17,22 +18,29 @@ Dans l'ordre :
      à blanc), n'est admise que vers /dev/null ou un chemin sous $ETAPE_DIR (ou une duplication de descripteur), sinon code 3 « simulation : redirection hors faire, ligne <n> » ; un
      document intégré (<<) est refusé de même ;
   4. l'essai à blanc : `zsh -f <fichier>` (aucun fichier de démarrage lu) avec un environnement construit ici : HOME, PATH, LANG, ETAPE_A_BLANC=1 et ETAPE_DIR (un dossier
-     temporaire), aucune variable de base de données ni DBTEST_PORT, borne de deux minutes.
-  5. les quatre contrôles (change workflow-gesture-simulation-checks, R-20261214-41), après l'essai à blanc, quel qu'en soit le résultat, une ligne chacun dans cet ordre :
-     « contrôle agents : <verdict> » (aucun run_all.sh ni conteneur pmzilla-ci- ou pmzilla-lab-test-db en cours : pgrep et docker ps), « contrôle revue : <verdict> » (BR et TIP littéraux
-     du corps ; si la plage main...TIP touche un chemin de masquage, la clearance du registre : clearance_masquage.py, lecture seule), « contrôle mot de passe : <verdict> » (chaque ligne
-     `faire … db_rehearsal.sh up` pose en préfixe les trois variables que db_rehearsal.sh up exige, valeur non vide ; statique, aucune valeur lue ni imprimée) et « contrôle requête :
-     <verdict> » (chaque variable REQ_* littérale du corps est planifiée par EXPLAIN dans un serveur PostgreSQL jetable vide : image de docker-compose.yml, étiquette propre, ni port ni
+     temporaire), aucune variable de base de données, borne de deux minutes.
+  5. les quatre contrôles, après l'essai à blanc, quel qu'en soit le résultat, une ligne chacun dans cet ordre :
+     « contrôle agents : <verdict> » (aucun processus `launcher_process` ni conteneur `container_filters` en cours : pgrep et docker ps), « contrôle revue : <verdict> » (BR et TIP littéraux
+     du corps ; si la plage main...TIP touche un chemin de masquage, la clearance du registre : `clearance_tool`, lecture seule), « contrôle mot de passe : <verdict> » (chaque ligne
+     `faire … <rehearsal_script> up` pose en préfixe les variables `password_variables`, valeur non vide ; statique, aucune valeur lue ni imprimée) et « contrôle requête :
+     <verdict> » (chaque variable REQ_* littérale du corps est planifiée par EXPLAIN dans un serveur PostgreSQL jetable vide `throwaway_server` : image de `image_file`, étiquette propre, ni port ni
      volume, retiré à tout arrêt, interruption comprise ; jamais la vraie base ni la copie de répétition). <verdict> : vert, vert (<précision>), rouge (<raison>) ou sans objet (<raison>).
      Un contrôle rouge rend la simulation rouge : « simulation : rouge (<k> contrôle(s) rouge(s)) », code 1. Limites : les contrôles lisent l'instant de la simulation (un run lancé après n'est
      vu que par le prérequis du geste) ; le mot de passe est prouvé passé, pas non vide à l'exécution ; un serveur jetable vide ne connaît ni les rôles ni les tables du produit.
+Réglages : les neuf clés de la section `simulation_geste` du fichier `workshop.json` à la racine qui porte l'outil, toutes obligatoires, lues par tools/workshop_settings.py après
+le contrôle d'usage et avant le fichier d'étape ; une clé absente ou fausse : « simulation : réglage absent ou illisible : <clé> », code 2. Les noms des mots de passe sont aussi portés par
+la ligne d'en-tête STEP_PASSWORD_* du fichier d'étape, comparée au réglage (code 3).
+Première ligne, sauf erreur d'usage, quand l'outil est copié dans un projet qui a workshop.version : « simulation_geste : version <commit> » si la copie est celle notée dans
+tests/laid_copies/laid_files.tsv pour ce commit, sinon « simulation_geste : version NON PROUVÉE (…) ». Sans workshop.version, elle manque. Le code de sortie ne change jamais.
 Sorties : 0 « simulation : verte (<k> commande(s) en écho) » ; 1 « simulation : rouge (code <n> à blanc) » ou « simulation : rouge (délai dépassé) » ; 2 usage ; 3 refus avant l'essai ;
 4 « simulation : zsh introuvable ». Limite : l'essai prouve les chemins, les variables et l'ordre, pas le résultat des vraies commandes. Les fonctions pures (corps_du_script,
 verifier_corps) décident ; la sortie ne fait que les imprimer. Bibliothèque standard seule, sans bloc de script uv ; python3 -I.
-Remplace : la seule relecture Opus de la règle A4 pour ce qui se simule (elle reste). Retrait : permanent tant que les gestes de l'auteur passent par des fichiers d'étape.
+Remplace : la seule relecture Opus pour ce qui se simule (elle reste). Retrait : permanent tant que les gestes de l'auteur passent par des fichiers d'étape.
 """
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -45,8 +53,14 @@ from pathlib import Path
 
 MARQUEUR = "# modele-geste v1"
 MARQUEUR_CORPS = "# ===== CORPS DU FICHIER ====="
+MARQUEUR_BLOC = "# ===== DEBUT DU BLOC ====="
+FONCTIONS_DU_BLOC = frozenset({"faire", "masquer", "masquer_ou_arreter", "arreter", "connues", "ecrire", "fin"})   # le corps ne les redéfinit pas
+_NOM_DU_BLOC = r"(?<![\w-])(?:" + "|".join(sorted(FONCTIONS_DU_BLOC)) + r")(?![\w-])"
+REDEFINITION = re.compile(   # où que ce soit dans la ligne : « nom() », « a nom () », « function nom », « functions[nom]= »
+    _NOM_DU_BLOC + r"(?:\s+[\w-]+)*\s*\(\s*\)" + r"|(?<![\w-])function\s[^{;]*?" + _NOM_DU_BLOC + r"|functions\[\s*[\"']?" + _NOM_DU_BLOC + r"[\"']?\s*\]\+?=")
 DELAI_ESSAI = 120
-MOTS_LIBRES = frozenset({"[[", "[", "test", "print", "echo", "printf", "local", "return", "exit", "sortir", "cd", "date", "basename", "dirname", "ls", "true", "false", ":", "faire"})
+GABARIT = Path(__file__).resolve().parent / "etapes" / "modele-geste.zsh"
+MOTS_LIBRES = frozenset({"[[", "[", "test", "print", "echo", "printf", "local", "return", "exit", "sortir", "cd", "date", "basename", "dirname", "ls", "true", "false", ":", "faire", "masquer_ou_arreter"})
 MOTS_CLES_DEBUT = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{", "(", "time"})
 MOTS_CLES_SANS_COMMANDE = frozenset({"fi", "done", "esac", "}", ")", "for", "case", "select", "function", "in", ";;", "foreach", "end"})
 GIT_SOUS_COMMANDES = frozenset({"status", "diff", "log", "rev-parse", "show"})
@@ -55,10 +69,70 @@ AFFECTATION = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 REDIRECTION = re.compile(r"^([0-9]*)(>>|>\||>|&>>|&>|<<<|<<|<)(.*)$", re.S)
 DEFINITION = re.compile(r"^\s*(?:function\s+([A-Za-z_][A-Za-z0-9_-]*)|([A-Za-z_][A-Za-z0-9_-]*)\s*\(\))")
 DUPLICATION = re.compile(r"^[0-9]*>&[0-9-]+$")
-VARIABLES_MOT_DE_PASSE = ("PMZILLA_LAB_DB_PASSWORD", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW", "PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS")   # celles que db_rehearsal.sh up exige (un test les lit dans ce fichier)
-ETIQUETTE_JETABLE = "pmzilla-lab-simulation=1"
+SETTINGS_SECTION = "simulation_geste"
+# Read in this order: the first one in fault is the one named. `password_prefix` comes before the names it constrains.
+SETTINGS_KEYS = {"password_prefix": str, "password_variables": list, "launcher_process": str, "container_filters": list, "container_label": str,
+                 "rehearsal_script": str, "clearance_tool": str, "image_file": str, "throwaway_server": str}
+VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+SERVER_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+STEP_PREFIX_MARK = "STEP_PASSWORD_"
 DELAI_LECTURE = 60
+LAID_COPIES = "tests/laid_copies/laid_files.tsv"   # one line per laid file: path, commit of the version, Git identifier
 SHA_LITTERAL = re.compile(r"^[0-9a-f]{40}$")
+
+
+# --- Les réglages ------------------------------------------------------------------------------------------------------------------------
+
+class SettingRefused(Exception):
+    """A missing or wrong setting: the text is what the refusal names."""
+
+
+def _is_acceptable(key: str, value, settings: dict) -> bool:
+    items = value if isinstance(value, list) else [value]
+    if not items or any(not item.strip() or item != item.strip() or not item.isprintable() or item.startswith("-") for item in items):
+        return False
+    if key == "password_prefix":
+        return VARIABLE_NAME.fullmatch(value) is not None
+    if key == "password_variables":
+        return len(set(value)) == len(value) and all(VARIABLE_NAME.fullmatch(name) and name.startswith(settings["password_prefix"]) for name in value)
+    if key in ("clearance_tool", "image_file"):
+        return not value.startswith("/") and ".." not in value.split("/")
+    if key == "throwaway_server":
+        return SERVER_NAME.fullmatch(value) is not None
+    return True
+
+
+def load_settings(root: Path) -> dict:
+    """The nine settings of the tree `root`; the reader is loaded from the folder of the tool (python3 -I does not add it to the path)."""
+    path = Path(__file__).resolve().parent / "workshop_settings.py"
+    if not path.is_file():
+        raise SettingRefused("tools/workshop_settings.py")
+    spec = importlib.util.spec_from_file_location("workshop_settings", path)
+    reader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reader)
+    settings = {}
+    for key, kind in SETTINGS_KEYS.items():
+        try:
+            value = reader.read(root, SETTINGS_SECTION, key, kind)
+        except reader.SettingsError as error:
+            raise SettingRefused(key if f"{SETTINGS_SECTION}.{key}" in str(error) else reader.NAME)
+        if not _is_acceptable(key, value, settings):
+            raise SettingRefused(key)
+        settings[key] = value
+    return settings
+
+
+def expected_step_header(settings: dict) -> str:
+    return f"{STEP_PREFIX_MARK}PREFIX=({settings['password_prefix']}); {STEP_PREFIX_MARK}NAMES=({' '.join(settings['password_variables'])})"
+
+
+def step_header_matches(texte: str, settings: dict) -> bool:
+    """Outside the block and the comments, the password names appear on one line only, before the block, the one built from the settings."""
+    lines = texte.split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith(MARQUEUR_BLOC))
+    body = next(i for i, line in enumerate(lines) if line.strip() == MARQUEUR_CORPS)
+    found = [(i, line) for i, line in enumerate(lines) if not start <= i < body and STEP_PREFIX_MARK in line and not line.lstrip().startswith("#")]
+    return len(found) == 1 and found[0][0] < start and found[0][1] == expected_step_header(settings)
 
 
 # --- Lecture d'une ligne : mots, opérateurs, sous-commandes -----------------------------------------------------------------------------------
@@ -289,6 +363,26 @@ def verifier_corps(lignes: list, premiere: int = 1):
     return None
 
 
+def bloc_du_gabarit(texte: str):
+    """Les lignes du début du bloc à la ligne « CORPS DU FICHIER » (exclue), ou None."""
+    lignes = texte.split("\n")
+    debut = next((i for i, ligne in enumerate(lignes) if ligne.startswith(MARQUEUR_BLOC)), None)
+    fin = next((i for i, ligne in enumerate(lignes) if ligne.strip() == MARQUEUR_CORPS), None)
+    return None if debut is None or fin is None or fin < debut else lignes[debut:fin]
+
+
+def bloc_conforme(texte: str) -> bool:
+    """Le bloc du geste est celui du gabarit suivi, et le corps ne redéfinit aucune de ses fonctions."""
+    try:
+        attendu = bloc_du_gabarit(GABARIT.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return False
+    if attendu is None or bloc_du_gabarit(texte) != attendu:
+        return False
+    lignes = _lignes_logiques(*corps_du_script(texte))
+    return not any(REDEFINITION.search(ligne) for _, ligne in lignes if not ligne.lstrip().startswith("#"))
+
+
 # --- Les quatre contrôles : décisions pures sur des textes ---------------------------------------------------------------------------------
 
 class ServeurIndisponible(Exception):
@@ -323,15 +417,15 @@ def requetes(lignes: list) -> list:
     return trouve
 
 
-def controle_agents(processus: str | None, conteneurs) -> str:
+def controle_agents(processus: str | None, conteneurs, *, settings: dict) -> str:
     if processus is None:
         return "contrôle agents : rouge (processus illisibles)"
     if processus.strip():
-        return "contrôle agents : rouge (run_all en cours)"
+        return f"contrôle agents : rouge ({Path(settings['launcher_process']).stem} en cours)"
     if conteneurs is None:
         return "contrôle agents : rouge (Docker injoignable)"
     if conteneurs.strip():
-        return "contrôle agents : rouge (conteneur de preuve ou de dbtest en cours)"
+        return f"contrôle agents : rouge ({settings['container_label']} en cours)"
     return "contrôle agents : vert"
 
 
@@ -365,13 +459,14 @@ def _lignes_logiques(lignes: list, premiere: int):
     return resultat
 
 
-def controle_mot_de_passe(lignes: list, premiere: int = 1) -> str:
+def controle_mot_de_passe(lignes: list, premiere: int = 1, *, settings: dict) -> str:
     concernees = 0
+    rehearsal_up = re.escape(settings["rehearsal_script"]) + r"[\"']?\s+up(\s|$)"
     for numero, logique in _lignes_logiques(lignes, premiere):
-        if not re.search(r"(^|[\s;&|(])faire\s", logique) or not re.search(r"db_rehearsal\.sh[\"']?\s+up(\s|$)", logique):
+        if not re.search(r"(^|[\s;&|(])faire\s", logique) or not re.search(rehearsal_up, logique):
             continue
         concernees += 1
-        for variable in VARIABLES_MOT_DE_PASSE:
+        for variable in settings["password_variables"]:
             if not re.search(r"(^|\s)" + re.escape(variable) + r"=(\"[^\"]+\"|'[^']+'|[^\s\"']+)", logique):
                 return f"contrôle mot de passe : rouge (ligne {numero} : {variable} absente)"
     if not concernees:
@@ -431,24 +526,25 @@ def _lancer(arguments: list, entree=None, cwd=None):
     return r.returncode, r.stdout + r.stderr
 
 
-def lire_processus() -> str | None:
-    code, sortie = _lancer(["pgrep", "-f", "tests/run_all.sh"])
+def lire_processus(settings: dict) -> str | None:
+    code, sortie = _lancer(["pgrep", "-f", settings["launcher_process"]])
     return sortie if code == 1 else (sortie if code == 0 else None)
 
 
-def lire_conteneurs():
-    """Les noms des conteneurs en cours de preuve ou de dbtest (texte), ou None quand Docker est injoignable."""
-    code, sortie = _lancer(["docker", "ps", "--filter", "name=pmzilla-ci-", "--filter", "name=pmzilla-lab-test-db", "--format", "{{.Names}}"])
+def lire_conteneurs(settings: dict):
+    """Les noms des conteneurs en cours de preuve (texte), ou None quand Docker est injoignable."""
+    filters = [argument for name in settings["container_filters"] for argument in ("--filter", f"name={name}")]
+    code, sortie = _lancer(["docker", "ps", *filters, "--format", "{{.Names}}"])
     return sortie if code == 0 else None
 
 
-def lire_clearance(decl: dict):
+def lire_clearance(decl: dict, settings: dict):
     """(code de masking-range, code de clearance|None) ; (None, None) tant que BR et TIP ne sont pas littéraux."""
     br, tip = decl.get("BR"), decl.get("TIP")
     if not br or tip is None or not SHA_LITTERAL.match(tip):
         return None, None
     racine = _racine()
-    outil = str(racine / "tools" / "clearance_masquage.py")
+    outil = str(racine / settings["clearance_tool"])
     code_plage, _ = _lancer([sys.executable, "-I", outil, "masking-range", f"main...{tip}", "--repo", str(racine)], cwd=racine)
     if code_plage != 1:
         return (code_plage if code_plage is not None else 4), None
@@ -456,10 +552,10 @@ def lire_clearance(decl: dict):
     return code_plage, (code if code is not None else 4)
 
 
-def image_jetable() -> str:
-    """L'image fixée de docker-compose.yml (la première ligne image:, comme db_container_common.sh)."""
+def image_jetable(settings: dict) -> str:
+    """L'image fixée par le fichier `image_file` (sa première ligne image:)."""
     try:
-        texte = (_racine() / "docker-compose.yml").read_text(encoding="utf-8")
+        texte = (_racine() / settings["image_file"]).read_text(encoding="utf-8")
     except OSError:
         return ""
     m = re.search(r"^\s+image:\s*(\S+)", texte, re.M)
@@ -469,17 +565,18 @@ def image_jetable() -> str:
 class ServeurJetable:
     """Un serveur PostgreSQL vide, démarré à la première requête : étiquette propre, ni port ni volume, aucune variable de la vraie base ; retiré à tout arrêt."""
 
-    def __init__(self):
-        self.nom = f"pmzilla-lab-simulation-{os.getpid()}-{int(time.time())}"
+    def __init__(self, settings: dict):
+        self.settings = settings
+        self.nom = f"{settings['throwaway_server']}-{os.getpid()}-{int(time.time())}"
         self.tente = False
         self.pret = False
 
     def demarrer(self):
-        image = image_jetable()
+        image = image_jetable(self.settings)
         if not image:
             raise ServeurIndisponible("image introuvable")
         self.tente = True
-        code, _ = _lancer(["docker", "run", "-d", "--rm", "--network", "none", "--pull", "never", "--name", self.nom, "--label", ETIQUETTE_JETABLE, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image])
+        code, _ = _lancer(["docker", "run", "-d", "--rm", "--network", "none", "--pull", "never", "--name", self.nom, "--label", f"{self.settings['throwaway_server']}=1", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image])
         if code != 0:
             raise ServeurIndisponible("démarrage refusé")
         fin = time.time() + DELAI_LECTURE
@@ -512,15 +609,16 @@ def _arret_demande(numero, cadre):
     raise SystemExit(128 + numero)
 
 
-def lancer_controles(corps: tuple) -> list:
+def lancer_controles(corps: tuple, settings: dict) -> list:
     """Les quatre lignes de contrôle, dans l'ordre. Le serveur jetable est retiré à tout arrêt (interruption comprise)."""
     lignes, premiere = corps
     decl = declarations(lignes)
-    serveur = ServeurJetable()
+    serveur = ServeurJetable(settings)
     anciens = {s: signal.signal(s, _arret_demande) for s in (signal.SIGTERM, signal.SIGINT)}
     try:
-        plage, clearance = lire_clearance(decl)
-        return [controle_agents(lire_processus(), lire_conteneurs()), controle_revue(decl, plage, clearance), controle_mot_de_passe(lignes, premiere),
+        plage, clearance = lire_clearance(decl, settings)
+        return [controle_agents(lire_processus(settings), lire_conteneurs(settings), settings=settings), controle_revue(decl, plage, clearance),
+                controle_mot_de_passe(lignes, premiere, settings=settings),
                 controle_requete(requetes(lignes), serveur.planifier)]
     finally:
         try:
@@ -539,7 +637,7 @@ def _zsh():
     return shutil.which("zsh")
 
 
-def simuler(chemin: str) -> int:
+def simuler(chemin: str, settings: dict) -> int:
     try:
         texte = Path(chemin).read_text(encoding="utf-8")
     except (OSError, UnicodeError):
@@ -551,6 +649,12 @@ def simuler(chemin: str) -> int:
     corps = corps_du_script(texte)
     if corps is None:
         print("simulation : script hors gabarit (« CORPS DU FICHIER » absent)")
+        return 3
+    if not bloc_conforme(texte):
+        print("simulation : script hors gabarit (le bloc n'est pas celui de tools/etapes/modele-geste.zsh)")
+        return 3
+    if not step_header_matches(texte, settings):
+        print("simulation : script hors gabarit (noms des mots de passe différents du réglage)")
         return 3
     zsh = _zsh()
     if zsh is None:
@@ -581,15 +685,35 @@ def simuler(chemin: str) -> int:
             except OSError:
                 pass
             p.communicate()
-            lignes, code = conclure(0, lancer_controles(corps), "simulation : rouge (délai dépassé)")
+            lignes, code = conclure(0, lancer_controles(corps, settings), "simulation : rouge (délai dépassé)")
             print("\n".join(lignes))
             return code
     print(sortie, end="" if sortie.endswith("\n") or not sortie else "\n")
     rouge = f"simulation : rouge (code {p.returncode} à blanc)" if p.returncode != 0 else None
     echos = sum(1 for ligne in sortie.split("\n") if ligne.startswith("à blanc : "))
-    lignes, code = conclure(echos, lancer_controles(corps), rouge)
+    lignes, code = conclure(echos, lancer_controles(corps, settings), rouge)
     print("\n".join(lignes))
     return code
+
+
+def version_line():
+    """The version of this very file, or None. In a project that names its version (workshop.version), the commit, given only when the list of laid
+    copies holds this file with that commit and its present Git identifier; else the line says that nothing is proved. A VERSION file is never read: a
+    number does not say which files ran, and the one of a project is its own."""
+    tool = Path(__file__).resolve()
+    root = tool.parents[1]
+    if not os.path.lexists(root / "workshop.version"):
+        return None
+    try:
+        commit = (root / "workshop.version").read_text(encoding="utf-8").strip()
+        content = tool.read_bytes()
+        blob = hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
+        rows = [row for row in (root / LAID_COPIES).read_text(encoding="utf-8").splitlines() if row.startswith(f"tools/{tool.name}\t")]
+    except (OSError, UnicodeError):
+        commit, blob, rows = "", "", []
+    if re.fullmatch(r"[0-9a-f]{40}", commit) and rows == [f"tools/{tool.name}\t{commit}\t{blob}"]:
+        return f"simulation_geste : version {commit}"
+    return f"simulation_geste : version NON PROUVÉE (copie différente de {LAID_COPIES} ou de workshop.version)"
 
 
 def main(argv=None) -> int:
@@ -597,7 +721,15 @@ def main(argv=None) -> int:
     if len(argv) != 1 or argv[0].startswith("-"):
         print("usage : simulation_geste.py <fichier d'étape zsh>")
         return 2
-    return simuler(argv[0])
+    line = version_line()
+    if line:
+        print(line)
+    try:
+        settings = load_settings(_racine())
+    except SettingRefused as refusal:
+        print(f"simulation : réglage absent ou illisible : {refusal}")
+        return 2
+    return simuler(argv[0], settings)
 
 
 if __name__ == "__main__":

@@ -56,9 +56,9 @@ texte du registre imprimé hors des identifiants. Le train le lit pour une branc
 session (R-20261126-87) ; retrait : permanent tant que les branches de masquage passent par le train de l'auteur.
 
 Route R2, décision du train et causes de retour (change workflow-pruning, design E-D11 et N-D2 à N-D7 ; R-20261204-01, -09 et -22). « Route R2 » est la route de la question de l'auteur : elle n'est plus « tout chemin de .claude/ »
-mais l'ensemble fermé que lit UNE seule fonction de chemin, `chemin_r2` (tout CLAUDE.md à toute profondeur, mothra/CLAUDE.md ENTIER, .claude/settings*.json, .claude/deny/, .claude/quarantaine/, les skills .claude/skills/pmzilla-*, l'agent
-pmzilla-critic et les fichiers évalués des postures) : `route_r2(chemins, verdict_6)` l'appelle, `train_de_l_auteur`, l'admission du train (champ `r2_paths`) et `decision` aussi, jamais une seconde copie ; le verdict du contrôle 6 est celui que
-l'appelant a déjà lu, jamais recalculé, et un verdict ou une liste illisible est la route R2 (le doute garde la question). Le reste de .claude/ (commandes, autres agents, skills BMAD et tiers) est l'atelier délégué : le train ordinaire, avec une revue Opus
+mais l'ensemble fermé que lit UNE seule fonction de chemin, `chemin_r2` (tout CLAUDE.md à toute profondeur, mothra/CLAUDE.md ENTIER, .claude/settings*.json, .claude/deny/, les scripts des crochets de démarrage de session de FICHIERS_R2, et CHEMINS_CAUSES_R2 ; les skills et la fiche critique des postures, la quarantaine et les
+fichiers évalués n'en sont plus, guard-r2-postures-out D1) : `route_r2(chemins, verdict_6)` l'appelle, `train_de_l_auteur`, l'admission du train (champ `r2_paths`) et `decision` aussi, jamais une seconde copie ; le verdict du contrôle 6 n'est plus une cause de route R2
+(D3 : le paramètre reste dans la signature, sans effet) ; une liste de chemins illisible reste la route R2 (le doute garde la question). Le reste de .claude/ (commandes, autres agents, skills BMAD et tiers) est l'atelier délégué : le train ordinaire, avec une revue Opus
 complète au sommet exact (cause `atelier .claude/ délégué : revue Opus complète requise`, 85 sans elle). `causes_de_retour` est l'UNE fonction des causes qui renvoient une branche à la route R2 (« renvoi au train R2 : <cause> » : règle deny retirée de l'ensemble
 assemblé à deux révisions, permissions.allow étendu, autre clé de réglage ou crochet changé, ligne retirée de la section Confidentiality du CLAUDE.md racine, commande ou chemin refusé nommé par une ligne ajoutée sous .claude/commands/ ou .claude/skills/, calcul impossible) ;
 elle lit le dépôt et n'écrit jamais sous .claude/. « decision » (fonction `decision`, pure sur le dépôt) rend en JSON format 1 la route R2 du train, ses chemins et, par branche, les causes, la revue au sommet et le code (0, 85 ou 86) ; le script du train ne calcule aucune cause en shell,
@@ -126,7 +126,7 @@ DELAI_NODE = 30   # secondes accordées à « node --version » ; au-delà, Node
 # Racines de la fermeture de l'outillage protégé (design D16). Un nom qui finit par « / » désigne chaque fichier suivi du dossier.
 # finish-single-b7-b9, B9 (D8) : tools/finish_branch.sh et tools/finish_worktree.sh, retirés, cèdent la place au train, seul script de fin. Remplace : ces deux racines.
 # Retrait : permanent tant que le train est le script de fin.
-RACINES_FERMETURE = ("tests/run_all.sh", "tools/hooks/",
+RACINES_FERMETURE = ("tests/run_all.sh", "tools/suite_engine.sh", "tools/hooks/",
                      "tools/morning_state.sh", "tools/install_hooks.sh")
 
 # Graines déclarées de D16 (motifs, écrits dans tools/finish_protected.txt avec leur raison). Celles qui désignent un .py ou un .sh de
@@ -1218,17 +1218,15 @@ def protected_report(repo) -> dict:
 # Les deux ensembles de chemins de la voie mécanique (change runner-mechanical-proof, T3, design D1 ; R-20261118-20, R-20261118-24 Q7, R-20261118-25 (11)). Seul endroit où ils sont
 # écrits : aucun autre outil n'en garde une copie (un test de tests/finish_checks/ le lit). Jamais lus dans la branche jugée, ni dans un argument ni dans une variable.
 #   - CHEMINS_ADMIS : la voie mécanique (les trois chemins qui ont un témoin, un compte et un passage M) ; une branche dont les chemins d'outillage touchés sont tous là n'est plus
-#     un train de l'auteur pour cette raison seule : l'attestation de la preuve mécanique (`preuve-mecanique-absente`) et la revue `faite` au sommet décident.
+#     un train de l'auteur pour cette raison seule : la revue `faite` au sommet décide.
 #   - CHEMINS_RESERVES : l'outillage de fin que aucun témoin ne peut juger ; une branche qui en touchait un était un train de l'auteur, quelle que soit son attestation. Il reprenait l'ancienne
 #     constante OUTILLAGE_RESERVE de C2 de session-gestures-transfer (R-20261118-11 (3)). Il est VIDE depuis E3 (D10 de l'essai jetable ; R-20261118-24 Q7 et Q10, R-20261118-25 (11)) :
 #     l'essai jetable (retiré avec le train) couvrait ces neuf chemins. La constante reste pour ses lecteurs.
 # Remplace : OUTILLAGE_RESERVE (C2). Retrait : l'ensemble réservé a été vidé par E3 ; la constante vide reste tant que ses lecteurs existent.
 # --- route R2 après la délégation de l'atelier de .claude/ (change workflow-pruning, design E-D11 ; R-20261204-09) ------------------------------------------------------------
-# La route R2 est celle de la question de l'auteur : .claude/ hors agents/, commands/ et skills/ (réglages, deny/, quarantaine/), tout CLAUDE.md, la section de protection de mothra/CLAUDE.md et les fichiers
-# évalués des postures (contrôle 6 applicable). UNE seule règle de chemin, appelée par route_r2, train_de_l_auteur, l'admission du train (champ r2_paths) et la décision : aucune copie ailleurs.
+# La route R2 est celle de la question de l'auteur : les réglages et deny/ de .claude/, tout CLAUDE.md, les scripts des crochets de FICHIERS_R2 (guard-r2-postures-out, D1 et D3 : les fichiers de postures n'en sont plus). UNE seule règle de chemin, appelée par route_r2, train_de_l_auteur, l'admission du train (champ r2_paths) et la décision : aucune copie ailleurs.
 # Remplace : « .claude/ et tout CLAUDE.md sont la route R2 » (change autonomous-trains-merge, D2). Retrait : sur la décision de l'auteur, ou au partage de CLAUDE.md entre produit et atelier (R-20261204-09 (2)).
-# Règle unique après la mise à jour du coordinateur (revue adverse) : sont de la route R2 les CLAUDE.md (racine et sous-dossiers, mothra/CLAUDE.md ENTIER : aucune section déléguée), .claude/settings*.json, .claude/deny/,
-# .claude/quarantaine/, les skills .claude/skills/pmzilla-*, .claude/agents/pmzilla-critic.md et les fichiers évalués des postures (contrôle 6). Le reste de .claude/ (commandes, autres agents, skills BMAD et tiers) est
+# Règle unique : sont de la route R2 les CLAUDE.md (racine et sous-dossiers, mothra/CLAUDE.md ENTIER : aucune section déléguée), .claude/settings*.json, .claude/deny/ et les chemins de FICHIERS_R2. Le reste de .claude/ (agents, commandes, skills, postures comprises) est
 # l'atelier délégué : le train ordinaire, avec une revue Opus complète au sommet exact.
 RACINES_DOCUMENTAIRES = ("openspec/", "docs/", "_bmad-output/")
 CAUSE_ATELIER = "atelier .claude/ délégué : revue Opus complète requise"
@@ -1236,10 +1234,10 @@ CAUSE_ATELIER = "atelier .claude/ délégué : revue Opus complète requise"
 
 
 def route_r2(chemins, verdict_6) -> bool:
-    """Un train est de la route R2 quand sa différence change un chemin de la route (chemin_r2) ou que le contrôle 6 de l'arbre du train n'est pas « exempt » (fichiers évalués changés : même lecture que le contrôle 6) ;
-    un verdict inconnu ou une liste illisible est la route R2 (le doute garde la question). Pure : le verdict est celui que l'appelant a déjà lu, jamais recalculé ici."""
+    """Un train est de la route R2 quand sa différence change un chemin de la route (chemin_r2) ; une liste illisible est la route R2 (le doute garde la question). Pure : décidée par les chemins seuls (guard-r2-postures-out, D3) ;
+    le paramètre verdict_6 reste et n'est pas lu : le contrôle 6 ne fait plus d'une branche un train R2."""
     try:
-        return verdict_6 != "exempt" or any(chemin_r2(c) for c in chemins)
+        return any(chemin_r2(c) for c in chemins)
     except TypeError:
         return True
 
@@ -1266,15 +1264,14 @@ def branche_documentaire(modifies, masquage, protegees, verdict_6) -> bool:
 
 CHEMINS_ADMIS = frozenset(("tests/run_all.sh", "ci/passage.sh", "tools/preuve_arbre.py"))
 CHEMINS_RESERVES = frozenset()   # vide depuis E3 (D10)
-CHEMINS_SANS_ATTESTATION = frozenset(("tools/finish_checks.py", "tools/preuve_mecanique.py", "tools/finish_protected.txt"))   # aucune ligne `tenue` pour ces chemins gardés (D3c du retrait de l'ancien) ; lu par tools/preuve_mecanique.py
-ATTESTATIONS = "preuves-mecaniques"   # le fichier `ci/preuves-mecaniques` du dossier de données : écrit par tools/preuve_mecanique.py seul, lu ici (D6)
+CHEMINS_SANS_ATTESTATION = frozenset(("tools/finish_checks.py", "tools/preuve_mecanique.py", "tools/finish_protected.txt"))   # aucune ligne `tenue` pour ces chemins gardés (D3c du retrait de l'ancien) ; plus lu par la preuve (attestation retirée le 24/12), surveillé par tools/refus_tronc.py
 
 
 def train_de_l_auteur(rec) -> bool:
     """La fonction UNIQUE qui dit qu'une branche est un train de l'auteur (D2) : vraie quand `raisons_train_de_l_auteur` en donne une. Depuis reduire-gestes-auteur (D1, D10 ; R-20261205-35 (1), R-20261205-41),
     hors de la route R2 le train de l'auteur ne garde que les données réelles et les symboles qui décident des routes : la garantie du masquage (la porte du masquage comprise, un déplacement sous l'oracle
     compris), une prédiction de masquage desserrée, la garde d'écriture Jira, un symbole de GARDE_ROUTES changé, et les doutes (enregistrement illisible, périmètre (A) non calculable) ; la route R2 (`chemin_r2` :
-    CLAUDE.md à toute profondeur, .claude/settings*.json, deny, quarantaine, skills pmzilla-*, l'agent critique, FICHIERS_R2) et le contrôle 6 applicable aussi. Un fichier `juge` hors route R2, un chemin du runner
+    CLAUDE.md à toute profondeur, .claude/settings*.json, deny, FICHIERS_R2) aussi ; le contrôle 6 n'en est plus une raison. Un fichier `juge` hors route R2, un chemin du runner
     ou de la preuve et une liste d'outillage desserrée ne sont plus des raisons : la voie mécanique (`voie_mecanique`) et la preuve seule les jugent. `rec` est l'enregistrement de `check_branch` (le JSON de `branch`) ;
     la clé facultative `claude_paths` y ajoute les chemins de .claude/, de CLAUDE.md et de la garantie du masquage que l'appelant a lus dans la différence. Un enregistrement incomplet ou illisible est un train de
     l'auteur (le doute refuse). Aucun appelant n'en garde de copie.
@@ -1284,7 +1281,7 @@ def train_de_l_auteur(rec) -> bool:
 
 def raisons_train_de_l_auteur(rec) -> list[tuple[str, str]]:
     """Les raisons pour lesquelles une branche est un train de l'auteur (design E-D11 et N-D5 de workflow-pruning ; reduire-gestes-auteur D1, D10), chacune (genre, texte), dans l'ordre des lectures de `train_de_l_auteur` :
-    le genre « r2 » est la route R2 (un chemin de la route R2, un fichier évalué des postures, une cause de retour), le genre « autre » toute autre raison (données réelles, garde des routes, doute). Vide : pas un train
+    le genre « r2 » est la route R2 (un chemin de la route R2, une cause de retour), le genre « autre » toute autre raison (données réelles, garde des routes, doute). Vide : pas un train
     de l'auteur. Pure : la fonction UNIQUE derrière `train_de_l_auteur` (jamais une seconde copie de la règle). Un enregistrement incomplet ou illisible donne une raison « autre » (le doute refuse)."""
     raisons: list[tuple[str, str]] = []
     illisible = [("autre", "enregistrement illisible")]
@@ -1333,8 +1330,7 @@ def raisons_train_de_l_auteur(rec) -> list[tuple[str, str]]:
             if not isinstance(voie, list) or voie:
                 raisons.append(("autre", "périmètre (A) non calculable"))
         verdicts = {c["id"]: c["verdict"] for c in rec["controls"]}
-        if verdicts["6"] != "exempt":
-            raisons.append(("r2", "fichiers évalués des postures (contrôle 6)"))
+        verdicts["6"]   # le contrôle 6 doit figurer à l'enregistrement : s'il manque, il est incomplet (le doute refuse) ; son verdict n'est plus une raison (D3)
         return raisons
     except (KeyError, TypeError, AttributeError):
         return raisons + illisible
@@ -1725,6 +1721,7 @@ RACINES_GARDES_A = (
     "tools/garde_session.py",          # la garde de session : refuse les commandes qui touchent aux chemins fermés
     "tools/npm_guard.py",              # la garde de npm : refuse les installations hors des conditions
     "tools/hooks/",                    # les crochets Git : ils décident du commit, du push et du merge
+    "tools/python_projet.sh",          # guard-single-python (D9, H-3) : le résolveur qui décide quel interpréteur fait tourner les crochets et les gardes ; plus strict, jamais plus lâche
     "tools/journal_refus.py",          # R-20261128-41 (1) : le journal des refus des gardes, que les gardes importent
     "tools/finish_lock.py",            # R-20261128-41 (1) : le verrou de fin, qui décide du gel
     "tools/npm_ci_conditions.py",      # R-20261128-41 (1) : les conditions de npm ci, que la garde de npm importe
@@ -1734,6 +1731,7 @@ RACINES_GARDES_A = (
     "docker-compose.yml",              # fichier de règles : son `name:` est lu par la garde de session (`nom_du_projet`) ; nul fichier ne l'importe
     "tests/suites_mac.txt",            # R-20261203-37 Q2 (light-gate-doc-branches, D10) : la liste du Mac que tools/preuve_arbre.py lit pour refuser une suite du Mac en porte légère ; plus strict, jamais plus lâche
     "tests/suites_protection.txt",     # la liste de protection des suites de tests ; plus strict, jamais plus lâche
+    "tests/suites_protectrices.txt",   # test-strategy-code3-touched-first D7 (R-20261220-31) : les quatre suites jamais coupées sous le code 3 ; plus strict, jamais plus lâche
     "tools/finish_protected.txt",      # train-proof-time-tooling-family D3 : la liste protégée que tools/preuve_arbre.py lit au sommet (LISTE_PROTEGEE) ; plus strict, jamais plus lâche
     "tools/finish_e2e_paths.txt",      # train-proof-time-tooling-family D3 : la liste E2E que tools/preuve_arbre.py lit au sommet (LISTE_E2E) ; plus strict, jamais plus lâche
     "tests/suites_outillage.txt",      # train-proof-time-tooling-family D1 : la liste de la famille que tools/famille_outillage.py lit au sommet (LISTE) ; plus strict, jamais plus lâche
@@ -1853,22 +1851,6 @@ def _chemins_claude(repo, rec) -> list[str]:
     ne sont pas des fichiers protégés, trains-sans-auteur D7) de la différence de la branche (mêmes bases que `check_branch`), pour `train_de_l_auteur`."""
     bases = _union([rec["base"]], [rec["base_local"]] if rec.get("base_local") else [])
     return [c for c in _chemins_union(repo, bases, rec["tip"]) if chemin_r2(c) or couvert(c, list(GARANTIE_MASQUAGE))]
-
-
-def attestation_etat(arbre: str, sommet: str) -> str | None:
-    """L'état (`tenue`, `tests-retires` ou `auteur` ; `tests-retires` : routes-gardes-sensibles D9) de la dernière ligne `<arbre du train><TAB><sommet de la branche><TAB><état><TAB><date UTC>` du fichier `ci/preuves-mecaniques` du dossier de
-    données pour cet arbre ET ce sommet, ou None (fichier absent ou illisible, aucune ligne, autre arbre, autre sommet). Lecture seule : ce module n'écrit jamais l'attestation
-    (tools/preuve_mecanique.py seul) et ne la lit ni dans un argument ni dans une variable (D6). Le doute est une absence."""
-    try:
-        texte = (lab_paths.data_folder(os.environ) / "ci" / ATTESTATIONS).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError, lab_paths.LabPathsError):
-        return None
-    etat = None
-    for ligne in texte.splitlines():
-        champs = ligne.split("\t")
-        if len(champs) >= 3 and champs[0] == arbre and champs[1] == sommet and champs[2] in ("tenue", "tests-retires", "auteur"):
-            etat = champs[2]
-    return etat
 
 
 def train_de_l_auteur_de_la_branche(repo, rec) -> bool:
@@ -2163,7 +2145,6 @@ def lignes_du_registre(env=None) -> list[list[str]]:
 
 
 # --- la décision du train sans question (change workflow-pruning, design N-D2 à N-D5 ; R-20261204-01, -02) ------------------------------------------------------------------------------
-CAUSES_REVUE_ORDRE = ("périmètre (A)", "outil sensible", "tests modifiés", "baisse de tests", "train de l'auteur hors R2", CAUSE_ATELIER)
 def code_de_decision(causes: list[str], revue_au_sommet: bool, r2: bool) -> int:
     """Le code d'une branche : 0 (lue), 85 (une cause sans revue Opus complète au sommet exact). En route R2 aucune cause ne refuse : la question de l'auteur lit. Pure."""
     if r2 or not causes or revue_au_sommet:
@@ -2186,7 +2167,7 @@ def _revue_au_sommet(rec: dict, branche: str, sommet: str, env) -> bool:
 def decision(repo, train_tip: str, controle6: str, branches: list[tuple[str, str]], env=None) -> dict:
     """La décision du train (N-D2 à N-D5), seule : {"format": 1, "r2": bool, "paths": [...], "branches": [{"branche", "sommet", "causes": [...], "revue_au_sommet": bool, "code": 0|85}]}.
     r2 : la différence du train change un chemin de la route R2 ou le contrôle 6 (donné, jamais recalculé) n'est pas « exempt », ou une branche a une cause de retour (E-D11). Les causes d'une branche : celles de revue_complete_requise,
-    la baisse de tests (attestation tests-retires), le train de l'auteur pour une raison autre que la route R2, l'atelier délégué de .claude/. Lecture seule. Un calcul impossible : Impossible."""
+    le train de l'auteur pour une raison autre que la route R2, l'atelier délégué de .claude/. Lecture seule. Un calcul impossible : Impossible."""
     env = os.environ if env is None else env
     _depot_lisible(repo)
     origine = _base_origine(repo)
@@ -2213,8 +2194,6 @@ def decision(repo, train_tip: str, controle6: str, branches: list[tuple[str, str
             causes.append("outil sensible")
         if "tests-modifies" in requises:
             causes.append("tests modifiés")
-        if attestation_etat(arbre, sommet) == "tests-retires":
-            causes.append("baisse de tests")
         claude = _chemins_claude(repo, rec)
         for genre, raison in raisons_train_de_l_auteur(dict(rec, claude_paths=claude)):
             if genre == "autre":

@@ -439,3 +439,112 @@ The system SHALL state in the session instructions, beside the rule on Python on
 - **THEN** it names `node -e` and Node scripts that open the database as forbidden
 
 Source: untested until implemented (user edit, task 9.1)
+
+### Requirement: The first administrator is bootstrapped by a tool the author launches
+The system SHALL provide `tools/mothra_accounts.py bootstrap-admin <identifier>`, writing in one transaction, under the storage role, the user, its `admin` role and the roles given by `--role`, with the exit codes and phrases of design L9. It SHALL NOT replace an administrator, accept an identifier the single source of names judges a name, echo the identifier, nor connect in a session without the throwaway database.
+
+Source: untested until implemented (suite `mothra_accounts`, task 10.1)
+
+#### Scenario: Bootstrap on the throwaway database
+- **WHEN** the tool is run with `admin-a` and `--role author` on a throwaway database without administrator
+- **THEN** it exits 0 with `mothra_accounts : administrateur amorcé`, and `admin-a` holds `admin` and `author`
+
+#### Scenario: Second administrator
+- **WHEN** the tool is run again with another identifier
+- **THEN** it exits 3 with `mothra_accounts : un administrateur existe déjà` and nothing changes
+
+#### Scenario: Identifier judged a name
+- **WHEN** the identifier holds, as a whole word, a name of the fake sensitive-names list
+- **THEN** it exits 2 with `mothra_accounts : identifiant refusé`, without the identifier, and connects to nothing
+
+#### Scenario: Identifier holding a name of the extract
+- **WHEN** the identifier holds, as a whole word, a distinctive name of the fake extract that neighbours the fake list
+- **THEN** it exits 2 with `mothra_accounts : identifiant refusé` and connects to nothing, the names having been read by `load_judged_names` only
+
+#### Scenario: Same verdicts as the account routes
+- **WHEN** the tool's identifier judge is run on every case of `mothra/contract/test-data/cas-identifiants.json`, on the fictitious folder with an extract and on the one without
+- **THEN** each verdict equals the expected verdict of the case for that folder (`verdict`, `verdict_without_extract`), the one the account routes and the written-text check are held to (design L14)
+
+#### Scenario: Session without throwaway database
+- **WHEN** the tool runs with the Claude Code session variable set and no `DBTEST_PORT`
+- **THEN** it exits 4 with `mothra_accounts : session sans base jetable` before any connection
+
+### Requirement: The bootstrap tool refuses the management role in Hydra
+The system SHALL refuse, in `tools/mothra_accounts.py bootstrap-admin`, `--role management` before any connection, exit 5 with the phrase of design L9, and SHALL accept `--role agile_lead`, `author`, `reviewer` and `admin` (design L13; R-20261115-78, K1). It SHALL NOT create an account holding `management`, write anything on that refusal, echo the identifier, nor refuse a permitted role.
+
+Source: untested until implemented (suite `mothra_accounts`, task 10.2)
+
+#### Scenario: Management role refused
+- **WHEN** the tool is run with `admin-a` and `--role management` on a throwaway database without administrator
+- **THEN** it exits 5 with `mothra_accounts : Le rôle Direction ne peut pas encore être attribué : il arrivera avec les écrans de direction.`, without the identifier, before any connection, and no user is written
+
+#### Scenario: Management role refused in English
+- **WHEN** the tool is run with `--language en`, `admin-a` and `--role management`
+- **THEN** it exits 5 with `mothra_accounts: The Management role cannot be granted yet: it will come with the management screens.`, naming no release, and no user is written
+
+#### Scenario: Permitted roles accepted
+- **WHEN** the tool is run with `admin-a`, `--role agile_lead`, `--role author` and `--role reviewer` on a throwaway database without administrator
+- **THEN** it exits 0 and `admin-a` holds `admin`, `agile_lead`, `author` and `reviewer`
+
+#### Scenario: Admin role given explicitly
+- **WHEN** the tool is run with `admin-a` and `--role admin` on a throwaway database without administrator
+- **THEN** it exits 0 and `admin-a` holds `admin` once
+
+### Requirement: The judged names are served to the server by the single source
+The system SHALL provide `tools/judged_names_feed.py <list path>`, printing one per line the names of `load_judged_names` for that list, with the codes of design L14 (S1; R-20261115-89 (1)). It SHALL NOT read names but through `tools/sensitive_names.py`, write a file, print a name when an extract is empty or unreadable, nor read a real list in a session.
+
+Source: untested until implemented (tasks 10.4 and 16.1)
+
+#### Scenario: Names of the list and of the extract
+- **WHEN** the producer is run on a fictitious list of `mothra/server/test/listes/` whose folder holds an extract and a generic list
+- **THEN** it exits 0 and prints the names of the list and the distinctive names of the extract, without the generic names
+
+#### Scenario: Real list in a session
+- **WHEN** the producer runs with the Claude Code session variable set on a path outside `mothra/server/test/listes/`
+- **THEN** it exits 4 with `noms jugés : liste réelle refusée en session` on its standard error, reads nothing and prints nothing on its standard output
+
+#### Scenario: List missing
+- **WHEN** the producer is run on a list path that names no file
+- **THEN** it exits 3 with `noms jugés : liste indisponible`, without the path
+
+#### Scenario: Extract absent
+- **WHEN** the producer is run on the fictitious list of `mothra/server/test/listes/identifiants-sans-extrait/`, whose folder holds no `equipes-lisibles.yaml`
+- **THEN** it exits 0 and prints the names of the list alone, as `load_judged_names` gives them
+
+#### Scenario: Extract present but empty
+- **WHEN** the producer is run on a fictitious list whose neighbouring extract is an empty file, or holds only names of the neighbouring generic list
+- **THEN** it exits 5 with `noms jugés : extrait indisponible` on its standard error, without path or name, and prints nothing on its standard output
+
+#### Scenario: Extract present but unreadable
+- **WHEN** the producer is run on a fictitious list whose neighbouring extract is not UTF-8, or cannot be read for lack of rights
+- **THEN** it exits 5 with `noms jugés : extrait indisponible` on its standard error, without path or name, and prints nothing on its standard output
+
+#### Scenario: Run as the server runs it
+- **WHEN** the producer is run, as the server runs it through `MOTHRA_PYTHON` (design L14, R-20261116-01), by the interpreter of the suite (3.10 or more) with `-I -X utf8` and an empty environment, while a `PYTHONPATH` naming a folder that holds a fake `sensitive_names.py` is set in the calling process
+- **THEN** its output equals `load_judged_names` of the list and holds no name printed by the fake module
+
+#### Scenario: Shared text cases through the single source
+- **WHEN** the producer is run on the list of `mothra/server/test/listes/cas-texte/`, whose names are those of `cas-texte.json`, and every text of the cases is judged with `line_matches` and `patterns` over its output
+- **THEN** its output equals `load_judged_names` of that list and each verdict equals the field `matches` of the case
+
+### Requirement: The bootstrap tool bootstraps the administrator only
+The system SHALL offer, in `tools/mothra_accounts.py`, the single sub-command `bootstrap-admin`; the Agile Lead accounts SHALL be created by the administrator through the accounts screen (design L9, L13; R-20261115-78, K4). It SHALL NOT offer a sub-command that creates, changes or deletes another account.
+
+Source: untested until implemented (suite `mothra_accounts`, task 10.1)
+
+#### Scenario: Unknown sub-command
+- **WHEN** the tool is run with a sub-command other than `bootstrap-admin`
+- **THEN** it exits 2 with its usage and connects to nothing
+
+### Requirement: The bootstrap tool follows the language mechanism of the lab's tools
+The system SHALL print the phrases of `tools/mothra_accounts.py` from a catalogue read through `tools/messages.py`, with the option `--language fr|en`, French by default, the texts being those of design "Codes and messages" (design L9; R-20261115-78, K3). It SHALL NOT change an exit code or what is written with the language, print a phrase outside the catalogue, nor keep a key in one language only.
+
+Source: untested until implemented (suite `mothra_accounts`, task 10.3)
+
+#### Scenario: English phrase
+- **WHEN** the tool is run with `--language en` and a second administrator on a throwaway database that already has one
+- **THEN** it exits 3 with `mothra_accounts: an administrator already exists` and nothing changes
+
+#### Scenario: Catalogues consistent
+- **WHEN** `check_catalogs` is run on the tool's catalogue
+- **THEN** it returns no gap

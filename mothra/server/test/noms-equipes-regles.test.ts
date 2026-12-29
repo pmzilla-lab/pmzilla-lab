@@ -35,7 +35,7 @@ function coureur(producteur: ResultatProducteur = { etat: "termine", code: 0, so
 
 function essai(env: Record<string, string | undefined>, lancer: LancerProducteur = coureur().lancer): RefusDemarrage | null {
   try {
-    chargerConfiguration(env, undefined, undefined, lancer);
+    chargerConfiguration(env, undefined, lancer);
   } catch (erreur) {
     assert.ok(erreur instanceof RefusDemarrage, "a start refusal or nothing was expected");
     return erreur;
@@ -114,7 +114,7 @@ test("the order of the start refusals: the list setting, the session path checks
 });
 
 test("the patterns of the written-text check come from the judged names of the producer, and the configuration holds no `noms` of its own", () => {
-  const config = chargerConfiguration(envMinimal(), undefined, undefined, coureur({ etat: "termine", code: 0, sortie: "Nom Invente Seul\n" }).lancer);
+  const config = chargerConfiguration(envMinimal(), undefined, coureur({ etat: "termine", code: 0, sortie: "Nom Invente Seul\n" }).lancer);
   assert.deepEqual(config.nomsJuges, ["Nom Invente Seul"]);
   assert.equal("noms" in config, false);
   const { motifsNoms } = preparer(envMinimal(), { cheminContrat: CHEMIN_CONTRAT, creerAcces: () => new AccesFictif(), journal: false, avertir: () => {} });

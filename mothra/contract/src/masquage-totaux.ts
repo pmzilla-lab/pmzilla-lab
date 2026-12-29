@@ -3,11 +3,9 @@
 // R-20261123-30): the file name holds `masquage`, so the list of the masking paths covers it and a branch that weakens the rule is an author's train.
 // The two quarter helpers stay in `filtres.ts` (exported there): this file imports them, `filtres.ts` never imports this file (no cycle).
 // Replaces: nothing. Removal: permanent while a range total exists.
-import { cellule } from "./cellule.ts";
 import type { Cellule } from "./cellule.ts";
 import { indexTrimestre, libelleTrimestre } from "./filtres.ts";
 import type { PeriodeCompte } from "./filtres.ts";
-import { PLANCHER } from "./plancher.ts";
 
 // The total of a range of closed periods (task 31.2, D3): the sum of the counts when no period of the range is masked, otherwise a
 // structured masked cell. Nothing of a masked period is estimated: the masked total carries the highest threshold met. A period of the
@@ -25,18 +23,19 @@ export function totalDePlage(periodes: readonly PeriodeCompte[], from: string, t
     parPeriode.set(p.period, p.count);
   }
   let somme = 0;
-  let masque = false;
-  let seuil = PLANCHER;
+  let seuil: number | null = null;
+  let absent = false;
   for (let i = debut; i <= fin; i += 1) {
     const c = parPeriode.get(libelleTrimestre(i));
     if (c === undefined) throw new TypeError("plage : période manquante");
     if (c.state === "masked") {
-      masque = true;
-      seuil = Math.max(seuil, c.threshold);
+      seuil = Math.max(seuil ?? 0, c.threshold);
+    } else if (c.state === "no_data") {
+      absent = true;
     } else {
       somme += c.value;
     }
   }
-  // The raised-to-floor rule of the cell builder applies to the masked total; a sum of unmasked cells is never under a threshold.
-  return masque ? cellule(null, seuil) : { state: "value", value: somme };
+  if (seuil !== null) return { state: "masked", threshold: seuil };
+  return absent ? { state: "no_data" } : { state: "value", value: somme };
 }

@@ -2,7 +2,7 @@
 // The lead time sample without the old items is items_lt - items_old, the cycle time sample is items_ct - items_old, both read from shown cells. When the
 // count or items_old is masked, whatever rule masked it (primary, complement or the pair rule), there is no size: the verdict is "insufficient sample",
 // with no lower bound taken, since a masked items_old may hide a value at or above the threshold. The size is never published, neither in the sheet nor in
-// a table. Same rule as `taille_echantillon_h1` of tools/flow_views.py (a gap is detected by the shared cases H1a to H1c of contrats/cas-masquage.json).
+// a table.
 // Replaces: the lower bound items_lt - (T - 1) of R-20261105-30 (false, R-20261106-18).
 // Removal: permanent while a masked items_old may hide a value of the threshold or more and no view publishes the sample without the old items.
 import type { CelluleLue } from "./lecture-vue.ts";

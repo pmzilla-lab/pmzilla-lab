@@ -11,15 +11,16 @@ import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 
 import { VARIABLES, chargerConfiguration } from "../src/config/index.ts";
 import type { AccesVues, LigneBase } from "../src/db/acces.ts";
-import { preparer } from "../src/demarrage.ts";
+import { demarrer, preparer } from "../src/demarrage.ts";
 import type { OptionsDemarrage } from "../src/demarrage.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { RefusDemarrage } from "../src/refus.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirTableau } from "../src/service.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const NOM = "Équipe Exemple";
 const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"]; // the three closed quarters (R-20261114-49)
@@ -71,12 +72,11 @@ function plein(): ReponseLeadCycle {
 }
 
 const MODES: Array<[string, Omit<ModeDonnees, "afficherNoms">]> = [
-  ["synthetic (complete answer)", { jeu: "synthetic", comptesAutorises: false }],
-  ["real (reduced answer)", { jeu: "real", comptesAutorises: false }],
-  ["real with counts allowed (complete again)", { jeu: "real", comptesAutorises: true }],
+  ["synthetic", { jeu: "synthetic" }],
+  ["real", { jeu: "real" }],
 ];
 
-test("setting off or absent: no series carries `team`, complete or reduced; the identifier stays", () => {
+test("setting off or absent: no series carries `team`, synthetic or real; the identifier stays", () => {
   for (const [nom, mode] of MODES) {
     for (const reglage of [undefined, false]) {
       const servie = servirTableau(plein(), reglage === undefined ? mode : { ...mode, afficherNoms: reglage });
@@ -89,7 +89,7 @@ test("setting off or absent: no series carries `team`, complete or reduced; the 
   }
 });
 
-test("setting on: the series carry `team` as before, complete or reduced", () => {
+test("setting on: the series carry `team` as before, synthetic or real", () => {
   for (const [nom, mode] of MODES) {
     const servie = servirTableau(plein(), { ...mode, afficherNoms: true });
     assert.equal(servie.teams[0].team, NOM, nom);
@@ -125,6 +125,9 @@ async function options(): Promise<OptionsDemarrage> {
   const depot = new DepotMemoire();
   await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
+  // Audit R-912: the names are served to the account role agile_lead only.
+  depot.utilisateurs.add("agile-lead-1");
+  depot.roles.set("agile-lead-1", ["agile_lead"]);
   return {
     cheminContrat: CHEMIN_CONTRAT,
     creerAcces: () => new AccesFictif([...DEBUTS.map((d) => ligne(d, 40)), ligne(null, 120)]),
@@ -136,36 +139,42 @@ async function options(): Promise<OptionsDemarrage> {
   };
 }
 
-async function reponseDuTableau(env: Record<string, string | undefined>, statut = 200): Promise<string> {
-  const serveur = preparer(env, await options());
-  const r = await serveur.app.inject({ method: "GET", url: "/api/dashboards/lead_cycle" });
+// The real dataset asks the access key of the start (masking-optional D5): read from a double of the terminal.
+async function reponseDuTableau(env: Record<string, string | undefined>, appelant?: string): Promise<string> {
+  let cle = "";
+  const serveur = await demarrer(env, {
+    ...(await options()),
+    lireMarqueur: async () => env.MOTHRA_DATASET !== "real",
+    writeTerminal: (texte) => {
+      cle = /#key=([A-Za-z0-9_-]+)/.exec(texte)?.[1] ?? "";
+    },
+  });
+  const r = await serveur.app.inject({ method: "GET", url: "/api/dashboards/lead_cycle", headers: { "x-mothra-key": cle, ...(appelant === undefined ? {} : { "x-mothra-user": appelant }) } });
   await serveur.app.close();
-  assert.equal(r.statusCode, statut);
+  assert.equal(r.statusCode, 200);
   return r.body;
 }
 
-// R-20261124-20 block 2 (model R-20261116-47): on the real dataset the dashboard reads the lead time view, closed: it answers the refusal. The
-// original assertions of the next two tests for `real` (status 200 and the answer without the name, or with it) are listed by name in
-// docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view.
-const REFUS_MASQUAGE = { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" };
-
+// masking-optional: no view is closed in the application, the dashboard is served on the real dataset as on the synthetic one.
 test("the route, setting absent or false: the invented name is not in the answer, on the synthetic and on the real dataset", async () => {
   for (const jeu of ["synthetic", "real"]) {
     for (const extra of [{}, { [VARIABLES.afficherNomsEquipes]: "false" }]) {
-      const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, ...extra }), jeu === "real" ? 500 : 200);
+      const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, ...extra }));
       assert.ok(!corps.includes(NOM), `${jeu}: no name`);
       assert.ok(!corps.includes('"team":'), `${jeu}: no team field`);
-      if (jeu === "real") assert.deepEqual(JSON.parse(corps), REFUS_MASQUAGE);
-      else assert.ok(corps.includes(identifiantEquipe(NOM)), `${jeu}: the identifier is served`);
+      assert.ok(corps.includes(identifiantEquipe(NOM)), `${jeu}: the identifier is served`);
     }
   }
 });
 
-test("the route, setting true: the series carry the invented name, on the synthetic and on the real dataset", async () => {
+test("the route, setting true: an agile_lead gets the invented name, a caller without identifier does not, on both datasets", async () => {
   for (const jeu of ["synthetic", "real"]) {
-    const corps = await reponseDuTableau(envMinimal({ MOTHRA_DATASET: jeu, [VARIABLES.afficherNomsEquipes]: "true" }), jeu === "real" ? 500 : 200);
-    if (jeu === "real") assert.deepEqual(JSON.parse(corps), REFUS_MASQUAGE);
-    else assert.equal((JSON.parse(corps) as ReponseLeadCycle).teams[0].team, NOM, jeu);
+    const env = envMinimal({ MOTHRA_DATASET: jeu, [VARIABLES.afficherNomsEquipes]: "true" });
+    const anonyme = await reponseDuTableau(env);
+    assert.ok(!anonyme.includes(NOM), `${jeu}: no name without the role`);
+    assert.ok(anonyme.includes(identifiantEquipe(NOM)), `${jeu}: the identifier is served`);
+    const corps = await reponseDuTableau(env, "agile-lead-1");
+    assert.equal((JSON.parse(corps) as ReponseLeadCycle).teams[0].team, NOM, jeu);
   }
 });
 
@@ -193,16 +202,15 @@ test("setting on: a sheet created, reviewed and published on the invented team k
   acces.lignes.set("v_team_blocked_share", [{ team: NOM, quarter_start: DEBUTS[2], blocked_n: 40, blocked: 8, share_percent: 20 }]);
   const depot = new DepotMemoire();
   for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
-  const mode: ModeDonnees = { jeu: "synthetic", comptesAutorises: false, afficherNoms: true };
+  const mode: ModeDonnees = { jeu: "synthetic", afficherNoms: true };
   const journal: string[] = [];
-  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode, refus: refusSynthetique() });
+  const calcul = creerCalculCorps({ acces, contrat, lireSeuil: async () => 5, depot, identifiantEquipe, mode });
   const { app } = construireServeur({
     contrat,
     acces,
-    refus: refusSynthetique(),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: { write: (m: string) => void journal.push(m) } },
-    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: motifsDeNoms([NOM]), reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: motifsDeNoms([NOM]), aujourdhui: () => "2026-11-12" },
   });
   const scope = scopeFiche({ kind: "team", team: identifiantEquipe(NOM) });
   const auteur = { "x-mothra-user": "agile-lead-1" };
@@ -215,7 +223,7 @@ test("setting on: a sheet created, reviewed and published on the invented team k
   const cree = await app.inject({ method: "POST", url: "/api/sheets", headers: auteur, payload: corps });
   assert.equal(cree.statusCode, 200);
   const id = (cree.json() as { id: string }).id;
-  const relue = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur });
+  const relue = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur, payload: readContent() });
   const publiee = await app.inject({ method: "POST", url: `/api/sheets/${id}/publish`, headers: auteur });
   const lue = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
   assert.equal(relue.statusCode, 200);

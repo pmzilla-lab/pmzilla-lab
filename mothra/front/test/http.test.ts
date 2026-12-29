@@ -1,12 +1,12 @@
 // Task 19.7 (Q54 bis): the front reads the real routes when the server is present. Every test injects the fetch: no network. The client
-// only carries (method, address, body, header), turns a refusal into a code of the catalogue, and passes on both forms of the answer.
+// only carries (method, address, body, header), turns a refusal into a code of the catalogue, and passes on the answer as received.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
-import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { ReponseLeadCycle } from "@mothra/contract";
 
 import { RefusFiche } from "../src/api/fiche.ts";
 import { choisirSource, completerFicheHttp, creerFicheHttp, EN_TETE_UTILISATEUR, lireFicheHttp, lireLeadCycleHttp, serveurPresent, sourceHttp } from "../src/api/http.ts";
@@ -54,44 +54,43 @@ const json = (corps: unknown, statut = 200): Response =>
   new Response(JSON.stringify(corps), { status: statut, headers: { "content-type": "application/json" } });
 
 // The answers are those of the contract (19.9, R-20261105-29): one team whose three closed quarters hold the sentinel count, served by the
-// contract on the synthetic dataset (complete) and on real data (reduced). The pooled year holds 3 * S = 23757.
+// contract on the synthetic dataset (complete) and on real data. The pooled year holds 3 * S = 23757.
 const equipeSentinelle: SpecEquipe = { nom: "team-a", effectifs: [S, S, S], statistiques: { lm: 15, lp: 30, cm: 10, cp: 20 } };
 const complete: ReponseLeadCycle = reponseCompleteDesEquipes([equipeSentinelle], true);
-const reduite = reponseDesEquipes([equipeSentinelle], MODE_REEL_NOMS) as ReponseLeadCycleReduite;
+const reelle = reponseDesEquipes([equipeSentinelle], MODE_REEL_NOMS);
 const DATE = "2026-10-05";
 const PORTEE = scopeFiche({ kind: "team", team: identifiantEquipe("team-a") });
 const UTILISATEUR = () => "agile-lead-1";
 
-function afficher(reponse: ReponseLeadCycle | typeof reduite, fiche: Parameters<typeof ContenuTableau>[0]["fiche"] = { genre: "aucune" }): string {
+function afficher(reponse: ReponseLeadCycle, fiche: Parameters<typeof ContenuTableau>[0]["fiche"] = { genre: "aucune" }): string {
   return rendre(
     h(ContenuTableau, { reponse, portee: "team-a", surPortee: () => undefined, fiche, surFaire: () => undefined, surCreer: () => undefined, simulee: false }),
     "en",
   ).replaceAll("&#x27;", "'");
 }
 
-test("the dashboard is read by GET on the real route, by a relative path, and both forms of the answer are passed on as received", async () => {
+test("the dashboard is read by GET on the real route, by a relative path, and the answer of each dataset is passed on as received", async () => {
   const pleine = faux(json(complete));
   assert.deepEqual(await lireLeadCycleHttp(pleine.appeler), complete);
   assert.equal(pleine.appels.length, 1);
   assert.equal(pleine.appels[0].url, "/api/dashboards/lead_cycle");
   assert.equal(pleine.appels[0].methode, "GET");
   assert.equal(pleine.appels[0].corps, undefined);
-  const reduit = faux(json(reduite));
-  assert.deepEqual(await lireLeadCycleHttp(reduit.appeler), reduite);
+  const vraie = faux(json(reelle));
+  assert.deepEqual(await lireLeadCycleHttp(vraie.appeler), reelle);
 });
 
-test("the two forms of the answer are rendered: the complete one with its Items column, the reduced one without", async () => {
+test("the answer is rendered with its Items column on both datasets; hypothesis 5 stays disabled on real data", async () => {
   const lue = await lireLeadCycleHttp(faux(json(complete)).appeler);
   assert.ok(afficher(lue).includes(en["tableau.column.items"]));
-  assert.match(afficher(lue), /7,919/); // the sentinel count is shown by the complete form (grouped digits in English): the absence below means something
-  const lueReduite = await lireLeadCycleHttp(faux(json(reduite)).appeler);
-  const html = afficher(lueReduite);
-  assert.ok(!html.includes(en["tableau.column.items"]));
-  assert.doesNotMatch(html, /7919|23757/);
-  assert.doesNotMatch(html, /7,919|23,757/);
+  assert.match(afficher(lue), /7,919/); // the sentinel count, grouped digits in English
+  const lueReelle = await lireLeadCycleHttp(faux(json(reelle)).appeler);
+  const html = afficher(lueReelle);
+  assert.ok(html.includes(en["tableau.column.items"]));
+  assert.match(html, /7,919/);
   // On real data hypothesis 5 is not offered (Q48): it is shown disabled with its reason (D18, R-20261101-40, lot 3d), never enabled; hypothesis 1 is.
-  const formulaire = afficher(lueReduite, { genre: "formulaire" });
-  assert.deepEqual(choixRadio(formulaire).filter((c) => !c.desactive).map((c) => c.valeur), ["lead_cycle_h1"]);
+  const formulaire = afficher(lueReelle, { genre: "formulaire" });
+  assert.deepEqual(choixRadio(formulaire).filter((c) => !c.desactive).map((c) => c.valeur).sort(), ["lead_cycle_h1"]); // R-1117 (author, 27/12): backlog_h2 is closed on real data until R-1123
   assert.ok(formulaire.includes(en["tableau.form.h5RealUnavailable"]));
   assert.ok((/<fieldset[\s\S]*?<\/fieldset>/.exec(formulaire)?.[0] ?? "").includes(en["conviction.nav.lead_cycle_h1"]));
   // R-20261101-40 (Q156): the simulated-data notice is the banner of the shell now; the panel shows none and its key left the catalogues.
@@ -146,7 +145,7 @@ test("the refusals of the creation are shown by their code through the catalogue
     const { appeler } = faux(json({ error: code, message: "RAW SERVER TEXT" }, 400));
     const etat = await ouvrirBrouillon(creerFicheHttp(UTILISATEUR, appeler), "team-a", DATE, "lead_cycle_h1");
     assert.deepEqual(etat, { genre: "erreur", code });
-    const html = afficher(reduite, etat);
+    const html = afficher(reelle, etat);
     assert.ok(html.includes(en[`error.${code}` as keyof typeof en]), code);
     assert.doesNotMatch(html, /RAW SERVER TEXT|UNKNOWN_USER|DATABASE_UNAVAILABLE|NOT_FOUND|THRESHOLDS_NOT_SET|INVALID_REQUEST/);
   }
@@ -336,7 +335,7 @@ test("hypothesis 5 is offered only on the declared synthetic dataset: an answer 
     "en",
   ).replaceAll("&#x27;", "'");
   // R-20261101-40 (lot 3d): no enabled hypothesis 5 choice, as strict as before; it is shown disabled with its reason (D18).
-  assert.deepEqual(choixRadio(html).filter((c) => !c.desactive).map((c) => c.valeur), ["lead_cycle_h1"]);
+  assert.deepEqual(choixRadio(html).filter((c) => !c.desactive).map((c) => c.valeur).sort(), ["lead_cycle_h1"]); // R-1117 (author, 27/12): backlog_h2 is closed on real data until R-1123
   assert.ok(html.includes(en["tableau.form.h5RealUnavailable"]));
   assert.ok((/<fieldset[\s\S]*?<\/fieldset>/.exec(html)?.[0] ?? "").includes(en["conviction.nav.lead_cycle_h1"]));
 });

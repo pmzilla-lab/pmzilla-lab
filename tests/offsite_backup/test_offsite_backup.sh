@@ -115,6 +115,9 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 export OFFSITE_COPY_LOG="$tmp/journal-copie.log"
 export PATH="$bin:$PATH"
 export OFFSITE_DONNEES="$tmp/lab" OFFSITE_SAUVEGARDES="$tmp/lab/sauvegardes" OFFSITE_RESTORE_SCRIPT="$tmp/restore_stub.sh"
+# Dossier de contenu jetable pour tous les cas (change guard-offsite-lab-folders) : le dossier du lab est son parent, donc les vrais
+# etapes et brouillons (dossiers du lab) ne sont jamais lus par copy. Le banc par défaut n'a aucun des deux ; la section lab-folders fabrique les siens.
+export PMZILLA_LAB_WORKSPACE="$tmp/banc/workspace"; mkdir -p "$PMZILLA_LAB_WORKSPACE"
 export OFFSITE_MOUNT_CMD="$bin/mount" OFFSITE_DATE="2026-10-11"
 unset OFFSITE_NOTIFIER OFFSITE_GARDER_RECENTES OFFSITE_GARDER_MOIS OFFSITE_AGE_MAX_JOURS OFFSITE_RAPPORTS_GARDER OFFSITE_LIBRE_KO
 LAB="$OFFSITE_DONNEES"; SAUV="$OFFSITE_SAUVEGARDES"; ETAT="$LAB/offsite"
@@ -743,6 +746,178 @@ export OFFSITE_DONNEES="$SAUVE_DONNEES" OFFSITE_SAUVEGARDES="$SAUVE_SAUV" OFFSIT
 unset ENTREE
 
 # ===========================================================================================================================
+# Série lab-folders (change guard-offsite-lab-folders) : etapes et brouillons fabriqués, jamais les vrais
+# ===========================================================================================================================
+SAUVE_DONNEES="$OFFSITE_DONNEES"; SAUVE_SAUV="$OFFSITE_SAUVEGARDES"; SAUVE_DATE="$OFFSITE_DATE"; SAUVE_JOURNAL="$OFFSITE_COPY_LOG"
+SAUVE_ESPACE="$PMZILLA_LAB_WORKSPACE"
+SENTL="SENTINELLE-dossier-7f3a"; D1=etapes   # nom seul, sans barre : ce fichier publié ne porte pas le chemin du dossier privé (garde test_dossier_prive_etapes)
+# Faux tar : le vrai tar du système, sauf sur une création quand FAUX_TAR vaut ecart (l'archive d'etapes reçoit une entrée de moins),
+# echec (échoue en citant un nom de fichier) ou ajout (un fichier naît dans la source après la liste). Chaque appel est journalisé.
+export TAR_LOG="$tmp/tar.log"; : > "$TAR_LOG"
+cat > "$bin/tar" <<'SCRIPT'
+#!/bin/bash
+echo "tar $*" >> "$TAR_LOG"
+args=("$@"); creation=0; i=0; liste=-1
+case "${1:-}" in --create|-*c*|c*) creation=1 ;; esac
+for a in "$@"; do
+  case "$a" in -c|--create) creation=1 ;; -T|--files-from) liste=$((i+1)) ;; esac
+  i=$((i+1))
+done
+if [ "$creation" = 1 ]; then
+  case "${FAUX_TAR:-}" in
+    echec) echo "tar: $FAUX_TAR_NOM: Cannot stat" >&2; exit 1 ;;
+    ajout) echo "tardif" > "$FAUX_TAR_SOURCE/tardif.md" ;;
+    ecart)
+      case "$*" in *etapes*)
+        if [ "$liste" -ge 0 ]; then
+          tr '\0' '\n' < "${args[$liste]}" | sed '$d' | tr '\n' '\0' > "$TAR_LOG.liste"; args[$liste]="$TAR_LOG.liste"
+        fi ;;
+      esac ;;
+  esac
+fi
+exec /usr/bin/tar "${args[@]}"
+SCRIPT
+chmod +x "$bin/tar"
+
+LFN=0
+lf_banc() { # [chiffre=true] : un lab, des données, un volume et un journal neufs ; etapes (3 entrées) et brouillons (2 entrées)
+  LFN=$((LFN+1)); B="$tmp/lf/$LFN"; VOL="$tmp/Volumes/LF$LFN"; local id="99999999-$LFN"
+  mkdir -p "$B/workspace" "$B/$D1/decisions" "$B/brouillons" "$B/donnees/offsite" "$B/donnees/sauvegardes/db-2026-10-22" \
+    "$B/donnees/sauvegardes/bmad-memory-2026-10-21" "$VOL/pmzilla-offsite"
+  chmod 700 "$VOL/pmzilla-offsite"
+  echo "$SENT" > "$B/donnees/sauvegardes/db-2026-10-22/knowledge.dump"
+  echo "$SENT" > "$B/donnees/sauvegardes/bmad-memory-2026-10-21/note.md"
+  echo "registre $SENTL" > "$B/$D1/registre.md"; echo "d" > "$B/$D1/decisions/$SENTL.md"; ln -s registre.md "$B/$D1/dernier"
+  echo "b" > "$B/brouillons/un brouillon.md"; echo "c" > "$B/brouillons/autre.md"
+  faire_volume "$FX/volumes/lf$LFN.plist" "$id" "Disque lf $LFN" "$VOL" "${1:-true}" false false false
+  printf 'volume=%s\n' "$id" > "$B/donnees/offsite/configuration"
+  export PMZILLA_LAB_WORKSPACE="$B/workspace" OFFSITE_DONNEES="$B/donnees" OFFSITE_SAUVEGARDES="$B/donnees/sauvegardes"
+  export OFFSITE_DATE="2026-10-22" OFFSITE_COPY_LOG="$B/journal.log"
+  SERIE="$VOL/pmzilla-offsite/lab-folders"; JOUR="$SERIE/lab-folders-2026-10-22"
+}
+liste_archive() { /usr/bin/tar -tzf "$1" 2>/dev/null; }
+rien_dans_la_serie() { [ -z "$(find "$SERIE" -mindepth 1 2>/dev/null)" ]; }
+manifeste_juste() { # dossier nombre-attendu : chaque ligne (somme, taille, nom) correspond à son archive
+  [ -f "$1/MANIFESTE.sha256" ] && [ "$(wc -l < "$1/MANIFESTE.sha256" | tr -d ' ')" = "$2" ] &&
+  while IFS=$'\t' read -r somme taille nom; do [ "$(shasum -a 256 "$1/$nom" | cut -d' ' -f1)" = "$somme" ] || return 1; done < "$1/MANIFESTE.sha256"
+}
+
+# --- Copie nominale, relecture, sources intactes, état
+lf_banc
+avant_sources="$(arbre "$B/$D1")|$(arbre "$B/brouillons")|$(readlink "$B/$D1/dernier")"
+lance copy
+verifie "lab-folders nominal : code 0 et « copie créée » avec deux archives" "$([ $code -eq 0 ] && grep -q 'copie créée : lab-folders-2026-10-22 (2 fichiers' "$tmp/s"; echo $?)"
+verifie "lab-folders nominal : un compte par dossier" "$(grep -q 'dossier du lab archivé : etapes (3 fichiers)' "$tmp/s" && grep -q 'dossier du lab archivé : brouillons (2 fichiers)' "$tmp/s"; echo $?)"
+verifie "lab-folders nominal : les deux archives et un manifeste juste" "$([ -f "$JOUR/etapes.tar.gz" ] && [ -f "$JOUR/brouillons.tar.gz" ] && manifeste_juste "$JOUR" 2; echo $?)"
+verifie "lab-folders nominal : dossiers en 700, fichiers en 600" "$([ -d "$JOUR" ] && [ -z "$(find "$SERIE" -type d ! -perm 700)" ] && [ -z "$(find "$SERIE" -type f ! -perm 600)" ]; echo $?)"
+mkdir -p "$B/x/e" "$B/x/b"
+/usr/bin/tar -xzf "$JOUR/etapes.tar.gz" -C "$B/x/e" 2>/dev/null; /usr/bin/tar -xzf "$JOUR/brouillons.tar.gz" -C "$B/x/b" 2>/dev/null
+XE="$B/x/e"; [ -d "$XE/etapes" ] && XE="$XE/etapes"; XB="$B/x/b"; [ -d "$XB/brouillons" ] && XB="$XB/brouillons"
+verifie "lab-folders relecture : fichiers identiques, lien resté un lien" "$(cmp -s "$XE/registre.md" "$B/$D1/registre.md" && cmp -s "$XE/decisions/$SENTL.md" "$B/$D1/decisions/$SENTL.md" && [ "$(readlink "$XE/dernier")" = registre.md ] && cmp -s "$XB/un brouillon.md" "$B/brouillons/un brouillon.md" && cmp -s "$XB/autre.md" "$B/brouillons/autre.md"; echo $?)"
+verifie "lab-folders : sources inchangées après la copie" "$([ -d "$JOUR" ] && [ "$avant_sources" = "$(arbre "$B/$D1")|$(arbre "$B/brouillons")|$(readlink "$B/$D1/dernier")" ]; echo $?)"
+lance status
+verifie "lab-folders status : nom et âge de la dernière copie" "$(grep -q 'serie-lab-folders derniere_copie=lab-folders-2026-10-22' "$tmp/s" && grep -q 'âge de la dernière copie (lab-folders) : 0 jours' "$tmp/s"; echo $?)"
+
+# --- Second passage le même jour : aucune archive construite
+avant_serie="$(arbre "$SERIE")"; : > "$TAR_LOG"
+lance copy
+verifie "lab-folders second passage : « déjà présente », aucun appel à tar, série inchangée" "$([ $code -eq 0 ] && grep -q 'déjà présente : lab-folders-2026-10-22' "$tmp/s" && [ ! -s "$TAR_LOG" ] && [ "$avant_serie" = "$(arbre "$SERIE")" ]; echo $?)"
+
+# --- Restore-test : la série n'est ni vérifiée ni nommée, même altérée
+mkdir -p "$JOUR"; echo "altere" >> "$JOUR/etapes.tar.gz"
+lance restore-test --force
+verifie "lab-folders altérée : restore-test OK sans la nommer" "$([ $code -eq 0 ] && ! grep -rq 'lab-folders' "$tmp/s" "$B/donnees/offsite/rapports"; echo $?)"
+
+# --- Contenu régénéré, autre dossier, cible d'un lien
+lf_banc
+mkdir -p "$B/autre"; echo "HORS-PERIMETRE" > "$B/autre/secret.md"; ln -s ../autre/secret.md "$B/brouillons/lien-hors"
+for d in "$B/$D1" "$B/brouillons" "$B/$D1/decisions" "$B/brouillons/sous"; do
+  mkdir -p "$d"; : > "$d/.DS_Store"; : > "$d/m.pyc"
+  for x in __pycache__ node_modules .venv .pytest_cache .ruff_cache .mypy_cache .cache; do mkdir -p "$d/$x"; echo r > "$d/$x/regenere"; done
+done
+mkdir -p "$B/brouillons/depot/.git"; echo "ref" > "$B/brouillons/depot/.git/HEAD"
+lance copy
+{ liste_archive "$JOUR/etapes.tar.gz"; liste_archive "$JOUR/brouillons.tar.gz"; } > "$B/liste"
+verifie "lab-folders exclusions : rien de régénéré, à la racine ni en sous-dossier" "$([ $code -eq 0 ] && grep -q 'un brouillon' "$B/liste" && ! grep -Eq 'DS_Store|\.pyc|__pycache__|node_modules|\.venv|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.cache|regenere' "$B/liste"; echo $?)"
+verifie "lab-folders : un dossier .git est copié" "$(grep -q 'depot/\.git/HEAD' "$B/liste"; echo $?)"
+verifie "lab-folders : ni le troisième dossier ni le contenu visé par un lien" "$([ -f "$JOUR/brouillons.tar.gz" ] && grep -q 'lien-hors' "$B/liste" && ! grep -q 'secret' "$B/liste" && ! gzip -dc "$JOUR/etapes.tar.gz" "$JOUR/brouillons.tar.gz" | grep -aq 'HORS-PERIMETRE'; echo $?)"
+
+# --- Place insuffisante pour cette série seule (base et sanctum passent)
+lf_banc
+dd if=/dev/urandom of="$B/$D1/gros.bin" bs=1024 count=3000 2>/dev/null
+OFFSITE_LIBRE_KO=2000 lance copy
+verifie "lab-folders sans place : message, code 1, rien d'écrit pour la série, base copiée" "$([ $code -eq 1 ] && grep -q 'place insuffisante sur le disque' "$tmp/s" && rien_dans_la_serie && [ -d "$VOL/pmzilla-offsite/db/db-2026-10-22" ]; echo $?)"
+
+# --- Écart de compte
+lf_banc
+FAUX_TAR=ecart lance copy
+verifie "lab-folders écart : les deux lignes, code 1" "$([ $code -eq 1 ] && grep -q 'écart de compte : etapes (source 3, archive 2)' "$tmp/s" && grep -q 'copie incomplète : lab-folders-2026-10-22' "$tmp/s"; echo $?)"
+verifie "lab-folders écart : brouillons non archivé, rien sur le disque, base et sanctum copiés" "$(grep -q 'écart de compte' "$tmp/s" && ! grep -q 'archivé : brouillons' "$tmp/s" && rien_dans_la_serie && [ -d "$VOL/pmzilla-offsite/db/db-2026-10-22" ] && [ -d "$VOL/pmzilla-offsite/sanctum/bmad-memory-2026-10-21" ]; echo $?)"
+
+# --- Archive en échec ; source illisible
+lf_banc
+FAUX_TAR=echec FAUX_TAR_NOM="$SENTL" lance copy
+verifie "lab-folders archive en échec : « copie incomplète », code 1, rien pour la série" "$([ $code -eq 1 ] && grep -q 'copie incomplète : lab-folders-2026-10-22' "$tmp/s" && rien_dans_la_serie; echo $?)"
+verifie "lab-folders en échec : base et sanctum copiés quand même" "$(grep -q 'copie incomplète : lab-folders' "$tmp/s" && [ -d "$VOL/pmzilla-offsite/db/db-2026-10-22" ] && [ -d "$VOL/pmzilla-offsite/sanctum/bmad-memory-2026-10-21" ]; echo $?)"
+lf_banc
+chmod 000 "$B/$D1/decisions"
+lance copy
+chmod 700 "$B/$D1/decisions"
+verifie "lab-folders source illisible : « copie incomplète », code 1, rien pour la série, aucun nom" "$([ $code -eq 1 ] && grep -q 'copie incomplète : lab-folders-2026-10-22' "$tmp/s" && rien_dans_la_serie && ! grep -q 'decisions' "$tmp/s"; echo $?)"
+
+# --- Fichier créé après la liste
+lf_banc
+FAUX_TAR=ajout FAUX_TAR_SOURCE="$B/$D1" lance copy
+verifie "lab-folders fichier né pendant la copie : copie réussie sans lui" "$([ $code -eq 0 ] && [ -f "$B/$D1/tardif.md" ] && [ -f "$JOUR/etapes.tar.gz" ] && ! liste_archive "$JOUR/etapes.tar.gz" | grep -q tardif; echo $?)"
+
+# --- Dossier absent, lien à la place d'un dossier, les deux absents
+lf_banc
+rm -rf "$B/brouillons"
+lance copy
+verifie "lab-folders un absent : ligne, code 0, etapes seul" "$([ $code -eq 0 ] && grep -q 'dossier du lab absent : brouillons' "$tmp/s" && [ -f "$JOUR/etapes.tar.gz" ] && [ ! -e "$JOUR/brouillons.tar.gz" ] && manifeste_juste "$JOUR" 1; echo $?)"
+lf_banc
+mv "$B/brouillons" "$B/ailleurs"; ln -s ailleurs "$B/brouillons"
+lance copy
+verifie "lab-folders dossier qui est un lien : dit absent, non archivé" "$([ $code -eq 0 ] && grep -q 'dossier du lab absent : brouillons' "$tmp/s" && [ -f "$JOUR/etapes.tar.gz" ] && [ ! -e "$JOUR/brouillons.tar.gz" ]; echo $?)"
+lf_banc
+rm -rf "$B/$D1" "$B/brouillons"
+lance copy
+verifie "lab-folders les deux absents : ligne, code 0, rien d'écrit" "$([ $code -eq 0 ] && grep -q 'aucun dossier du lab à copier' "$tmp/s" && rien_dans_la_serie; echo $?)"
+
+# --- Rien n'est effacé : anciennes copies, copie faite à la main sous dossiers/ ; le partiel de la série est retiré
+lf_banc
+for jour in 2024-01-05 2024-01-06 2024-03-01 2025-01-01 2026-08-01; do mkdir -p "$SERIE/lab-folders-$jour"; echo v > "$SERIE/lab-folders-$jour/etapes.tar.gz"; done
+mkdir -p "$VOL/pmzilla-offsite/dossiers/dossiers-2024-01-01" "$VOL/pmzilla-offsite/dossiers/.partiel-x" "$SERIE/.partiel-reste"
+echo u > "$VOL/pmzilla-offsite/dossiers/dossiers-2024-01-01/f"; echo p > "$VOL/pmzilla-offsite/dossiers/.partiel-x/f"
+avant_dossiers="$(arbre "$VOL/pmzilla-offsite/dossiers")"
+OFFSITE_GARDER_RECENTES=1 OFFSITE_GARDER_MOIS=1 lance copy
+verifie "lab-folders jamais tournée : les 5 anciennes restent à côté de celle du jour" "$([ -d "$JOUR" ] && [ "$(ls -1 "$SERIE" | grep -c '^lab-folders-')" = 6 ]; echo $?)"
+verifie "lab-folders : dossiers/ inchangé, partiel de la série retiré" "$([ -d "$JOUR" ] && [ "$avant_dossiers" = "$(arbre "$VOL/pmzilla-offsite/dossiers")" ] && [ ! -e "$SERIE/.partiel-reste" ]; echo $?)"
+
+# --- Copie du jour non vérifiée : réécrite
+lf_banc
+mkdir -p "$JOUR"; echo faux > "$JOUR/etapes.tar.gz"; printf 'x\t1\tetapes.tar.gz\n' > "$JOUR/MANIFESTE.sha256"
+lance copy
+verifie "lab-folders copie du jour altérée : remplacée par une copie vérifiée" "$([ $code -eq 0 ] && manifeste_juste "$JOUR" 2; echo $?)"
+
+# --- Volume non chiffré (la garde commune ; vert avant le code)
+lf_banc false
+lance copy
+verifie "lab-folders volume non chiffré : refus, code 2, rien de la série" "$([ $code -eq 2 ] && grep -q 'volume non chiffré : refusé' "$tmp/s" && rien_dans_la_serie; echo $?)"
+
+# --- Aucun nom ni contenu de fichier, en succès puis en échec
+for mode_tar in "" echec; do
+  lf_banc
+  : > "$OSA_LOG"
+  FAUX_TAR="$mode_tar" FAUX_TAR_NOM="$SENTL" OFFSITE_NOTIFIER=1 lance copy
+  attendu="copie créée : lab-folders-"; [ -z "$mode_tar" ] || attendu="copie incomplète : lab-folders-"
+  verifie "lab-folders sentinelles ($([ -z "$mode_tar" ] && echo succès || echo échec)) : ni sortie, ni journal, ni notification, ni état" "$(grep -q "$attendu" "$tmp/s" && ! grep -q -e "$SENTL" -e "un brouillon" "$tmp/s" "$OFFSITE_COPY_LOG" "$OSA_LOG" "$B/donnees/offsite/statut"; echo $?)"
+done
+
+rm -f "$bin/tar" "$FX"/volumes/lf*.plist
+export PMZILLA_LAB_WORKSPACE="$SAUVE_ESPACE" OFFSITE_DONNEES="$SAUVE_DONNEES" OFFSITE_SAUVEGARDES="$SAUVE_SAUV" OFFSITE_DATE="$SAUVE_DATE" OFFSITE_COPY_LOG="$SAUVE_JOURNAL"
+
+# ===========================================================================================================================
 # Garanties transversales
 # ===========================================================================================================================
 code_script="$(grep -v '^[[:space:]]*#' "$SCRIPT")"
@@ -754,6 +929,24 @@ verifie "le script applique umask 077" "$(printf '%s\n' "$code_script" | grep -q
 verifie "aucune sentinelle, aucun nom de fichier d'une copie, ni nom ni identifiant du volume dans toutes les sorties" "$(! grep -q -e "$SENT" -e "$NOMFICHIER" -e "$NOMDISQUE" -e "$ID" "$ALL"; echo $?)"
 verifie "aucune sentinelle ni nom de volume dans les notifications, les rapports et l'état" "$(! grep -rq -e "$SENT" -e "$NOMFICHIER" -e "$NOMDISQUE" -e "$ID" "$OSA_LOG" "$ETAT/rapports" "$ETAT/statut" "$ETAT/notification-absence"; echo $?)"
 verifie "rien n'est écrit dans le dépôt par ces essais : l'état de Flux-Lab et de _bmad-output n'a pas changé" "$([ "$(cd "$racine" && git status --porcelain -- Flux-Lab _bmad-output 2>/dev/null)" = "$etat_depot_avant" ]; echo $?)"
+
+# ===========================================================================================================================
+# Audit R-912, C-C4 : l'âge de retrait du dump flux a une seule source, le réglage retention.offsite_flow_age_days de flux.yaml
+# ===========================================================================================================================
+LAB4="$tmp/lab4"; SAUV4="$LAB4/sauvegardes"; ETAT4="$LAB4/offsite"; ID4="AAAAAAAA-4444-4444-8444-ENCRYPTED04"
+mkdir -p "$V/ENC4" "$tmp/banc4/workspace/Flux-Lab"
+printf 'retention:\n  offsite_flow_age_days: 10\n' > "$tmp/banc4/workspace/Flux-Lab/flux.yaml"
+faire_volume "$FX/volumes/enc4.plist" "$ID4" "Disque quatre" "$V/ENC4" true false false false
+mkdir -p "$SAUV4/db-2026-10-11"; for s in knowledge cases flow; do echo "$SENT 11 $s" > "$SAUV4/db-2026-10-11/$s.dump"; done
+D4="$V/ENC4/pmzilla-offsite"
+lance4() { PMZILLA_LAB_WORKSPACE="$tmp/banc4/workspace" OFFSITE_DONNEES="$LAB4" OFFSITE_SAUVEGARDES="$SAUV4" lance "$@"; }
+ENTREE="y"; lance4 setup "$V/ENC4"; unset ENTREE
+mkdir -p "$D4/db"
+fabrique_copie "$D4/db" db-2026-09-20      # 21 jours : ancienne pour un réglage de 10 jours, récente pour le défaut de 35
+unset OFFSITE_FLOW_AGE_DAYS
+OFFSITE_DATE=2026-10-11 lance4 copy
+verifie "flux.yaml à 10 jours : la copie de 21 jours perd son dump flux" "$([ $code -eq 0 ] && [ ! -e "$D4/db/db-2026-09-20/flow.dump" ] && grep -q 'flux retiré : db-2026-09-20' "$tmp/s"; echo $?)"
+verifie "flux.yaml à 10 jours : l'état porte cet âge" "$(grep -q '^flux copies_flux_anciennes=0 age_jours=10 date=2026-10-11$' "$ETAT4/statut"; echo $?)"
 
 echo "$ok réussis, $ko échec(s)"
 [ "$ko" -eq 0 ]

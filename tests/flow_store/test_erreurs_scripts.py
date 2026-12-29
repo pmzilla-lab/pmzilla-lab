@@ -28,6 +28,12 @@ def env_base_injoignable() -> dict:
 
 
 class Erreurs(AvecDossier):
+    def dossier(self) -> Path:
+        chemin = super().dossier()
+        (chemin / "Flux-Lab").mkdir()                 # la liste des projets interdits est exigée avant toute connexion (verrou) : réglages fictifs, clé fictive
+        (chemin / "Flux-Lab" / "flux.yaml").write_text("forbidden_projects: [SUPX]\n", encoding="utf-8")
+        return chemin
+
     def test_source_retiree_quelle_que_soit_la_valeur(self):
         for script, commande in ((FLUX, "statuses"), (FLUX, "compute"), (DEPENDANCES, "diagnose"), (DEPENDANCES, "compute")):
             for valeur in ("db", "csv", "ftp"):

@@ -184,3 +184,45 @@ test("a refused route stops the big room part with the route and the code, never
   assert.equal(typeof m.semerBigRoom, "function", "semerBigRoom absent de mothra/outils/graine.ts");
   await assert.rejects(() => m.semerBigRoom!(refuse, AUJOURDHUI), (e: Error) => /\/api\/organisation\/products/.test(e.message) && /FORBIDDEN/.test(e.message) && !/Démo/.test(e.message));
 });
+
+// Task 5.4 (amended DD8 of 2026-12-23, row U "choice of the cycles"; requirement "The current release of the demo is the cycle in progress"): the clock is fixed by the
+// argument of `semerBigRoom`; the fake answers the cycles of the requested year only. Every date is invented.
+const cycleDe = (debut: string, fin: string) => ({ debut, fin, iterations: [{ debut, fin }] });
+const C1 = cycleDe("2026-01-05", "2026-06-26");
+const C2 = cycleDe("2026-09-07", "2026-12-18");
+const D1 = cycleDe("2027-01-04", "2027-03-26");
+const D2 = cycleDe("2027-04-05", "2027-06-25");
+const CYCLES_PAR_ANNEE: Record<string, Array<ReturnType<typeof cycleDe>>> = { "2026": [C1, C2], "2027": [D1, D2] };
+
+async function choixDesCycles(jour: string) {
+  const s = faussServeur();
+  const client = async (q: Requete) => {
+    const annee = /^\/api\/big-room\/annual-calendar\/proposal\?year=(\d{4})$/.exec(q.url)?.[1];
+    return q.methode === "GET" && annee !== undefined ? { statut: 200, corps: { releases: CYCLES_PAR_ANNEE[annee] ?? [] } } : s.client(q);
+  };
+  const m = await module();
+  assert.equal(typeof m.semerBigRoom, "function", "semerBigRoom absent de mothra/outils/graine.ts");
+  await m.semerBigRoom!(client, jour);
+  return s.releases;
+}
+
+const CHOIX: Array<[string, string, typeof C1, typeof C1]> = [
+  ["a run day inside a cycle", "2026-02-10", C1, C2],
+  ["the first day of a cycle", "2026-09-07", C2, D1],
+  ["the last day of a cycle", "2026-06-26", C1, C2],
+  ["a December day inside the last cycle of the year", "2026-12-14", C2, D1],
+  ["the last day of the last cycle of the year, in December", "2026-12-18", C2, D1],
+  ["a day between two cycles of one year", "2026-07-15", C2, D1],
+  ["a December day after the last cycle of the year", "2026-12-23", D1, D2],
+];
+for (const [cas, jour, courante, suivante] of CHOIX) {
+  test(`the first release is the cycle in progress or the next one to start: ${cas}`, async () => {
+    const releases = await choixDesCycles(jour);
+    assert.equal(releases.length, 2, "two releases");
+    const dates = releases.map((r) => ({ debut: r.corps.debut, fin: r.corps.fin }));
+    assert.deepEqual(dates, [courante, suivante].map((c) => ({ debut: c.debut, fin: c.fin })), "run day " + jour);
+    assert.ok(String(dates[0].fin) >= jour, "the first release is not over on the run day");
+    assert.notEqual(releases[0].date, null, "the proposed event date is set on the first release");
+    assert.equal(releases[1].date, null, "no event date on the second release");
+  });
+}

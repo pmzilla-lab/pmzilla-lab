@@ -2,7 +2,7 @@
   "views": [
     {
       "name": "v_team_status",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "tickets"
@@ -16,7 +16,7 @@
     },
     {
       "name": "v_team_lead_time_throughput",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "throughput",
@@ -43,7 +43,7 @@
     },
     {
       "name": "v_task_without_team_share",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "tasks_done",
@@ -58,7 +58,7 @@
     },
     {
       "name": "v_team_ready_queue",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "ready"
@@ -70,7 +70,7 @@
     },
     {
       "name": "v_team_blocked_share",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "blocked_n",
@@ -86,7 +86,7 @@
     },
     {
       "name": "v_unplanned_share",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "unplanned_n",
@@ -101,7 +101,7 @@
     },
     {
       "name": "v_team_flow_inout",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "created",
@@ -115,7 +115,7 @@
     },
     {
       "name": "v_epic_governance_wait",
-      "schema": "flow",
+      "schema": "flow_app",
       "roleKind": "flow",
       "countColumns": [
         "epics_n",
@@ -130,6 +130,107 @@
         "p85_days",
         "median_share_pct",
         "p85_share_pct"
+      ]
+    },
+    {
+      "name": "v_wip_flow_weekly",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [
+        "started_n",
+        "finished_n",
+        "abandoned_n",
+        "defects_started_n",
+        "defects_finished_n",
+        "defects_abandoned_n"
+      ],
+      "plainColumns": [
+        "week"
+      ]
+    },
+    {
+      "name": "v_team_backlog_age",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [
+        "items",
+        "items_over_year"
+      ],
+      "plainColumns": [
+        "team",
+        "kind",
+        "quarter_start"
+      ],
+      "maskableColumns": [
+        "age_mean_days",
+        "age_median_days",
+        "share_percent"
+      ]
+    },
+    {
+      "name": "v_team_unplanned_share",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [
+        "done",
+        "unplanned",
+        "defects_done",
+        "defects_with_team"
+      ],
+      "plainColumns": [
+        "team",
+        "quarter_start"
+      ],
+      "maskableColumns": [
+        "share_percent",
+        "coverage_percent"
+      ]
+    },
+    {
+      "name": "v_wip_age_monthly",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [
+        "wip_n",
+        "atypical_n",
+        "dormant_n",
+        "start_unknown_n",
+        "defects_wip_n"
+      ],
+      "plainColumns": [
+        "month_end"
+      ],
+      "maskableColumns": [
+        "median_age_days",
+        "p85_age_days",
+        "median_age_without_atypical_days"
+      ]
+    },
+    {
+      "name": "v_wip_cycle_time_reference",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [],
+      "plainColumns": [
+        "period"
+      ],
+      "maskableColumns": [
+        "p85_cycle_days"
+      ]
+    },
+    {
+      "name": "v_wip_cycle_time_monthly",
+      "schema": "flow_app",
+      "roleKind": "flow",
+      "countColumns": [
+        "finished_n"
+      ],
+      "plainColumns": [
+        "month_end"
+      ],
+      "maskableColumns": [
+        "median_cycle_days",
+        "p85_cycle_days"
       ]
     }
   ]

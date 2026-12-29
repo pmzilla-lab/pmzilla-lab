@@ -20,7 +20,7 @@ from aide_portables import MODELE, PATH_SYSTEME, RACINE, SCRIPT, Laboratoire  # 
 PHRASE = "variable de test posée sans dossier de test"
 MINIMUM = ("PORTABLES_MAC_MANUELLE_F",
            "PORTABLES_MAC_LANCEUR", "PORTABLES_MAC_LECTEUR", "PORTABLES_MAC_GARDE_MATIN", "PORTABLES_MAC_INTERVALLE", "PORTABLES_MAC_PLAFOND", "PORTABLES_MAC_CONTENEUR", "PORTABLES_MAC_MAC",
-           "PORTABLES_MAC_MECANIQUE", "PORTABLES_MAC_COLIMA", "PORTABLES_MAC_SANS_LOURDE", "PORTABLES_MAC_SORTIES_GARDEES", "PORTABLES_MAC_COPIE", "PORTABLES_MAC_PLAFOND_COPIE")
+           "PORTABLES_MAC_MECANIQUE", "PORTABLES_MAC_COLIMA", "PORTABLES_MAC_SORTIES_GARDEES", "PORTABLES_MAC_COPIE", "PORTABLES_MAC_PLAFOND_COPIE")
 
 
 def variables_lues():
@@ -44,6 +44,7 @@ class DoublureSansDossier(unittest.TestCase):
         lues = variables_lues()
         for nom in MINIMUM:
             self.assertIn(nom, lues)
+        self.assertNotIn("PORTABLES_MAC_SANS_LOURDE", lues)   # test-strategy-mac-part : la variable est retirée avec l'étape qu'elle sautait
 
     def test_chaque_variable_de_test_sans_dossier_est_refusee_code_4_rien_ecrit(self):
         for nom in ("PORTABLES_MAC_CONTENEUR", "PORTABLES_MAC_PLAFOND", "PORTABLES_MAC_LANCEUR"):     # un cas par famille, N1 minimal (chaque lancement fautif dure ~10 s)

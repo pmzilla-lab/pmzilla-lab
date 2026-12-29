@@ -27,7 +27,7 @@
 #                                              index temporaire : seuls des objets Git sont écrits, ni référence ni index réel) ; n'écrit ni preuve, ni
 #                                              verdict, ni rapport
 #     bash tools/ci_local.sh run --delai-suite <secondes> [--index|--travail ...|<branche>]   le délai par suite du lanceur (RUN_ALL_SUITE_TIMEOUT) porté jusqu'au conteneur des
-#                                              suites : les deux mots viennent juste après `run` ; entier de 1 à 1800 (le double du défaut de 900 s du lanceur), sinon code 2 avant tout
+#                                              suites : les deux mots viennent juste après `run` ; entier de 1 à la borne (le double du défaut DELAI_DEFAUT de tests/run_all.sh, 2400 s pour 1200 s), sinon code 2 avant tout
 #                                              conteneur ; refusé avec --rejeu (le rejeu du train garde son réglage) ; sans l'option, rien ne change (reduire-gestes-auteur-session, D2 ;
 #                                              R-20261205-35 (4)). Remplace : rien. Retrait : permanent, tant que la session règle le délai.
 #     bash tools/ci_local.sh --help
@@ -170,8 +170,9 @@ usage() { refus 2 "usage : bash tools/ci_local.sh run [<branche>] | build | up";
 nom_suite_valide() { ( LC_ALL=C; [[ -n $1 && $1 != -* && $1 != *[!A-Za-z0-9_-]* ]] ); }
 usage_rejeu() { refus 2 "usage : run --rejeu portable <suite> [<suite>…]"; }   # D9 (revue de la tranche 2) ; remplace la phrase générale pour un rejeu mal formé
 usage_delai() { refus 2 "usage : --delai-suite <secondes entières, au plus le double du délai par défaut du lanceur>"; }   # D2 de reduire-gestes-auteur-session
-# Le délai par suite : de 1 à 1800 (le double de 900, défaut du lanceur tests/run_all.sh), sans zéro en tête ni signe ; au plus quatre chiffres, donc jamais de débordement.
-delai_suite_valide() { ( LC_ALL=C; [[ $1 =~ ^[1-9][0-9]{0,3}$ ]] && [ "$1" -le 1800 ] ); }
+# Le délai par suite : de 1 au double du défaut du lanceur (DELAI_DEFAUT de tests/run_all.sh, lu là ; 1200 si la ligne manque), sans zéro en tête ni signe ; au plus quatre chiffres, donc jamais de débordement.
+borne_delai_suite() { local d r="${RACINE_DEPOT:-}"; [ -n "$r" ] || r=$(git rev-parse --show-toplevel 2>/dev/null) || r="."; d=$(sed -n 's/^DELAI_DEFAUT=\([0-9][0-9]*\)[[:space:]].*/\1/p' "$r/tests/run_all.sh" 2>/dev/null | head -n 1); case "$d" in ''|*[!0-9]*) d=1200 ;; esac; echo $(( d * 2 )); }
+delai_suite_valide() { ( LC_ALL=C; [[ $1 =~ ^[1-9][0-9]{0,3}$ ]] && [ "$1" -le "$(borne_delai_suite)" ] ); }
 usage_mode() { refus 2 "usage : run --index|--travail [<suite>…]"; }
 # Options de phases de `run --index` (train-proof-time-base-e2e-phases, D4, I6) : `[--base <s1,s2,…|toutes>] [--e2e]` avant les noms de suite. Posées ici : PHASES_INDEX (1 avec l'une des deux),
 # BASE_INDEX (la valeur de --base, vide sans elle), E2E_INDEX (1 avec --e2e), NB_OPTIONS_INDEX (mots lus). Un nom de --base hors de [A-Za-z0-9_-]+ (jamais un tiret en tête) : code 2. L'existence
@@ -264,8 +265,45 @@ copie_figee() {
   [ -f "$dir/${chemin##*/}" ] || return 1
   case "$dir/${chemin##*/}" in "$figes"/*) return 0 ;; *) return 1 ;; esac
 }
+# Exception de build seul (change test-strategy-run-prerequisites, R-20261220-148, H-6) : le 61 est levé quand le processus PARENT est « bash tests/run_all.sh --avant-poussee » de la MÊME racine
+# (le run avant poussée reconstruit l'image de l'arbre courant), lu dans la table des processus (ps, lsof), jamais dans une variable ni un argument. Le seul intermédiaire admis est le relais
+# borné de run_all (python3 -I -B -c <relais>), qui borne le délai de la construction et dont le parent est alors lu à sa place. Tout autre appelant, ou une lecture impossible : 61 inchangé.
+# La mesure de masquage n'a pas ce droit (elle n'en a pas besoin) ; l'enveloppe figée est inchangée. Remplace : rien. Retrait : avec le run avant poussée.
+parent_est_run_avant_poussee() {
+  local racine pid ligne cmd script rep cwd prem reste n=0
+  [ "$SOUS" = build ] || return 1
+  racine=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+  racine=$(cd -P -- "$racine" 2>/dev/null && pwd -P) || return 1
+  pid=$PPID
+  while [ "$n" -lt 2 ]; do
+    ligne=$(/bin/ps -o ppid=,command= -p "$pid" 2>/dev/null) || return 1
+    ligne=${ligne#"${ligne%%[![:space:]]*}"}
+    cmd=${ligne#* }; cmd=${cmd#"${cmd%%[![:space:]]*}"}
+    prem=${cmd%% *}; reste=${cmd#"$prem"}; prem=${prem##*/}
+    case "$prem" in
+      python3*|Python) case "$reste" in
+        " -I -B -c "*) [ "$n" -eq 0 ] || return 1
+          pid=${ligne%% *}; n=$((n + 1)); continue ;;
+      esac ;;
+    esac
+    break
+  done
+  case "$cmd" in
+    "bash tests/run_all.sh --avant-poussee"|"/bin/bash tests/run_all.sh --avant-poussee") script=tests/run_all.sh ;;
+    "bash /"*"/tests/run_all.sh --avant-poussee"|"/bin/bash /"*"/tests/run_all.sh --avant-poussee") script=${cmd#* }; script=${script%% *} ;;
+    *) return 1 ;;
+  esac
+  case "$script" in
+    /*) rep=${script%/*} ;;
+    *) cwd=$(/usr/sbin/lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | /usr/bin/sed -n 's/^n//p' | /usr/bin/head -n 1) || return 1
+       [ -n "$cwd" ] || return 1
+       rep=$cwd/tests ;;
+  esac
+  rep=$(cd -P -- "$rep" 2>/dev/null && pwd -P) || return 1
+  [ "$rep" = "$racine/tests" ]
+}
 case "$SOUS" in
-  build|up) [ -z "${CLAUDECODE:-}" ] || copie_figee || refus 61 "lancement refusé : session Claude Code ; $SOUS se lance dans le Terminal de l'auteur" ;;
+  build|up) [ -z "${CLAUDECODE:-}" ] || copie_figee || parent_est_run_avant_poussee || refus 61 "lancement refusé : session Claude Code ; $SOUS se lance dans le Terminal de l'auteur" ;;
 esac
 
 # Colima (R-20261118-12) : `colima start` NU, sans aucune option, et seulement si le profil du lab existe (le fichier colima.yaml du profil « default » : écrit par colima au démarrage qui
@@ -476,7 +514,14 @@ construire() { # <commit> : image de la clé de ce commit, contexte = archive de
 }
 
 # --- dossier de données (lab-paths) ------------------------------------------------------------------------------------------------
-dossier_donnees() { ( . "$ICI/lab_paths.sh"; lab_paths_init >/dev/null 2>&1 && [ -d "$LAB_DATA_FOLDER" ] && printf '%s' "$LAB_DATA_FOLDER" ); }
+# Seule résolution des dossiers du lab de ce script, à appeler dans un sous-shell. Le dossier de contenu est celui du dépôt éprouvé (son dossier Git commun) : la copie
+# figée de ce script n'est pas un dépôt et ne le trouverait pas seule. Une valeur posée par PMZILLA_LAB_WORKSPACE est gardée.
+chemins_du_lab() {
+  . "$ICI/lab_paths.sh"
+  [ -n "${PMZILLA_LAB_WORKSPACE:-}" ] || [ -z "${COMMUN:-}" ] || PMZILLA_LAB_WORKSPACE=$(dirname "$COMMUN")
+  lab_paths_init >/dev/null 2>&1
+}
+dossier_donnees() { ( chemins_du_lab && [ -d "$LAB_DATA_FOLDER" ] && printf '%s' "$LAB_DATA_FOLDER" ); }
 
 # --- médianes du Mac pour le conteneur (change slow-suites-split, tranche S1 ; R-20261119-05, R-20261119-06) -------------------------------
 # Le conteneur lit ses durées dans RUN_ALL_DURATIONS=/tmp/run_all-durees.tsv, un fichier qui n'existe pas à son départ : le lanceur y part dans l'ordre déclaré. medianes_mac lit
@@ -993,14 +1038,30 @@ regler_cpuset() { # <avec base : 1|0>
 # Remplace : la variable locale « fenv » de demarrer_base, que l'interruption laissait en place (revue 4.1, écart 2 ; R-20261105-12).
 # Retrait : permanent, tant que la base du passage reçoit son mot de passe par un fichier d'environnement.
 FENV_BASE=""
+DOSSIER_VERSION=""; OPT_VERSION=()   # archive de tools/ de la version d'atelier nommée par le commit éprouvé (preparer_version) ; retirée avec les conteneurs
 DOSSIER_MAIN=""   # dossier jetable de l'archive d'origin/main d'un passage de branche de masquage (tâche 8.3) ; retiré avec les conteneurs
 retirer_conteneur() { # les suites d'abord, puis la base (et son volume anonyme) ; idempotent
   [ -z "$NOM_CONTENEUR" ] || "$DOCKER" rm -f "$NOM_CONTENEUR" >/dev/null 2>&1
   [ -z "$NOM_BASE" ] || "$DOCKER" rm -f -v "$NOM_BASE" >/dev/null 2>&1
   [ -z "$FENV_BASE" ] || rm -f "$FENV_BASE" 2>/dev/null
   [ -z "$DOSSIER_MAIN" ] || rm -rf "$DOSSIER_MAIN" 2>/dev/null
+  [ -z "$DOSSIER_VERSION" ] || rm -rf "$DOSSIER_VERSION" 2>/dev/null; DOSSIER_VERSION=""
   NOM_CONTENEUR=""; NOM_BASE=""; FENV_BASE=""; DOSSIER_MAIN=""
   return 0
+}
+# Version d'atelier dans le conteneur (lot 3, commit B0, design D3) : la version est lue dans le commit éprouvé, jamais dans le dossier courant ; seul tools/ de la version installée
+# voyage, dans l'archive de l'arbre (ci/passage.sh le pose hors de l'arbre). Sans workshop.version : rien ne change. Version nommée et absente : rien ne démarre (code 4). Retrait : avec le lancement en conteneur.
+preparer_version() {
+  local version dossier
+  OPT_VERSION=()
+  git cat-file -e "$COMMIT:workshop.version" 2>/dev/null || return 0
+  version=$(fichier_de "$COMMIT" workshop.version)
+  [[ $version =~ ^[0-9a-f]{40}$ ]] || refus 4 "workshop.version illisible ; rien n'est lancé"
+  dossier=$(chemins_du_lab && printf '%s' "$LAB_FOLDER/workshop-versions/$version")
+  [ -n "$dossier" ] && [ -d "$dossier/tools" ] || refus 4 "version d'atelier ${version:0:12} non installée ; rien n'est lancé"
+  DOSSIER_VERSION=$(mktemp -d "${TMPDIR:-/tmp}/ci_workshop.XXXXXX") || refus 4 "dossier temporaire impossible ; rien n'est lancé"
+  COPYFILE_DISABLE=1 tar -C "$dossier" --exclude __pycache__ -cf "$DOSSIER_VERSION/ci-workshop-$version.tar" tools || refus 4 "archive de la version d'atelier impossible ; rien n'est lancé"
+  OPT_VERSION=(--add-file="$DOSSIER_VERSION/ci-workshop-$version.tar")
 }
 # Image de la base : la ligne « image: » du docker-compose.yml de l'arbre prouvé (lu par git show sur $COMMIT, jamais dans le dépôt de ce script
 # ni dans le dossier courant) ; aucun repli : fichier ou ligne illisibles, code 4. Jamais construite ni tirée ici (l'auteur seul, D11) : absente,
@@ -1222,17 +1283,18 @@ ms_attendre_base() {
   return 1
 }
 ms_arbre() { # <dossier de l'arbre> : une base remise à zéro, les migrations et le chargeur de l'arbre, puis ses lignes de mesure
-  local v w sortie lignes reglages=tests/mothra_donnees/reglages_fictifs.yaml
+  local v w sortie lignes measure reglages=tests/mothra_donnees/reglages_fictifs.yaml
   v=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); w=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   ( cd "$1" || exit 1
     ms_sql "$MS_RESET_PY" || exit 1
     env -u PMZILLA_NO_EVALS "${MS_BASE_ENV[@]}" PMZILLA_LAB_FLOW_CONFIG="$reglages" uv run tools/db.py migrate >&2 || exit 1
     env -u PMZILLA_NO_EVALS "${MS_BASE_ENV[@]}" uv run --with "psycopg[binary]" python tests/mothra_donnees/jeu_synthetique.py >&2 || exit 1
     printf '%s %s' "$v" "$w" | ms_sql "$MS_ROLES_PY" || exit 1
+    measure=""; if grep -qF -- '"--measure"' tools/flow_views.py 2>/dev/null; then measure=--measure; fi   # mode de mesure des deux vues refusées aux sessions : seulement à un lecteur qui le connaît (celui de main peut l'ignorer)
     sortie=$(env -u PMZILLA_NO_EVALS -u PMZILLA_LAB_DB_PASSWORD "${MS_BASE_ENV[@]}" PMZILLA_LAB_WORKSPACE="$PWD" PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS="$v" PMZILLA_LAB_DB_PASSWORD_PMZILLA_QUALITY_VIEWS="$w" \
-      uv run tools/flow_views.py --language en masked-cells)   # la cause d'un échec reste sur l'erreur standard ; le code de sortie n'est pas lu : une vue refusée n'a pas de ligne, la comparaison la refuse
+      uv run tools/flow_views.py --language en masked-cells $measure)   # la cause d'un échec reste sur l'erreur standard ; le code de sortie n'est pas lu : une vue refusée n'a pas de ligne, la comparaison la refuse
     cles=$(env -u PMZILLA_NO_EVALS -u PMZILLA_LAB_DB_PASSWORD "${MS_BASE_ENV[@]}" PMZILLA_LAB_WORKSPACE="$PWD" PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS="$v" PMZILLA_LAB_DB_PASSWORD_PMZILLA_QUALITY_VIEWS="$w" \
-      uv run tools/flow_views.py --language en masked-cell-keys)   # les clés de l'arbre lui-même (son lecteur) ; la commande refuse hors de la base de test (code 9) : sans clé, le contrôle ci-dessous échoue
+      uv run tools/flow_views.py --language en masked-cell-keys $measure)   # les clés de l'arbre lui-même (son lecteur) ; la commande refuse hors de la base de test (code 9) : sans clé, le contrôle ci-dessous échoue
     # Une ligne de compte par vue, suivie de ses clés ; une vue dont le nombre de clés ne retombe pas sur ses cellules et ses cellules masquées rend l'arbre impossible (aucune ligne, code 1).
     lignes=$(printf '%s\n%s\n' "$sortie" "$cles" | awk '
       /^view [A-Za-z0-9_]*: [0-9]+ masked cells out of [0-9]+,/ { v = $2; sub(/:$/, "", v); c = $8; sub(/,$/, "", c); masquees[v] = $3; cellules[v] = c; ordre[++n] = v; next }
@@ -1254,7 +1316,11 @@ ms_main() { # le mode mesure-masquage : l'archive de l'arbre sur l'entrée stand
 }
 ms_alerte() { # alerte précoce de la phase base (D9, masking-cross-measure D6) : rend 0 sans rien dire, ou 0 avec UNE ligne d'information (alerte non lancée, clé inconnue : la couleur de la phase ne change pas), ou 1 avec la cause (seul un écart hors de la prédiction, ou une mesure impossible, rend la phase rouge) ; le dossier de travail est l'arbre de la branche
   local change=${CI_MASQUAGE_CHANGE:-} prediction fm fs cause rc
-  case "$change" in ""|*[!A-Za-z0-9._-]*) echo "alerte précoce du masquage non lancée : change de la branche illisible"; return 0 ;; esac
+  case "$change" in
+    "+") echo "alerte précoce du masquage non lancée : plusieurs changes propres dans la plage (la porte conclut)"; return 0 ;;
+    "?") echo "alerte précoce du masquage non lancée : lecteur du change absent ou en échec (tools/porte_masquage.py)"; return 0 ;;
+    ""|*[!A-Za-z0-9._-]*) echo "alerte précoce du masquage non lancée : change de la branche illisible"; return 0 ;;
+  esac
   prediction="$HOME/main-tree/openspec/changes/$change/prediction-masquage.json"
   [ -d "$HOME/main-tree" ] || { echo "alerte précoce du masquage non lancée : arbre d'origin/main absent"; return 0; }
   [ -f "$prediction" ] || prediction=-   # sans prédiction à origin/main : l'invariant par défaut de la porte
@@ -1313,7 +1379,12 @@ passage() { # <branche ou vide>
     DOSSIER_MAIN=$(mktemp -d "${TMPDIR:-/tmp}/ci_origin_main.XXXXXX") || refus 4 "dossier temporaire impossible ; rien n'est lancé"
     git archive --format=tar -o "$DOSSIER_MAIN/ci-origin-main.tar" origin/main 2>/dev/null || { rm -rf "$DOSSIER_MAIN"; DOSSIER_MAIN=""; refus 4 "archive d'origin/main impossible ; rien n'est lancé"; }
     masquage=1
-    change=$(printf '%s' "${1##*/}" | sed -E 's/-t[0-9]+$//')
+    # D5 (masking-gate-simple-flow) : le change vient de la plage (lecteur de tools/porte_masquage.py), jamais du nom de la branche : « - » aucun change propre (l'invariant), « + » plusieurs.
+    change=$(python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import porte_masquage as pm
+propres = pm.examiner(".", sys.argv[2])["propres"]
+print("+" if len(propres) > 1 else (propres[0] if propres else "-"))' "$ICI" "$COMMIT" 2>/dev/null) || change="?"   # « ? » : lecteur absent ou en échec
     opt_masquage=(--env "CI_MASQUAGE_CHANGE=$change")
   fi
   interieur=$(cat "$E2E_STEPS_SH" "$PASSAGE_SH")
@@ -1323,6 +1394,7 @@ passage() { # <branche ou vide>
   trap 'interrompu 130' INT
   trap 'interrompu 143' TERM
   trap 'retirer_conteneur; liberer_place' EXIT   # aussi pour une mort autre que INT/TERM (HUP) : suites, base, puis place
+  preparer_version
   attendre_place "$json" preuve   # les codes 2 à 8 sont rendus avant ; ici la file, sans borne de temps
   regler_cpuset 1
   medianes_mac
@@ -1348,7 +1420,7 @@ passage() { # <branche ou vide>
   # Le code est celui de docker (PIPESTATUS[1], comme avant), rendu par la sortie du groupe. Compatible bash 3.2 (ni wait -n ni wait -f).
   # Remplace : le tube lancé au premier plan, dont l'interruption n'était traitée qu'à la fin du passage. Retrait : permanent, tant que le tube
   # (git archive | docker run | tee) est lancé par ce script.
-  { if [ "$masquage" -eq 1 ]; then git archive --format=tar --add-file="$DOSSIER_MAIN/ci-origin-main.tar" "$COMMIT"; else git archive --format=tar "$COMMIT"; fi \
+  { if [ "$masquage" -eq 1 ]; then git archive --format=tar --add-file="$DOSSIER_MAIN/ci-origin-main.tar" ${OPT_VERSION[@]+"${OPT_VERSION[@]}"} "$COMMIT"; else git archive --format=tar ${OPT_VERSION[@]+"${OPT_VERSION[@]}"} "$COMMIT"; fi \
       | PMZILLA_LAB_DB_PASSWORD="$MDP_BASE" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
       --network "container:$NOM_BASE" --user node \
       --cpus "$CPUS" ${OPT_CPUSET_SUITES[@]+"${OPT_CPUSET_SUITES[@]}"} --memory "$MEMOIRE" --shm-size 1g --env LANG=C.UTF-8 --env LC_ALL=C.UTF-8 --env TZ=Europe/Paris \
@@ -1450,6 +1522,7 @@ rejeu() {
   trap 'interrompu 130' INT
   trap 'interrompu 143' TERM
   trap 'retirer_conteneur; liberer_place' EXIT
+  preparer_version
   if [ "$PHASES_INDEX" -eq 1 ]; then   # D4 : une place de preuve (suites et base), jamais la place ciblée
     attendre_place "$json" preuve
     regler_cpuset 1
@@ -1481,7 +1554,7 @@ rejeu() {
   DEBUT_S=$(date +%s)
   # Même tube en arrière-plan puis « wait » que dans passage (voir le commentaire là-bas). Remplace : le tube de premier plan. Retrait : permanent,
   # tant que le tube est lancé par ce script.
-  { git archive --format=tar "$COMMIT" | PMZILLA_LAB_DB_PASSWORD="${MDP_BASE:-}" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
+  { git archive --format=tar ${OPT_VERSION[@]+"${OPT_VERSION[@]}"} "$COMMIT" | PMZILLA_LAB_DB_PASSWORD="${MDP_BASE:-}" "$DOCKER" run --rm -i --name "$NOM_CONTENEUR" --label pmzilla-lab-ci=1 \
       "${reseau[@]}" --user node \
       --cpus "$CPUS" ${OPT_CPUSET_SUITES[@]+"${OPT_CPUSET_SUITES[@]}"} --memory "$MEMOIRE" --shm-size 1g --env LANG=C.UTF-8 --env LC_ALL=C.UTF-8 --env TZ=Europe/Paris \
       --env HOME=/home/node --env TMPDIR=/tmp --env UV_OFFLINE=1 --env RUN_ALL_DURATIONS=/tmp/run_all-durees.tsv \

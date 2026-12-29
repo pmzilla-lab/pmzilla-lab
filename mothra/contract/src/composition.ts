@@ -10,7 +10,7 @@
 // Rules: work = median cycle time; waiting = median lead time minus median cycle time, served only when both medians are visible (neither
 // masked nor an insufficient sample). A negative difference is `not_comparable`, never a corrected number (no clamp). Q132 removed the
 // "same population" condition: the cycle time covers the committed items only, which the sheet's footer says (a text of the front, not here).
-// The verdict is never recomputed: the display state is the service's verdict, except `masked` (D5).
+// The verdict is never recomputed: the display state is the service's verdict (masking-optional D16: `masked` included).
 import type { CorpsFiche, PointDeFiche } from "./fiche.ts";
 import type { Mesure } from "./lead-cycle.ts";
 import { ANNEE_GROUPEE } from "./listes-fiche.ts";
@@ -21,7 +21,7 @@ export type EtatAffichage = (typeof ETATS_AFFICHAGE)[number];
 // A number of days: a measure of the contract, or `not_comparable` (a negative difference).
 export type Jours = Mesure | { state: "not_comparable" };
 
-export type EtatPeriode = "value" | "masked" | "insufficient_sample" | "not_comparable";
+export type EtatPeriode = "value" | "masked" | "insufficient_sample" | "no_data" | "not_comparable";
 
 // The period the verdict reads: days only. Lot 1b (R-20261101-43) removed its shares and the threshold markers: the bar in parts has one
 // source, `partsDAttente` (parts-attente.ts), served by the server as `waitShares`.
@@ -57,9 +57,9 @@ export function verifierEtatAffichage(etat: string): EtatAffichage {
   return etat as EtatAffichage;
 }
 
-// D5: the verdict of the service, except `masked` when the verdict is "insufficient sample" and a term of the measured period is masked.
-export function etatAffichage(verdict: string, termeMasque: boolean): EtatAffichage {
-  return verifierEtatAffichage(verdict === "insufficient_sample" && termeMasque ? "masked" : verdict);
+// The verdict of the service: the display state is never deduced from a masked cell (masking-optional D16).
+export function etatAffichage(verdict: string): EtatAffichage {
+  return verifierEtatAffichage(verdict);
 }
 
 // The label of a quarter as the filters of the address write it (`2026-Q3`); exported so that the front does not repeat the format.
@@ -75,6 +75,8 @@ function periode(quarter: string, point: Pick<PointDeFiche, "lead" | "cycle"> | 
     wait = { state: "masked", threshold: lead.threshold };
   } else if (cycle.state === "masked") {
     wait = { state: "masked", threshold: cycle.threshold };
+  } else if (lead.state === "no_data" || cycle.state === "no_data") {
+    wait = { state: "no_data" };
   } else if (lead.state === "insufficient_sample" || cycle.state === "insufficient_sample") {
     wait = { state: "insufficient_sample" };
   } else {
@@ -124,8 +126,7 @@ export function compositionConviction(fiche: CorpsFiche): CompositionConviction 
     const etiquette = jugee === undefined ? "" : libelle(jugee);
     mesure = periode(etiquette, points.find((p) => p.quarter === etiquette));
   }
-  const termeMasque = h1 ? mesure.leadDays.state === "masked" || mesure.workDays.state === "masked" : mesure.workDays.state === "masked";
-  const state = etatAffichage(fiche.verdict, termeMasque);
+  const state = etatAffichage(fiche.verdict);
   if (state === "insufficient_sample" || state === "masked") {
     mesure = sansChiffres(mesure, state);
   }

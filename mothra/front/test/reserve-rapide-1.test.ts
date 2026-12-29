@@ -96,7 +96,9 @@ test("A-06: a mix of states, or a single insufficient quarter, keeps one label p
   assert.equal(bandes.length, 2);
   for (const enfants of bandes) {
     assert.equal(enfants.length, 2);
-    assert.equal((enfants[1].style as Objet).width, undefined, "pas de largeur imposée au libellé d'une bande");
+    // Assertion modifiée sous mothra-curve-gaps-review-points (D1, spec « A band label stays inside its band ») : avant, width non défini (pas de largeur imposée au libellé d'une bande) ; après, width égal à la largeur de la catégorie (100) et overflow "break" : le libellé d'une bande seule reste dans sa bande.
+    assert.equal((enfants[1].style as Objet).width, 100, "le libellé d'une bande seule a la largeur de sa catégorie");
+    assert.equal((enfants[1].style as Objet).overflow, "break");
   }
   const seule = dessins([
     { quarter: "2025-Q4", lead: valeur(40), cycle: valeur(10) },
@@ -127,7 +129,9 @@ test("A-06: the pooled year left aside, two insufficient quarters out of two are
   // The pooled year sits one empty category after the last quarter (place 3): its label is centred on its own band, with no imposed width.
   const annee = bandes[2][1].style as Objet;
   assert.equal(annee.x, 350);
-  assert.equal(annee.width, undefined);
+  // Assertion modifiée sous mothra-curve-gaps-review-points (D1, spec « A band label stays inside its band ») : avant, width non défini sur le libellé de l'année cumulée ; après, width égal à la largeur de sa catégorie (100) avec overflow "break".
+  assert.equal(annee.width, 100);
+  assert.equal(annee.overflow, "break");
   const sansAnnee = dessins([
     { quarter: "2026-Q2", lead: insuffisante, cycle: insuffisante },
     { quarter: "2026-Q3", lead: insuffisante, cycle: insuffisante },
@@ -151,7 +155,9 @@ test("A-06: a quarter with values between two insufficient quarters is never cro
     const bandes = avecValeurAuMilieu(annee);
     for (const enfants of bandes) {
       assert.equal(enfants.length, 2, "un libellé par bande");
-      assert.equal((enfants[1].style as Objet).width, undefined, "aucune largeur imposée : aucun libellé ne traverse le trimestre en valeur");
+      // Assertion modifiée sous mothra-curve-gaps-review-points (D1, spec « A band label stays inside its band ») : avant, width non défini (aucune largeur imposée) ; après, width égal à la largeur d'une catégorie (100), jamais celle de plusieurs bandes : aucun libellé ne traverse le trimestre en valeur.
+      assert.equal((enfants[1].style as Objet).width, 100, "largeur d'une seule catégorie : aucun libellé ne traverse le trimestre en valeur");
+      assert.equal((enfants[1].style as Objet).overflow, "break");
     }
   }
 });
@@ -274,8 +280,8 @@ test("A-08: the chart row replaces the method row, the insufficient samples are 
 });
 
 test("A-09: the common reason no_data says what the view holds, in both languages", () => {
-  assert.equal(en["fiche.reason.no_data"], "the view holds no data for the last closed quarter");
-  assert.equal(fr["fiche.reason.no_data"], "la vue ne contient aucune donnée pour le dernier trimestre clos");
+  assert.equal(en["fiche.reason.no_data"], "the view does not hold data for the whole period read");
+  assert.equal(fr["fiche.reason.no_data"], "la vue ne contient pas de donnée pour toute la période lue");
 });
 
 test("A-16: the thresholds are on the method face only, the footer of a conviction page holds no threshold line", () => {
@@ -336,7 +342,7 @@ test("R-20261108-08: the fixed sentence is on EVERY hypothesis 1 page (masked, i
 test("complement of A-05: when every cell of the view is masked for the team and the period, a fixed sentence says so; otherwise it is absent", () => {
   assert.equal(en["tableau.allMasked"], "Everything is masked for this team over the period; choose another team or another period.");
   assert.equal(fr["tableau.allMasked"], "Tout est masqué pour cette équipe sur la période ; choisissez une autre équipe ou une autre période.");
-  // The answer of the contract (19.9, R-20261105-29): team-c holds 3 items in each closed quarter (every cell masked, the pooled year included),
+  // The answer of the contract (19.9, R-20261105-29): team-c holds 1 item in each closed quarter (every cell masked, the pooled year included),
   // team-b holds 3 items in 2026-Q1 (masked) and 40 in the two next quarters (readable). The contract builds no product series (R-20261115-63 E1 (a)).
   const reponse = reponseCompleteDesEquipes([specMasquee("team-c"), { nom: "team-b", effectifs: [3, 40, 40], statistiques: { lm: 22, lp: 45, cm: 5, cp: 12 } }], true, "2026-10-27");
   assert.deepEqual(reponse.product, []);

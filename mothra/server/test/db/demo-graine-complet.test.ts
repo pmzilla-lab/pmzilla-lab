@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 import { identifiantEquipe, motifsDeNoms } from "@mothra/contract";
 
 import { lireEnvironnement } from "../../src/config/index.ts";
@@ -41,9 +41,9 @@ function serveur() {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => AUJOURDHUI },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => AUJOURDHUI },
   };
   return construireServeur(options as unknown as Parameters<typeof construireServeur>[0]).app;
 }
@@ -76,7 +76,7 @@ test("on the demo profile, four sheets or more are published, one per computed k
     await lancerGraine(app);
     const fiches = await publiees(app);
     assert.ok(fiches.length >= 4, "four published sheets or more, found " + fiches.length);
-    for (const graphique of GRAPHIQUES_DE_FICHE.filter((g) => g !== "epic_governance_wait")) {
+    for (const graphique of SHEET_CHARTS.filter((g) => g !== "epic_governance_wait")) {
       assert.ok(fiches.some((f) => f.chart === graphique), "no published sheet for " + graphique);
     }
     const org = JSON.parse(readFileSync(new URL("../../../../tests/mothra_donnees/demo_organisation.json", import.meta.url), "utf8")) as {
@@ -85,7 +85,11 @@ test("on the demo profile, four sheets or more are published, one per computed k
     const flux = new Map<string, string>();
     for (const vs of org.value_streams) for (const e of vs.equipes) flux.set("team." + identifiantEquipe(e), vs.nom);
     const touches = new Set<string>();
-    for (const f of fiches) {
+    const auProduit = ["wip_age", "wip_cycle_time"];
+    for (const genre of auProduit) {
+      assert.ok(fiches.filter((f) => f.chart === genre).every((f) => f.scope === "product"), "the kind " + genre + " is seeded at the product scope");
+    }
+    for (const f of fiches.filter((x) => !auProduit.includes(x.chart))) {
       assert.ok(flux.has(f.scope), "the sheet " + f.id + " is not on a demo team");
       touches.add(flux.get(f.scope)!);
     }

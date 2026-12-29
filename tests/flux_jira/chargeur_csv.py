@@ -164,7 +164,8 @@ def lire_export_dependances(chemin: Path, settings: dict) -> dict:
             cle = cell("cle")
             if not cle:
                 continue
-            tickets[cle] = {"type": cell("type") or "?", "etat": cell("etat"), "categorie": cell("categorie").casefold(),
+            tickets[cle] = {"projet": cle.rsplit("-", 1)[0].upper() if "-" in cle else "",       # comme flow_store.lire_dependances : ecarter_interdits le lit
+                            "type": cell("type") or "?", "etat": cell("etat"), "categorie": cell("categorie").casefold(),
                             "cree": parse_jour(cell("cree")), "resolu": parse_jour(cell("resolu")), "debut": parse_jour(cell("debut")),
                             "motif": cell("motif"), "equipe": cell("equipe") or "(sans équipe)",
                             "parent": (CLE.findall(cell("parent")) or [""])[0]}

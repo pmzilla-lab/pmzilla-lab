@@ -199,17 +199,7 @@ class MessageEtJournal(AvecDepot):
             code, erreur = self.lancer("npm install")
         self.assertEqual(code, 2)
         self.assertIn("vérification impossible", erreur)
-
-    def test_la_cause_du_journal_est_celle_des_refus_npm(self):
-        causes = []
-        import contextlib
-        import io
-        import json
-        entree = json.dumps({"tool_name": "Bash", "tool_input": {"command": "npm install"}, "cwd": str(self.depot.repo / "mothra")})
-        from aide_npm_ci import npm_guard
-        with contextlib.redirect_stderr(io.StringIO()):
-            code = npm_guard.main([], entree, worktrees=self.depot.worktrees, journaliser=causes.append)
-        self.assertEqual((code, causes), (2, ["npm-commande"]))
+    # Retiré (guard-radical-removal, design D5, revue d'Argus d91af093a B2, pour Argus, T4) : test_la_cause_du_journal_est_celle_des_refus_npm ; le paramètre journaliser de main est retiré avec l'écriture au journal.
 
 
 class PureFonctions(unittest.TestCase):

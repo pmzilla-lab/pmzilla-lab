@@ -52,6 +52,7 @@ tools/com.pmzilla.db-backup.plist
 tools/install_lab_check.py
 tools/install_lab_context.py
 tools/install_lab_database.py
+tools/releve_forme.py
 tests/db/
 tests/fixtures_library/
 tests/mothra_donnees/
@@ -78,6 +79,7 @@ tests/export_jira_api/test_equipes_vues_base.py
 tests/export_jira_api/test_referentiel_et_etiquettes.py
 tests/flow_retention/test_base.py
 tests/flow_retention/test_couche_brute_base.py
+tests/flow_retention/test_audit912_horloge_base.py
 tests/flow_store/aide_base.py
 tests/flow_store/aide_scripts.py
 tests/flow_store/test_couverture_historique.py
@@ -85,6 +87,9 @@ tests/flow_store/test_flow_store.py
 tests/flow_store/test_lecteur_epics.py
 tests/flow_store/test_sortis_de_l_export.py
 tests/flow_store/test_erreurs_scripts.py
+tests/flow_store/test_projet_interdit_base.py
+tests/flow_import/test_projet_interdit_base.py
+tests/story_quality/test_projet_interdit_base.py
 tests/flow_views/test_flow_views.py
 tests/hybrid_search/test_filtre_avant_limite.py
 tests/hybrid_search/test_hybrid_search.py
@@ -97,3 +102,5 @@ tests/pmzilla_lab_library/test_probe.py
 tests/posture_eval*/test_cases_fixture.py
 tests/posture_eval*/test_prerequis_base.py
 tests/watch_store/test_contract.py
+tests/outils_figes/test_releve_forme_base.py
+tests/outils_figes/test_releve_ro_migration.py

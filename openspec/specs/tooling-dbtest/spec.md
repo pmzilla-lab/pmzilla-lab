@@ -103,3 +103,22 @@ The system SHALL treat a stale finish lock (multi-session-piloting design D6) as
 #### Scenario: Stale lock
 - **WHEN** the lock names a process that no longer exists
 - **THEN** the output holds `dbtest : verrou de fin périmé, ignoré`, the run goes on, and the lock folder is still there
+
+### Requirement: The throwaway-database script accepts a name limited to one test file
+The system SHALL accept, beside a suite name, the form `<suite>--<file>`, `<file>` being a test file of that suite without its extension, and SHALL then play only that file. An unknown file SHALL be refused with exit 2 before any container starts. A run with such a name SHALL write no record, as for named suites.
+
+#### Scenario: One Python file
+- **WHEN** the script gets `db--test_a` and `tests/db/` holds `test_a.py` and `test_b.py`
+- **THEN** only the tests of `test_a.py` run, with the container's port and password, and no record is written
+
+#### Scenario: One file of the npm suite
+- **WHEN** the script gets `mothra--roles` and `mothra/server/test/db/roles.test.ts` exists
+- **THEN** only that file runs
+
+#### Scenario: Unknown file
+- **WHEN** the script gets `db--test_absent` and no such file exists
+- **THEN** it prints `Suite inconnue : « db--test_absent »`, exits 2 and starts no container
+
+#### Scenario: npm file name outside the throwaway database
+- **WHEN** `tests/run_all.sh mothra--roles` is launched without `DBTEST_PORT`
+- **THEN** it exits 5, as before

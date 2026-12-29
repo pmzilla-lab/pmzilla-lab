@@ -22,19 +22,22 @@ const reponse = (corps: unknown, statut = 200): Response => new Response(JSON.st
 test("the organisation address is a screen of its own, titled by the page heading, listed under the Settings entry", () => {
   assert.equal(ecranDuHash(ADRESSE_ORGANISATION), "organisation");
   assert.equal(cleTitreEcran("organisation"), "bigRoom.admin.products.title");
-  assert.deepEqual(LIENS_REGLAGES.map((l) => l.adresse), [ADRESSE_ORGANISATION, "#/comptes"]);
+  assert.deepEqual(LIENS_REGLAGES.map((l) => l.adresse), [ADRESSE_ORGANISATION, "#/comptes", "#/reglages/petits-nombres"]);
 });
 
 test("the source reads the page and keeps the team name only when the server gave it", async () => {
   const appeler = (async () =>
     reponse({
       products: [{ id: "1", name: "P1", retired: false, valueStreams: [{ id: "2", name: "VS1", retired: false, teams: ["team-a"] }] }],
-      teams: [{ id: "team-b", valueStreamId: null }, { id: "team-a", name: "A", valueStreamId: "2" }],
+      teams: [{ id: "team-b", teamNumber: 1, valueStreamId: null }, { id: "team-a", name: "A", valueStreamId: "2" }],
     })) as typeof fetch;
   const lue = await sourceOrganisationHttp(() => "admin-a", appeler).lire();
   assert.equal(lue.products[0]?.valueStreams[0]?.teams[0], "team-a");
   assert.equal(lue.teams[0]?.name, undefined);
   assert.equal(lue.teams[1]?.name, "A");
+  // mothra-bigroom-team-labels (R-1114): a team without a name keeps its number, a named one has none.
+  assert.deepEqual(lue.teams[0], { id: "team-b", teamNumber: 1, valueStreamId: null });
+  assert.deepEqual(lue.teams[1], { id: "team-a", name: "A", valueStreamId: "2" });
 });
 
 test("the source writes with the caller header and the body of the route, and returns the code of a refusal with the detail of a refused name", async () => {

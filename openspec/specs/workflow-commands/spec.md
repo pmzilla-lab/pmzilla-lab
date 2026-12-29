@@ -45,10 +45,10 @@ The system SHALL make `/implement` stop and hand over to the user, with the comm
 Source: .claude/commands/implement.md; untested beyond the header and body checks of tests/workflow_commands/test_workflow_commands.py
 
 ### Requirement: /implement hands over book, settings and evaluation steps
-Book conversion, sorting and indexing, edits of the settings file that the change assigns to the user, and the posture evaluation set SHALL also be steps reserved to the user, at which `/implement` stops, hands over with the command and its purpose, and runs nothing. `/implement` SHALL announce the cost of the posture evaluation set first.
+Book sorting and indexing, edits of the settings file that the change assigns to the user, and the posture evaluation set SHALL also be steps reserved to the user, at which `/implement` stops, hands over with the command and its purpose, and runs nothing. `/implement` SHALL announce the cost of the posture evaluation set first.
 
-#### Scenario: Task needing a book conversion
-- **WHEN** a task requires a book conversion, sort or indexing
+#### Scenario: Task needing a book indexing
+- **WHEN** a task requires a book sort or indexing
 - **THEN** `/implement` prints the command and its purpose, does not run it, and waits for the user
 
 #### Scenario: Task needing the evaluation set
@@ -120,13 +120,13 @@ The system SHALL provide an `/add-books <files>` command that, from book file na
 Source: .claude/commands/add-books.md; no commit pre-approved and the body saying not to commit: tests/workflow_commands/test_workflow_commands.py (Commandes.test_add_books_ne_pre_approuve_aucun_commit, test_add_books_dit_de_ne_pas_commiter); the rest of the session behaviour is untested
 
 ### Requirement: /add-books gives the commands without running them
-The system SHALL make `/add-books` state that the daily watch run imports into the database after indexing, so that a change to the book catalogue makes the book replaced in the database at the next daily run, and SHALL print, in order, the commands for the user to run: the conversion dry run, the conversion, the sort by domain, the indexing, the import dry run, the import and the verification. It SHALL NOT run the conversion, the sort, the indexing or the import.
+The system SHALL make `/add-books` state that the daily watch run imports into the database after indexing, so that a change to the book catalogue makes the book replaced in the database at the next daily run, and SHALL print, in order, the commands for the user to run: the sort by domain, the indexing, the import dry run, the import and the verification. It SHALL NOT run the sort, the indexing or the import.
 
 #### Scenario: Commands printed
 - **WHEN** the configuration of the new books is written
 - **THEN** the output lists the commands in that order, says the catalogue change reaches the database at the next daily run, and none of the commands was run
 
-Source: .claude/commands/add-books.md; the body naming the conversion, sort and indexing scripts: tests/workflow_commands/test_workflow_commands.py
+Source: .claude/commands/add-books.md; the body naming the sort and indexing scripts: tests/workflow_commands/test_workflow_commands.py
 
 ### Requirement: Workflow command files state and respect their limits
 The system SHALL keep the workflow command files under the commands folder, written in English and serving the user in the user's language, and SHALL include a test that checks, for `/implement`, `/close`, `/add-books`, `/next` and `/start`, that the file exists, that its header has a description, that its body names the forbidden actions, and that its body says it serves the user in the user's language. The command files SHALL NOT contain a person's, team's or project's name.
@@ -136,7 +136,7 @@ The system SHALL keep the workflow command files under the commands folder, writ
 - **THEN** the test passes
 
 ### Requirement: The command-file test refuses forbidden pre-approvals
-The test of the workflow command files SHALL check, for `/implement`, `/close`, `/add-books`, `/next` and `/start`, that the header pre-approves none of the forbidden launches (real Jira subcommands, flow import and compare, knowledge import's import, verify and status, database scripts and clients, database-sourced calculations, book conversion, sorting and indexing, the branch-finishing script, the owner bypass variable, push, merge, hook bypass, the evaluation set, the roadmap import tool).
+The test of the workflow command files SHALL check, for `/implement`, `/close`, `/add-books`, `/next` and `/start`, that the header pre-approves none of the forbidden launches (real Jira subcommands, flow import and compare, knowledge import's import, verify and status, database scripts and clients, database-sourced calculations, book sorting and indexing, the branch-finishing script, the owner bypass variable, push, merge, hook bypass, the evaluation set, the roadmap import tool).
 
 #### Scenario: Forbidden pre-approval
 - **WHEN** a workflow command header pre-approves the knowledge import
@@ -390,7 +390,7 @@ The system SHALL make `/batch`, after the yes, take the kept features in rank or
 
 #### Scenario: Feature of an older milestone
 - **WHEN** a kept feature sits in a milestone other than the current release
-- **THEN** `/batch` creates its worktree and moves nothing; the feature and its sub-issues move into the current release when its session sets `In progress` after its first commit
+- **THEN** `/batch` creates its worktree and moves nothing, and the feature and its sub-issues keep their milestone when their Status changes later
 
 #### Scenario: Worktree created
 - **WHEN** `/batch` has created the worktree of a kept `Ready` feature

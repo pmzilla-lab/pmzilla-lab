@@ -23,6 +23,9 @@ const PREMIERE = { debut: "2029-01-01", fin: "2029-01-12" };
 const SUIVANTE = { debut: "2029-01-15", fin: "2029-01-26" };
 const PROPOSEE = "2029-01-08";
 
+// The two written forms of a date on screen (R-1108), in the language of the page (English here).
+const longDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
+const shortDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
 function libelle(langue: "en" | "fr", cle: string): string {
   const catalogue = JSON.parse(readFileSync(resolve(process.cwd(), "mothra/front/src/i18n/" + langue + ".json"), "utf8")) as Record<string, string>;
   return catalogue[cle] ?? "";
@@ -55,7 +58,7 @@ async function ouvrirLePlan(page: Page, request: APIRequestContext): Promise<str
   await declarer(page, ORGANISATEUR);
   await page.getByRole("link", { name: libelle("en", "bigRoom.title") }).click();
   await expect(page.getByRole("heading", { name: libelle("en", "bigRoom.title") })).toBeVisible();
-  const ligne = page.locator("li, tr, article, section").filter({ hasText: PREMIERE.debut }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
+  const ligne = page.locator("li, tr, article, section").filter({ hasText: longDate(PREMIERE.debut) }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
   await ligne.getByRole("button", { name: /event/i }).or(ligne.getByRole("link", { name: /event/i })).first().click();
   await expect(page.getByRole("heading", { name: /event date/i })).toBeVisible();
   return id;
@@ -79,7 +82,7 @@ test.describe("big room planning: the proposals of the event plan", () => {
     const propose = page.getByRole("list", { name: /proposed annual calendar/i });
     await expect(propose).toBeVisible();
     expect(await propose.getByRole("listitem").count()).toBeGreaterThan(0);
-    await expect(propose.getByRole("listitem").first()).toContainText(PREMIERE.debut);
+    await expect(propose.getByRole("listitem").first()).toContainText(shortDate(PREMIERE.debut));
     await expect(page.getByLabel(/number of cycles|cycle count/i)).toHaveCount(0);
     const reponse = await request.get(`${BASE}/api/big-room/annual-calendar/proposal?year=2029`, { headers: { [EN_TETE]: ORGANISATEUR } });
     expect(reponse.status(), await reponse.text()).toBe(200);

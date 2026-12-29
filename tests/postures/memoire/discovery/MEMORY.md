@@ -4,7 +4,7 @@ _Curated long-term knowledge. Empty at birth — grows through sessions._
 
 _Four registers, nothing else. Compact lines, linked by identifier (P = problème, H = hypothèse, E = expérimentation). No personal data about colleagues: people appear by role only. Aim to stay under roughly 1500 tokens, a guardrail rather than a hard gate; when it is exceeded, compress the closed items (hypothèses validées ou invalidées, expérimentations terminées) to one line each. Raw session notes go in `sessions/YYYY-MM-DD.md`. See `references/memory-guidance.md`._
 
-## Équipes et produits du logiciel hospitalier
+## Équipes et produits
 _Format : `équipe ou produit — contexte en une ligne — dernière séance`_
 
 ## Problèmes cadrés

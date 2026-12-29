@@ -12,7 +12,6 @@ contenu. La fonction de service `compter_refus(dossier, plage)` rend le dictionn
 Codes : 0 compté (un journal absent ou sans ligne sur la plage est « aucune donnée ») ; 1 compté avec au moins une ligne ou un fichier illisible ;
   2 erreur d'usage (date illisible, plage vide, option inconnue). Pas de code 4 : le dossier de données se résout toujours.
 
-Ne lit que les fichiers de mois du journal ; n'écrit rien, n'ouvre aucun réseau, ne lance aucune commande. Bibliothèque standard seulement.
 Remplace : le décompte des refus des gardes à la main dans le registre. Retrait : avec le journal des refus.
 """
 import argparse
@@ -34,7 +33,7 @@ import lab_paths  # noqa: E402
 
 PARIS = ZoneInfo("Europe/Paris")
 GARDES = ("session", "npm")
-GARDES_RETIREES = ("tubes",)   # R-20261204-31 : la garde des tubes n'écrit plus ; une ligne déjà écrite reste lisible. Remplace : "tubes" dans GARDES. Retrait : au retrait du journal des refus.
+GARDES_RETIREES = ("tubes", "role")   # R-20261204-31 : la garde des tubes n'écrit plus ; guard-radical-removal, D4 : la garde de rôle est retirée ; une ligne déjà écrite reste lisible. Remplace : "tubes" dans GARDES. Retrait : au retrait du journal des refus.
 DECISIONS = ("refus", "signalement")
 FICHIER_MOIS = re.compile(r"^refus-gardes-\d{4}-\d{2}\.tsv$")
 HEURE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -67,11 +66,11 @@ MESSAGES = {
 
 
 def _ligne(ligne: str):
-    """(heure UTC, garde, décision, cause) d'une ligne qui suit le format 1, ou None."""
+    """(heure UTC, garde, décision, cause) d'une ligne qui suit le format 1 (quatre champs) ou le format 2 (cinq : la commande masquée, jamais lue ni imprimée), ou None."""
     champs = ligne.split("\t")
-    if len(champs) != 4:
+    if len(champs) not in (4, 5):
         return None
-    heure, garde, decision, cause = champs
+    heure, garde, decision, cause = champs[:4]
     if not HEURE.match(heure) or garde not in (*GARDES, *GARDES_RETIREES) or decision not in DECISIONS or len(cause) > CAUSE_MAX or not CAUSE.match(cause):
         return None
     try:

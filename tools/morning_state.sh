@@ -6,7 +6,7 @@
 #     bash tools/morning_state.sh check --language en         les mêmes lignes en anglais (« fr » par défaut)
 #     bash tools/morning_state.sh runner                      dit si le runner complet d'une session est permis maintenant (session-runner), sans avertissement
 #     . tools/morning_state.sh                                 bibliothèque : morning_watch_state, morning_backup_state,
-#                                                              morning_backup_dumps, morning_copy_state, morning_watch_running,
+#                                                              morning_backup_dumps, morning_expected_dumps, morning_copy_state, morning_watch_running,
 #                                                              morning_backup_running, morning_busy, morning_warnings
 #
 # Règle : un refus (code 1, pour `check` comme pour `runner`) SEULEMENT tant que la veille du jour ou la sauvegarde tournent, à toute
@@ -45,14 +45,14 @@
 #   MORNING_DATA, MORNING_BACKUPS, MORNING_NOW  posées par l'appelant qui a déjà résolu les dossiers et l'horloge ;
 #                              vides = illisible ; MORNING_NOW (secondes) l'emporte sur PMZILLA_RUN_NOW
 # Constantes : MORNING_EXPECTED_DUMPS (le nombre de dumps qu'écrit tools/db_backup.sh : un par schéma de SCHEMAS, plus le dump partiel de
-# quality, obligatoire), MORNING_WATCH_LOCK et MORNING_WATCH_LOCK_MAX_AGE (le verrou de tools/watch.sh : nom et âge maximal, sources
+# quality, obligatoire ; un de moins quand le dossier du jour porte flow_app.absent), MORNING_WATCH_LOCK et MORNING_WATCH_LOCK_MAX_AGE (le verrou de tools/watch.sh : nom et âge maximal, sources
 # de ces valeurs), MORNING_MARKER_MAX_AGE (l'âge maximal du repère de tools/db_backup.sh, source de cette valeur) ; des tests statiques les
 # comparent. Le nom du repère de la sauvegarde est lu en toutes lettres plus bas.
 # Remplace : rien (le module lisait les mêmes parties, sans verrou ; les constantes jumelles sont nouvelles, R-20261102-3 et R-20261102-5).
 # Retrait des constantes jumelles : tombent avec D1 (morning_busy), permanentes tant que la veille et la sauvegarde tournent sur le Mac des fins.
 # Écart entre un jumeau et sa source : détecté par les tests statiques de tests/morning_state, qui nomment la constante.
 
-MORNING_EXPECTED_DUMPS=5
+MORNING_EXPECTED_DUMPS=6
 MORNING_WATCH_LOCK="veille.verrou"
 MORNING_WATCH_LOCK_MAX_AGE=21600
 MORNING_MARKER_MAX_AGE=21600
@@ -91,6 +91,18 @@ morning_backup_state() {
   { [ -d "$dossier" ] && [ -r "$dossier" ] && [ -x "$dossier" ]; } || { echo illisible; return; }
   jour=$(morning_date %Y-%m-%d) || { echo illisible; return; }
   if [ -d "$dossier/db-$jour" ]; then echo fini; else echo pasfini; fi
+}
+
+# Nombre de dumps attendus dans le dossier daté du jour : MORNING_EXPECTED_DUMPS, moins celui de flow_app quand la sauvegarde y a noté
+# flow_app.absent (schéma dont la migration n'est pas encore inscrite : tools/db_backup.sh).
+morning_expected_dumps() {
+  local dossier="${MORNING_BACKUPS:-}" jour
+  jour=$(morning_date %Y-%m-%d) || { echo "$MORNING_EXPECTED_DUMPS"; return; }
+  if [ -n "$dossier" ] && [ -f "$dossier/db-$jour/flow_app.absent" ]; then
+    echo $((MORNING_EXPECTED_DUMPS - 1))
+  else
+    echo "$MORNING_EXPECTED_DUMPS"
+  fi
 }
 
 # Nombre de dumps directement dans le dossier daté du jour (les noms ne sont jamais affichés) ; 0 si le dossier est absent.
@@ -168,7 +180,8 @@ morning_busy() {
 
 # Les avertissements (design D1, D4) : langue en argument ; un par ligne, dans l'ordre veille, sauvegarde, copie.
 morning_warnings() {
-  local lang=${1:-fr} attendu=$MORNING_EXPECTED_DUMPS watch backup dumps copie
+  local lang=${1:-fr} attendu watch backup dumps copie
+  attendu=$(morning_expected_dumps)
   watch=$(morning_watch_state); backup=$(morning_backup_state); dumps=$(morning_backup_dumps); copie=$(morning_copy_state)
   case "$watch" in
     fini) ;;

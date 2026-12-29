@@ -22,6 +22,11 @@ def job(i, **kw):
     return d
 
 
+class TestThemesDuModele(unittest.TestCase):
+    def test_la_feuille_de_route_lit_la_liste_du_modele(self):
+        self.assertIs(roadmap.THEMES, roadmap.rm.THEMES)
+
+
 class TestDuree(unittest.TestCase):
     def test_durees_valides(self):
         self.assertEqual(roadmap.duree("45min"), 45)
@@ -138,59 +143,51 @@ def feat_cycle(n, status, **bloc):
 class TestSignalementsCycle(unittest.TestCase):
     """Fonction pure `signalements_cycle` (change github-status-lifecycle, design D3 à D5)."""
 
-    def sig(self, feats, branches=frozenset(), sur_main=frozenset()):
-        return roadmap.signalements_cycle(feats, set(branches), set(sur_main))
+    def sig(self, feats, branches=frozenset()):
+        return roadmap.signalements_cycle(feats, set(branches))
+
+    def kinds(self, feats, branches=frozenset()):
+        return [s["kind"] for s in self.sig(feats, branches)]
 
     def test_en_cours_sans_branche(self):
-        self.assertEqual(self.sig([feat_cycle(7, "In progress")], {"main", "feat/autre"}),
-                         [{"id": "R-7", "kind": "in_progress_without_branch", "change": None}])
+        for status in ("Spec", "Code", "Review"):
+            with self.subTest(status=status):
+                self.assertEqual(self.sig([feat_cycle(7, status)], {"main", "feat/autre"}),
+                                 [{"id": "R-7", "kind": "in_progress_without_branch", "change": None, "status": status}])
 
     def test_branche_du_change_ou_jeton_d_identifiant(self):
-        self.assertEqual(self.sig([feat_cycle(7, "In progress", change="c")], {"feat/c"}), [])
-        self.assertEqual(self.sig([feat_cycle(7, "In progress", change="c")], {"spec/c"}), [])
-        self.assertEqual(self.sig([feat_cycle(65, "In progress")], {"chore/r65-fixes"}), [])
-        self.assertEqual(self.sig([feat_cycle(65, "In progress")], {"chore/spec-r65"}), [])
-        self.assertEqual(self.sig([feat_cycle(65, "In progress")], {"chore/r65"}), [])
+        self.assertEqual(self.sig([feat_cycle(7, "Code", change="c")], {"feat/c"}), [])
+        self.assertEqual(self.sig([feat_cycle(7, "Code", change="c")], {"spec/c"}), [])
+        self.assertEqual(self.sig([feat_cycle(65, "Code")], {"chore/r65-fixes"}), [])
+        self.assertEqual(self.sig([feat_cycle(65, "Code")], {"chore/spec-r65"}), [])
+        self.assertEqual(self.sig([feat_cycle(65, "Code")], {"chore/r65"}), [])
 
     def test_r650_n_est_pas_r65(self):
-        self.assertEqual([s["kind"] for s in self.sig([feat_cycle(65, "In progress")], {"chore/r650-x", "chore/xr65-y"})],
-                         ["in_progress_without_branch"])
+        self.assertEqual(self.kinds([feat_cycle(65, "Code")], {"chore/r650-x", "chore/xr65-y"}), ["in_progress_without_branch"])
 
     def test_main_ne_compte_pas_comme_branche(self):
-        self.assertEqual([s["kind"] for s in self.sig([feat_cycle(7, "In progress", change="main")], {"main"})],
-                         ["in_progress_without_branch"])
-
-    def test_ready_change_absent_de_main(self):
-        self.assertEqual(self.sig([feat_cycle(7, "Ready", method="openspec", change="c")]),
-                         [{"id": "R-7", "kind": "ready_change_not_on_main", "change": "c"}])
-        self.assertEqual(self.sig([feat_cycle(7, "Ready", method="openspec", change="c")], sur_main={"c"}), [])
-
-    def test_ready_openspec_sans_change(self):
-        self.assertEqual(self.sig([feat_cycle(7, "Ready", method="openspec")]),
-                         [{"id": "R-7", "kind": "ready_without_change", "change": None}])
-
-    def test_ready_direct_prompt_sans_change_sans_signal(self):
-        self.assertEqual(self.sig([feat_cycle(7, "Ready", method="direct-prompt")]), [])
+        self.assertEqual(self.kinds([feat_cycle(7, "Code", change="main")], {"main"}), ["in_progress_without_branch"])
 
     def test_nom_de_change_non_sur_donne_aucun_change(self):
         for nom in ("a/b", "..", "archive", "a.b"):
             with self.subTest(nom=nom):
-                self.assertEqual([s["kind"] for s in self.sig([feat_cycle(7, "Ready", method="openspec", change=nom)], sur_main={nom})],
-                                 ["ready_change_not_on_main"])
+                self.assertEqual(self.kinds([feat_cycle(7, "Code", change=nom)], {"feat/" + nom.rsplit("/", 1)[-1]}),
+                                 ["in_progress_without_branch"])
 
     def test_features_fermees_ou_autres_status_ignorees(self):
-        fermee = feat_cycle(1, "In progress")
+        fermee = feat_cycle(1, "Code")
         fermee["open"] = False
-        self.assertEqual(self.sig([fermee, feat_cycle(2, "Todo", method="openspec"), feat_cycle(3, "Done")]), [])
+        autres = [feat_cycle(2, "Backlog", method="openspec"), feat_cycle(3, "Delivered"), feat_cycle(4, "To do", change="c"),
+                  feat_cycle(5, roadmap.rm.WAITING), feat_cycle(6, "Dropped")]
+        self.assertEqual(self.sig([fermee, *autres]), [])
 
     def test_ordre_du_rang_conserve(self):
-        sig = self.sig([feat_cycle(9, "Ready", method="openspec"), feat_cycle(2, "In progress")])
+        sig = self.sig([feat_cycle(9, "Spec"), feat_cycle(2, "Code")])
         self.assertEqual([s["id"] for s in sig], ["R-9", "R-2"])
 
     def test_git_illisible(self):
-        feats = [feat_cycle(7, "In progress"), feat_cycle(8, "Ready", method="openspec")]
-        self.assertEqual(roadmap.signalements_cycle(feats, None, set()), [{"kind": "git_unreadable"}])
-        self.assertEqual(roadmap.signalements_cycle(feats, set(), None), [{"kind": "git_unreadable"}])
+        feats = [feat_cycle(7, "Code"), feat_cycle(8, "Spec", method="openspec")]
+        self.assertEqual(roadmap.signalements_cycle(feats, None), [{"kind": "git_unreadable"}])
 
 
 class TestProposable(unittest.TestCase):
@@ -198,37 +195,39 @@ class TestProposable(unittest.TestCase):
 
     JOUR = datetime.date(2026, 10, 13)
 
-    def prop(self, status="Ready", ouvert=True, blockers=(), etat=None, **bloc):
+    def prop(self, status="To do", ouvert=True, blockers=(), etat=None, **bloc):
         f = {"id": "R-1", "open": ouvert, "status": status, "block": bloc, "blockers": list(blockers)}
         return roadmap.proposable(f, self.JOUR, etat if etat is not None else {})
 
     def test_ready_quelle_que_soit_la_methode(self):
         self.assertEqual(self.prop(method="openspec", change="c"), "ready")
-        self.assertEqual(self.prop(method="direct-prompt"), "ready")
+        self.assertEqual(self.prop(method="direct-prompt"), "todo_direct")
 
     def test_todo_direct_prompt(self):
-        self.assertEqual(self.prop("Todo", method="direct-prompt"), "todo_direct")
+        self.assertEqual(self.prop("To do", method="direct-prompt"), "todo_direct")
 
     def test_todo_openspec_sans_change_est_un_cadrage(self):
-        self.assertEqual(self.prop("Todo", method="openspec"), "todo_framing")
+        self.assertEqual(self.prop("To do", method="openspec"), "todo_framing")
 
     def test_todo_openspec_avec_change_jamais(self):
-        self.assertIsNone(self.prop("Todo", method="openspec", change="c"))
+        for status in ("Backlog", "Spec"):
+            self.assertIsNone(self.prop(status, method="openspec", change="c"), status)
 
     def test_todo_direct_prompt_avec_change_jamais(self):
         # spec workflow-roadmap, « The reader proposes a batch on a milestone » : un Todo dont le change est nommé n'est jamais retenu (D11)
-        self.assertIsNone(self.prop("Todo", method="direct-prompt", change="c"))
+        for status in ("Backlog", "Spec"):
+            self.assertIsNone(self.prop(status, method="direct-prompt", change="c"), status)
 
     def test_autres_status_et_features_fermees(self):
-        self.assertIsNone(self.prop("In progress", method="direct-prompt"))
-        self.assertIsNone(self.prop("Done", method="direct-prompt"))
-        self.assertIsNone(self.prop("Ready", ouvert=False))
+        self.assertIsNone(self.prop("Code", method="direct-prompt"))
+        self.assertIsNone(self.prop("Delivered", method="direct-prompt"))
+        self.assertIsNone(self.prop("To do", ouvert=False))
 
     def test_bloqueur_ouvert_ou_date_future(self):
-        self.assertIsNone(self.prop("Todo", blockers=["R-2"], etat={"R-2": True}, method="direct-prompt"))
-        self.assertEqual(self.prop("Todo", blockers=["R-2"], etat={"R-2": False}, method="direct-prompt"), "todo_direct")
+        self.assertIsNone(self.prop("To do", blockers=["R-2"], etat={"R-2": True}, method="direct-prompt"))
+        self.assertEqual(self.prop("To do", blockers=["R-2"], etat={"R-2": False}, method="direct-prompt"), "todo_direct")
         self.assertIsNone(self.prop(not_before=datetime.date(2026, 10, 14), method="direct-prompt"))
-        self.assertEqual(self.prop(not_before=datetime.date(2026, 10, 13), method="direct-prompt"), "ready")
+        self.assertEqual(self.prop(not_before=datetime.date(2026, 10, 13), method="direct-prompt"), "todo_direct")
 
 
 if __name__ == "__main__":

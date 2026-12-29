@@ -14,7 +14,8 @@ import { useIntl } from "react-intl";
 
 import type { Mesure, PositionDebit } from "@mothra/contract";
 
-import { CelluleInsuffisante, CelluleMasquee, CelluleSimple } from "./Cellule.ts";
+import { CelluleInsuffisante, CelluleMasquee, CelluleSansDonnees, CelluleSimple, Effectif } from "./Cellule.ts";
+import { TableRegion } from "./TableRegion.ts";
 import { libelleTrimestre } from "./trimestre.ts";
 
 // The catalogue key of each throughput position the service sends (D29, D34); a position the table does not know has a fallback key.
@@ -45,11 +46,13 @@ function CelluleCycle({ mesure }: { mesure: Mesure | undefined }): ReactElement 
   const intl = useIntl();
   if (mesure === undefined) return h(CelluleSimple, { valeur: null });
   if (mesure.state === "masked") return h(CelluleMasquee);
-  if (mesure.state === "insufficient_sample") return h(CelluleInsuffisante);
+  if (mesure.state === "insufficient_sample") return h(CelluleInsuffisante, { items: mesure.items });
+  if (mesure.state === "no_data") return h(CelluleSansDonnees);
   return h(
     "td",
     { className: "cellule cellule-valeur", "data-state": "value" },
     intl.formatMessage({ id: "conviction.chart.days" }, { days: intl.formatNumber(mesure.value, { maximumFractionDigits: 1 }) }),
+    h(Effectif, { items: mesure.items }),
   );
 }
 
@@ -59,8 +62,8 @@ export function TableauStabilite({ trimestres, p85, positions, juge }: PropsTabl
   const formater = (id: string, valeurs: { year: string; quarter: string }): string => intl.formatMessage({ id }, valeurs);
   const colonne = (id: string): ReactElement => h("th", { scope: "col" }, intl.formatMessage({ id }));
   return h(
-    "div",
-    { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
+    TableRegion,
+    { label: intl.formatMessage({ id: "table.region" }) },
     h(
       "table",
       { className: "tableau tableau-stabilite", "data-tableau": "stabilite" },

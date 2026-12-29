@@ -5,19 +5,23 @@ de tests/postures/vocabulaire.yaml : c'est ce fichier que lisent le jeu d'essai 
     uv run --with pyyaml python -m unittest discover -s tests/posture_evals -q
 """
 import re
+import sys
 import unittest
 from pathlib import Path
 
 import yaml
 
 RACINE = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(RACINE / "tools"))
+from decoupe_consignes import texte_assemble  # noqa: E402  (groupe 0 de guard-claude-md-split : le texte des consignes se lit imports dépliés)
 VOCABULAIRE = yaml.safe_load((RACINE / "tests" / "postures" / "vocabulaire.yaml").read_text(encoding="utf-8"))
 COLONNES = {"fr": 1, "en": 2}
 
 
 def table_des_formules() -> dict[str, list[str]]:
     """Lignes de la table de CLAUDE.md : formule -> [cellule française, cellule anglaise], sans les accents graves."""
-    texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    texte = texte_assemble(RACINE / "CLAUDE.md")
     debut = texte.index("## Response language and fixed formulas")
     corps = texte[debut:]
     lignes = []
@@ -55,7 +59,7 @@ class TableDesFormules(unittest.TestCase):
         self.assertEqual(VOCABULAIRE["en"]["case_citation"], "Case no. {number}, submitted by {author}, {date}, outcome: {outcome}")
 
     def test_la_table_des_postures_nomme_les_postures_du_vocabulaire(self):
-        texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+        texte = texte_assemble(RACINE / "CLAUDE.md")
         corps = texte[texte.index("## The five postures"):]
         corps = corps[:corps.index("\n## ", 1)]
         noms = [l.strip("|").split("|")[0].strip() for l in corps.splitlines()

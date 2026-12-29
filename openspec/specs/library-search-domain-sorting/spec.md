@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Distribution of converted Markdown books into domain collection folders from a classification table, the consistency rules of that table, and the read-only table of books set aside by the sorting.
+Distribution of Markdown books into domain collection folders from a classification table, the consistency rules of that table, and the read-only table of books set aside by the sorting.
 
 Source of truth: `tests/sort_by_domain/test_sort_by_domain.py`, `tests/sort_by_domain/test_sorting_exclusions.py`, `tools/sort_by_domain.py`, `tools/sorting_exclusions.py`, `tools/mapping_lab.py`. The book catalogue `tools/book_catalog.yaml` is read by the indexer and specified in `library-search-indexing`.
 
@@ -122,7 +122,7 @@ Source: `tests/sort_by_domain/test_sort_by_domain.py` (Ventilation.test_dossier_
 - **THEN** the exit code is 1
 
 ### Requirement: Keep the classification table internally consistent
-The classification table SHALL use only known domain codes with no repetition inside an entry, SHALL have unique keys and unique copied file names, SHALL hold only keys under the conversion output folder, and SHALL document the five domains.
+The classification table SHALL use only known domain codes with no repetition inside an entry, SHALL have unique keys and unique copied file names, SHALL hold only keys under the output folder of the Markdown books, and SHALL document the five domains.
 
 Source: `tests/sort_by_domain/test_sort_by_domain.py` (MappingReel)
 

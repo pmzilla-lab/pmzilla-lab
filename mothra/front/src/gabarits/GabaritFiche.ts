@@ -15,6 +15,10 @@ export interface PropsGabaritFiche {
   // The status of the sheet in its life cycle, after the badge (lot 3b).
   statut?: ReactNode;
   contexte?: ReactNode;
+  // The conclusion its author wrote, last in the head, before everything the sheet shows (mothra-public-demo-rebondine D6).
+  conclusion?: ReactNode;
+  // The block of the hypothesis tested and its criterion, after the statement and before the evidence (mothra-conviction-hypothesis-criterion D5).
+  hypothese?: ReactNode;
   // The state of the evidence card (its outline follows the display state); absent for a page with no sheet.
   etat?: string;
   preuve?: ReactNode;
@@ -25,7 +29,7 @@ export interface PropsGabaritFiche {
   pied?: ReactNode;
 }
 
-export function GabaritFiche({ enonce, badge, statut, contexte, etat, preuve, encarts, explications, pied }: PropsGabaritFiche): ReactElement {
+export function GabaritFiche({ enonce, badge, statut, contexte, conclusion, hypothese, etat, preuve, encarts, explications, pied }: PropsGabaritFiche): ReactElement {
   const intl = useIntl();
   return h(
     Fragment,
@@ -41,7 +45,9 @@ export function GabaritFiche({ enonce, badge, statut, contexte, etat, preuve, en
         badge === undefined && statut === undefined && contexte === undefined
           ? null
           : h("div", { className: "fiche-ligne-badge" }, badge, statut, contexte === undefined ? null : h("span", { className: "fiche-contexte" }, contexte)),
+        conclusion === undefined ? null : conclusion,
       ),
+      hypothese === undefined ? null : hypothese,
       preuve === undefined ? null : h("section", { className: "carte carte-preuve", "data-etat": etat }, preuve),
       encarts === undefined ? null : h("div", { className: "encarts" }, encarts),
       explications === undefined ? null : h("div", { className: "bloc-explications" }, explications),

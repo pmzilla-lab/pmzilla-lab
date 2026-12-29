@@ -28,7 +28,7 @@ import dependencies_jira_messages as dm      # noqa: E402
 import messages                              # noqa: E402
 from test_dependencies_jira import SCRIPT, Sens, date_manuel, ecrire_manuel, encadrer, jour, minuit_simule, retrouver_rapport, t   # noqa: E402
 
-REGLAGES = "portfolio_types: [Epic]\nexcluded_projects: [BUG]\n"
+REGLAGES = "portfolio_types: [Epic]\nexcluded_projects: [BUG]\nforbidden_projects: [SUPX]\n"       # liste interdite exigée (verrou), clé fictive
 
 
 def tickets_riches() -> list[dict]:

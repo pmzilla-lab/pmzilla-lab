@@ -1,5 +1,5 @@
 // The convictions Jira of Mothra (#695), slice 0, task 5.1: the page of conviction 2, the governance wait. Every sheet answer comes from
-// `corpsGouvernance` of the contract on synthetic rows of the view (test/fiches-gouvernance.ts), reduced by `reduceToStatistics` for the real-data
+// `corpsGouvernance` of the contract on synthetic rows of the view (test/fiches-gouvernance.ts), with the dataset code `real` for the real-data
 // case; the page shows what it is given and computes nothing. Design D1, D7, D7b, D9, D11. The labels are the proposals of design D11, which the
 // author validates before the train (task 1.4): the tests compare them to the table of that design, they do not change them.
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ import type { Langue } from "../src/i18n/langue.ts";
 import { genreDeFiche } from "../src/convictions.ts";
 import { PageConviction } from "../src/pages/PageConviction.ts";
 import { ficheH1 } from "./fiches-h1.ts";
-import { CAS_GOUVERNANCE, S_EPICS, S_PASSES, S_TRONQUES, SENTINELLES_STATUT, ficheGouvernance } from "./fiches-gouvernance.ts";
+import { CAS_GOUVERNANCE, S_PASSES, SENTINELLES_STATUT, ficheGouvernance } from "./fiches-gouvernance.ts";
 import type { CasGouvernance } from "./fiches-gouvernance.ts";
 import { rendre, texte } from "./rendu.ts";
 
@@ -113,7 +113,8 @@ test("the three explanations are on the management face with their catalogue lab
         const ligne = new RegExp(`<li class="explication-ligne" data-explication="${nom}" data-etat-explication="not_measurable">[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
         assert.ok(ligne !== "", `${cas} ${nom}`);
         assert.ok(texte(ligne).includes(c[`fiche.explanation.${nom}`]), `${langue} ${nom}`);
-        assert.ok(texte(ligne).includes(c["fiche.explanationState.not_measurable"]), `${langue} ${nom}`);
+        assert.ok(texte(ligne).includes(c["fiche.explanationState.not_computed"]), `${langue} ${nom}`);
+        assert.ok(!texte(ligne).includes(c["fiche.explanationState.not_measurable"]), `${langue} ${nom}`);
         assert.ok(texte(ligne).includes(c["fiche.reason.no_measure_available"]), `${langue} ${nom}`);
       }
       assert.doesNotMatch(html, /data-signal=/);
@@ -164,20 +165,11 @@ test("a masked share is shown as the masked word with its reason, never a value,
   assert.ok(texte(ligne).includes(en["fiche.limit.truncated_history_left_out"]));
 });
 
-test("in the reduced form on real data the limit is shown without its share and the method face carries reduced_form", () => {
+test("on real data the answer is the complete one: the limit keeps its share and no reduced form is named", () => {
   for (const cas of CAS_GOUVERNANCE) {
     const f = ficheGouvernance(cas, { jeu: "real" });
-    assert.equal(f.governance?.truncatedShare, undefined, cas);
-    const html = page(f, { methodeOuverte: true });
-    const ligne = /<li data-limite="truncated_history_left_out">[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
-    assert.ok(ligne !== "", cas);
-    assert.doesNotMatch(ligne, /data-part=|\d+(\.\d+)?%/, cas);
-    assert.match(html, /data-limite="reduced_form"/, cas);
-    const methode = /<section class="fiche-methode"[\s\S]*<\/section>/.exec(html)?.[0] ?? "";
-    assert.ok(texte(methode).includes(en["fiche.limit.reduced_form"]), cas);
-    // No count at any place of the page: the sentinels of the complete answer are absent, the line of the skipped epics too.
-    for (const sentinelle of [S_EPICS, S_PASSES, S_TRONQUES]) assert.ok(!html.includes(String(sentinelle)), `${cas} ${String(sentinelle)}`);
-    assert.doesNotMatch(html, /data-compte=/, cas);
+    assert.deepEqual(f, { ...ficheGouvernance(cas), dataset: "real" }, cas);
+    assert.doesNotMatch(page(f, { methodeOuverte: true }), /data-limite="reduced_form"/, cas);
   }
 });
 
@@ -294,7 +286,10 @@ test("the kind of a sheet is found by its method and its hypothesis: conviction 
   assert.equal(genreDeFiche(ficheH1("refuted")), "lead_cycle_h1");
   assert.equal(ficheGouvernance("refuted").method.hypothesis, ficheH1("refuted").method.hypothesis);
   const h1SurGouvernance = await pageDe("epic_governance_wait", ficheH1("refuted"));
-  assert.ok(texte(h1SurGouvernance).includes(en["conviction.empty"]));
+  // A product-level kind is made from no dashboard: the empty state invites to nothing.
+  assert.ok(texte(h1SurGouvernance).includes(en["conviction.emptyNoSheet"]));
+  assert.ok(!texte(h1SurGouvernance).includes(en["conviction.empty"]));
+  assert.doesNotMatch(h1SurGouvernance, /href="#\/tableau"/);
   assert.doesNotMatch(h1SurGouvernance, /data-niveau="product_level"/);
   const gouvernanceSurH1 = await pageDe("lead_cycle_h1", ficheGouvernance("refuted"));
   assert.ok(texte(gouvernanceSurH1).includes(en["conviction.empty"]));

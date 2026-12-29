@@ -57,6 +57,9 @@ if [ "$CMD" != status ] && [ -n "${CLAUDECODE+x}" ]; then refus 3 "copie épingl
 
 chemin_script="${BASH_SOURCE[0]}"
 DEV=$(cd "$(dirname "$chemin_script")/.." 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+# Lancée depuis la copie figée de l'enveloppe gestes.sh (change guard-delegation-colima-pinned-shape, D5), le dossier du script n'est pas un dépôt : le dépôt de développement est alors
+# l'espace de travail que l'enveloppe pose dans PMZILLA_LAB_WORKSPACE. Remplace : rien. Retrait : avec la sous-commande copie-epinglee.
+[ -n "$DEV" ] || DEV=$(cd "${PMZILLA_LAB_WORKSPACE:-/nonexistent}" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
 [ -n "$DEV" ] && DEV=$(cd "$DEV" && pwd -P)
 [ -n "$DEV" ] || refus 1 "copie épinglée : dépôt de développement introuvable"
 . "$(dirname "$chemin_script")/lab_paths.sh"

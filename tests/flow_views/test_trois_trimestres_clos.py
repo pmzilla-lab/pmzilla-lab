@@ -23,8 +23,9 @@ from flow_views_messages import CATALOGS  # noqa: E402
 
 LIMITE_FR = "le plus ancien des trois trimestres peut perdre au plus un jour et quelques heures les derniers jours d'un trimestre (environ 1 %)"
 LIMITE_EN = "the oldest of the three quarters may lose at most one day and a few hours on the last days of a quarter (about 1 %)"
-VUES_TRIMESTRIELLES = ("v_team_fix_version_share", "v_team_fix_version_lag", "v_team_lead_time_throughput", "v_task_without_team_share",
-                       "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share", "v_team_flow_inout", "v_team_delivery_fields_coverage")
+VUES_TRIMESTRIELLES = ("v_team_fix_version_share", "v_team_fix_version_lag", "v_task_without_team_share",
+                       "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share", "v_team_delivery_fields_coverage",
+                       "v_team_backlog_age", "v_team_unplanned_share")
 
 
 def jours(debut: date, fin: date):

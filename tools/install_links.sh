@@ -16,8 +16,9 @@
 # Relançable sans risque : un lien déjà correct n'est pas touché.
 # Ce script utilise zsh. Lancé par bash ou sh (« bash tools/install_links.sh »), il ne parcourait que le premier
 # script du tableau et annonçait « Tous les liens sont en place » : on repasse donc par zsh, ou on s'arrête.
-if [ -z "${ZSH_VERSION:-}" ]; then
-  command -v zsh >/dev/null 2>&1 && exec zsh "$0" "$@"
+# BASH_VERSION too: an exported ZSH_VERSION must not keep bash here (defect 1226-170). It is removed for zsh, so no restart loop.
+if [ -z "${ZSH_VERSION:-}" ] || [ -n "${BASH_VERSION:-}" ]; then
+  command -v zsh >/dev/null 2>&1 && exec env -u BASH_VERSION zsh "$0" "$@"
   echo "Ce script demande zsh (introuvable) : installez zsh, puis lancez zsh tools/install_links.sh" >&2; exit 2
 fi
 set -u
@@ -28,7 +29,7 @@ lab_paths_init || exit $?
 LAB="$LAB_FOLDER"
 RUN="$LAB_RUN_TREE"
 # Les scripts que lance un modèle launchd (watch.sh, db_backup.sh, offsite_backup.sh, doctor.sh, portables_mac.sh) y figurent : un modèle ne nomme jamais un dossier de code.
-SCRIPTS=(convert_books.py posture_evals.py flux_jira.py
+SCRIPTS=(posture_evals.py flux_jira.py
          mapping_lab.py pmzilla_lab_library.py watch_triage.py watch_lab.py sort_by_domain.py morning_summary.py watch.sh
          db_backup.sh offsite_backup.sh doctor.sh portables_mac.sh)
 # Reliquats : d'anciennes sauvegardes et l'ancien lien history_common.py (inutile : le module est trouvé à côté de la cible du lien de

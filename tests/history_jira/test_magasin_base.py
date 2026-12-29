@@ -42,6 +42,7 @@ class MagasinHistoriqueEnBase(aide.AvecBase):
     def magasin(self):
         connexion = db.connect(self.url, password=aide.MOT_DE_PASSE)
         connexion.execute("SET ROLE pmzilla_flow")
+        connexion.commit()                   # the role holds for the session: a later rollback does not cancel it
         magasin = history_store.MagasinHistorique(connexion)
         self.magasins.append(magasin)
         self.addCleanup(lambda: magasin.conn.closed or magasin.fermer())
@@ -58,6 +59,12 @@ class MagasinHistoriqueEnBase(aide.AvecBase):
                    "versions": [("V-1", instant("2026-01-02T09:00:00+01:00"), None)]},
         "PROJ-2": {"transitions": [], "etiquettes": None, "versions": []},
     }
+
+    def test_writing_role_reads_its_own_list(self):          # change jira-flow-forbidden-list-refusal (R-1045)
+        self.conn.execute("DELETE FROM flow.forbidden_projects")
+        self.conn.execute("INSERT INTO flow.forbidden_projects (project) VALUES ('SUPX')")
+        self.conn.commit()
+        self.assertEqual(list(self.magasin().forbidden_bans()), ["SUPX"])
 
     def test_les_tickets_a_interroger_ne_portent_ni_titre_ni_personne_et_excluent_les_sortis_de_l_export(self):
         tickets = {t["cle"]: t for t in self.magasin().tickets()}

@@ -27,7 +27,7 @@ class Attente(unittest.TestCase):
 
     def test_libre_le_code_0_laisse_passer_sans_ligne_d_attente(self):
         self.lab.lecteur([0])
-        code, sortie, _ = self.lab.lancer()
+        code, sortie, _ = self.lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertNotIn(TRAIN, sortie)
         self.assertNotIn(MATIN, sortie)
@@ -35,7 +35,7 @@ class Attente(unittest.TestCase):
 
     def test_code_4_attend_une_seule_ligne_par_periode_puis_laisse_passer(self):
         self.lab.lecteur([4, 4, 4, 0])
-        code, sortie, _ = self.lab.lancer()
+        code, sortie, _ = self.lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.lignes(sortie).count(TRAIN), 1)
         self.assertEqual(self.lab.lignes_resultats()[-1][4], "vert")
@@ -47,7 +47,7 @@ class Attente(unittest.TestCase):
             with self.subTest(code=autre):
                 lab = Laboratoire(self)
                 lab.lecteur([autre, 0])
-                code, sortie, _ = lab.lancer()
+                code, sortie, _ = lab.rejouer()
                 self.assertEqual(code, 0, sortie)
                 self.assertEqual(self.lignes(sortie).count(TRAIN), 1)
                 self.assertEqual(lab.lignes_resultats()[-1][4], "vert")
@@ -55,7 +55,7 @@ class Attente(unittest.TestCase):
     def test_tete_sur_une_branche_de_travail_est_un_doute_meme_quand_le_lecteur_sort_en_0(self):
         self.lab.git("checkout", "-q", "-b", "feat/travail")
         self.lab.lecteur([0])
-        code, sortie, _ = self.lab.lancer(PORTABLES_MAC_PLAFOND="2")
+        code, sortie, _ = self.lab.rejouer(PORTABLES_MAC_PLAFOND="2")
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.lignes(sortie).count(TRAIN), 1)
         self.assertEqual(self.lab.appels("lanceur"), 0)
@@ -65,7 +65,7 @@ class Attente(unittest.TestCase):
     def test_tete_detachee_est_libre(self):
         self.lab.git("checkout", "-q", "--detach")
         self.lab.lecteur([0])
-        code, sortie, _ = self.lab.lancer()
+        code, sortie, _ = self.lab.rejouer()
         self.assertEqual(code, 0, sortie)
         self.assertNotIn(TRAIN, sortie)
         self.assertEqual(self.lab.lignes_resultats()[-1][4], "vert")
@@ -73,7 +73,7 @@ class Attente(unittest.TestCase):
     def test_tete_illisible_est_un_doute(self):
         (self.lab.espace / ".git" / "HEAD").write_text("n'importe quoi\n", encoding="utf-8")
         self.lab.lecteur([0])
-        code, sortie, _ = self.lab.lancer(PORTABLES_MAC_PLAFOND="2")
+        code, sortie, _ = self.lab.rejouer(PORTABLES_MAC_PLAFOND="2")
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.lab.appels("lanceur"), 0)
 
@@ -82,7 +82,7 @@ class Attente(unittest.TestCase):
             with self.subTest(code=refus):
                 lab = Laboratoire(self)
                 lab.garde([refus, 0])
-                code, sortie, _ = lab.lancer()
+                code, sortie, _ = lab.rejouer()
                 self.assertEqual(code, 0, sortie)
                 self.assertEqual(self.lignes(sortie).count(MATIN), 1)
                 self.assertNotIn(TRAIN, sortie)
@@ -90,13 +90,13 @@ class Attente(unittest.TestCase):
 
     def test_garde_du_matin_lue_avec_la_commande_runner(self):
         self.lab.garde([0])
-        self.lab.lancer()
+        self.lab.rejouer()
         self.assertEqual((self.lab.faux / "garde.args").read_text(encoding="utf-8").split("\n")[0], "runner")
 
     def test_train_puis_matin_donnent_deux_lignes_dans_cet_ordre(self):
         self.lab.lecteur([4, 0])
         self.lab.garde([1, 0])
-        code, sortie, _ = self.lab.lancer()
+        code, sortie, _ = self.lab.rejouer()
         self.assertEqual(code, 0, sortie)
         lignes = self.lignes(sortie)
         self.assertEqual((lignes.count(TRAIN), lignes.count(MATIN)), (1, 1))
@@ -113,7 +113,7 @@ else exec /bin/date "$@"; fi
 """)
         self.lab._ecrire_script("bin/sleep", f"""echo $(( $(cat "{horloge}") + ${{1%%.*}} )) > "{horloge}"
 """)
-        code, sortie, _ = self.lab.lancer(delai=30, PORTABLES_MAC_PLAFOND="3")
+        code, sortie, _ = self.lab.rejouer(delai=30, PORTABLES_MAC_PLAFOND="3")
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.lab.appels("lanceur"), 0)
         (ligne,) = self.lab.lignes_resultats()
@@ -126,14 +126,14 @@ else exec /bin/date "$@"; fi
 
     def test_plafond_atteint_sur_une_garde_du_matin_qui_ne_repond_jamais(self):
         self.lab.garde([78])
-        code, sortie, _ = self.lab.lancer(PORTABLES_MAC_PLAFOND="2")
+        code, sortie, _ = self.lab.rejouer(PORTABLES_MAC_PLAFOND="2")
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.lab.lignes_resultats()[-1][5], "attente")
 
     def test_les_deux_lecteurs_recoivent_les_vrais_dossiers_du_lab(self):
         self.lab.lecteur([0])
         self.lab.garde([0])
-        code, sortie, _ = self.lab.lancer()
+        code, sortie, _ = self.lab.rejouer()
         self.assertEqual(code, 0, sortie)
         reel = {"PMZILLA_LAB_WORKSPACE": str(self.lab.espace), "PMZILLA_LAB_DATA": str(self.lab.donnees),
                 "PMZILLA_LAB_WORKTREES": str(self.lab.lab / "worktrees"), "PMZILLA_LAB_RUN": str(self.lab.lab / "run"),
@@ -149,7 +149,7 @@ else exec /bin/date "$@"; fi
 
     def test_le_lecteur_est_appele_avec_la_forme_refuse_protected(self):
         self.lab.lecteur([0])
-        self.lab.lancer()
+        self.lab.rejouer()
         arguments = (self.lab.faux / "lecteur.args").read_text(encoding="utf-8").split("\n")[0].split()
         self.assertEqual(arguments[0], "refuse")
         self.assertEqual(arguments[arguments.index("--common") + 1], self.lab.commun())
@@ -176,7 +176,7 @@ class VraiLecteur(unittest.TestCase):
         (verrou / "branche").write_text("feat/un-train", encoding="utf-8")
         (verrou / "gel").write_text("B feat/un-train\nfin\n", encoding="utf-8")
         debut = time.time()
-        code, sortie, _ = lab.lancer(PORTABLES_MAC_LECTEUR=None, FINISH_LOCK_TOKEN=None)
+        code, sortie, _ = lab.rejouer(PORTABLES_MAC_LECTEUR=None, FINISH_LOCK_TOKEN=None)
         self.assertEqual(code, 0, sortie)
         self.assertEqual(sans_horodatage(sortie).splitlines().count(TRAIN), 1)
         self.assertGreaterEqual((lab.faux / "lanceur.n").stat().st_mtime - debut, 3.0, "la passe a démarré avant la fin du verrou tenu")

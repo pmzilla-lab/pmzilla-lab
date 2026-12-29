@@ -234,11 +234,12 @@ class Memorisation(Base):
     def test_cas_dangereux_close_feature_taches_ouvertes(self):
         self.add_feature(1, change="demo", groups="2-11")
         self.run_cli("edit", "R-1", "--product", "mothra")
+        self.assertEqual(self.run_cli("sync-tasks", "R-1")[0], 0)
         code, _, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 7)
         self.assertIn("open sub-issues remain", err)
         self.assertEqual(self.hors(), [])
-        self.assertEqual(len(cles(self)), 10)                   # la synchronisation de la fermeture a bien eu lieu, dans 2-11
+        self.assertEqual(len(cles(self)), 10)                   # sub-issues of 2-11 only; closing creates none
 
     def test_cas_dangereux_close_feature_va_au_bout(self):
         self.add_feature(1, change="demo", groups="2-11")
@@ -246,6 +247,7 @@ class Memorisation(Base):
         (self.root / "openspec" / "changes" / "demo" / "tasks.md").write_text(
             "# Tasks\n\n" + "".join(f"## {n}. Groupe {n} [model: sonnet]\n\n- [{'x' if 2 <= n <= 11 else ' '}] {n}.1 Faire.\n\n"
                                     for n in range(1, 24)), encoding="utf-8")
+        self.assertEqual(self.run_cli("sync-tasks", "R-1")[0], 0)
         code, _, err = self.run_cli("close-feature", "R-1")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.hors(), [])

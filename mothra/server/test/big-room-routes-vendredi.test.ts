@@ -37,9 +37,9 @@ async function monter(longueurIteration: number) {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journalCapture().stream },
-    fiches: { depot: utilisateurs, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot: utilisateurs, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     bigRoom: { depot, longueurIteration },
   };
   const { app } = construireServeur(options as unknown as Parameters<typeof construireServeur>[0]);

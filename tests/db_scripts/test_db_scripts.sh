@@ -75,6 +75,10 @@ case "$args" in
   *"ps -q"*) [ "${FAUX_CONTENEUR:-1}" = "1" ] && echo "abc123def456"; exit 0 ;;
   *pg_isready*) exit "${FAUX_PRET:-0}" ;;
   *psql*)
+    # masking-optional (B4) : la migration de flow_app est inscrite (défaut) ou non
+    case "$args" in *schema_migrations*)
+      if [ "${FAUX_MIGRATION_FLOW_APP:-1}" = 1 ]; then echo 1; else case "$args" in *"count("*) echo 0 ;; esac; fi; exit 0 ;;
+    esac
     for s in $FAUX_ABSENTS; do case "$args" in *"nspname = '$s'"*) exit 0 ;; esac; done
     echo 1; exit 0 ;;
   *pg_dump*)
@@ -101,6 +105,10 @@ SCRIPT
 chmod +x "$bin/security" "$bin/colima" "$bin/docker" "$bin/osascript"
 export OSA_LOG="$tmp/osa"; : > "$OSA_LOG"
 unset DB_BACKUP_NOTIFIER DB_BACKUP_GARDER
+# Change guard-sanctum-backup (D6) : un passage planifié sauvegarde le sanctum ; sans cette ligne, ce serait le VRAI sanctum du dépôt. Posée avant tout appel de db_backup.sh.
+sanctum="$tmp/sanctum-fictif"; mkdir -p "$sanctum/a"; for f in un deux trois; do echo "fictif" > "$sanctum/a/$f.md"; done
+export SANCTUM_SOURCE="$sanctum"
+unset SANCTUM_SAUVEGARDES SANCTUM_DATE SANCTUM_GARDER
 # R-20261102-5 (Q278) : le contrôle du gel d'un passage planifié (DB_BACKUP_NOTIFIER=1) lirait sinon le vrai verrou de fin du Mac ; remplacé ici par « true »
 # (code 0 : le passage a lieu), sauf dans les cas dédiés du contrôle du gel plus bas
 export DB_BACKUP_FREEZE_CHECK=true
@@ -287,13 +295,13 @@ export DB_BACKUP_SAUVEGARDES="$sauv" DB_BACKUP_DATE="2026-10-08"
 bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : code 0" "$code"
 verifie "db_backup : dossier db-2026-10-08 créé" "$([ -d "$sauv/db-2026-10-08" ]; echo $?)"
-verifie "db_backup : un fichier par schéma (dont mothra, R-20261118-28 (8)), plus le dump partiel quality-sans-texte" "$([ -s "$sauv/db-2026-10-08/knowledge.dump" ] && [ -s "$sauv/db-2026-10-08/cases.dump" ] && [ -s "$sauv/db-2026-10-08/flow.dump" ] && [ -s "$sauv/db-2026-10-08/mothra.dump" ] && [ -s "$sauv/db-2026-10-08/quality-sans-texte.dump" ] && [ "$(ls "$sauv/db-2026-10-08" | wc -l | tr -d ' ')" = 5 ]; echo $?)"
+verifie "db_backup : un fichier par schéma (dont mothra, R-20261118-28 (8)), plus le dump partiel quality-sans-texte" "$([ -s "$sauv/db-2026-10-08/knowledge.dump" ] && [ -s "$sauv/db-2026-10-08/cases.dump" ] && [ -s "$sauv/db-2026-10-08/flow.dump" ] && [ -s "$sauv/db-2026-10-08/flow_app.dump" ] && [ ! -e "$sauv/db-2026-10-08/flow_app.absent" ] && [ -s "$sauv/db-2026-10-08/mothra.dump" ] && [ -s "$sauv/db-2026-10-08/quality-sans-texte.dump" ] && [ "$(ls "$sauv/db-2026-10-08" | wc -l | tr -d ' ')" = 6 ]; echo $?)"
 verifie "db_backup : le dump de mothra est celui de son schéma (pg_dump -n mothra)" "$([ "$(cat "$sauv/db-2026-10-08/mothra.dump")" = "DUMP mothra" ]; echo $?)"
 verifie "db_backup : chaque fichier contient le dump de son schéma" "$([ "$(cat "$sauv/db-2026-10-08/cases.dump")" = "DUMP cases" ]; echo $?)"
 verifie "db_backup : aucun mot de passe demandé ni lu (pas de security, PW vide)" "$(! grep -q '^security' "$FAUX_LOG" && ! grep 'pg_dump' "$FAUX_LOG" | grep -q 'PW=.'; echo $?)"
 verifie "db_backup : la sortie ne contient que chemins et tailles" "$(grep -q "$MDP" "$tmp/s"; [ $? -ne 0 ]; echo $?)"
 # Schéma quality (R-78, design D10) : le contenu des stories ne vit que dans la base, jamais dans une sauvegarde.
-verifie "db_backup : cinq pg_dump (knowledge, cases, flow, mothra et le dump partiel ; compte aligné par R-20261118-28 (8), liste fermée R-20261116-09), aucun ne vise le schéma quality entier" "$([ "$(grep -c 'pg_dump' "$FAUX_LOG")" = 5 ] && ! grep 'pg_dump' "$FAUX_LOG" | grep -Eq -- '-n quality|-n \"?quality'; echo $?)"
+verifie "db_backup : six pg_dump (knowledge, cases, flow, flow_app, mothra et le dump partiel ; compte aligné par masking-optional, liste fermée R-20261116-09), aucun ne vise le schéma quality entier" "$([ "$(grep -c 'pg_dump' "$FAUX_LOG")" = 6 ] && ! grep 'pg_dump' "$FAUX_LOG" | grep -Eq -- '-n quality|-n \"?quality'; echo $?)"
 verifie "db_backup : une seule commande vise des tables, les trois de quality nommées une à une, données seulement, dans un seul fichier" "$([ "$(grep 'pg_dump' "$FAUX_LOG" | grep -c -- ' -t ')" = 1 ] && l="$(grep 'pg_dump' "$FAUX_LOG" | grep -- ' -t ')" && [ "$(printf '%s' "$l" | grep -o -- '-t [a-z_.]*' | tr '\n' ' ')" = '-t quality.team_attributes -t quality.team_reviews -t quality.overlay_versions ' ] && printf '%s' "$l" | grep -q -- '--data-only'; echo $?)"
 verifie "db_backup : aucune commande ne vise items, contenus, verdicts, retours de coaching ni éléments d'équipe" "$(grep 'pg_dump' "$FAUX_LOG" | grep -Eq 'quality\.(items|item_teams|contents|assessments|coaching_feedback)'; [ $? -ne 0 ]; echo $?)"
 verifie "db_backup : seul le fichier quality-sans-texte.dump porte le nom quality" "$([ "$(ls "$sauv/db-2026-10-08" | grep -c quality)" = 1 ] && [ -s "$sauv/db-2026-10-08/quality-sans-texte.dump" ]; echo $?)"
@@ -303,8 +311,8 @@ verifie "db_backup : le dump partiel est en 600" "$([ "$(stat -f %Lp "$sauv/db-2
 verifie "db_backup : la liste par défaut des schémas du script ne cite pas quality" "$(grep -E '^SCHEMAS=' "$racine/tools/db_backup.sh" | grep -q quality; [ $? -ne 0 ]; echo $?)"
 verifie "db_backup : la liste par défaut des schémas du script de restauration ne cite pas quality" "$(grep -E '^SCHEMAS=' "$racine/tools/db_restore_test.sh" | grep -q quality; [ $? -ne 0 ]; echo $?)"
 # R-20261118-28 (8) : mothra entre dans les schémas sauvegardés par défaut, aucun schéma retiré ; sauvegarde et restauration gardent la même liste.
-verifie "db_backup : la liste par défaut des schémas du script est exactement knowledge cases flow mothra" "$(grep -qxF 'SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow mothra}"' "$racine/tools/db_backup.sh"; echo $?)"
-verifie "db_backup : la liste par défaut des schémas du script de restauration est la même, mothra compris" "$(grep -qxF 'SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow mothra}"' "$racine/tools/db_restore_test.sh"; echo $?)"
+verifie "db_backup : la liste par défaut des schémas du script est exactement knowledge cases flow flow_app mothra" "$(grep -qxF 'SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow flow_app mothra}"' "$racine/tools/db_backup.sh"; echo $?)"
+verifie "db_backup : la liste par défaut des schémas du script de restauration est la même, mothra compris" "$(grep -qxF 'SCHEMAS="${DB_RESTORE_SCHEMAS:-knowledge cases flow flow_app mothra}"' "$racine/tools/db_restore_test.sh"; echo $?)"
 
 bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : le dossier du jour n'est jamais écrasé, second passage en succès (code 0)" "$([ $code -eq 0 ] && grep -q 'existe déjà' "$tmp/s" && [ "$(cat "$sauv/db-2026-10-08/cases.dump")" = "DUMP cases" ]; echo $?)"
@@ -339,6 +347,14 @@ verifie "db_backup : un dossier avec étiquette (db-AAAA-MM-JJ-matin) n'est ni c
 
 FAUX_ABSENTS="flow" DB_BACKUP_DATE="2026-10-09" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : schéma absent signalé, code non nul, les autres sauvegardés" "$([ $code -ne 0 ] && grep -q 'Schéma absent, non sauvegardé : flow' "$tmp/s" && [ -s "$sauv/db-2026-10-09/knowledge.dump" ] && [ ! -e "$sauv/db-2026-10-09/flow.dump" ]; echo $?)"
+
+# masking-optional (B4) : flow_app absent avant sa migration n'est pas un échec ; après elle, c'en est un.
+FAUX_ABSENTS="flow_app" FAUX_MIGRATION_FLOW_APP=0 DB_BACKUP_DATE="2026-10-09-avant" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
+verifie "db_backup : flow_app absent avant sa migration : code 0, une ligne, fichier flow_app.absent vide, les autres dumps faits" "$([ $code -eq 0 ] && [ "$(grep -c 'flow_app' "$tmp/s")" = 1 ] && [ -f "$sauv/db-2026-10-09-avant/flow_app.absent" ] && [ ! -s "$sauv/db-2026-10-09-avant/flow_app.absent" ] && [ ! -e "$sauv/db-2026-10-09-avant/flow_app.dump" ] && [ -s "$sauv/db-2026-10-09-avant/flow.dump" ] && [ -s "$sauv/db-2026-10-09-avant/mothra.dump" ]; echo $?)"
+FAUX_ABSENTS="flow_app" DB_BACKUP_DATE="2026-10-09-apres" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
+verifie "db_backup : flow_app absent après sa migration : code 1, schéma signalé, aucun fichier flow_app.absent" "$([ $code -eq 1 ] && grep -q 'Schéma absent, non sauvegardé : flow_app' "$tmp/s" && [ ! -e "$sauv/db-2026-10-09-apres/flow_app.absent" ]; echo $?)"
+FAUX_ABSENTS="flow" FAUX_MIGRATION_FLOW_APP=0 DB_BACKUP_DATE="2026-10-09-autre" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
+verifie "db_backup : la tolérance ne vaut que pour flow_app : flow absent reste un échec" "$([ $code -eq 1 ] && [ ! -e "$sauv/db-2026-10-09-autre/flow.absent" ]; echo $?)"
 
 FAUX_ABSENTS="mothra" DB_BACKUP_DATE="2026-10-09-sansm" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : schéma mothra absent signalé, code 1, les autres dumps (dont le dump partiel de quality) sauvegardés" "$([ $code -eq 1 ] && grep -q 'Schéma absent, non sauvegardé : mothra' "$tmp/s" && [ -s "$sauv/db-2026-10-09-sansm/flow.dump" ] && [ -s "$sauv/db-2026-10-09-sansm/quality-sans-texte.dump" ] && [ ! -e "$sauv/db-2026-10-09-sansm/mothra.dump" ]; echo $?)"
@@ -398,8 +414,10 @@ verifie "db_backup : passage planifié pendant une fin de branche (gel 4) : saut
 verifie "db_backup : gel 4 : aucun dossier, aucun repère, aucun appel à Docker, aucune notification" "$([ ! -e "$gel/db-2026-10-13" ] && [ ! -e "$gel_donnees/sauvegarde.encours" ] && ! grep -q '^docker' "$FAUX_LOG" && ! grep -q '^MARQ' "$FAUX_LOG" && [ ! -s "$OSA_LOG" ]; echo $?)"
 # l'absence finale du repère ne prouve rien (il est retiré à la sortie) : l'ordre est vérifié sur le texte (contrôle du dossier du jour, puis gel, puis poser_repere)
 ordre=$(grep -n -E '^if \[ -e "\$CIBLE" \]; then$|^if \[ "\$\{DB_BACKUP_NOTIFIER:-\}" = "1" \]; then$|^poser_repere sauvegarde\.encours$' "$racine/tools/db_backup.sh" | cut -d: -f1 | tr '\n' ' ')
-read -r l_jour l_gel l_repere reste <<< "$ordre"
-verifie "statique : db_backup.sh contrôle le dossier du jour, puis le gel, puis pose le repère (trois lignes, dans cet ordre)" "$([ -n "$l_repere" ] && [ -z "$reste" ] && [ "$l_jour" -lt "$l_gel" ] && [ "$l_gel" -lt "$l_repere" ]; echo $?)"
+read -r l_sanctum l_jour l_gel l_repere reste <<< "$ordre"
+verifie "statique : db_backup.sh sauvegarde le sanctum, puis contrôle le dossier du jour, puis le gel, puis pose le repère (quatre lignes, dans cet ordre)" "$([ -n "$l_repere" ] && [ -z "$reste" ] && [ "$l_sanctum" -lt "$l_jour" ] && [ "$l_jour" -lt "$l_gel" ] && [ "$l_gel" -lt "$l_repere" ]; echo $?)"
+l_appel=$(grep -n -E '^[^#]*tools/sauvegarde_sanctum\.sh' "$racine/tools/db_backup.sh" | head -1 | cut -d: -f1)
+verifie "statique : l'appel de sauvegarde_sanctum.sh est entre sa condition et le contrôle du dossier du jour" "$([ -n "$l_appel" ] && [ -n "$l_repere" ] && [ "$l_sanctum" -lt "$l_appel" ] && [ "$l_appel" -lt "$l_jour" ]; echo $?)"
 : > "$FAUX_LOG"
 DB_BACKUP_FREEZE_CHECK='exit 0' DB_BACKUP_NOTIFIER=1 DB_BACKUP_SAUVEGARDES="$gel" DB_BACKUP_DATE="2026-10-13" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : passage planifié suivant, gel 0 : la sauvegarde a lieu et écrit le dossier du jour" "$([ $code -eq 0 ] && [ -d "$gel/db-2026-10-13" ] && grep -q '^docker' "$FAUX_LOG" && ! grep -q 'sautée' "$tmp/s"; echo $?)"
@@ -412,6 +430,41 @@ verifie "db_backup : passage manuel (sans DB_BACKUP_NOTIFIER) : le contrôle du 
 : > "$FAUX_LOG"
 DB_BACKUP_FREEZE_CHECK="touch $tmp/gel-appele; exit 4" DB_BACKUP_NOTIFIER=1 DB_BACKUP_SAUVEGARDES="$gel" DB_BACKUP_DATE="2026-10-15" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : dossier du jour déjà là, gel 4 possible : le contrôle n'est pas appelé, 'existe déjà', code 0, aucun appel à Docker" "$([ $code -eq 0 ] && [ ! -e "$tmp/gel-appele" ] && grep -q 'existe déjà' "$tmp/s" && ! grep -q '^docker' "$FAUX_LOG"; echo $?)"
+: > "$OSA_LOG"
+
+# --- change guard-sanctum-backup : le passage planifié sauvegarde le sanctum (fictif) d'abord ; un échec ne change jamais la sauvegarde de la base
+jour_s="2026-03-10"
+l_export=$(grep -n -m1 '^export SANCTUM_SOURCE=' "$0" | cut -d: -f1); l_premier=$(grep -n -m1 'bash "$racine/tools/db_backup\.sh"' "$0" | cut -d: -f1)
+verifie "sanctum : le sanctum fictif est posé avant le premier appel de db_backup.sh" "$([ -n "$l_export" ] && [ "$l_export" -lt "$l_premier" ]; echo $?)"
+passe() { # dossier-des-sauvegardes : un passage planifié daté du 2026-03-10
+  : > "$FAUX_LOG"; : > "$OSA_LOG"
+  SANCTUM_DATE="$jour_s" DB_BACKUP_DATE="$jour_s" DB_BACKUP_NOTIFIER=1 DB_BACKUP_SAUVEGARDES="$1" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1
+}
+copie_sanctum() { [ "$(find "$1/bmad-memory-$jour_s" -type f 2>/dev/null | wc -l | tr -d ' ')" = 3 ]; }
+
+s="$tmp/s-normal"; passe "$s"; code=$?
+verifie "sanctum : passage planifié normal : sauvegarde du sanctum et de la base, code 0" "$([ $code -eq 0 ] && copie_sanctum "$s" && [ -s "$s/db-$jour_s/cases.dump" ]; echo $?)"
+
+s="$tmp/s-arrete"; FAUX_CONTENEUR=0 passe "$s"; code=$?
+verifie "sanctum : base arrêtée : sanctum sauvegardé, aucun dossier de base, code 2" "$([ $code -eq 2 ] && copie_sanctum "$s" && [ ! -e "$s/db-$jour_s" ]; echo $?)"
+
+s="$tmp/s-deja"; mkdir -p "$s/db-$jour_s"; echo ancien > "$s/db-$jour_s/cases.dump"; passe "$s"; code=$?
+verifie "sanctum : base déjà sauvegardée : sanctum créé, base inchangée, aucun appel à Docker, code 0" "$([ $code -eq 0 ] && copie_sanctum "$s" && [ "$(cat "$s/db-$jour_s/cases.dump")" = ancien ] && ! grep -q '^docker' "$FAUX_LOG"; echo $?)"
+
+echo change >> "$sanctum/a/un.md"; passe "$s"; code=$?
+verifie "sanctum : les deux déjà faites : inchangées, aucune ligne d'échec, aucune notification, code 0" "$([ $code -eq 0 ] && copie_sanctum "$s" && ! grep -q change "$s/bmad-memory-$jour_s/a/un.md" && ! grep -q 'Sauvegarde du sanctum en échec' "$tmp/s" && grep -q 'La sauvegarde du jour existe déjà : .*bmad-memory-' "$tmp/s" && [ ! -s "$OSA_LOG" ]; echo $?)"
+
+s="$tmp/s-manuel"; SANCTUM_DATE="$jour_s" DB_BACKUP_DATE="$jour_s" DB_BACKUP_SAUVEGARDES="$s" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
+verifie "sanctum : passage manuel : aucune sauvegarde du sanctum" "$([ $code -eq 0 ] && [ -d "$s/db-$jour_s" ] && [ ! -e "$s/bmad-memory-$jour_s" ]; echo $?)"
+
+s="$tmp/s-absent"; SANCTUM_SOURCE="$tmp/sanctum-absent" passe "$s"; code=$?
+verifie "sanctum absent, base sauvegardée : ligne d'échec (code 2), base complète, aucune notification, code 0" "$([ $code -eq 0 ] && grep -qF 'Sauvegarde du sanctum en échec (code 2)' "$tmp/s" && [ -s "$s/db-$jour_s/cases.dump" ] && [ -s "$s/db-$jour_s/quality-sans-texte.dump" ] && [ ! -s "$OSA_LOG" ]; echo $?)"
+
+s="$tmp/s-deux"; SANCTUM_SOURCE="$tmp/sanctum-absent" FAUX_CONTENEUR=0 passe "$s"; code=$?
+verifie "sanctum absent et base arrêtée : ligne d'échec, code 2, une seule notification qui nomme le conteneur et pas le sanctum" "$([ $code -eq 2 ] && grep -qF 'Sauvegarde du sanctum en échec (code 2)' "$tmp/s" && [ "$(grep -c '^osascript' "$OSA_LOG")" = 1 ] && grep -q 'conteneur' "$OSA_LOG" && ! grep -qi 'sanctum' "$OSA_LOG"; echo $?)"
+
+s="$tmp/s-gel"; DB_BACKUP_FREEZE_CHECK='exit 4' passe "$s"; code=$?
+verifie "sanctum : pendant une fin de branche, le sanctum est sauvegardé et la base sautée, code 0" "$([ $code -eq 0 ] && copie_sanctum "$s" && [ ! -e "$s/db-$jour_s" ] && grep -q 'sautée' "$tmp/s"; echo $?)"
 : > "$OSA_LOG"
 
 # --- change run-worktree (D14) : repère de passage sauvegarde.encours, dossier de contenu, âge maximal
@@ -481,7 +534,7 @@ fi
 # Schémas par défaut : seuls knowledge, cases, flow et mothra sont sauvegardés, jamais public (donc pas public.schema_migrations,
 # que le test de restauration recrée en appliquant les migrations).
 verifie "db_backup : le dossier ne contient aucun dump de public ni de suivi des migrations" "$(ls "$sauv/db-2026-10-08" | grep -Eq 'public|migration'; [ $? -ne 0 ]; echo $?)"
-verifie "db_backup : pg_dump n'est lancé que pour knowledge, cases, flow et mothra (-n ; liste fermée alignée par R-20261118-28 (8)), jamais pour public" "$([ "$(grep 'pg_dump' "$FAUX_LOG" | grep -- ' -n ' | sed -E 's/.*-n ([a-z_]+).*/\1/' | sort -u | tr '\n' ' ')" = "cases flow knowledge mothra " ] && ! grep 'pg_dump' "$FAUX_LOG" | grep -Eq -- '-n public|schema_migrations'; echo $?)"
+verifie "db_backup : pg_dump n'est lancé que pour knowledge, cases, flow, flow_app et mothra (-n ; liste fermée alignée par R-20261118-28 (8)), jamais pour public" "$([ "$(grep 'pg_dump' "$FAUX_LOG" | grep -- ' -n ' | sed -E 's/.*-n ([a-z_]+).*/\1/' | sort -u | tr '\n' ' ')" = "cases flow flow_app knowledge mothra " ] && ! grep 'pg_dump' "$FAUX_LOG" | grep -Eq -- '-n public|schema_migrations'; echo $?)"
 
 DB_BACKUP_DATE="demain" bash "$racine/tools/db_backup.sh" > "$tmp/s" 2>&1; code=$?
 verifie "db_backup : date invalide refusée (code 2)" "$([ $code -eq 2 ]; echo $?)"

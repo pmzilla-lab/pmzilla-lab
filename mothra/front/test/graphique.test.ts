@@ -404,7 +404,7 @@ test("the charts registered are the ones used: a line chart, a custom series, a 
   const nommes = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']echarts\/(?:charts|components|renderers)["']/g)].flatMap((m) =>
     m[1].split(",").map((n) => n.trim()).filter((n) => n !== ""),
   );
-  assert.deepEqual(nommes.sort(), ["CustomChart", "GridComponent", "LegendComponent", "LineChart", "SVGRenderer"]);
+  assert.deepEqual(nommes.sort(), ["BarChart", "CustomChart", "GridComponent", "LegendComponent", "LineChart", "SVGRenderer"]);
 });
 
 // ---- the chart as rendered by ECharts (server-side SVG, no browser) -------------------------------------------------------------
@@ -443,10 +443,23 @@ const REELLE_PALETTE: Palette = Object.fromEntries(Object.keys(JETONS_PALETTE).m
 
 test("the rendered chart shows the masked label and the insufficient-sample label, each with its own pattern", () => {
   const anglais = svg("en");
-  assert.match(anglais, />masked</);
-  assert.match(anglais, />\.\.\. insufficient sample</);
-  assert.match(svg("fr"), />masqué</);
-  assert.match(svg("fr"), />\.\.\. échantillon insuffisant</);
+// Assertion modifiée sous mothra-curve-gaps-review-points (D1, spec « A band label stays inside its band ») : avant, le libellé était un seul <text> contenant la phrase entière (graphique.test.ts) ; après, le libellé peut passer sur plusieurs <text>/<tspan> : on concatène les morceaux et on vérifie la phrase complète.
+  // A label is one <text> element, or a contiguous run of <text> elements (wrapped lines, tspans inside) whose joined content is exactly the label: never a substring.
+  const libelleExact = (s: string, libelle: string): boolean => {
+    const textes = [...s.matchAll(/<text[^>]*>(.*?)<\/text>/gs)].map((m) => m[1].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim());
+    for (let i = 0; i < textes.length; i++) {
+      let joint = "";
+      for (let j = i; j < Math.min(textes.length, i + 8); j++) {
+        joint = (joint + " " + textes[j]).trim();
+        if (joint === libelle) return true;
+      }
+    }
+    return false;
+  };
+  assert.ok(libelleExact(anglais, "masked"), "the masked label is exactly one text, or one run of lines");
+  assert.ok(libelleExact(anglais, "... insufficient sample"), "the insufficient label is exact");
+  assert.ok(libelleExact(svg("fr"), "masqué"), "le libellé masqué est exact");
+  assert.ok(libelleExact(svg("fr"), "... échantillon insuffisant"), "le libellé d'échantillon insuffisant est exact");
   const motifs = new Set([...anglais.matchAll(/stroke-dasharray="([^"]+)"/g)].map((m) => m[1]));
   const nonVides = [...motifs].filter((m) => m !== "");
   assert.ok(nonVides.length >= 2, "deux motifs de bordure attendus (tirets et pointillés)");

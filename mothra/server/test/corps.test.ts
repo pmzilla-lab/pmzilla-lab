@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { corpsDepuisVues } from "@mothra/contract";
+import { corpsDepuisVues, criterionOfSheet } from "@mothra/contract";
 import type { Vue } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 
@@ -15,8 +15,9 @@ import { VUES_DE_LA_FICHE, creerCalculCorps } from "../src/fiches/corps.ts";
 import { empreinte } from "../src/fiches/depot.ts";
 import { lireVueMasquee } from "../src/service.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
-import { SENTINELLE, contrat, refusSynthetique } from "./aide.ts";
+import { SENTINELLE, contrat } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const DATE = "2026-10-05";
 const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"]; // the three closed quarters (R-20261114-49)
@@ -90,14 +91,13 @@ async function depotAvecSeuils(): Promise<DepotMemoire> {
 }
 
 async function monter(a: AccesParVue, depot: DepotMemoire) {
-  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
+  const calcul = creerCalculCorps({ acces: a, contrat, lireSeuil: async () => 5, depot, identifiantEquipe: identifiant, mode: { jeu: "synthetic" } });
   const { app } = construireServeur({
     contrat,
     acces: a,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    refus: refusSynthetique(),
-    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], aujourdhui: () => "2026-11-12" },
   });
   return { app, calcul };
 }
@@ -108,9 +108,10 @@ test("the body is the pure function of the contract applied to the masked views,
   const { calcul } = await monter(a, depot);
   const id = await depot.creer({ chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
   const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h5", scope: SCOPE, dataDate: DATE });
-  assert.deepEqual([...new Set(a.appels)].sort(), [...Object.values(VUES_DE_LA_FICHE), "v_team_weekly_resolved"].sort());
+  // masking-optional: the weekly view fed the removed secondary masking only, so the sheet no longer reads it.
+  assert.deepEqual([...new Set(a.appels)].sort(), [...Object.values(VUES_DE_LA_FICHE)].sort());
   const lues = Object.fromEntries(
-    await Promise.all(Object.entries(VUES_DE_LA_FICHE).map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, 5, refusSynthetique())])),
+    await Promise.all(Object.entries(VUES_DE_LA_FICHE).map(async ([cle, nom]) => [cle, await lireVueMasquee(a, contrat.views.find((v) => v.name === nom) as Vue, 5)])),
   ) as Parameters<typeof corpsDepuisVues>[0]["vues"];
   const attendu = corpsDepuisVues({
     chart: "lead_cycle_h5",
@@ -122,7 +123,12 @@ test("the body is the pure function of the contract applied to the masked views,
     identifiantEquipe: identifiant,
     empreinte: empreinte(lues),
   });
-  assert.deepEqual(corps, { ...attendu, dataset: "synthetic" });
+  const criterion = criterionOfSheet("lead_cycle_h5", SEUILS.map(([code, value]) => ({ code, value, setOn: "2026-10-27" })), "2026-10-30");
+  assert.equal(criterion.state, "set");
+  // masking-optional, task 7.7 (D15): with masking on, the fingerprint leaves out what is read and not sent, so it is no longer the one of the whole
+  // masked views; what moves it is held by empreinte-apres-masquage.test.ts. Every other field stays compared.
+  assert.match(corps.method.fingerprint, /^[0-9a-f]{64}$/);
+  assert.deepEqual(corps, { ...attendu, method: { ...attendu.method, fingerprint: corps.method.fingerprint }, criterion, dataset: "synthetic" });
   assert.equal(corps.method.hypothesis, "h5");
 });
 
@@ -194,9 +200,10 @@ test("a sheet from creation to publication: the verdict is computed, the publica
   const corps = brouillon.json() as { verdict: string; explanations: Array<{ name: string; measure?: unknown }>; chart?: { quarters: unknown[] }; method: { fingerprint: string } };
   assert.equal(corps.verdict, "not_settled");
   assert.equal(corps.chart?.quarters.length, 3);
-  assert.deepEqual(corps.explanations.find((e) => e.name === "capacity")?.measure, { state: "value", value: 12 });
+  // R-1109 (D15): the capacity numbers are never sent, the page shows none of them.
+  assert.equal(corps.explanations.find((e) => e.name === "capacity")?.measure, undefined);
   assert.match(corps.method.fingerprint, /^[0-9a-f]{64}$/);
-  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur })).statusCode, 200);
+  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur, payload: readContent() })).statusCode, 200);
   const publiee = await app.inject({ method: "POST", url: `/api/sheets/${id}/publish`, headers: auteur });
   assert.equal(publiee.statusCode, 200);
   a.lignes.set("v_team_ready_queue", []); // the views change after the publication: the frozen sheet does not

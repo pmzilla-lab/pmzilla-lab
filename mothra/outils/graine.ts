@@ -1,5 +1,5 @@
 // The seed of published sheets of the local demo (mothra-public-demo-local, slice 1, design DM6): run by the demo mode after the server is up and before the ready
-// line. It creates, reviews and publishes through the existing routes of the server (never a write to the database), sheets on the demo teams of the organisation file (at least four, two value streams or more) for each kind of sheet the server computes (the two lead-cycle kinds; epic_governance_wait is left out until its body is wired, decision of 15/12), each
+// line. It creates, reviews and publishes through the existing routes of the server (never a write to the database), sheets on the demo teams of the organisation file (at least four, two value streams or more) for each kind of sheet the server computes (the two lead-cycle kinds and the backlog kind on teams, the WIP-age and WIP-cycle-time kinds at the product scope; epic_governance_wait is left out until its body is wired, decision of 15/12), each
 // on a synthetic team, with two synthetic users, an author and a reviewer. It refuses without DBTEST_PORT (exit 2, no request sent) and stops on the first refused
 // route (exit 1, the route and the code named, never a value of the answer). A second run adds no sheet: a sheet already published for the same kind and scope is left.
 // Tooling program, outside the server's sources (the static checks of the server hold its modules to no environment read and no outgoing call).
@@ -9,13 +9,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { identifiantEquipe } from "@mothra/contract";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
+import type { SheetChart } from "@mothra/contract/listes-fiche";
+
+import { EXPLANATION_DEFAULT_THRESHOLDS, EXPLANATION_DEFAULTS_DATE } from "../server/src/fiches/seuils-defaut.ts";
 
 export const AUTEUR = "author-synth";
 export const RELECTEUR = "reviewer-synth";
 // The synthetic Agile Lead of the dataset (role agile_lead): the only role that fixes a threshold.
 export const AGILE_LEAD = "lead-a";
+// The second synthetic Agile Lead, who contests the demo sheet.
+export const CONTESTER = "lead-b";
 
 export interface RequeteGraine {
   methode: string;
@@ -104,16 +108,21 @@ function lireOrganisation(): OrganisationDeDemo {
   return JSON.parse(readFileSync(FICHIER_ORGANISATION, "utf8")) as OrganisationDeDemo;
 }
 
-// The demo teams that each kind of sheet is seeded on, by position in the organisation file: [value stream, team]. They are the witnesses of the states of display of
-// the demo dataset (tests/mothra_donnees/demo.py, profiles in the order of the file): a verdict, a refuted verdict, a masked quarter, an insufficient sample, an unstable
-// cycle; the sheets sit on three value streams or more. The scope is the opaque identifier of the team name read from the file.
+// The demo teams that each kind of sheet is seeded on, by position in the organisation file: [value stream, team]. Each sheet has a settled verdict on the data of
+// tests/mothra_donnees/demo.py (profiles in the order of the file); the states without a verdict are shown on the dashboard. The scope is the opaque identifier of the team name read from the file.
 // Only the kinds the server computes are seeded: a kind with no entry (epic_governance_wait) has no sheet.
-const POSITIONS_DE_LA_GRAINE: Partial<Record<GraphiqueDeFiche, ReadonlyArray<readonly [number, number]>>> = {
-  lead_cycle_h1: [[0, 0], [0, 1], [1, 1], [1, 2]],
-  lead_cycle_h5: [[2, 0], [2, 1], [3, 0]],
+const POSITIONS_DE_LA_GRAINE: Partial<Record<SheetChart, ReadonlyArray<readonly [number, number]>>> = {
+  // The refuted sheet, then the confirmed one: no unsettled sheet in the demo (mothra-public-demo-rebondine, R-835, design D6).
+  lead_cycle_h1: [[0, 1], [1, 1]],
+  lead_cycle_h5: [[2, 1], [3, 0]],
+  // The first one, a small stock under the lower size bound, is the sheet that is contested then corrected.
+  backlog_h2: [[2, 1], [2, 0]],
 };
 
-function equipesDeLaGraine(organisation: OrganisationDeDemo, chart: GraphiqueDeFiche): string[] {
+// The kinds of the product level (design D2, D4): one sheet at the scope `product`, never a team.
+const GENRES_SEMES_AU_PRODUIT: readonly SheetChart[] = ["wip_age", "wip_cycle_time"];
+
+function equipesDeLaGraine(organisation: OrganisationDeDemo, chart: SheetChart): string[] {
   return (POSITIONS_DE_LA_GRAINE[chart] ?? []).map(([fluxDeValeur, equipe]) => {
     const nom = organisation.value_streams[fluxDeValeur]?.equipes[equipe];
     if (nom === undefined) throw new TypeError("graine de démo : position hors du fichier d'organisation");
@@ -123,7 +132,7 @@ function equipesDeLaGraine(organisation: OrganisationDeDemo, chart: GraphiqueDeF
 
 // The demonstration thresholds, synthetic: fixed through the threshold route when the history lacks them, before any sheet (a sheet refuses
 // THRESHOLDS_NOT_SET without them). The two sample sizes are the starting ones of the synthetic dataset (a median from 10 items, a P85 from 20; teams J and S, under 10, are the insufficient-sample witnesses); any other code already in the history is left, the two sizes are set again when another value is in force (below).
-// Illustrative values inside the bounds of the contract, never a lowering of the masking floor.
+// Illustrative values inside the bounds of the contract. The seed never writes the masking setting.
 const SEUILS_DE_DEMO: Readonly<Record<string, number>> = {
   h5_band: 0.2,
   h5_double_band: 0.5,
@@ -138,6 +147,27 @@ const SEUILS_DE_DEMO: Readonly<Record<string, number>> = {
   sample_p85_min_items: 20,
   c2_governance_days_max: 30,
   c2_governance_share_max: 25,
+  // The WIP-age conviction (change mothra-conviction-wip-age, design D6): the six thresholds of the kind, the default values of the author's decision R-20261219-08
+  // (sample_p85_min_items above is the seventh). Synthetic demonstration values, fixed here as the history demands them (a sheet answers 409 without them).
+  wip_inflow_ratio_min: 1.2,
+  wip_inflow_ratio_balance_max: 1.1,
+  wip_age_rise_min: 20,
+  wip_age_month_ends_min: 6,
+  wip_age_trend_rank_min: 0.5,
+  wip_start_coverage_min: 80,
+  // The WIP-cycle-time conviction (change mothra-conviction-wip-cycle-time, design D5): the four thresholds of the kind beside wip_start_coverage_min above, at their
+  // default values (server/src/fiches/seuils-defaut.ts).
+  wip_cycle_rank_min: 0.5,
+  wip_cycle_rank_null_max: 0.1,
+  wip_level_spread_min: 20,
+  wip_cycle_pairs_min: 6,
+  // Hypothesis 2, the coverage of the defects' team field and the admitted freshness (mothra-slice-2): synthetic demonstration values only.
+  h2_size: 50,
+  h2_size_lower: 30,
+  h2_age: 25,
+  h2_age_lower: 15,
+  defects_team_coverage_min: 80,
+  freshness_days: 90,
 };
 const DATE_DES_SEUILS = "2026-10-27";
 
@@ -164,10 +194,23 @@ async function poserLesSeuils(client: ClientGraine, aujourdhui: string): Promise
     }
     await appeler(client, { methode: "POST", url: "/api/thresholds", utilisateur: AGILE_LEAD, corps: { code, value, setOn: DATE_DES_SEUILS } });
   }
+  // R-1109: dated with the day of the decision; a server whose day is before it (the clock of a test) refuses a later date, so its own day then.
+  const explanationDate = aujourdhui < EXPLANATION_DEFAULTS_DATE ? aujourdhui : EXPLANATION_DEFAULTS_DATE;
+  for (const { code, value } of EXPLANATION_DEFAULT_THRESHOLDS) {
+    if (enVigueur.has(code)) continue;
+    await appeler(client, { methode: "POST", url: "/api/thresholds", utilisateur: AGILE_LEAD, corps: { code, value, setOn: explanationDate } });
+  }
 }
 
 const TEXTE_EFFET = { text: "Synthetic demonstration sheet: the figures are not real.", lang: "en" } as const;
 const TEXTE_CAUSE = { text: "Seeded for the local demonstration, on the synthetic dataset.", lang: "en" } as const;
+// The effect of the first stability sheet (Motivation, design D6): its "refuted" verdict is good news.
+const IMPROVING_EFFECT = { text: "Here, refuted means not stable because the team is improving: its cycle time fell from 16 to 3 days.", lang: "en" } as const;
+// The written conclusion of the two product sheets (design D6), shown at their head; it names no team.
+const PRODUCT_CONCLUSIONS: Partial<Record<SheetChart, { text: string; lang: "en" }>> = {
+  wip_age: { text: "This is not true at the scale of the product: it finishes about as many items as it starts.", lang: "en" },
+  wip_cycle_time: { text: "This is not true at the scale of the product: more work in progress does not go with a longer cycle time.", lang: "en" },
+};
 
 // `aujourdhui`: the day of the server aimed at, `YYYY-MM-DD`; absent, the UTC day of this machine.
 export async function semer(client: ClientGraine, aujourdhui: string = jourUtcReel()): Promise<void> {
@@ -176,22 +219,39 @@ export async function semer(client: ClientGraine, aujourdhui: string = jourUtcRe
   await poserLesSeuils(client, aujourdhui);
   const dataDate = dateDuJour(aujourdhui);
   const organisation = lireOrganisation();
-  for (const chart of GRAPHIQUES_DE_FICHE) {
+  for (const chart of SHEET_CHARTS) {
     // A kind with no entry above is not computed by the server: it is not seeded.
-    const portees = equipesDeLaGraine(organisation, chart).map((nom) => `team.${identifiantEquipe(nom)}`);
+    const portees = GENRES_SEMES_AU_PRODUIT.includes(chart) ? ["product"] : equipesDeLaGraine(organisation, chart).map((nom) => `team.${identifiantEquipe(nom)}`);
     for (const scope of portees) {
       if (publiees.has(`${chart}|${scope}`)) continue;
       const creee = (await appeler(client, {
         methode: "POST",
         url: "/api/sheets",
         utilisateur: AUTEUR,
-        corps: { chart, scope, dataDate, managementQuestion: "predictability", effect: TEXTE_EFFET, cause: TEXTE_CAUSE },
+        corps: { chart, scope, dataDate, managementQuestion: "predictability", effect: PRODUCT_CONCLUSIONS[chart] ?? (chart === "lead_cycle_h5" && scope === portees[0] ? IMPROVING_EFFECT : TEXTE_EFFET), cause: TEXTE_CAUSE },
       })) as { id?: string };
       if (typeof creee.id !== "string" || !MOTIF_ID.test(creee.id)) throw new ErreurGraine("/api/sheets", "INVALID_ANSWER");
-      await appeler(client, { methode: "POST", url: `/api/sheets/${creee.id}/review`, utilisateur: RELECTEUR }, "/api/sheets/:id/review");
+      const read = { managementQuestion: "predictability", effect: PRODUCT_CONCLUSIONS[chart] ?? (chart === "lead_cycle_h5" && scope === portees[0] ? IMPROVING_EFFECT : TEXTE_EFFET), cause: TEXTE_CAUSE };
+      await appeler(client, { methode: "POST", url: `/api/sheets/${creee.id}/review`, utilisateur: RELECTEUR, corps: read }, "/api/sheets/:id/review");
       await appeler(client, { methode: "POST", url: `/api/sheets/${creee.id}/publish`, utilisateur: AUTEUR }, "/api/sheets/:id/publish");
+      if (chart === "backlog_h2" && scope === portees[0]) await contestAndCorrect(client, creee.id);
     }
   }
+}
+
+// The contested version of the demo and its correction (mothra-slice-2, design "Demo"): the second Agile Lead contests, the correction is
+// drafted, reviewed and published. The correction follows only a contest the server says it recorded (201).
+async function contestAndCorrect(client: ClientGraine, id: string): Promise<void> {
+  const contest = { methode: "POST", url: `/api/sheets/${id}/versions/1/contests`, utilisateur: CONTESTER, corps: { reason: "data_error", text: "Synthetic demonstration contest." } };
+  const contested = await client(contest);
+  if (contested.statut < 200 || contested.statut >= 300) throw new ErreurGraine("/api/sheets/:id/versions/:version/contests", codeDe(contested));
+  if (contested.statut !== 201) return;
+  const correction = (await appeler(client, { methode: "POST", url: `/api/sheets/${id}/corrections`, utilisateur: AUTEUR }, "/api/sheets/:id/corrections")) as { id?: string };
+  if (typeof correction.id !== "string" || !MOTIF_ID.test(correction.id)) throw new ErreurGraine("/api/sheets/:id/corrections", "INVALID_ANSWER");
+  const draft = (await appeler(client, { methode: "GET", url: `/api/sheets/${correction.id}`, utilisateur: RELECTEUR }, "/api/sheets/:id")) as Record<string, unknown>;
+  const read = { managementQuestion: draft.managementQuestion, effect: draft.effect, cause: draft.cause };
+  await appeler(client, { methode: "POST", url: `/api/sheets/${correction.id}/review`, utilisateur: RELECTEUR, corps: read }, "/api/sheets/:id/review");
+  await appeler(client, { methode: "POST", url: `/api/sheets/${correction.id}/publish`, utilisateur: AUTEUR }, "/api/sheets/:id/publish");
 }
 
 // The administrator of the synthetic dataset (writes the organisation); the agile lead writes the releases and their event date.
@@ -210,7 +270,7 @@ function idRenvoye(corps: unknown, route: string): string {
 }
 
 // The big room part of the demo (need 370, DD8), run after `semer`: the product of the organisation file, its value streams, the attachment of each demo team
-// (administrator), then two consecutive releases on the whole product from the proposed annual calendar, and the proposed event date set on the current one (agile lead;
+// (administrator), then the current release and the following one on the whole product from the proposed annual calendar, and the proposed event date set on the current one (agile lead;
 // the last release has no following one, so no proposal). It does nothing when the product already exists (a second run adds nothing).
 export async function semerBigRoom(client: ClientGraine, aujourdhui: string = jourUtcReel()): Promise<void> {
   const organisation = lireOrganisation();
@@ -226,13 +286,13 @@ export async function semerBigRoom(client: ClientGraine, aujourdhui: string = jo
       await appeler(client, { methode: "PUT", url: `/api/organisation/teams/${identifiantEquipe(equipe)}`, utilisateur: ADMINISTRATEUR, corps: { valueStreamId: idFlux } }, "/api/organisation/teams/:teamId");
     }
   }
-  // The two next cycles that start from the clock: the year of the clock, then the following one when it holds fewer than two.
+  // The cycle in progress on the run day (or the next to start), then the following one (DD8): chosen on their end, bounds included; the year of the clock, then the following one.
   const annee = Number(aujourdhui.slice(0, 4));
   const cycles: CycleProposeGraine[] = [];
   for (const a of [annee, annee + 1]) {
     if (cycles.length >= 2) break;
     const proposition = (await appeler(client, { methode: "GET", url: `/api/big-room/annual-calendar/proposal?year=${a}`, utilisateur: AGILE_LEAD }, "/api/big-room/annual-calendar/proposal")) as { releases?: CycleProposeGraine[] };
-    for (const c of proposition.releases ?? []) if (c.debut >= aujourdhui && cycles.length < 2) cycles.push(c);
+    for (const c of proposition.releases ?? []) if (c.fin >= aujourdhui && cycles.length < 2) cycles.push(c);
   }
   if (cycles.length < 2) throw new ErreurGraine("/api/big-room/annual-calendar/proposal", "INVALID_ANSWER");
   const idsReleases: string[] = [];
@@ -245,6 +305,60 @@ export async function semerBigRoom(client: ClientGraine, aujourdhui: string = jo
   const proposee = (await appeler(client, { methode: "GET", url: `/api/big-room/releases/${idCourante}/event-date-proposal`, utilisateur: AGILE_LEAD }, `${gabaritDate}-proposal`)) as { date?: string | null };
   if (typeof proposee.date === "string") {
     await appeler(client, { methode: "PUT", url: `/api/big-room/releases/${idCourante}/event-date`, utilisateur: AGILE_LEAD, corps: { date: proposee.date } }, gabaritDate);
+  }
+}
+
+// The demo declarations of the reach, by the date order of the releases: a falling share of Solution, the second one with two counts under the
+// threshold; the fourth release stays undeclared. Synthetic counts.
+const DEMO_DECLARATIONS = [
+  { solution: 12, need: 8, outcome: 6 },
+  { solution: 9, need: 3, outcome: 2 },
+  { solution: 6, need: 9, outcome: 10 },
+] as const;
+const DEMO_RELEASE_COUNT = 4;
+
+interface ReachSeedEntry {
+  release: string;
+  state: string;
+}
+
+// The reach part of the demo (mothra-reach-by-release, design "Demo"), run after `semerBigRoom`: the releases of the demo product are completed to four
+// from the proposed annual calendar, then the first three are declared, through the routes, by the agile lead. A second run adds nothing.
+export async function semerReach(client: ClientGraine, aujourdhui: string = jourUtcReel()): Promise<void> {
+  const organisation = lireOrganisation();
+  const offered = (await appeler(client, { methode: "GET", url: "/api/big-room/products", utilisateur: AGILE_LEAD })) as { products?: Array<{ id?: string; name?: string; valueStreams?: Array<{ id: string }> }> };
+  const product = (offered.products ?? []).find((p) => p.name === organisation.produit);
+  const productId = idRenvoye(product, "/api/big-room/products");
+  const readingUrl = `/api/reach/products/${productId}`;
+  const read = async (): Promise<ReachSeedEntry[]> =>
+    ((await appeler(client, { methode: "GET", url: readingUrl, utilisateur: AGILE_LEAD }, "/api/reach/products/:product")) as { releases?: ReachSeedEntry[] }).releases ?? [];
+  let entries = await read();
+  if (entries.length < DEMO_RELEASE_COUNT) {
+    const listed = (await appeler(client, { methode: "GET", url: "/api/big-room/releases", utilisateur: AGILE_LEAD })) as { releases?: Array<{ id: string; fin: string }> };
+    // Only the releases of the demo product (those of the reading) bound the start of the next ones: a later release of another product does not.
+    const own = new Set(entries.map((entry) => entry.release));
+    let lastEnd = aujourdhui;
+    for (const release of listed.releases ?? []) if (own.has(String(release.id)) && release.fin > lastEnd) lastEnd = release.fin;
+    let missing = DEMO_RELEASE_COUNT - entries.length;
+    const year = Number(aujourdhui.slice(0, 4));
+    for (const y of [year, year + 1, year + 2]) {
+      if (missing === 0) break;
+      const proposal = (await appeler(client, { methode: "GET", url: `/api/big-room/annual-calendar/proposal?year=${y}`, utilisateur: AGILE_LEAD }, "/api/big-room/annual-calendar/proposal")) as { releases?: CycleProposeGraine[] };
+      for (const c of proposal.releases ?? []) {
+        if (missing === 0 || c.debut <= lastEnd) continue;
+        const corps = { name: `Démo ${c.debut}`, productId, valueStreamIds: (product?.valueStreams ?? []).map((v) => v.id), debut: c.debut, fin: c.fin, iterations: c.iterations };
+        await appeler(client, { methode: "POST", url: "/api/big-room/releases", utilisateur: AGILE_LEAD, corps });
+        lastEnd = c.fin;
+        missing -= 1;
+      }
+    }
+    if (missing !== 0) throw new ErreurGraine("/api/big-room/annual-calendar/proposal", "INVALID_ANSWER");
+    entries = await read();
+  }
+  for (const [i, entry] of entries.slice(0, DEMO_DECLARATIONS.length).entries()) {
+    if (entry.state !== "not_declared") continue;
+    if (!MOTIF_ID.test(entry.release)) throw new ErreurGraine("/api/reach/products/:product", "INVALID_ANSWER");
+    await appeler(client, { methode: "POST", url: `/api/reach/releases/${entry.release}/declarations`, utilisateur: AGILE_LEAD, corps: DEMO_DECLARATIONS[i] }, "/api/reach/releases/:release/declarations");
   }
 }
 
@@ -299,6 +413,7 @@ async function principal(): Promise<number> {
     const client = clientHttp(adresse);
     await semer(client);
     await semerBigRoom(client);
+    await semerReach(client);
     return 0;
   } catch (erreur) {
     if (erreur instanceof ErreurGraine) {

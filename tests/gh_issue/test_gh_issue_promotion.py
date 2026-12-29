@@ -43,7 +43,8 @@ class PromotionDUneIdee(Base):
         self.assertNotIn("roadmap-idea", issue["body"])
         self.assertIn(self.TEXTE, issue["body"])
         block = rm.parse_block(issue["body"])
-        self.assertEqual((block["id"], block["theme"], block["rank"]), ("R-5", "outillage", 50))
+        self.assertEqual((block["id"], block["theme"]), ("R-5", "outillage"))
+        self.assertNotIn("rank", block)      # a promoted idea arrives in Backlog without a rank
         self.assertEqual(self.etiquettes(n), sorted(["type:feature", "theme:outillage", "value:2", "product:mothra"]))
         self.assertEqual(len(self.patchs()), 1)       # aucune issue à moitié promue
         payload = json.loads(self.patchs()[0]["stdin"])
@@ -70,15 +71,15 @@ class PromotionDUneIdee(Base):
     def test_project_statut_todo_par_defaut(self):
         idee = self.idee()
         self.assertEqual(self.run_cli("promote-idea", str(idee["number"]), "--theme", "base")[0], 0)
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
 
     def test_project_statut_de_l_idee_garde(self):
         idee = self.idee()
         self.st = self.load()
-        self.st["project"]["items"].append({"id": "PVTI_x", "number": idee["number"], "status": "Ready"})
+        self.st["project"]["items"].append({"id": "PVTI_x", "number": idee["number"], "status": "To do"})
         self.save()
         self.assertEqual(self.run_cli("promote-idea", str(idee["number"]), "--theme", "base")[0], 0)
-        self.assertEqual(self.status_of("R-1"), "Ready")
+        self.assertEqual(self.status_of("R-1"), "To do")
 
     def test_deuxieme_lancement_rien_a_faire(self):
         idee = self.idee()
@@ -98,7 +99,7 @@ class PromotionDUneIdee(Base):
         code, out, err = self.run_cli("promote-idea", str(idee["number"]), "--theme", "base")
         self.assertEqual(code, 0, err)
         self.assertIn("nothing to do", out)
-        self.assertEqual(self.status_of("R-1"), "Todo")
+        self.assertEqual(self.status_of("R-1"), "Backlog")
         self.assertEqual(len(self.patchs()), 1)
 
     def test_feature_fermee_hors_du_project_n_y_est_pas_remise(self):

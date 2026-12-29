@@ -1242,7 +1242,7 @@ class CacheUv(Base):
 
     def test_python_version_a_la_racine_du_projet(self):
         racine = SCRIPT.parents[1]
-        self.assertEqual((racine / ".python-version").read_text().strip(), "3.14")
+        self.assertRegex((racine / ".python-version").read_text().strip(), r"\A[0-9]+\.[0-9]+\.[0-9]+\Z")
 
 
 class DossiersDeCodeEtDeContenu(Base):

@@ -20,12 +20,10 @@ sys.path.insert(0, str(RACINE / "tools"))
 import roadmap  # noqa: E402
 import roadmap_model as rm  # noqa: E402
 
-roadmap_git_origin_url_reel = roadmap.git_origin_url
-
 FAUX_GH = Path(__file__).resolve().parent / "fake_gh"
 
 
-def feature(n, titre="Travail", *, state="OPEN", status="Ready", milestone="Hydra", milestone_state="OPEN", theme="outillage",
+def feature(n, titre="Travail", *, state="OPEN", status="To do", milestone="Hydra", milestone_state="OPEN", theme="outillage",
             bloc=None, blocked_by=(), labels=None, texte="Description libre.", number=None, parent=None):
     """Noeud d'issue au format GraphQL de la requête du lecteur."""
     b = {"id": f"R-{n}", "theme": theme, "estimate": "1h", "method": "direct-prompt", "model": "sonnet", "conditions": ""}
@@ -67,11 +65,8 @@ class Base(unittest.TestCase):
         os.environ.pop("ROADMAP_TODAY", None)
         for nom in ("PMZILLA_GH_TIMEOUT", "FAKE_GH_MILESTONES"):
             os.environ.pop(nom, None)
-        self.origin = "git@github.com:owner-x/repo-y.git"
-        q = mock.patch.object(roadmap, "git_origin_url", lambda: self.origin)
-        q.start()
-        self.addCleanup(q.stop)
-        self.reglages = self.dir / "reglages.yaml"       # absent : aucune release
+        self.reglages = self.dir / "reglages.yaml"       # tickets_repository seul : aucune release
+        self.regle("")
         q = mock.patch.object(roadmap, "CHEMIN_REGLAGES", self.reglages)
         q.start()
         self.addCleanup(q.stop)
@@ -79,6 +74,10 @@ class Base(unittest.TestCase):
         q = mock.patch.object(roadmap, "jour_reel", lambda: self.reel)
         q.start()
         self.addCleanup(q.stop)
+
+    def regle(self, texte):
+        """Écrit les réglages : le texte donné, plus le dépôt des tickets (jamais lu dans origin)."""
+        self.reglages.write_text(texte + "tickets_repository: owner-x/repo-y\n", encoding="utf-8")
 
     def depot(self, *noeuds):
         (self.dir / "issues.json").write_text(json.dumps(list(noeuds)), encoding="utf-8")
@@ -101,8 +100,8 @@ class Base(unittest.TestCase):
 
 class TestCheck(Base):
     def test_file_valide(self):
-        self.depot(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
-                   feature(2, blocked_by=[101]), feature(3, status="Todo"))
+        self.depot(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
+                   feature(2, blocked_by=[101]), feature(3, status="To do"))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 0, sortie)
 
@@ -122,13 +121,13 @@ class TestCheck(Base):
                 self.assertIn(f"R-1 : {champ}", sortie)
 
     def test_theme_different_du_label(self):
-        self.depot(feature(1, theme="veille", labels=[rm.LABEL_FEATURE, "theme:base"]))
+        self.depot(feature(1, theme="protection", labels=[rm.LABEL_FEATURE, "theme:base"]))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         self.assertIn("R-1 : theme", sortie)
 
     def test_deux_labels_de_theme(self):
-        self.depot(feature(1, labels=[rm.LABEL_FEATURE, "theme:base", "theme:veille"]))
+        self.depot(feature(1, labels=[rm.LABEL_FEATURE, "theme:base", "theme:protection"]))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         self.assertIn("R-1 : labels", sortie)
@@ -159,7 +158,7 @@ class TestCheck(Base):
         self.assertNotIn("None", sortie)
 
     def test_feature_fermee_sans_jalon_reste_signalee(self):
-        self.depot(feature(1, state="CLOSED", status="Done", milestone=None, bloc={"done_on": "2026-10-01"}))
+        self.depot(feature(1, state="CLOSED", status="Delivered", milestone=None, bloc={"done_on": "2026-10-01"}))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         self.assertIn("R-1 : milestone", sortie)
@@ -192,7 +191,7 @@ class TestCheck(Base):
         self.assertIn("R-1 : blocked_by", sortie)
 
     def test_cycle(self):
-        self.depot(feature(1, status="Todo", blocked_by=[102]), feature(2, status="Todo", blocked_by=[101]))
+        self.depot(feature(1, status="To do", blocked_by=[102]), feature(2, status="To do", blocked_by=[101]))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         ligne = next(l for l in sortie.splitlines() if "cycle" in l)
@@ -200,29 +199,31 @@ class TestCheck(Base):
         self.assertIn("R-2", ligne)
 
     def test_ready_avec_bloqueur_ouvert(self):
-        self.depot(feature(1, status="Todo"), feature(2, blocked_by=[101]))
+        # decision of 22/12: a dependency blocks without changing the status; the blocked feature is still never proposed
+        self.depot(feature(1, status="Backlog"), feature(2, status="To do", blocked_by=[101]))
         code, sortie, _ = self.lance("check")
-        self.assertEqual(code, 1)
-        self.assertIn("R-2 : Status", sortie)
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("R-2 |", self.lance("next", "--budget", "8h", "--today", "2026-10-12")[1])
 
     def test_en_cours_avec_bloqueur_ouvert(self):
-        self.depot(feature(1, status="Todo"), feature(2, status="In progress", blocked_by=[101]))
+        # decision of 22/12: a dependency blocks without changing the status; the blocked feature is still never proposed
+        self.depot(feature(1, status="Backlog"), feature(2, status="Code", blocked_by=[101]))
         code, sortie, _ = self.lance("check")
-        self.assertEqual(code, 1)
-        self.assertIn("R-2 : Status", sortie)
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("R-2 |", self.lance("next", "--budget", "8h", "--today", "2026-10-12")[1])
 
     def test_todo_avec_bloqueur_ouvert_est_valide(self):
-        self.depot(feature(1), feature(2, status="Todo", blocked_by=[101]))
+        self.depot(feature(1), feature(2, status="To do", blocked_by=[101]))
         self.assertEqual(self.lance("check")[0], 0)
 
     def test_fermee_avec_bloqueur_ouvert(self):
-        self.depot(feature(1), feature(2, state="CLOSED", status="Done", milestone="Hydra", blocked_by=[101]))
+        self.depot(feature(1), feature(2, state="CLOSED", status="Delivered", milestone="Hydra", blocked_by=[101]))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         self.assertIn("R-2 : state", sortie)
 
     def test_status_et_ouverture_incoherents(self):
-        self.depot(feature(1, state="CLOSED", status="Ready"), feature(2, status="Done"), feature(3, status=None))
+        self.depot(feature(1, state="CLOSED", status="To do"), feature(2, status="Delivered"), feature(3, status=None))
         code, sortie, _ = self.lance("check")
         self.assertEqual(code, 1)
         for i in (1, 2, 3):
@@ -272,7 +273,7 @@ class TestCheck(Base):
         self.assertIn("R-1/g2 : parent", sortie)
 
     def test_ne_fait_aucune_ecriture(self):
-        self.depot(feature(1), feature(2, status="Todo"))
+        self.depot(feature(1), feature(2, status="To do"))
         self.lance("check")
         self.assertTrue(self.appels())
         for a in self.appels():
@@ -299,13 +300,12 @@ class TestCheck(Base):
 class TestSignauxCycle(Base):
     """Signaux de cycle de vie du check (change github-status-lifecycle, design D3 à D5) : lecteurs Git remplacés, jamais d'écriture."""
 
-    SIG_SANS_BRANCHE = "roadmap : signalement : R-1 : Status : In progress sans branche ouverte"
+    SIG_SANS_BRANCHE = "roadmap : signalement : R-1 : Status : Code sans branche ouverte"
 
-    def git(self, branches=frozenset(), sur_main=frozenset()):
-        for nom, valeur in (("branches_locales", branches), ("changes_sur_main", sur_main)):
-            q = mock.patch.object(roadmap, nom, (lambda v: (lambda: None if v is None else set(v)))(valeur))
-            q.start()
-            self.addCleanup(q.stop)
+    def git(self, branches=frozenset()):
+        q = mock.patch.object(roadmap, "branches_locales", lambda: None if branches is None else set(branches))
+        q.start()
+        self.addCleanup(q.stop)
 
     def check(self, *noeuds):
         self.depot(*noeuds)
@@ -313,58 +313,53 @@ class TestSignauxCycle(Base):
 
     def test_en_cours_sans_branche_file_valide_et_code_0(self):
         self.git({"main", "feat/autre"})
-        code, sortie, _ = self.check(feature(1, status="In progress"))
+        code, sortie, _ = self.check(feature(1, status="Code"))
         self.assertEqual(code, 0, sortie)
         self.assertEqual(sortie.splitlines(), [self.SIG_SANS_BRANCHE, "roadmap : file valide"])
 
     def test_ready_change_absent_de_main(self):
-        self.git({"main"}, set())
+        # decision of 22/12: the signals on the former ready status are gone; a feature to do needs no branch
+        self.git({"main"})
         code, sortie, _ = self.check(feature(2, bloc={"method": "openspec", "change": "mon-change"}))
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("roadmap : signalement : R-2 : Status : Ready alors que le change mon-change n'est pas sur main", sortie.splitlines())
+        self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_ready_openspec_sans_change(self):
-        self.git({"main"}, set())
+        # decision of 22/12: the signals on the former ready status are gone; a feature to do needs no branch
+        self.git({"main"})
         code, sortie, _ = self.check(feature(2, bloc={"method": "openspec"}))
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("roadmap : signalement : R-2 : Status : Ready sans change sur main", sortie.splitlines())
+        self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_ready_direct_prompt_sans_change_sans_signal(self):
-        self.git({"main"}, set())
+        self.git({"main"})
         code, sortie, _ = self.check(feature(2))
         self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_branche_nommee_d_apres_le_change(self):
         self.git({"main", "feat/c"})
-        code, sortie, _ = self.check(feature(1, status="In progress", bloc={"method": "openspec", "change": "c"}))
+        code, sortie, _ = self.check(feature(1, status="Code", bloc={"method": "openspec", "change": "c"}))
         self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_jeton_d_identifiant(self):
         self.git({"main", "chore/r650-x"})
-        _, sortie, _ = self.check(feature(65, status="In progress"))
-        self.assertIn("roadmap : signalement : R-65 : Status : In progress sans branche ouverte", sortie.splitlines())
+        _, sortie, _ = self.check(feature(65, status="Code"))
+        self.assertIn("roadmap : signalement : R-65 : Status : Code sans branche ouverte", sortie.splitlines())
         self.git({"main", "chore/r65-fixes"})
-        _, sortie, _ = self.check(feature(65, status="In progress"))
+        _, sortie, _ = self.check(feature(65, status="Code"))
         self.assertEqual(sortie, "roadmap : file valide\n")
 
     def test_change_sur_une_branche_de_spec_seulement(self):
-        # le change existe dans l'arbre de travail (cas d'un check lancé sur la branche de spec) mais pas dans l'arbre de main
-        (self.dir / "openspec" / "changes" / "c").mkdir(parents=True)
-        q = mock.patch.object(roadmap, "ARBRE", self.dir)
-        q.start()
-        self.addCleanup(q.stop)
-        self.git({"main", "spec/c"}, set())
-        _, sortie, _ = self.check(feature(2, bloc={"method": "openspec", "change": "c"}))
-        self.assertIn("Ready alors que le change c n'est pas sur main", sortie)
+        self.git({"main", "spec/c"})      # une feature en Spec avec sa branche de spec : aucun signal
+        code, sortie, _ = self.check(feature(2, status="Spec", bloc={"method": "openspec", "change": "c"}))
+        self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_change_archive_sur_main(self):
-        self.git({"main"}, {"c"})       # le lecteur range les dossiers d'archive sous leur nom de change (voir TestLecteursGit)
+        self.git({"main"})       # le lecteur range les dossiers d'archive sous leur nom de change (voir TestLecteursGit)
         code, sortie, _ = self.check(feature(2, bloc={"method": "openspec", "change": "c"}))
         self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_git_illisible(self):
-        self.git(None, None)
-        code, sortie, _ = self.check(feature(1, status="In progress"), feature(2, bloc={"method": "openspec"}))
+        self.git(None)
+        code, sortie, _ = self.check(feature(1, status="Code"), feature(2, bloc={"method": "openspec"}))
         self.assertEqual(code, 0, sortie)
         self.assertEqual(sortie.splitlines(), ["roadmap : signalement : branches et main illisibles ; aucun signalement de cycle",
                                                "roadmap : file valide"])
@@ -372,16 +367,15 @@ class TestSignauxCycle(Base):
     def test_rien_a_verifier_git_n_est_pas_lu(self):
         def interdit():
             raise AssertionError("Git lu sans feature à vérifier")
-        for nom in ("branches_locales", "changes_sur_main"):
-            q = mock.patch.object(roadmap, nom, interdit)
-            q.start()
-            self.addCleanup(q.stop)
-        code, sortie, _ = self.check(feature(1), feature(2, status="Todo", bloc={"method": "openspec"}))
+        q = mock.patch.object(roadmap, "branches_locales", interdit)
+        q.start()
+        self.addCleanup(q.stop)
+        code, sortie, _ = self.check(feature(1), feature(2, status="To do", bloc={"method": "openspec"}))
         self.assertEqual((code, sortie), (0, "roadmap : file valide\n"))
 
     def test_un_signal_ne_change_pas_le_code_d_un_probleme(self):
         self.git({"main"})
-        code, sortie, _ = self.check(feature(1, status="In progress"), feature(2, bloc={"zzz": 1}))
+        code, sortie, _ = self.check(feature(1, status="Code"), feature(2, bloc={"zzz": 1}))
         self.assertEqual(code, 1)
         lignes = sortie.splitlines()
         self.assertTrue(any("R-2 : zzz" in l for l in lignes), sortie)
@@ -390,18 +384,18 @@ class TestSignauxCycle(Base):
 
     def test_signaux_dans_l_ordre_du_rang(self):
         self.git({"main"})
-        _, sortie, _ = self.check(feature(1, status="In progress", bloc={"rank": 20}), feature(2, status="In progress", bloc={"rank": 10}))
+        _, sortie, _ = self.check(feature(1, status="Code", bloc={"rank": 20}), feature(2, status="Code", bloc={"rank": 10}))
         signaux = [l for l in sortie.splitlines() if "signalement" in l]
         self.assertEqual([l.split(" : ")[2] for l in signaux], ["R-2", "R-1"])
 
     def test_features_fermees_et_idees_ignorees(self):
         self.git({"main"})
-        _, sortie, _ = self.check(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"))
+        _, sortie, _ = self.check(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"))
         self.assertEqual(sortie, "roadmap : file valide\n")
 
     def test_hors_ligne_signaux_apres_la_banniere(self):
         self.git({"main"})
-        self.depot(feature(1, status="In progress"))
+        self.depot(feature(1, status="Code"))
         self.lance("check")
         os.environ["FAKE_GH_MODE"] = "offline"
         code, sortie, _ = self.lance("check")
@@ -412,7 +406,7 @@ class TestSignauxCycle(Base):
 
     def test_aucun_nom_de_branche_titre_ni_corps_imprime(self):
         self.git({"main", "secret/branche-privee"})
-        _, sortie, _ = self.check(feature(1, titre="TITRE-PRIVE", status="In progress", texte="CORPS-PRIVE"))
+        _, sortie, _ = self.check(feature(1, titre="TITRE-PRIVE", status="Code", texte="CORPS-PRIVE"))
         for interdit in ("secret/branche-privee", "TITRE-PRIVE", "CORPS-PRIVE"):
             self.assertNotIn(interdit, sortie)
 
@@ -425,20 +419,20 @@ class TestSignauxCycle(Base):
                 vus.append(cmd)
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             return reel(cmd, *a, **kw)
-        self.depot(feature(1, status="In progress"), feature(2, bloc={"method": "openspec", "change": "c"}))
+        self.depot(feature(1, status="Code"), feature(2, bloc={"method": "openspec", "change": "c"}))
         with mock.patch.object(subprocess, "run", faux):
             code, sortie, _ = self.lance("check")
         self.assertEqual(code, 0, sortie)
         self.assertTrue(vus)
         for cmd in vus:
-            self.assertIn(cmd[3], ("for-each-ref", "ls-tree"), cmd)
+            self.assertEqual(cmd[3], "for-each-ref", cmd)
         for a in self.appels():
             self.assertEqual(a[:2], ["api", "graphql"])
             self.assertFalse(any("mutation" in x.lower() for x in a), a)
 
 
 class TestLecteursGit(Base):
-    """`branches_locales` et `changes_sur_main` (design D3) : Git en lecture seule, entrée fermée, délai borné."""
+    """`branches_locales` (design D3) : Git en lecture seule, entrée fermée, délai borné."""
 
     def faux_git(self, reponses):
         """Remplace subprocess.run : `reponses` associe la sous-commande (et le dernier argument) à (code, sortie)."""
@@ -468,42 +462,10 @@ class TestLecteursGit(Base):
         with mock.patch.object(subprocess, "run", mock.Mock(side_effect=OSError("pas de git"))):
             self.assertIsNone(roadmap.branches_locales())
 
-    def reponses_main(self, cmd):
-        assert cmd[3] == "ls-tree" and "refs/heads/main" in cmd, cmd
-        if cmd[-1] == "openspec/changes/":
-            return 0, "openspec/changes/archive\nopenspec/changes/mon-change\nopenspec/changes/autre\n"
-        if cmd[-1] == "openspec/changes/archive/":
-            return 0, "openspec/changes/archive/2026-01-01-vieux-change\n"
-        raise AssertionError(cmd)
-
-    def test_changes_sur_main_non_archives_et_archives(self):
-        vus, p = self.faux_git(self.reponses_main)
-        with p:
-            noms = roadmap.changes_sur_main()
-        self.assertTrue({"mon-change", "autre", "vieux-change"} <= noms, noms)
-        self.assertNotIn("change", noms)        # seul le nom après la date d'archive, jamais un suffixe
-        self.assertNotIn("archive", noms)
-        self.assertNotIn("not-a-change", noms)
-        for cmd, kw in vus:
-            self.assertEqual(kw.get("stdin"), subprocess.DEVNULL)
-            self.assertEqual(kw.get("timeout"), roadmap.DELAI_GIT)
-
-    def test_changes_sur_main_illisible_sans_ref_main(self):
-        _, p = self.faux_git(lambda cmd: (128, ""))
-        with p:
-            self.assertIsNone(roadmap.changes_sur_main())
-
-    def test_changes_sur_main_sans_dossier_d_archive(self):
-        _, p = self.faux_git(lambda cmd: (0, "openspec/changes/mon-change\n" if cmd[-1] == "openspec/changes/" else ""))
-        with p:
-            self.assertEqual(roadmap.changes_sur_main(), {"mon-change"})
-
     def test_lecture_reelle_du_depot(self):
         """Sans remplacement : le lecteur lit le vrai dépôt, en lecture seule (ses refs locales contiennent au moins la branche courante)."""
         branches = roadmap.branches_locales()
         self.assertTrue(branches is None or isinstance(branches, set))
-        noms = roadmap.changes_sur_main()
-        self.assertTrue(noms is None or isinstance(noms, set))
 
 
 class TestNext(Base):
@@ -537,13 +499,13 @@ class TestNext(Base):
 
     def test_jamais_un_travail_non_ready_ou_bloque(self):
         # R-20261104-23 : un Todo direct-prompt est maintenant proposé ; seul un Todo openspec ne l'est pas (scénario « Not ready or blocked »)
-        _, sortie, _ = self.next("8h", feature(1, status="Todo", bloc={"method": "openspec"}), feature(2, status="In progress"),
-                                 feature(3, status="Todo", blocked_by=[101]), feature(4, status="Done", state="CLOSED", milestone="Tarasque"))
+        _, sortie, _ = self.next("8h", feature(1, status="To do", bloc={"method": "openspec"}), feature(2, status="Code"),
+                                 feature(3, status="To do", blocked_by=[101]), feature(4, status="Delivered", state="CLOSED", milestone="Tarasque"))
         self.assertIn("jobs proposés : aucun", sortie)
         self.assertIn("total 0min", sortie)
 
     def test_bloqueur_ferme_ne_bloque_pas(self):
-        _, sortie, _ = self.next("2h", feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
+        _, sortie, _ = self.next("2h", feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
                                  feature(2, blocked_by=[101]))
         self.assertIn("R-2 |", sortie)
 
@@ -577,7 +539,7 @@ class TestNext(Base):
 
     # change github-status-lifecycle, design D11 (R-20261104-23, O3)
     def test_todo_direct_prompt_propose(self):
-        code, sortie, _ = self.next("2h", feature(1, status="Todo"))
+        code, sortie, _ = self.next("2h", feature(1, status="To do"))
         self.assertEqual(code, 0, sortie)
         self.assertIn("proposés :\n  R-1 |", sortie)
         self.assertIn("total 1h", sortie)
@@ -585,20 +547,20 @@ class TestNext(Base):
             self.assertEqual(a[:2], ["api", "graphql"])
 
     def test_todo_openspec_jamais_propose(self):
-        _, sortie, _ = self.next("8h", feature(1, status="Todo", bloc={"method": "openspec"}),
-                                 feature(2, status="Todo", bloc={"method": "openspec", "change": "c"}))
+        _, sortie, _ = self.next("8h", feature(1, status="To do", bloc={"method": "openspec"}),
+                                 feature(2, status="Spec", bloc={"method": "openspec", "change": "c"}))
         self.assertIn("jobs proposés : aucun", sortie)
         self.assertIn("total 0min", sortie)
 
     def test_todo_direct_prompt_bloque_ou_pas_encore_jamais_propose(self):
-        _, sortie, _ = self.next("8h", feature(1, status="Todo"), feature(2, status="Todo", blocked_by=[101]),
-                                 feature(3, status="Todo", bloc={"not_before": "2026-10-13"}))
+        _, sortie, _ = self.next("8h", feature(1, status="To do"), feature(2, status="To do", blocked_by=[101]),
+                                 feature(3, status="To do", bloc={"not_before": "2026-10-13"}))
         self.assertIn("proposés :\n  R-1 |", sortie)
         self.assertNotIn("R-2 |", sortie)
         self.assertNotIn("R-3 |", sortie)
 
     def test_todo_direct_prompt_suit_le_budget_et_le_jalon(self):
-        _, sortie, _ = self.next("1h", feature(1, status="Todo", bloc={"estimate": "2h"}), feature(2, status="Todo", milestone="Namazu"),
+        _, sortie, _ = self.next("1h", feature(1, status="To do", bloc={"estimate": "2h"}), feature(2, status="To do", milestone="Namazu"),
                                  extra=("--milestone", "Hydra"))
         self.assertIn("trop long pour le temps restant :\n  R-1 |", sortie)
         self.assertNotIn("R-2 |", sortie)
@@ -607,17 +569,17 @@ class TestNext(Base):
 class TestShowStatus(Base):
     def setUp(self):
         super().setUp()
-        self.depot(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
+        self.depot(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED",
                            bloc={"done_on": "2026-10-05"}, theme="base", labels=[rm.LABEL_FEATURE, "theme:base"]),
-                   feature(2, titre="Deuxième", status="In progress", bloc={"started_on": "2026-10-10", "conditions": "confirmer"},
+                   feature(2, titre="Deuxième", status="Code", bloc={"started_on": "2026-10-10", "conditions": "confirmer"},
                            blocked_by=[101], texte="Paragraphe du travail."),
-                   feature(3, status="Todo", blocked_by=[102]), feature(4),
+                   feature(3, status="Backlog", blocked_by=[102]), feature(4),
                    sous_issue(2, 1, 102), sous_issue(2, 2, 102, state="CLOSED", labels=[rm.LABEL_TASK, rm.LABEL_USER]))
 
     def test_show(self):
         code, sortie, _ = self.lance("show", "R-2")
         self.assertEqual(code, 0, sortie)
-        for morceau in ("Deuxième", "In progress", "Hydra", "confirmer", "started_on : 2026-10-10", "R-1 (fermée)",
+        for morceau in ("Deuxième", "Code", "Hydra", "confirmer", "started_on : 2026-10-10", "R-1 (fermée)",
                         "R-2/g1 | ", "ouverte", "R-2/g2 | ", "fermée", "Paragraphe du travail."):
             self.assertIn(morceau, sortie)
 
@@ -742,12 +704,12 @@ class TestCorrectionsRevue(Base):
     def test_status_d_un_autre_project_ignore(self):
         n = feature(1, status=None)
         n["projectItems"] = {"nodes": [
-            {"fieldValueByName": {"name": "Done"}, "project": {"title": "Autre projet"}},
-            {"fieldValueByName": {"name": "Ready"}, "project": {"title": roadmap.PROJECT_TITLE}}]}
+            {"fieldValueByName": {"name": "Delivered"}, "project": {"title": "Autre projet"}},
+            {"fieldValueByName": {"name": "To do"}, "project": {"title": roadmap.PROJECT_TITLE}}]}
         self.depot(n)
         code, sortie, _ = self.lance("show", "R-1")
-        self.assertIn("Status : Ready", sortie)
-        n["projectItems"] = {"nodes": [{"fieldValueByName": {"name": "Ready"}, "project": {"title": "Autre projet"}}]}
+        self.assertIn("Status : To do", sortie)
+        n["projectItems"] = {"nodes": [{"fieldValueByName": {"name": "To do"}, "project": {"title": "Autre projet"}}]}
         self.depot(n)
         _, sortie, _ = self.lance("check")
         self.assertIn("absent du Project", sortie)
@@ -760,8 +722,8 @@ class TestCorrectionsRevue(Base):
 
 class TestRappel(Base):
     def test_ligne_de_comptes_sans_reseau(self):
-        self.depot(feature(1), feature(2), feature(3, status="In progress"), feature(4, status="Todo"),
-                   feature(5, state="CLOSED", status="Done", milestone="Tarasque", milestone_state="CLOSED"))
+        self.depot(feature(1), feature(2), feature(3, status="Code"), feature(4, status="Backlog"),
+                   feature(5, state="CLOSED", status="Delivered", milestone="Tarasque", milestone_state="CLOSED"))
         self.reel = datetime.date(2026, 10, 12)
         self.lance("check", "--today", "2026-10-12")
         self.journal.unlink()
@@ -772,7 +734,7 @@ class TestRappel(Base):
         self.assertFalse(self.journal.exists(), "le rappel ne doit pas lancer gh")
 
     def test_l_option_session_hook_ne_change_rien(self):
-        self.depot(feature(1), feature(2, status="In progress"))
+        self.depot(feature(1), feature(2, status="Code"))
         self.lance("check", "--today", "2026-10-12")
         avec = self.lance("reminder", "--session-hook")
         sans = self.lance("reminder")
@@ -851,32 +813,18 @@ class TestDepotDOrigine(Base):
         self.depot(feature(1))
         self.lance("check")                      # écrit un instantané
         self.journal.unlink()
-        for origin in ("", "https://example.org/a/b"):
+        for reglage in ("current_release:\n", "tickets_repository: not-a-repository\n", None):
             for cmd in (["check"], ["status"], ["show", "R-1"], ["next", "--budget", "1h"]):
-                with self.subTest(origin=origin, cmd=cmd):
-                    self.origin = origin
+                with self.subTest(reglage=reglage, cmd=cmd):
+                    if reglage is None:
+                        self.reglages.unlink(missing_ok=True)
+                    else:
+                        self.reglages.write_text(reglage, encoding="utf-8")
                     code, sortie, erreur = self.lance(*cmd)
                     self.assertEqual(code, 2)
                     self.assertEqual(sortie, "")
-                    self.assertIn("usage: the origin remote is missing or is not a GitHub repository", erreur)
-                    self.assertEqual(self.appels(), [], "aucune lecture de GitHub")
-
-    def test_origin_lu_sans_entree_et_avec_delai(self):
-        vus = []
-        reel = subprocess.run
-
-        def espion(cmd, *a, **kw):
-            vus.append((cmd, kw))
-            return reel(cmd, *a, **kw)
-        # git_origin_url réel : on le rappelle sans le patch de Base
-        q = mock.patch.object(roadmap, "git_origin_url", roadmap_git_origin_url_reel)
-        with q, mock.patch.object(subprocess, "run", espion):
-            roadmap.git_origin_url()
-        cmd, kw = vus[0]
-        self.assertEqual(cmd[:2], ["git", "-C"])
-        self.assertIn("get-url", cmd)
-        self.assertEqual(kw.get("stdin"), subprocess.DEVNULL)
-        self.assertIsNotNone(kw.get("timeout"))
+                    self.assertIn("usage: tickets_repository is missing or invalid", erreur)
+                    self.assertEqual(self.appels(), [], "aucune lecture de GitHub, aucun repli sur origin")
 
 
 class TestAppelsBornes(Base):
@@ -936,9 +884,6 @@ class TestAppelsBornes(Base):
 
 
 class TestReleaseCourante(Base):
-    def regle(self, texte):
-        self.reglages.write_text(texte, encoding="utf-8")
-
     def lignes(self, *args):
         code, sortie, _ = self.lance("check", *args)
         return code, [l for l in sortie.splitlines() if "current_release" in l]
@@ -978,15 +923,18 @@ class TestReleaseCourante(Base):
 
     def test_vide_ou_fichier_absent(self):
         self.base()
-        self.assertEqual(self.lignes(), (0, []))                  # fichier absent
+        self.assertEqual(self.lignes(), (0, []))                  # dépôt des tickets seul
         self.regle("current_release:\n")
         self.assertEqual(self.lignes(), (0, []))
+        self.reglages.unlink()                                    # fichier absent : aucun dépôt des tickets
+        self.assertEqual(self.lance("check")[0], 2)
 
     def test_fichier_illisible(self):
         self.base()
         self.regle("current_release: [a]\n")
-        code, l = self.lignes()
-        self.assertEqual((code, len(l)), (1, 1))
+        code, sortie, erreur = self.lance("check")
+        self.assertEqual((code, sortie), (2, ""))
+        self.assertIn("missing or invalid", erreur)
 
     def test_les_autres_commandes_ne_sont_pas_refusees(self):
         self.base()
@@ -1066,7 +1014,7 @@ class TestBatch(Base):
         self.assertNotIn("  R-2 | Travail | méthode", sortie)
 
     def test_fichier_commun_avec_un_job_en_cours_d_un_autre_jalon(self):
-        code, sortie, _ = self.batch(self.os_feature(1, "c1", "`tools/a.py`", status="In progress", milestone="Namazu"),
+        code, sortie, _ = self.batch(self.os_feature(1, "c1", "`tools/a.py`", status="Code", milestone="Namazu"),
                                      self.os_feature(2, "c2", "`tools/`"))
         self.assertEqual(code, 0)
         self.assertIn("  R-2 | Travail | fichiers communs avec R-1 (en cours)", sortie)
@@ -1104,10 +1052,10 @@ class TestBatch(Base):
 
     def test_hors_lot(self):
         # R-20261104-23 : un Todo direct-prompt est maintenant retenu ; un Todo dont le change est nommé ne l'est pas (scénario « Feature not proposable »)
-        self.depot(feature(1, milestone="Namazu"), feature(2, status="Todo", bloc={"method": "openspec", "change": "c2"}),
-                   feature(3, status="Todo", bloc={"method": "openspec", "change": "c3"}),
-                   feature(4, status="Todo", blocked_by=[103]), feature(5, bloc={"not_before": "2026-12-01"}),
-                   feature(6, status="Done", state="CLOSED", milestone="Hydra"))
+        self.depot(feature(1, milestone="Namazu"), feature(2, status="Spec", bloc={"method": "openspec", "change": "c2"}),
+                   feature(3, status="Spec", bloc={"method": "openspec", "change": "c3"}),
+                   feature(4, status="To do", blocked_by=[103]), feature(5, bloc={"not_before": "2026-12-01"}),
+                   feature(6, status="Delivered", state="CLOSED", milestone="Hydra"))
         code, sortie, _ = self.lance("batch", "--milestone", "Hydra", "--today", "2026-10-13")
         self.assertEqual(code, 0, sortie)
         self.assertNotIn("R-", "\n".join(l for l in sortie.splitlines() if l.startswith("  ")))
@@ -1123,7 +1071,7 @@ class TestBatch(Base):
         self.assertNotIn("SECRET-LIBRE", sortie)
 
     def test_release_courante(self):
-        self.reglages.write_text("current_release: Hydra\n", encoding="utf-8")
+        self.regle("current_release: Hydra\n")
         _, sortie, _ = self.batch(feature(1))
         self.assertIn("roadmap : release courante : Hydra", sortie)
 
@@ -1138,7 +1086,7 @@ class TestBatch(Base):
         self.assertIn("--milestone", erreur)
         code, sortie, erreur = self.batch(feature(1), milestone="Inconnu")
         self.assertEqual((code, erreur.strip(), sortie), (2, "usage: unknown milestone Inconnu", ""))
-        code, sortie, erreur = self.batch(feature(1, milestone="Golem", milestone_state="CLOSED", state="CLOSED", status="Done"), milestone="Golem")
+        code, sortie, erreur = self.batch(feature(1, milestone="Golem", milestone_state="CLOSED", state="CLOSED", status="Delivered"), milestone="Golem")
         self.assertEqual((code, erreur.strip(), sortie), (2, "usage: closed milestone Golem", ""))
 
     def test_hors_ligne_avec_et_sans_instantane(self):
@@ -1162,7 +1110,7 @@ class TestBatch(Base):
 
     # change github-status-lifecycle, design D11 (R-20261104-23, O3 (a) avec (c))
     def test_todo_direct_prompt_retenue_en_execution_sans_ecriture(self):
-        code, sortie, _ = self.batch(feature(1, status="Todo"))
+        code, sortie, _ = self.batch(feature(1, status="To do"))
         self.assertEqual(code, 0, sortie)
         self.assertIn("  R-1 | Travail | méthode direct-prompt | modèle sonnet | branche chore/r1-travail | session sonnet | exécution | fichiers inconnus", sortie)
         for a in self.appels():
@@ -1170,13 +1118,13 @@ class TestBatch(Base):
             self.assertFalse(any("mutation" in x.lower() for x in a), a)
 
     def test_todo_openspec_sans_change_retenue_en_cadrage(self):
-        code, sortie, _ = self.batch(feature(1, status="Todo", bloc={"method": "openspec"}))
+        code, sortie, _ = self.batch(feature(1, status="To do", bloc={"method": "openspec"}))
         self.assertEqual(code, 0, sortie)
         self.assertIn("  R-1 | Travail | méthode openspec | modèle sonnet | branche chore/spec-r1 | session opus | cadrage | fichiers inconnus", sortie)
 
     def test_todo_openspec_avec_change_ni_retenue_ni_ecartee(self):
-        code, sortie, _ = self.batch(self.os_feature(1, "c1", "`tools/a.py`", status="Todo"),
-                                     feature(2, status="Todo", bloc={"method": "openspec", "change": "absent"}))
+        code, sortie, _ = self.batch(self.os_feature(1, "c1", "`tools/a.py`", status="Spec"),
+                                     feature(2, status="Spec", bloc={"method": "openspec", "change": "absent"}))
         self.assertEqual(code, 0, sortie)
         self.assertIn("retenues : aucune", sortie)
         self.assertNotIn("écartées", sortie)
@@ -1184,9 +1132,9 @@ class TestBatch(Base):
         self.assertNotIn("R-2 |", sortie)
 
     def test_todo_non_proposable_ni_retenue_ni_ecartee(self):
-        _, sortie, _ = self.batch(feature(1, status="Todo", blocked_by=[102]), feature(2, status="Todo"),
-                                  feature(3, status="Todo", bloc={"not_before": "2026-12-01"}),
-                                  feature(4, status="Todo", bloc={"method": "openspec"}, milestone="Namazu"))
+        _, sortie, _ = self.batch(feature(1, status="To do", blocked_by=[102]), feature(2, status="To do"),
+                                  feature(3, status="To do", bloc={"not_before": "2026-12-01"}),
+                                  feature(4, status="To do", bloc={"method": "openspec"}, milestone="Namazu"))
         self.assertIn("  R-2 | Travail | méthode direct-prompt", sortie)
         for x in ("R-1 |", "R-3 |", "R-4 |"):
             self.assertNotIn(x, sortie)

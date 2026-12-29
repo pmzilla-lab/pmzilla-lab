@@ -16,11 +16,11 @@ class Horizon(Base):
     def setUp(self):
         super().setUp()
         self.avec_champ()
-        self.add_feature(1, status="Todo")
+        self.add_feature(1, status="Backlog")
         self.st = self.load()
         self.tache = self.add_issue("R-1/u1", "R-1 · Étape", ["type:task", "owner:user"], milestone="Hydra")
         self.idee = self.add_issue("R-1", "Une idée", ["type:idea"], body=f"{rm.idea_marker('une-idee')}\n\ntexte")
-        self.fermee = self.add_feature(2, state="closed", status="Done", done_on="2026-10-01")
+        self.fermee = self.add_feature(2, state="closed", status="Delivered", done_on="2026-10-01")
 
     def avec_champ(self, options=HORIZONS):
         self.st = self.load()
@@ -63,7 +63,7 @@ class Horizon(Base):
         self.assertEqual(code, 0, err)
         self.assertIn("horizon R-1 V2", out)
         self.assertEqual(self.item(self.number_of("R-1"))["horizon"], "V2")
-        self.assertEqual(self.status_of("R-1"), "Todo")      # le Status reste
+        self.assertEqual(self.status_of("R-1"), "Backlog")      # le Status reste
         for c in self.calls(writes_only=True):
             self.assertIn("graphql", c["args"])      # aucune requête REST d'écriture
 
@@ -79,7 +79,7 @@ class Horizon(Base):
         self.assertEqual(self.calls(writes_only=True), [])
 
     def test_status_ne_demande_jamais_horizon(self):
-        self.assertEqual(self.run_cli("status", "R-1", "Ready")[0], 0)
+        self.assertEqual(self.run_cli("status", "R-1", "To do")[0], 0)
         for c in self.calls():
             self.assertNotIn("Horizon", c["stdin"] or "")
 
@@ -149,9 +149,9 @@ class Horizon(Base):
                 self.assertEqual(code, 6, err)
                 self.assertIn(PHRASE_6, err)
         self.assertEqual(self.calls(writes_only=True), [])
-        code, out, err = self.run_cli("status", "R-1", "Ready")
+        code, out, err = self.run_cli("status", "R-1", "To do")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.status_of("R-1"), "Ready")
+        self.assertEqual(self.status_of("R-1"), "To do")
 
     def test_option_manquante_code_6(self):
         self.avec_champ(HORIZONS[:3])      # sans « Plus tard »
@@ -162,7 +162,7 @@ class Horizon(Base):
 
     def test_les_autres_commandes_ignorent_le_champ(self):
         self.sans_champ()
-        code, _, err = self.run_cli("status", "R-1", "In progress")
+        code, _, err = self.run_cli("status", "R-1", "Code")
         self.assertEqual(code, 0, err)
 
 

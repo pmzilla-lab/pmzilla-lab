@@ -1,8 +1,8 @@
 // The sheet answers of hypothesis 1 that the tests of the conviction page, and the catalogue, hand to the screen (mothra-demo-habillage D15,
-// R-20261031-61): each one is produced by `corpsDepuisVues` of the contract on synthetic view rows, reduced by `reduceToStatistics` for the
+// R-20261031-61): each one is produced by `corpsDepuisVues` of the contract on synthetic view rows, with the dataset code `real` for the
 // real-data case, never written by hand. One case per display state and the case where the two medians cannot be compared. The rows are
 // invented: a generic team name, round figures, a sentinel count. Free component inputs (a state, a share) are not made here (rule 4).
-import { corpsDepuisVues, partsDAttente, reduceToStatistics } from "@mothra/contract";
+import { corpsDepuisVues, partsDAttente } from "@mothra/contract";
 import type { LigneReponse, ReponseVue } from "@mothra/contract";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 
@@ -82,7 +82,7 @@ const ANNEES: Record<CasH1, Annee> = {
 const TRIMESTRE: Annee = { leadMedian: v(40), cycleMedian: 10, leadP85: 80, cycleP85: 20, effectif: S };
 
 export interface OptionsFicheH1 {
-  // `real`: the contract's reduction of the answer (statistics and states only, no count); `synthetic`: the complete answer.
+  // `real` or `synthetic`: the same complete answer, with its dataset code.
   jeu?: "synthetic" | "real";
   etat?: "draft" | "reviewed" | "published";
   // Whether the effect and the cause are written (a draft may hold neither).
@@ -99,7 +99,7 @@ export interface OptionsFicheH1 {
 
 export function ficheH1(cas: CasH1, options: OptionsFicheH1 = {}): ReponseFiche {
   const { jeu = "synthetic", etat = "published", texte = true, verdictDuContrat = false, limite = "figee" } = options;
-  const parts = (n: number) => reponse("x", DEBUTS.map((d) => ({ quarter_start: d, tasks_done: v(S), share_percent: v(n) })));
+  const parts = (n: number) => reponse("x", DEBUTS.map((d) => ({ quarter_start: d, tasks_done: v(S), tasks_without_team: v(3), unplanned_n: v(S), unplanned: v(4), share_percent: v(n) })));
   const corpsNeuf = corpsDepuisVues({
     chart: "lead_cycle_h1",
     scope: SCOPE,
@@ -110,8 +110,8 @@ export function ficheH1(cas: CasH1, options: OptionsFicheH1 = {}): ReponseFiche 
       leadCycle: reponse("v_team_lead_time_throughput", [...DEBUTS.map((d) => ligne(d, S, TRIMESTRE)), ligne(null, S * 3, ANNEES[cas])]),
       sansEquipe: parts(10),
       nonPlanifie: parts(12),
-      fileEnAttente: reponse("v_team_ready_queue", [{ team: EQUIPE_SYNTHETIQUE, quarter_start: DEBUTS[2], ready: v(6007) }]),
-      bloque: reponse("v_team_blocked_share", [{ team: EQUIPE_SYNTHETIQUE, quarter_start: DEBUTS[2], blocked_n: v(S), blocked: v(6007), share_percent: v(30) }]),
+      fileEnAttente: reponse("v_team_ready_queue", DEBUTS.map((d) => ({ team: EQUIPE_SYNTHETIQUE, quarter_start: d, ready: v(6007) }))),
+      bloque: reponse("v_team_blocked_share", DEBUTS.map((d) => ({ team: EQUIPE_SYNTHETIQUE, quarter_start: d, blocked_n: v(S), blocked: v(6007), share_percent: v(30) }))),
     },
     identifiantEquipe,
     empreinte: "f".repeat(64),
@@ -123,9 +123,10 @@ export function ficheH1(cas: CasH1, options: OptionsFicheH1 = {}): ReponseFiche 
       : { ...corpsNeuf, method: { ...corpsNeuf.method, limits: corpsNeuf.method.limits.map((l) => (l === "views_last_three_closed_quarters" ? ("views_last_four_quarters" as const) : l)) } };
   const confirme = cas === "confirmed" && !verdictDuContrat;
   const avecJeu = { ...corps, dataset: jeu, ...(confirme ? { verdict: "confirmed" as const, verdictReasons: [], verdictFindings: ["h1_above_upper" as const] } : {}) };
-  const base = jeu === "real" ? reduceToStatistics(avecJeu) : avecJeu;
+  // masking-optional D16: the service gives the verdict `masked` to the case of a masked pooled-year median.
+  const base = cas === "masked" ? { ...avecJeu, verdict: "masked" as never } : avecJeu;
   // The bars and the markers of the share of waiting, as the server serves them (`waitShares`, D3b, D15): made by the contract's function
-  // on the answer, full or reduced, never written by hand.
+  // on the answer, never written by hand.
   const attente = partsDAttente(base);
   return {
     ...base,

@@ -23,6 +23,10 @@ _GIT_RETIREES = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATH
                  "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
+class LigneNonClassee(Exception):
+    """Une ligne de frontmatter que le contrôle ne sait pas classer ; rattrapée par `_causes_frontmatter`, qui en fait une cause avec le chemin (revue d'Argus, N9)."""
+
+
 class Impossible(Exception):
     """Un calcul impossible (code 4) : le message est la raison, déjà dite en une phrase."""
 
@@ -49,17 +53,17 @@ def _afficher(repo, rev: str, chemin: str) -> str | None:
 
 # --- la règle de chemin de la route R2 (change workflow-pruning, design E-D11 ; R-20261204-09) ---------------------------------------------------------------------
 # UNE seule règle de chemin, appelée par route_r2, train_de_l_auteur, l'admission du train (champ r2_paths) et la décision de tools/finish_checks.py : aucune copie ailleurs.
-PREFIXES_R2_CLAUDE = (".claude/deny/", ".claude/quarantaine/", ".claude/skills/pmzilla-")
-FICHIERS_R2_CLAUDE = (".claude/agents/pmzilla-critic.md",)
-FICHIERS_R2 = ("tests/postures/fichiers-evalues.txt", "tools/posture_eval_fingerprint.py")   # reduire-gestes-auteur, D1 (revue B5) : la liste qui rend le contrôle 6 applicable et son empreinte sont de la route R2 ; un retrait est un desserrement
+PREFIXES_R2_CLAUDE = (".claude/deny/",)   # guard-r2-postures-out, D1 : les skills de postures, la fiche critique et l'ancienne quarantaine ne sont plus de la route R2 par leur nom
+FICHIERS_R2_CLAUDE = ()   # vide (D1), gardé tant que ses lecteurs existent (tools/route_r2.py, la copie figée, les tests de source unique)
+FICHIERS_R2 = ("tools/journal_lab.py", "tools/roadmap.py")   # guard-r2-postures-out, D1 : les scripts des crochets SessionStart que ni leur nom ni une règle deny Edit ne gardaient ; un retrait est un desserrement. Limite déclarée (revue d'Argus, D-3) : les modules que ces scripts importent au démarrage de la session restent hors route R2 ; le change de retrait des gardes du 22/12 les reprend
 CHEMINS_CAUSES_R2 = ("tools/causes_r2", "tools/__pycache__/")   # préfixes de chaîne : tools/causes_r2.py, tools/causes_r2/…, tools/causes_r2*.so ; jamais un voisin (tools/causes_rare.py)
 SECTION_CONFIDENTIALITE = "Confidentiality"
 PREFIXE_RETOUR = "renvoi au train R2 : "
 
-# La garantie du masquage et les migrations restent le train de l'auteur (design D1 et D7 ; R-20261128-30 (2) : la garantie ne change pas ; R-20261118-17 (1) : aucune migration fusionnée sans
-# l'auteur). Lue avec `couvert` (de ce module) sur les chemins CHANGÉS de la branche, jamais par la liste de masquage : retirer le seuil de cette liste n'en sort pas le chemin. Un élément RETIRÉ est un desserrement.
-# Remplace : rien (ces chemins étaient le train de l'auteur comme chemins de masquage ; ils le restent hors de la porte du masquage). Retrait : sur la décision de l'auteur seule ; pour les migrations, avec R-20261118-17 (1).
-GARANTIE_MASQUAGE = ("tools/mutation_masking_seuil.txt", "tools/mutation_masking.py", "tests/oracle_masquage/", "db/migrations/",
+# La garantie du masquage reste le train de l'auteur (design D1 et D7 ; R-20261128-30 (2) : la garantie ne change pas). Les migrations (`db/migrations/`) en sont sorties (change guard-delegation-migrations-envelope, D11, Q1 de l'auteur du 21/12 08:53) :
+# elles passent par la voie sensible de pousser_main.sh (revue d'Argus de l'arbre exact et mesure du masquage ; la liste tools/finish_masking_paths.txt les garde). Lue avec `couvert` (de ce module) sur les chemins CHANGÉS de la branche, jamais par la liste de masquage : retirer le seuil de cette liste n'en sort pas le chemin. Un élément RETIRÉ est un desserrement.
+# Remplace : rien (ces chemins étaient le train de l'auteur comme chemins de masquage ; ils le restent hors de la porte du masquage). Retrait : sur la décision de l'auteur seule ; pour les migrations, déjà retirées (D11 du change guard-delegation-migrations-envelope).
+GARANTIE_MASQUAGE = ("tools/mutation_masking_seuil.txt", "tools/mutation_masking.py", "tests/oracle_masquage/",
                       "tools/porte_masquage.py", "tools/porte_masquage_messages.py", "tests/porte_masquage/")   # reduire-gestes-auteur, D1 : la porte du masquage décide d'une branche de masquage, elle protège les données réelles (R-41 Q3) ; lue par chemin, un déplacement sous l'oracle reste un train de l'auteur
 
 
@@ -76,7 +80,7 @@ def couvert(chemin: str, motifs: list[str]) -> bool:
 
 def chemin_r2(chemin: str) -> bool:
     """Vrai quand le chemin est de la route R2 par son seul nom (règle unique : voir PREFIXES_R2_CLAUDE) : un fichier CLAUDE.md à toute profondeur (mothra/CLAUDE.md compris, entier), .claude/settings*.json, .claude/deny/,
-    .claude/quarantaine/, un skill pmzilla-*, l'agent pmzilla-critic, un chemin de FICHIERS_R2. Les autres chemins de .claude/ sont l'atelier délégué. Pure."""
+    un chemin de FICHIERS_R2 ou de CHEMINS_CAUSES_R2. Les autres chemins de .claude/ (les fichiers de postures, la fiche critique compris) sont l'atelier délégué. Pure."""
     if posixpath.basename(chemin) == "CLAUDE.md" or chemin in FICHIERS_R2_CLAUDE or chemin in FICHIERS_R2:
         return True
     if chemin.startswith(CHEMINS_CAUSES_R2):   # revue d'Argus tour 4, H2 : ce qui peut masquer ou remplacer tools/causes_r2.py à l'import (paquet, module d'extension, variantes) et le cache d'octets
@@ -146,6 +150,56 @@ def _litteral_deny(regle: str) -> tuple[str, str] | None:
     return (m.group(1), litteral) if len(litteral) >= 5 else None
 
 
+CHAMPS_FRONTMATTER = ("allowed-tools", "hooks", "permissionMode", "mcpServers")
+RACINES_FRONTMATTER = (".claude/agents/", ".claude/skills/", ".claude/commands/")
+
+
+def _frontmatter(texte: str | None) -> dict[str, str]:
+    """Les champs lus du frontmatter (le bloc entre les deux premières lignes « --- ») : pour chaque champ surveillé, son bloc de texte brut (la ligne et ses lignes indentées). Vide quand le texte est absent ou sans bloc ;
+    un bloc qui s'ouvre sans se fermer ne peut pas être lu : Impossible (une cause qui ne se calcule pas est une cause) ; de même une ligne d'en-tête que le contrôle ne sait pas classer (clé échappée, style flux, texte sans clé) : LigneNonClassee, une cause avec le chemin (revue d'Argus, N6 et N9)."""
+    if texte is None:
+        return {}
+    lignes = texte.splitlines()
+    if not lignes or lignes[0].strip() != "---":
+        return {}
+    try:
+        fin = next(i for i in range(1, len(lignes)) if lignes[i].strip() == "---")
+    except StopIteration:
+        raise Impossible("frontmatter illisible")
+    champs: dict[str, str] = {}
+    courant = None
+    for ligne in lignes[1:fin]:
+        if not ligne.strip() or ligne[0].isspace() or ligne.lstrip().startswith("#") or re.match(r"-(\s|$)", ligne):
+            m = None   # ligne vide, commentaire, suite indentée ou élément de liste : classée
+        elif not re.match(r"""(["']?)([A-Za-z][\w-]*)\1\s*:""", ligne):
+            raise LigneNonClassee()   # clé échappée, style flux, texte sans clé : une cause (revue d'Argus, N6)
+        m = re.match(r"""(["']?)([A-Za-z][\w-]*)\1\s*:""", ligne)   # clé nue, entre guillemets doubles ou simples (revue d'Argus, B1)
+        if m and not ligne[0].isspace():
+            courant = m.group(2)
+            if courant in CHAMPS_FRONTMATTER:
+                champs[courant] = ligne
+        elif courant in CHAMPS_FRONTMATTER and courant in champs:
+            champs[courant] += "\n" + ligne
+    return champs
+
+
+def _causes_frontmatter(repo, bases: list[str], tip: str, chemins: list[str]) -> set[str]:
+    """guard-r2-postures-out, D9 : « champ de frontmatter <champ> : <chemin> » pour un champ surveillé présent à la fin et absent ou différent au début, pour chaque fichier de .claude/agents|skills|commands/ changé.
+    Un champ retiré n'est pas une cause ; le champ tools n'est pas lu."""
+    causes: set[str] = set()
+    for chemin in sorted(c for c in chemins if c.startswith(RACINES_FRONTMATTER) and c.endswith(".md")):
+        try:
+            fin = _frontmatter(_afficher(repo, tip, chemin))
+            for base in bases:
+                debut = _frontmatter(_afficher(repo, base, chemin))
+                for champ, valeur in fin.items():
+                    if debut.get(champ) != valeur:
+                        causes.add(f"champ de frontmatter {champ} : {chemin}")
+        except LigneNonClassee:   # une seule cause par fichier ; les autres fichiers sont calculés (D9)
+            causes.add(f"ligne de frontmatter non classée : {chemin}")
+    return causes
+
+
 def causes_de_retour(repo, bases: list[str], tip: str, chemins: list[str]) -> list[str]:
     """Les causes de retour à la route R2 d'une branche, de chaque base au sommet (design E-D11 (3) et (4) ; R-20261204-09), chacune « renvoi au train R2 : <cause> », triées et sans doublon : une règle deny retirée de
     l'ensemble assemblé, une entrée ajoutée à permissions.allow, une autre clé de réglage ajoutée, retirée ou changée, un crochet ajouté, changé ou retiré, une ligne de la section Confidentiality du CLAUDE.md racine retirée
@@ -197,7 +251,7 @@ def causes_de_retour(repo, bases: list[str], tip: str, chemins: list[str]) -> li
                     section_debut = None if texte_debut is None else _section(texte_debut, SECTION_CONFIDENTIALITE)
                     if section_debut and any(ligne.strip() and ligne not in section_fin for ligne in section_debut):
                         causes.add("section Confidentiality de CLAUDE.md : ligne retirée")
-        if any(c.startswith((".claude/commands/", ".claude/skills/")) and chemin_atelier(c) for c in chemins):   # seuls les fichiers délégués : les skills pmzilla-* sont de la route R2 par leur chemin
+        if any(c.startswith((".claude/commands/", ".claude/skills/")) and chemin_atelier(c) for c in chemins):   # seuls les fichiers délégués
             for base in bases:
                 litteraux = [(regle, lit) for regle in sorted(_regles_deny(repo, base)) if (lit := _litteral_deny(regle)) is not None]
                 diff = _git(repo, "diff", "-U0", "--no-color", "--no-renames", base, tip, "--", ".claude/commands", ".claude/skills")
@@ -211,6 +265,7 @@ def causes_de_retour(repo, bases: list[str], tip: str, chemins: list[str]) -> li
                         for regle, (_genre, litteral) in litteraux:
                             if litteral in ligne:
                                 causes.add(f"commande ou chemin refusé nommé dans {fichier} : {regle}")
+        causes.update(_causes_frontmatter(repo, bases, tip, chemins))
     except Impossible as e:
         causes.add(f"calcul impossible : {e}")
     except Exception as e:   # le doute est une cause : jamais d'exception hors de la fonction

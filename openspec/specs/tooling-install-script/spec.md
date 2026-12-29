@@ -104,7 +104,7 @@ The system SHALL run the existing installers of hook links and lab-folder links,
 - **THEN** the lab-folder links installer is called, then its verify mode, and the step is done when the verify exits 0
 
 ### Requirement: Backup, Jira, evaluation and indexing tools are not run
-The system SHALL NOT run the backup script, the restore-test script, the sanctum backup script, the Jira tools, the evaluation set, or the conversion and indexing tools.
+The system SHALL NOT run the backup script, the restore-test script, the sanctum backup script, the Jira tools, the evaluation set, or the indexing tools.
 
 #### Scenario: Forbidden tools
 - **WHEN** the script text is scanned outside comments

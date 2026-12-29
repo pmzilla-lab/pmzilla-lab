@@ -1,6 +1,6 @@
 """
 Le découpage de la suite ci_local en quatre suites shell (change workflow-pruning, design E-D9, R-20261204-16 ; tâches 2.2 à 2.5) : chacune est dans tests/suites_mac.txt avec sa raison, dans SANS_CHEVAUCHEMENT de
-tests/run_all.sh avec sa raison, dans tests/suites_shell.txt avec un script qui existe ; les fixtures partagées sont dans un seul fichier sourcé ; `cle` reste en dernier de ci_local_index ; aucune assertion n'est
+tests/run_all.sh avec sa raison (sauf ci_local, qui en sort : test-strategy-ci-local-overlap, trois suites listées : ci_local_base, ci_local_e2e, ci_local_index), dans tests/suites_shell.txt avec un script qui existe ; les fixtures partagées sont dans un seul fichier sourcé ; `cle` reste en dernier de ci_local_index ; aucune assertion n'est
 perdue (le nombre de cas verifie du fichier d'avant, 395, ne baisse pas).
 
     bash tests/run_all.sh run_all
@@ -31,12 +31,15 @@ class ListesDuLanceur(unittest.TestCase):
             self.assertRegex(correspondantes[0], rf"^{suite}:shell # \S.{{15,}}", f"{suite} : raison obligatoire")
 
     def test_chaque_suite_est_dans_la_liste_sans_chevauchement_avec_sa_raison(self):
+        # Assertion modifiée : ci_local n'est plus une entrée de SANS_CHEVAUCHEMENT (son cas d'interruption est dans ci_local_base), les trois autres gardent leur entrée avec raison,
+        # test-strategy-ci-local-overlap (R-20261204-16 amendée, 20/12 15:43). Avant : les quatre suites, ci_local comprise.
         bloc = re.search(r"^SANS_CHEVAUCHEMENT=\(\n(.*?)^\)", lire("tests/run_all.sh"), re.S | re.M).group(1)
         entrees = [l.strip() for l in bloc.splitlines() if l.strip() and not l.strip().startswith("#")]
-        for suite in SUITES:
+        for suite in ("ci_local_base", "ci_local_e2e", "ci_local_index"):
             correspondantes = [l for l in entrees if l.startswith(f"{suite}:shell")]
             self.assertEqual(len(correspondantes), 1, suite)
             self.assertRegex(correspondantes[0], rf"^{suite}:shell\s+# \S.{{15,}}", f"{suite} : raison obligatoire")
+        self.assertEqual([l for l in entrees if re.match(r"ci_local:shell\b", l)], [], "ci_local:shell n'est pas une entrée de la liste")
 
     def test_chaque_suite_a_son_script_dans_la_liste_des_suites_shell(self):
         lignes = [l.split() for l in lire("tests/suites_shell.txt").splitlines() if l.strip() and not l.startswith("#")]

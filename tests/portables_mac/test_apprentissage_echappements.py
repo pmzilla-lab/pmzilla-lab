@@ -32,7 +32,9 @@ class AvecApprentissage(AvecNuit):
             f = e / nom
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(texte, encoding="utf-8")
-        for nom in ("select_suites.py", "voie_protegee.py"):
+        # lot 3, poussée 1 : l'entrée du sélecteur charge le module voisin suite_search.py ; absent avant la poussée
+        voisins = ["suite_search.py"] if (RACINE / "tools" / "suite_search.py").exists() else []
+        for nom in ["select_suites.py", "voie_protegee.py", *voisins]:
             shutil.copy(RACINE / "tools" / nom, e / "tools" / nom)
         self.commit("tools/sous/preparation.txt")
         self.avant = self.lab.sommet()

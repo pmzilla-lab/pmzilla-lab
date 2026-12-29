@@ -13,9 +13,10 @@ import { etiquetteTrimestre, fenetreTroisTrimestres } from "./trimestres.ts";
 import type { ConfigEchantillon } from "./verdict.ts";
 
 export const SchemaMesure = Type.Union([
-  Type.Object({ state: Type.Literal("value"), value: Type.Number() }, { additionalProperties: false }),
+  Type.Object({ state: Type.Literal("value"), value: Type.Number(), items: Type.Optional(Type.Integer()) }, { additionalProperties: false }),
   Type.Object({ state: Type.Literal("masked"), threshold: Type.Integer() }, { additionalProperties: false }),
-  Type.Object({ state: Type.Literal("insufficient_sample") }, { additionalProperties: false }),
+  Type.Object({ state: Type.Literal("insufficient_sample"), items: Type.Optional(Type.Integer()) }, { additionalProperties: false }),
+  Type.Object({ state: Type.Literal("no_data") }, { additionalProperties: false }),
 ]);
 export type Mesure = Static<typeof SchemaMesure>;
 
@@ -58,7 +59,7 @@ export type SerieEquipe = Static<typeof SchemaSerieEquipe>;
 
 export const SchemaReponseLeadCycle = Type.Object(
   {
-    threshold: Type.Integer(),
+    threshold: Type.Union([Type.Integer(), Type.Null()]),
     dataDate: Type.String(),
     product: Type.Array(SchemaLigneTrimestre),
     teams: Type.Array(SchemaSerieEquipe),
@@ -68,36 +69,6 @@ export const SchemaReponseLeadCycle = Type.Object(
   { additionalProperties: false },
 );
 export type ReponseLeadCycle = Static<typeof SchemaReponseLeadCycle>;
-
-// The reduced answer of the dashboard on real data (D34 point 7, task 19.6): medians with their states, no count field at all, so that a
-// count the service hands over is omitted by the serializer (task 6.4 rule). Chosen at the registration of the route, never at formatting.
-// A reduced team point is the quarter point or the gap point, chosen by if/then/else on `state` (not by anyOf): the serializer reads the `if`
-// without a closed shape, then writes the chosen variant, so a count a point carries is omitted and the answer stays 200 (review P1); the
-// validation (Value.Check) applies the closed variant, so the point that holds a count is still refused as a schema.
-function PointsDeSerieReduite(): TUnsafe<PointTrimestre> {
-  return Type.Unsafe<PointTrimestre>({
-    if: { type: "object", properties: { state: { const: "no_data" } }, required: ["state"] },
-    then: SchemaPointSansDonnees,
-    else: SchemaPointTrimestre,
-  });
-}
-
-export const SchemaSerieEquipeReduite = Type.Object(
-  { team: Type.Optional(Type.String()), teamId: Type.String({ pattern: MOTIF_IDENTIFIANT_EQUIPE.source }), points: Type.Array(PointsDeSerieReduite()) },
-  { additionalProperties: false },
-);
-export const SchemaReponseLeadCycleReduite = Type.Object(
-  {
-    threshold: Type.Integer(),
-    dataDate: Type.String(),
-    product: Type.Array(SchemaPointTrimestre),
-    teams: Type.Array(SchemaSerieEquipeReduite),
-    // `real` or `synthetic`: set by the service layer on every answer (D34).
-    dataset: Type.Optional(Type.Union([Type.Literal("synthetic"), Type.Literal("real")])),
-  },
-  { additionalProperties: false },
-);
-export type ReponseLeadCycleReduite = Static<typeof SchemaReponseLeadCycleReduite>;
 
 // The label of the pooled-year point of a team's series (the three closed quarters shown together: « Last three quarters », R-20261114-49; the
 // identifier keeps its name, renaming it would change existing tests beyond the move from four quarters to three).

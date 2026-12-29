@@ -75,8 +75,8 @@ class Journal(Base):
         self.assertEqual((code, sortie), (2, ""))
         lignes = self.lignes()
         self.assertEqual(len(lignes), 1)
-        heure, garde, decision, cause = lignes[0].split("\t")
-        self.assertEqual((garde, decision, cause), ("session", "refus", cle))
+        heure, garde, decision, cause, commande = lignes[0].split("\t")   # guard-r2-postures-out, D10 : format 2, la commande refusée en cinquième champ
+        self.assertEqual((garde, decision, cause, commande), ("session", "refus", cle, REFUSEE))
         self.assertRegex(heure, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
     def test_le_refus_d_une_entree_illisible_n_est_pas_journalise(self):
@@ -119,15 +119,20 @@ class Journal(Base):
                 os.environ["PMZILLA_LAB_DATA"] = ancien
         self.assertEqual(self.lignes(), [])
 
-    def test_la_ligne_ne_porte_ni_la_commande_ni_la_session(self):
-        code, _, _ = self.lancer(entree("git push https://exemple.invalid/SECRET-1234 --repo /Users/quelquun/chemin", self.a.tmp))
+    def test_la_ligne_porte_la_commande_et_ni_la_session_ni_le_dossier(self):
+        # modifié par guard-r2-postures-out (D10, décision de l'auteur du 21/12 08:09) : la commande refusée entre au journal (cinquième champ) ; la session et le dossier de travail n'y entrent toujours pas
+        commande = "git push https://exemple.invalid/SECRET-1234 --repo /Users/quelquun/chemin"
+        code, _, _ = self.lancer(entree(commande, self.a.tmp))
         self.assertEqual(code, 2)
-        texte = "\n".join(self.lignes())
-        self.assertTrue(texte)
-        for fragment in ("SECRET", "exemple.invalid", "/Users", "PreToolUse", "session-", "push", str(self.a.tmp)):
-            self.assertNotIn(fragment, texte)
-        for ligne in self.lignes():
-            self.assertEqual(ligne.count("\t"), 3)
+        lignes = self.lignes()
+        self.assertEqual(len(lignes), 1)
+        champs = lignes[0].split("\t")
+        self.assertEqual(len(champs), 5, lignes[0])
+        self.assertEqual(champs[4], "git push https://exemple.invalid/SECRET-1234 --repo ~/chemin")   # D-2 : le répertoire personnel est remplacé par ~, le reste du chemin reste
+        for fragment in ("PreToolUse", "session-", str(self.a.tmp)):
+            self.assertNotIn(fragment, "\t".join(champs[:4]))
+            self.assertNotIn(fragment, champs[4])
+        self.assertNotIn("/Users/", lignes[0])
 
     def test_un_refus_de_plus_ajoute_une_ligne_de_plus(self):
         self.lancer(entree(REFUSEE, self.a.tmp))

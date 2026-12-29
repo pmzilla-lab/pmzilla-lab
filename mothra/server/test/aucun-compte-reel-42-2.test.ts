@@ -1,6 +1,7 @@
 // Task 42.2 (part R-150): the "no real data" test of tasks 6.7 and 18.2 extended to the product-scope dashboard routes already on main
-// (`/api/dashboards/lead_cycle` and the four `/api/panels/<code>` of task 37.1), both mounted on ONE server. Dataset `real` and counts not
-// allowed: no count and no share of a count in any answer, with key sentinels (a ticket key, a key-shaped string) and a title sentinel in
+// (`/api/dashboards/lead_cycle` and the four `/api/panels/<code>` of task 37.1), both mounted on ONE server. Change masking-optional: on the
+// dataset `real` the answers hold their counts, as on the synthetic one (spec, scenario "Real dataset mode"); what never comes out, in either
+// dataset, is a key sentinel (a ticket key, a key-shaped string) or a title sentinel held in
 // columns the contract does not list. The page of cycle preparation arrives with its route (task 40.3): not here. New cases only; no database.
 // Relation to the neighbouring walks: panneaux.test.ts (the walk "extended to the four routes") and tableau-reduit.test.ts (the walk
 // "extended to the dashboard route") already walk their own routes. Replaces: nothing. This test is the SOURCE for the coverage of every
@@ -18,7 +19,7 @@ import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { creerCalculTableau } from "../src/fiches/tableau.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { SENTINELLE, contrat, refusReel, refusSynthetique } from "./aide.ts";
+import { SENTINELLE, contrat } from "./aide.ts";
 import { controler } from "./controle.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
@@ -31,10 +32,8 @@ const VUE_FLUX: Vue = {
 };
 const CONTRAT: Contrat = { ...contrat, views: [...contrat.views, VUE_FLUX] };
 
-const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
-// The panels that read the refused view of the created and the finished (R-20261126-118, leak T13).
-const LIT_LA_VUE_DE_FLUX: readonly string[] = ["stories-inout", "defects-inout", "correction-share"];
-const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
+const REEL: ModeDonnees = { jeu: "real" };
+const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic" };
 const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"]; // the three closed quarters (R-20261114-49)
 // The single date of the day of the test (a day of the quarter after the range).
 const AUJOURDHUI = "2026-10-05";
@@ -101,22 +100,20 @@ class AccesProduit implements AccesVues {
   }
 }
 
-async function monter(mode: ModeDonnees, vuesFermees = false) {
+async function monter(mode: ModeDonnees) {
   const depot = new DepotMemoire();
   await depot.ajouterSeuil({ code: "sample_median_min_items", value: 10, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   await depot.ajouterSeuil({ code: "sample_p85_min_items", value: 20, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
   const acces = new AccesProduit();
-  // R-20261124-20 block 1: the real list of the closed views and the dataset of the mode, the one parameter added.
-  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
-  const tableau = creerCalculTableau({ acces, contrat: CONTRAT, seuil: 5, depot, identifiantEquipe, aujourdhui: () => AUJOURDHUI, refus });
-  const panneaux = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe, refus });
+  const tableau = creerCalculTableau({ acces, contrat: CONTRAT, lireSeuil: async () => 5, depot, identifiantEquipe, aujourdhui: () => AUJOURDHUI });
+  const panneaux = creerCalculPanneaux({ acces, contrat: CONTRAT, lireSeuil: async () => 5, identifiantEquipe });
   return construireServeur({
     contrat: CONTRAT,
     acces,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    refus,
-    vuesFermees,
+    // The product serves the slice 0 list only; the walk of the generic route opens every view of the contract, so that each is checked.
+    vuesServies: CONTRAT.views.map((v) => v.name),
     tableaux: { ...tableau, mode },
     panneaux: { ...panneaux, mode, aujourdhui: () => AUJOURDHUI },
   });
@@ -156,50 +153,32 @@ test("coverage: every route registered under /api/dashboards/ and /api/panels/ i
   await app.close();
 });
 
-test("real dataset, counts not allowed: no key, no title sentinel and no count in any answer of the product-scope dashboard", async () => {
-  const { app } = await monter(REEL);
+test("real dataset: no key and no title sentinel in any answer of the product-scope dashboard, and the counts are those of the synthetic answer", async () => {
+  const reel = await monter(REEL);
+  const synthetique = await monter(SYNTHETIQUE);
   for (const { route, url } of ROUTES) {
-    const r = await app.inject({ method: "GET", url });
+    const r = await reel.app.inject({ method: "GET", url });
+    assert.equal(r.statusCode, 200, route);
     const corps = r.json();
-    // R-20261124-20 block 2 (model R-20261116-47): the dashboard reads the lead time view, closed on real data: it answers the refusal. The
-    // original assertions (status 200 and dataset real for this route) are listed in docs/pmzilla/mothra-tests-bascules-refus.md and
-    // restored before the lifting of that view. The panels read open views: unchanged.
-    // R-20261126-118 (leak T13): the three panels that read the view of the created and the finished answer the refusal too (restore at the lifting
-    // of that view, group 7: status 200 and dataset real).
-    if (route === "GET /api/dashboards/lead_cycle" || LIT_LA_VUE_DE_FLUX.some((code) => route.startsWith(`GET /api/panels/${code}`))) {
-      assert.equal(r.statusCode, 500, route);
-      assert.deepEqual(corps, { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" }, route);
-    } else {
-      assert.equal(r.statusCode, 200, route);
-      assert.equal(corps.dataset, "real", route);
-    }
+    assert.equal(corps.dataset, "real", route);
     assert.deepEqual(controler(route, corps, [], [SENTINELLE, TITRE, CLE, "ZZSENT"]), [], route);
     assert.ok(!r.body.includes(CLE) && !r.body.includes(TITRE), route);
-    for (const nombre of TOUS_LES_COMPTES) assert.ok(!contientNombre(r.body, nombre), `${route} ${nombre}`);
-    for (const cle of cles(corps)) assert.ok(!CLES_DE_COMPTE.test(cle), `${route} key ${cle}`);
+    // Masking is the application's setting, not the dataset's: nothing differs but the dataset code.
+    const autre = await synthetique.app.inject({ method: "GET", url });
+    assert.deepEqual({ ...corps, dataset: "synthetic" }, autre.json(), route);
+    assert.ok(TOUS_LES_COMPTES.some((n) => contientNombre(r.body, n)), `${route} carries no distinctive count`);
   }
-  await app.close();
+  await reel.app.close();
+  await synthetique.app.close();
 });
 
-test("real dataset, counts not allowed: the answers of the panels that read an open view are the reduced form, with no point and no total", async () => {
+test("real dataset: the generic view route serves each view with no key, no title sentinel and no team name", async () => {
   const { app } = await monter(REEL);
-  for (const code of CODES_PANNEAUX.filter((c) => !LIT_LA_VUE_DE_FLUX.includes(c))) {
-    const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
-    const r = await app.inject({ method: "GET", url: `/api/panels/${code}?${equipe}${PLAGE}` });
-    const corps = r.json() as Record<string, unknown>;
-    assert.equal(r.statusCode, 200, code);
-    assert.deepEqual(corps.limits, ["reduced_form"], code);
-    assert.ok(!("points" in corps) && !("total" in corps), code);
-  }
-  await app.close();
-});
-
-test("real dataset: the generic view route is closed, 404 NOT_FOUND, whatever the view asked", async () => {
-  const { app } = await monter(REEL, true);
   for (const vue of CONTRAT.views) {
     const r = await app.inject({ method: "GET", url: `/api/views/${vue.name}` });
-    assert.equal(r.statusCode, 404, vue.name);
-    assert.deepEqual(r.json(), { error: "NOT_FOUND" }, vue.name);
+    assert.equal(r.statusCode, 200, vue.name);
+    assert.deepEqual(controler("GET /api/views/:view", r.json(), [], [SENTINELLE, TITRE, CLE, "ZZSENT"]), [], vue.name);
+    assert.ok(!r.body.includes(CLE) && !r.body.includes(TITRE) && !r.body.includes("team-a"), vue.name);
   }
   await app.close();
 });

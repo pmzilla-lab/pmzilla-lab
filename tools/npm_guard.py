@@ -8,7 +8,10 @@ uv run, su -c, script, tmux, sous-shells, substitutions, listes de commandes). U
 npm ls, view, outdated, audit sans fix, help, config get, --version et node <fichier>. Dans le doute, la commande est refusée :
 commande illisible, analyse en échec, sous-commande npm inconnue ou hors de cette liste, nom de commande non résolu.
 
-    python3 tools/npm_guard.py   refusé : message sur la sortie d'erreur, code 2 (Claude Code bloque l'appel)
+Usage (le JSON du hook arrive sur l'entrée standard) :
+uv run tools/npm_guard.py
+
+Module d'analyse sans crochet : la garde de session l'importe, un refus est une ligne sur la sortie d'erreur et le code 2.
 
 Deux exceptions. Première (R-20261130-31, levées du point 10, D4 et D10) : `npm install`, `i`, `add` et `update` dans le dossier mothra d'un worktree de branche sans fin en cours (options
 et paquets à version exacte bornés), et `npm install -g @fission-ai/openspec@<version exacte>` seulement ; tools/npm_ci_conditions.py décide (forme_installation, echecs_installation) ; npm audit reste permis sans fix ;
@@ -20,12 +23,10 @@ un worktree sans npm ci de la session (design D11). Refusé avec une ligne propr
 
 Entrée : le JSON du hook sur l'entrée standard (champ cwd compris). Entrée illisible (ou entrée standard non lisible) ou commande Bash sans
 chaîne : code 2 (« entrée illisible »). Autre outil que Bash, commande vide : code 0, aucune sortie. Toute exception de l'analyse : code 2. Bibliothèque standard seulement ; ne lit que l'entrée standard,
-n'imprime que les formes refusées (jamais la commande entière). Son seul fichier écrit est la ligne du journal des refus (change delivery-refusal-logs,
-design D2 et D4) : lancée comme hook, avec une entrée portant un `hook_event_name` et un `session_id`, elle ajoute après son verdict et sa sortie une
-ligne `npm`, `refus` et le code de `cause_npm` (jamais le mot écrit), par tools/journal_refus.py, importé seulement dans le bloc `__main__`, dans une fonction appelée après le verdict,
-sous `except BaseException` ; un échec ou un module introuvable ne change ni le code ni les sorties ; `main` appelée sans `journaliser` n'écrit rien.
+n'imprime que les formes refusées (jamais la commande entière). Elle n'écrit aucun fichier : depuis guard-radical-removal (D5), aucun crochet ne la lance et le bloc `__main__`
+ne passe plus d'écrivain du journal des refus ; la garde de session l'importe pour son analyse (`avec_rappel`), et `main` n'a plus de paramètre d'écrivain du journal des refus.
 R-20261128-40 : tout `except` qui protège le verdict est `except BaseException` (remplace `except Exception`, qui laissait passer SystemExit(0) et donc la commande ;
-retrait : permanent), l'import de journal_refus est passé après le verdict (remplace l'import avant `main` ; retrait : permanent) et `sys.pycache_prefix` est posé
+retrait : permanent) et `sys.pycache_prefix` est posé
 en lancement comme hook (remplace `dont_write_bytecode` seul ; retrait : permanent).
 Limite : du code d'un module voisin qui appelle os._exit, remplace sys.exit, pose un atexit, lance un fil ou ne rend pas la main (borne de 10 s, puis onFailure) change encore le code, de même qu'un module qui rend une valeur permissive ; seule la classe (A) de ses fichiers le couvre (R-20261128-39 (2), R-20261128-40, R-20261128-44). Un paquet ou une extension .so du même nom dans tools/ masquerait le module : réserve de R-20261128-39, non fermée ici.
 Remplace : la promesse d'une garde sans aucune écriture de fichier. Retrait : permanent tant que les gardes ont `onFailure: block`. Hors le cas de `npm ci`, ne lance aucune commande ; pour `npm ci`, le module
@@ -1011,7 +1012,9 @@ def lancer(mots: list, env: dict, profondeur: int, refus: list, incertain: bool,
         return
     if _RAPPEL is not None:
         _RAPPEL.incertain = incertain   # vrai sous xargs et find -exec : arguments ajoutés à l'exécution (revue Opus, constat 1)
-        _RAPPEL.commande(mots, env)
+        # zsh: "=git" is the path of git, so the callback judges the program, not the written word (audit R-912, H1)
+        tete = mots[0][1:] if mots[0].startswith("=") and len(mots[0]) > 1 else mots[0]
+        _RAPPEL.commande([tete] + mots[1:], env)
     texte, args = mots[0], mots[1:]
     if texte == "-":   # zsh : précommande « - » (lancement comme shell de connexion)
         lancer(args, env, profondeur + 1, refus, incertain)
@@ -1339,48 +1342,7 @@ MESSAGE_NPM_CI_ILLISIBLE = ("garde npm : npm ci refusé : vérification impossib
                             "tools/npm_verrou_session.py (bornes, sources, audit) ; hors de ses bornes, il reste à l'auteur.")
 
 
-def cause_npm(formes) -> str:
-    """Le code de la liste fermée de D2 que porte la première forme refusée ; `autre` si elle n'en reconnaît aucune (défaut signalé par la suite npm_guard).
-    Le texte libre de la forme, qui peut citer le mot écrit, n'atteint jamais le journal. Remplace : rien. Retrait : avec le journal des refus."""
-    forme = formes[0] if formes else ""
-    if not isinstance(forme, str) or not forme:
-        return "autre"
-    if forme == "entrée illisible":
-        return "entree-illisible"
-    if forme == "analyse impossible":
-        return "analyse-impossible"
-    if forme.startswith("commande illisible") or forme == "commande trop imbriquée":
-        return "illisible"
-    if forme.startswith("npm exec"):
-        return "npx"
-    if forme.startswith("affectation ") or (forme.startswith("npm --") and "option qui lance un programme" in forme):
-        return "npm-option"
-    if forme.startswith("npm"):
-        return "npm-commande"
-    if forme.startswith("npx"):
-        return "npx"
-    if forme.startswith("node : fichier non résolu") or forme.startswith("nom de commande non résolu"):
-        return "nom-non-resolu"
-    if forme.startswith("node"):
-        return "node-eval"
-    if forme.split(" ", 1)[0] in GESTIONNAIRES:
-        return "gestionnaire"
-    if forme.startswith(("shell", "source d'un programme")) or forme.endswith("(shell non analysé)"):
-        return "shell"
-    return "autre"
-
-
-def _consigner(journaliser, cause: str):
-    """Appelle l'écrivain du journal, après la sortie de la garde ; rien si `journaliser` est None ; jamais d'exception."""
-    if journaliser is None:
-        return
-    try:
-        journaliser(cause)
-    except BaseException:   # le journal ne change jamais le verdict, SystemExit et KeyboardInterrupt comprises (R-20261128-40)
-        pass
-
-
-def _npm_ci(commande: str, entree: str, worktrees, journaliser=None) -> int:
+def _npm_ci(commande: str, entree: str, worktrees) -> int:
     """Exception de R-20261031-53 à la règle « une session ne lance pas npm ci » : `npm ci` seul, dans le dossier mothra d'un worktree de
     branche, sous les conditions de R-20261030-11 (a) que lit tools/npm_ci_conditions.py (importé ici seulement). Remplace les deux règles
     deny de `npm ci` nu et de `cd … && npm ci` nu et les gestes de l'auteur sur les worktrees neufs ; tombe avec le changement qui donne
@@ -1392,12 +1354,9 @@ def _npm_ci(commande: str, entree: str, worktrees, journaliser=None) -> int:
         if not echecs:
             return 0
         texte = npm_ci_conditions.message(echecs)
-        cause = {"forme": "npm-ci-forme", "impossible": "npm-ci-verification"}.get(echecs[0][0], "npm-ci-conditions")
     except BaseException:   # R-20261128-40 : SystemExit(0) du module des conditions comprise, `npm ci` ne passe jamais
         texte = MESSAGE_NPM_CI_ILLISIBLE
-        cause = "npm-ci-verification"
     print(texte, file=sys.stderr)
-    _consigner(journaliser, cause)
     return 2
 
 
@@ -1406,7 +1365,7 @@ MESSAGE_NPM_INSTALLATION_ILLISIBLE = ("garde npm : npm install refusé : vérifi
 INSTALLATION = re.compile(r"npm (install|update)( \(écrit « [^»]* »\))?")   # le motif de verdict_npm pour install et update écrits comme tels ou par un alias ; jamais install-test
 
 
-def _npm_installation(commande: str, entree: str, worktrees, journaliser=None) -> int:
+def _npm_installation(commande: str, entree: str, worktrees) -> int:
     """Exception de R-20261130-31 (levées du point 10, D4 et D10) à la règle « une session n'installe pas de paquet » : `npm install`, `i`, `add` ou `update`, dans le dossier
     mothra d'un worktree de branche sans fin en cours, et `npm install -g @fission-ai/openspec@<version exacte>`, sous les formes que lit tools/npm_ci_conditions.py (importé ici
     seulement). Remplace les règles deny de ces formes (erreur visée : un paquet installé dans l'espace de travail ou dans le dossier d'exécution, hors d'une branche relue).
@@ -1420,12 +1379,10 @@ def _npm_installation(commande: str, entree: str, worktrees, journaliser=None) -
     except BaseException:   # R-20261128-40 : SystemExit(0) du module des conditions comprise, l'installation ne passe jamais
         texte = MESSAGE_NPM_INSTALLATION_ILLISIBLE
     print(texte, file=sys.stderr)
-    _consigner(journaliser, "npm-commande")
     return 2
 
 
-def main(argv: list, entree: str, worktrees=None, journaliser=None) -> int:
-    """`journaliser(cause)` : l'écrivain du journal des refus, passé par le bloc `__main__` seulement ; None (tous les appels en processus) n'écrit rien."""
+def main(argv: list, entree: str, worktrees=None) -> int:
     try:
         commande = _lire_commande(entree)
         if not commande:
@@ -1438,11 +1395,10 @@ def main(argv: list, entree: str, worktrees=None, journaliser=None) -> int:
     if not formes:
         return 0
     if len(formes) == 1 and formes[0].startswith("npm ci"):   # `npm ci` écrit ci ou par un alias de npm : l'exception de _npm_ci
-        return _npm_ci(commande, entree, worktrees, journaliser=journaliser)
+        return _npm_ci(commande, entree, worktrees)
     if len(formes) == 1 and INSTALLATION.fullmatch(formes[0]):   # install ou update, écrit tel quel ou par un alias : l'exception de _npm_installation décide de la forme exacte
-        return _npm_installation(commande, entree, worktrees, journaliser=journaliser)
+        return _npm_installation(commande, entree, worktrees)
     print(MESSAGE.format(formes="; ".join(formes)), file=sys.stderr)
-    _consigner(journaliser, cause_npm(formes))
     return 2
 
 
@@ -1454,11 +1410,4 @@ if __name__ == "__main__":
         print(MESSAGE.format(formes="entrée illisible"), file=sys.stderr)
         sys.exit(2)
     sys.dont_write_bytecode = True
-
-    def _journaliser(cause):
-        """L'écrivain du journal n'est importé qu'ici, après le verdict et la ligne de refus, par `_consigner` sous `except BaseException` (R-20261128-40) :
-        aucun code d'un module voisin ne tourne avant le verdict (design D4). Une entrée sans événement ni session n'écrit rien."""
-        import journal_refus
-        if journal_refus.entree_de_session(_entree):
-            journal_refus.consigner("npm", "refus", cause)
-    sys.exit(main(sys.argv[1:], _entree, journaliser=_journaliser))
+    sys.exit(main(sys.argv[1:], _entree))   # guard-radical-removal, D5 : plus aucun crochet ne lance ce fichier ; il n'écrit plus au journal des refus

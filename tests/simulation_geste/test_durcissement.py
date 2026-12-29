@@ -1,14 +1,14 @@
 """
-workflow-gesture-simulation-checks, revue d'Argus du 14/12 (40556ddf) : tests rouges avant le code.
+revue d'Argus : tests rouges avant le code.
 
  - P1 : le retrait du serveur jetable n'échappe jamais (docker introuvable, docker rm qui dépasse le délai) : les quatre lignes et la ligne finale s'impriment, code inchangé ;
  - P2 : pgrep illisible (introuvable, code 2 ou plus) rend le contrôle agents rouge, jamais vert ; code 1 seul vaut « aucun processus » ;
- - DN1 (contrôle plus strict, décision de l'auteur) : l'écho à blanc masque la valeur des affectations des trois variables de mot de passe ;
- - D1 : le conteneur jetable démarre avec --network none.
+ - (contrôle plus strict, décision de l'auteur) : l'écho à blanc masque la valeur des affectations des trois variables de mot de passe ;
+ - le conteneur jetable démarre avec --network none.
 
 Valeurs de secret : sentinelles factices seulement.
 
-    python3 -I -m unittest discover -s tests/simulation_geste -v
+    python3 -I -B -m unittest discover -s tests/simulation_geste -k test_simulation_geste. -k .Declarations. -k .Requetes. -k .ControleAgents. -k .ControleRevue. -k .ControleMotDePasse. -k .ControleRequete. -k .Planifier. -k .Conclure. -k .EchoMasque. -k .MasqueEtenduModele. -k .ValeursModele. -k .ArretModele. -k .BlocModele. -k .TemplateTest. -k .SimulationBloc.test_un_ -k .SimulationBloc.test_le_bloc -k .SimulationBloc.test_redefinition -k .SimulationBloc.test_sortir -k .Refusals. -k .Uses. -k .Blanks. -k .Code. -k .Header. -k .Simulated. -q
 """
 import os
 import shutil
@@ -25,6 +25,7 @@ import test_simulation_geste as tsg  # noqa: E402
 
 simulation_geste = tc.simulation_geste
 V1, V2, V3 = tc.V1, tc.V2, tc.V3
+SETTINGS = tsg.SETTINGS
 SENTINELLES = {V1: "sentinelle-factice-un", V2: "sentinelle-factice-deux", V3: "sentinelle-factice-trois"}
 
 FAUX_DOCKER_RM_LENT = """#!/usr/bin/env python3
@@ -63,14 +64,14 @@ class Retrait(tc.AvecOutil):
         (self.fauxbin / "docker").chmod(0o755)
         lignes, premiere = ['REQ_A="SELECT 1"'], 1
         with mock.patch.dict(os.environ, {"PATH": f"{self.fauxbin}:{os.environ.get('PATH', '')}"}), mock.patch.object(simulation_geste, "DELAI_LECTURE", 1):
-            rendu = simulation_geste.lancer_controles((lignes, premiere))
+            rendu = simulation_geste.lancer_controles((lignes, premiere), SETTINGS)
         self.assertEqual(len(rendu), 4, rendu)
         self.assertEqual([l.split(" :")[0] for l in rendu], ["contrôle agents", "contrôle revue", "contrôle mot de passe", "contrôle requête"])
 
     def test_retirer_n_echappe_jamais(self):
         for faute in (FileNotFoundError("docker"), subprocess.TimeoutExpired("docker", 1), OSError("boom")):
             with self.subTest(faute=type(faute).__name__):
-                serveur = simulation_geste.ServeurJetable()
+                serveur = simulation_geste.ServeurJetable(SETTINGS)
                 serveur.tente = True
                 with mock.patch("subprocess.run", side_effect=faute):
                     serveur.retirer()   # ne lève rien
@@ -80,19 +81,19 @@ class PgrepIllisible(tc.AvecOutil):
     """P2."""
 
     def test_pur_illisible_est_rouge(self):
-        self.assertRegex(simulation_geste.controle_agents(None, ""), r"^contrôle agents : rouge \(")
+        self.assertRegex(simulation_geste.controle_agents(None, "", settings=SETTINGS), r"^contrôle agents : rouge \(")
 
     def test_lecture_pgrep_code_1_vert_code_2_ou_introuvable_rouge(self):
         for code, attendu_vert in ((1, True), (2, False), (3, False)):
             with self.subTest(code=code):
                 (self.fauxbin / "pgrep").write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
                 with mock.patch.dict(os.environ, {"PATH": f"{self.fauxbin}:{os.environ.get('PATH', '')}"}):
-                    verdict = simulation_geste.controle_agents(simulation_geste.lire_processus(), "")
+                    verdict = simulation_geste.controle_agents(simulation_geste.lire_processus(SETTINGS), "", settings=SETTINGS)
                 self.assertEqual(verdict.startswith("contrôle agents : vert"), attendu_vert, verdict)
         with self.subTest(cas="introuvable"):
             vide = Path(tempfile.mkdtemp(dir=self.travail))
             with mock.patch.dict(os.environ, {"PATH": str(vide)}):
-                verdict = simulation_geste.controle_agents(simulation_geste.lire_processus(), "")
+                verdict = simulation_geste.controle_agents(simulation_geste.lire_processus(SETTINGS), "", settings=SETTINGS)
             self.assertRegex(verdict, r"^contrôle agents : rouge \(")
 
     def test_outil_pgrep_qui_sort_2_donne_controle_agents_rouge_et_code_1(self):
@@ -106,13 +107,13 @@ class PgrepIllisible(tc.AvecOutil):
 
 
 class EchoMasque(tsg.AvecDossier):
-    """DN1 : aucune valeur des trois variables de mot de passe n'est imprimée, même une fois, par l'écho à blanc."""
+    """aucune valeur des trois variables de mot de passe n'est imprimée, même une fois, par l'écho à blanc."""
 
     def corps(self):
         return "\n".join([
             'PIN="/pin"',
             f'MDP_REP="{SENTINELLES[V3]}"',
-            f'faire env {V1}="{SENTINELLES[V1]}" {V2}=\'{SENTINELLES[V2]}\' {V3}="$MDP_REP" bash "$PIN/tools/db_rehearsal.sh" up',
+            f'faire env {V1}="{SENTINELLES[V1]}" {V2}=\'{SENTINELLES[V2]}\' {V3}="$MDP_REP" bash "$PIN/tools/rehearse.sh" up',
             f'faire env {V1}={SENTINELLES[V1]}-nue AUTRE_VARIABLE=reste-visible true',
             "sortir 0"])
 
@@ -138,7 +139,7 @@ class EchoMasque(tsg.AvecDossier):
 
 
 class ReseauJetable(tc.AvecOutil):
-    """D1."""
+    """Réseau du serveur jetable."""
 
     def test_le_conteneur_jetable_demarre_avec_network_none(self):
         r = self.lancer(self.script('REQ_A="SELECT 1"\nsortir 0'))

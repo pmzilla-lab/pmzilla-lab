@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { createIntl } from "react-intl";
 
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 
 import { CLES_CONVICTION } from "../src/convictions.ts";
 import { catalogues } from "../src/i18n/langue.ts";
@@ -41,15 +41,15 @@ test("the document title of each screen is the screen title filled into app.docu
   const ecrans = [
     cleTitreEcran("squelette"),
     cleTitreEcran("tableau"),
-    ...GRAPHIQUES_DE_FICHE.map((genre) => cleTitreEcran("conviction", genre)),
+    ...SHEET_CHARTS.map((genre) => cleTitreEcran("conviction", genre)),
     cleTitreEcran("fiches"),
     cleTitreEcran("fiche"),
     cleTitreEcran("comptes"),
     cleTitreDemarrage("sonde"),
     cleTitreDemarrage("echec"),
   ];
-  assert.deepEqual(ecrans.slice(2, 2 + GRAPHIQUES_DE_FICHE.length), GRAPHIQUES_DE_FICHE.map((g) => CLES_CONVICTION[g].enonce));
-  assert.deepEqual([...ecrans.slice(0, 2), ...ecrans.slice(2 + GRAPHIQUES_DE_FICHE.length)], [
+  assert.deepEqual(ecrans.slice(2, 2 + SHEET_CHARTS.length), SHEET_CHARTS.map((g) => CLES_CONVICTION[g].enonce));
+  assert.deepEqual([...ecrans.slice(0, 2), ...ecrans.slice(2 + SHEET_CHARTS.length)], [
     "home.title", "tableau.title", "fiche.list.title", "fiche.title", "accounts.title", "page.loading", "page.serverUnreachable",
   ]);
   for (const langue of ["en", "fr"] as const) {

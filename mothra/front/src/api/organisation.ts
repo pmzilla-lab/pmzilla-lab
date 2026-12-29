@@ -21,10 +21,12 @@ export interface ProduitLu {
   retired: boolean;
   valueStreams: readonly FluxLu[];
 }
-// A team seen in the import: its opaque identifier, its name only when the server gave it (the setting open and the account role agile_lead), and its value stream.
+// A team seen in the import: its opaque identifier, its name when the server gave it (the setting open and the account role agile_lead), else its lasting number,
+// and its value stream. An entry with neither is unreadable.
 export interface EquipeLue {
   id: string;
   name?: string;
+  teamNumber?: number;
   valueStreamId: string | null;
 }
 export interface OrganisationLue {
@@ -62,7 +64,8 @@ function produit(valeur: unknown): ProduitLu | undefined {
 function equipe(valeur: unknown): EquipeLue | undefined {
   const o = objet(valeur);
   if (o === undefined || typeof o.id !== "string" || (o.valueStreamId !== null && typeof o.valueStreamId !== "string")) return undefined;
-  return { id: o.id, ...(typeof o.name === "string" ? { name: o.name } : {}), valueStreamId: o.valueStreamId };
+  const label = typeof o.name === "string" ? { name: o.name } : typeof o.teamNumber === "number" ? { teamNumber: o.teamNumber } : undefined;
+  return label === undefined ? undefined : { id: o.id, ...label, valueStreamId: o.valueStreamId };
 }
 
 function entetes(utilisateur: Utilisateur, avecCorps: boolean): Record<string, string> {

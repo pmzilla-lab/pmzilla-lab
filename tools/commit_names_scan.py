@@ -6,6 +6,13 @@ et une fuite vers GitHub au push est irréversible).
 
     python3 tools/commit_names_scan.py [--depot DOSSIER] [-- RÉVISION ...]
     python3 tools/commit_names_scan.py --message FICHIER|- [--sans-ciseaux]
+    python3 tools/commit_names_scan.py --tracked [RÉVISION] [--depot DOSSIER]
+
+Avec --tracked (R-1105) : tous les fichiers suivis de la révision (défaut : main), lus dans les objets Git (jamais le dossier de travail),
+avec les règles du crochet pre-commit, exceptions déclarées comprises (sensitive_names.is_accepted_line) ; binaires (octet nul) non lus, comptés.
+Une ligne « nom dans <chemin>, ligne <n> » par ligne touchée, et « nom dans le chemin du fichier n°<k> » par chemin qui contient un nom
+(« _ » et « - » séparent les mots ; un tel chemin n'est jamais affiché, il est dit « fichier n°<k> »), puis les binaires et le compte.
+Liste vide : code 2 (une lecture complète sans nom à chercher ne prouve rien).
 
 Sans révision : les commits locaux non poussés, branches et étiquettes locales (git log --branches --tags --not --remotes ; une étiquette
 déjà poussée dont le commit n'est sur aucune branche distante reste comptée). Avec des révisions après « -- » : celles-ci, passées telles
@@ -109,6 +116,44 @@ def messages(depot, revisions):
     return [tuple(bloc.split(SEPARATEUR, 1)) for bloc in sortie.split("\0") if SEPARATEUR in bloc]
 
 
+def scan_tracked(depot, revision, motifs):
+    """(hit lines, files read, unread binary paths, path hits) over every tracked file of the revision; None when git cannot list or read it.
+    A path that holds a name is a hit of its own, binaries included, and is never printed."""
+    listed = subprocess.run(["git", "ls-tree", "-r", "-z", "--full-tree", revision, "--"], cwd=depot, capture_output=True,
+                            stdin=subprocess.DEVNULL)
+    if listed.returncode != 0:
+        return None
+    hits, read, binaries, named_paths = [], 0, [], 0
+    with subprocess.Popen(["git", "cat-file", "--batch"], cwd=depot, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
+        for rank, entry in enumerate(filter(None, listed.stdout.split(b"\0")), 1):
+            meta, raw_path = entry.split(b"\t", 1)
+            _mode, kind, sha = meta.split()
+            path = raw_path.decode("utf-8", errors="replace")
+            shown = path
+            if sensitive_names.path_matches(motifs, path):
+                shown = f"fichier n°{rank}"
+                named_paths += 1
+                hits.append(f"nom dans le chemin du fichier n°{rank}")
+            if kind != b"blob":   # submodule: no file content in this repository
+                continue
+            reader.stdin.write(sha + b"\n")
+            reader.stdin.flush()
+            header = reader.stdout.readline().split()
+            if len(header) != 3:
+                return None
+            data = reader.stdout.read(int(header[2]) + 1)[:-1]
+            if len(data) != int(header[2]):
+                return None
+            if b"\0" in data:
+                binaries.append(shown)
+                continue
+            read += 1
+            for number, line in enumerate(data.decode("utf-8", errors="ignore").splitlines(), 1):
+                if sensitive_names.line_matches(motifs, line) and not sensitive_names.is_accepted_line(path, line):
+                    hits.append(f"nom dans {shown}, ligne {number}")
+    return hits, read, binaries, named_paths
+
+
 def dire(texte, erreur=False):
     print(f"{PREFIXE}{texte}", file=sys.stderr if erreur else sys.stdout)
 
@@ -122,7 +167,11 @@ def executer(argv):
     parser.add_argument("--depot", default=".", help="dépôt Git à lire (défaut : le dossier courant)")
     parser.add_argument("--message", help="contrôle ce fichier de message (« - » : l'entrée standard) au lieu des commits")
     parser.add_argument("--sans-ciseaux", action="store_true", help="avec --message : lit le texte entier, sans coupe à la ligne de ciseaux")
+    parser.add_argument("--tracked", nargs="?", const="main", metavar="RÉVISION",
+                        help="lit tous les fichiers suivis de la révision (défaut : main)")
     args = parser.parse_args(argv)
+    if args.tracked is not None and (args.message or revisions or args.sans_ciseaux or args.tracked.startswith("-")):
+        raise UsageInvalide("--tracked se combine avec --depot seulement")
     if args.message and revisions:
         raise UsageInvalide("--message ne se combine pas avec des révisions")
     if args.sans_ciseaux and not args.message:
@@ -135,6 +184,22 @@ def executer(argv):
         return 2
     if not motifs:
         dire("garde-fou des noms inactif : liste vide", erreur=True)
+
+    if args.tracked is not None:
+        if not motifs:
+            return 2
+        result = scan_tracked(args.depot, args.tracked, motifs)
+        if result is None:
+            dire("lecture des fichiers suivis impossible (git en échec : révision inconnue ou hors dépôt)", erreur=True)
+            return 3
+        hits, read, binaries, named_paths = result
+        for hit in hits:
+            dire(hit)
+        for shown in binaries:
+            dire(f"binaire non lu : {shown}")
+        dire(f"{read} fichier(s) lu(s), {len(binaries)} binaire(s) non lu(s), {len(hits) - named_paths} ligne(s) avec un nom, "
+             f"{named_paths} chemin(s) avec un nom")
+        return 1 if hits else 0
 
     if args.message:
         try:

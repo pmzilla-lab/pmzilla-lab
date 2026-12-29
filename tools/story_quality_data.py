@@ -144,15 +144,21 @@ def complement_masked(values, audited, threshold: int) -> list[bool]:
     """Cellules masquées des quatre comptes d'une ligne au seuil effectif, avec le masquage complémentaire de quality.mask_verdicts
     (migration 0016) refait à ce seuil : tant que la somme des cellules masquées (`audited` moins les cellules visibles) reste sous le
     seuil, la plus petite cellule visible est masquée aussi (égalité : l'ordre des colonnes). None : cellule que la vue a masquée. Au
-    plancher, la vue a déjà fait ce complément : rien n'est recalculé."""
+    plancher, la vue a déjà fait ce complément : rien n'est recalculé. Audit R-912, K2-2: as the reader (tools/flow_views.py), when the
+    cells masked for being under the threshold add up to their highest possible sum, each of them is known: the four are masked."""
     masked = [v is None or v < threshold for v in values]
     if threshold <= MASK_FLOOR or not any(masked) or audited is None:    # audited masqué par la vue : toutes ses cellules sont sous 5
         return masked
+    primary = sum(masked)
     while True:
         visible = [i for i, m in enumerate(masked) if not m]
-        if not visible or audited - sum(values[i] for i in visible) >= threshold:
-            return masked
+        hidden_sum = audited - sum(values[i] for i in visible)
+        if not visible or hidden_sum >= threshold:
+            break
         masked[min(visible, key=lambda i: (values[i], i))] = True
+    if sum(masked) == primary and hidden_sum == primary * (threshold - 1):
+        return [True] * len(masked)
+    return masked
 
 
 def coverage_cells(row: dict, threshold: int) -> dict:

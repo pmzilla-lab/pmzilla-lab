@@ -9,6 +9,8 @@ qui ne touchent pas le masquage ; il tourne seulement sur la voie masquage (plag
     (sélecteur, code 3), ni nommé par le sélecteur ; le relevé ne le liste pas parmi ses gardes ;
   - la plage touche le masquage (chemins non vides) : `oracle_masquage` est lancé, avec les deux autres gardes de masquage, et le relevé le liste ;
   - aucune autre garde ne sort de la porte : en exécution complète, toutes les autres gardes de tests/suites_protection.txt tournent encore.
+Change test-strategy-code3-touched-first (tâche 0) : le faux sélecteur à code 3 de ce fichier (selecteur((), code=3)) ne nomme aucune garde : le lanceur le lit comme une liste douteuse et garde
+l'exécution complète (D3) ; les assertions des gardes et de l'oracle sont inchangées. Les mêmes assertions sous une liste valide sont dans test_avant_poussee_code3.py.
 Faux : le sélecteur, tools/ci_local.sh, la doublure de tools/porte_masquage.py (voir aide_avant_poussee.py) et la doublure de tools/clearance_masquage.py écrite ici
 (forme réelle : code 0 et {"format": 1, "paths": []} sans chemin ; code 1 et la liste des chemins sinon). Rouge avant le code : le lanceur lance encore `oracle_masquage` en exécution
 complète et quand le sélecteur le nomme, plage de masquage vide.

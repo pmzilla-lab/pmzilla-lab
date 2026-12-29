@@ -272,6 +272,18 @@ class MagasinMemoire:
         self.echec: Exception | None = None
         self.ouvert = True
         self.tirages: list[list[str]] = []      # clés tirées par echantillon (lecture des tests seulement)
+        # Reading of the project bans (change jira-flow-forbidden-list-refusal): None means "the same as the settings".
+        self.bans: list[str] | None = None
+        self.bans_error: Exception | None = None
+
+    def forbidden_bans(self) -> list[str]:
+        if self.bans_error is not None:
+            raise self.bans_error
+        if self.bans is not None:
+            return list(self.bans)
+        import flux_config
+        import history_jira
+        return list(flux_config.forbidden_from_file(history_jira.CONFIG_FILE) or ())
 
     def enregistrer_collecte(self, elements, attributs, complet, vus=None):
         if self.echec is not None:

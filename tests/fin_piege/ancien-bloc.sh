@@ -19,7 +19,7 @@ fin() {
   echo "===== TERMINÉ : $ETAPE_NOM $ETAPE_VERSION ====="
   echo "code $code ($etat)"
   echo "Tu peux dire « fait » au chef d'orchestre."
-  osascript -e "display notification \"$ETAPE_NOM : code $code ($etat)\" with title \"PMZilla étapes\" sound name \"Glass\"" >/dev/null 2>&1
+  osascript -e "display notification \"$ETAPE_NOM : code $code ($etat)\" with title \"étapes\" sound name \"Glass\"" >/dev/null 2>&1
   exit "$code"
 }
 trap fin EXIT

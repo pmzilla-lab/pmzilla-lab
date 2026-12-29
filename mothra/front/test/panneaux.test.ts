@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
 import { CODES_PANNEAUX, HYPOTHESES_PANNEAUX, MENTIONS_PANNEAUX } from "@mothra/contract/listes-fiche";
 import { servirTableau } from "@mothra/contract";
-import type { PanneauBlockedShare, PanneauCorrectionShare, PanneauDefectsInout, PanneauReduit, PanneauStoriesInout, ReponseLeadCycle } from "@mothra/contract";
+import type { PanneauBlockedShare, PanneauCorrectionShare, PanneauDefectsInout, PanneauStoriesInout, ReponseLeadCycle } from "@mothra/contract";
 
 import { Application, ecranDuHash } from "../src/Application.ts";
 import { lirePanneauHttp } from "../src/api/http.ts";
@@ -197,8 +197,8 @@ test("the first panel shows no time per segment", () => {
 // ---- the panels ----------------------------------------------------------------------------------------------------------------
 
 // The panels served by the contract's functions from the synthetic rows of reponses-contrat.ts (R-20261115-63): the product panels over the three
-// closed quarters (stories 90 created and 84 done per quarter, defects 20 and 18; by rule D3 the created cell of the product row of 2026-Q1 is
-// masked in both groups, team-b of the stories and the row without a team of the defects holding 3), the blocked share of team-a (8 blocked of 40, 20 %, every quarter), and the stories of team-b, whose 2026-Q1 holds 3
+// closed quarters (stories 90 created and 84 done per quarter, defects 20 and 18; team-b of the stories and the row without a team of the defects hold 3 created in 2026-Q1, masked;
+// the product cells are shown), the blocked share of team-a (8 blocked of 40, 20 %, every quarter), and the stories of team-b, whose 2026-Q1 holds 3
 // created (a masked cell, so is the created total).
 const STORIES = (await panneauServi("stories-inout")) as PanneauStoriesInout;
 const STORIES_MASQUEES = (await panneauServi("stories-inout", undefined, { team: B, from: "2026-Q1", to: "2026-Q3" })) as PanneauStoriesInout;
@@ -319,11 +319,9 @@ test("there is no release panel", () => {
   assert.doesNotMatch(css, /release/i);
 });
 
-test("on real data a panel is shown in its reduced form: header and label, no table, no count", async () => {
-  const reduit = (await panneauServi("stories-inout", MODE_REEL)) as PanneauReduit;
-  const html = panneau(reduit);
-  assert.doesNotMatch(html, /<table/);
-  assert.match(texte(html), new RegExp(en["fiche.limit.reduced_form"]));
+test("on real data a panel is shown with its table, without the notice of the synthetic dataset", async () => {
+  const html = panneau(await panneauServi("stories-inout", MODE_REEL));
+  assert.match(html, /<table/);
   assert.match(html, /data-hypothesis="h1_second_half"/);
   assert.doesNotMatch(html, /fiche-jeu-synthetique/);
 });
@@ -395,7 +393,7 @@ test("the HTTP reader turns a refusal into a code of the catalogue and a malform
 // R-20261104-36 N1 (a), R-20261104-62 : réponse du serveur réglage désactivé (les séries ne portent pas `team`) ; `avecNom` rend la réponse avec noms.
 async function lireTableauServi(avecNom: boolean): Promise<ReponseLeadCycle> {
   const base = await lireLeadCycleSimule();
-  return servirTableau(base, { jeu: "synthetic", comptesAutorises: false, afficherNoms: avecNom }) as ReponseLeadCycle;
+  return servirTableau(base, { jeu: "synthetic", afficherNoms: avecNom }) as ReponseLeadCycle;
 }
 
 async function ecran(props: Parameters<typeof Application>[0], avecNom = false): Promise<string> {

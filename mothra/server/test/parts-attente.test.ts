@@ -1,19 +1,20 @@
-// Lot 1b of mothra-demo-habillage (D3b, R-20261101-20 and -32): the server's service layer calls `partsDAttente` after `reduceToStatistics`, the
-// routes serve the result as `waitShares` at each reading and never store it. Same set-up as forme-reduite.test.ts: fake access, the mode of the
+// Lot 1b of mothra-demo-habillage (D3b, R-20261101-20 and -32): the server's service layer calls `partsDAttente` on the body of the sheet, the
+// routes serve the result as `waitShares` at each reading and never store it. Set-up: fake access, the mode of the
 // service injected, no database. Invented team and figures; no route is added.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { identifiantEquipe, scopeFiche } from "@mothra/contract/equipe";
-import { RefusVueFermee } from "@mothra/contract";
 import type { Vue } from "@mothra/contract";
 
 import type { AccesVues, LigneBase } from "../src/db/acces.ts";
+import { empreinte } from "../src/fiches/depot.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { contrat, refusReel, refusSynthetique } from "./aide.ts";
+import { contrat } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const S1 = 7919;
 const DATE = "2026-10-05";
@@ -73,30 +74,27 @@ const SEUILS: Array<[string, number]> = [
   ["sample_p85_min_items", 20],
 ];
 
-const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
-const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
+const REEL: ModeDonnees = { jeu: "real" };
+const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic" };
 
 // `avecService` false: the routes get no `completer`, like the test doubles of the other suites.
-async function monter(mode: ModeDonnees, reduite: boolean, avecService: boolean) {
+async function monter(mode: ModeDonnees, avecService: boolean) {
   const a = acces();
   const depot = new DepotMemoire();
   for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
-  // R-20261124-20 block 1: the real list of the closed views, with the dataset of the mode, the one parameter added.
-  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
-  const calcul = creerCalculCorps({ acces: a, contrat, seuil: 5, depot, identifiantEquipe, mode, refus });
+  // masking-optional D3: masking is off, so a zero of items_old is read as zero.
+  const calcul = creerCalculCorps({ acces: a, contrat, lireSeuil: async () => null, depot, identifiantEquipe, mode });
   const { app } = construireServeur({
     contrat,
     acces: a,
-    reglageSeuil: null,
+    lireSeuil: async () => null,
     journal: false,
-    refus,
     fiches: {
       depot,
       calculerCorps: calcul.calculerCorps,
       verifierCreation: calcul.verifierCreation,
       ...(avecService ? { completer: calcul.completer } : {}),
       motifsNoms: [],
-      reduite,
       aujourdhui: () => "2026-11-12", // A-66: the data dates of the sheets (October 2026) lie in the day's quarter, whatever the real clock
     },
   });
@@ -119,7 +117,7 @@ async function lire(app: Awaited<ReturnType<typeof monter>>["app"], depot: Depot
 }
 
 test("on the synthetic dataset a hypothesis 1 sheet carries waitShares, from the ratios 2.5 and 2 and the adopted thresholds", async () => {
-  const { app, depot } = await monter(SYNTHETIQUE, false, true);
+  const { app, depot } = await monter(SYNTHETIQUE, true);
   const { corps } = await lire(app, depot, "lead_cycle_h1");
   const w = corps.waitShares;
   assert.ok(w !== undefined);
@@ -132,20 +130,17 @@ test("on the synthetic dataset a hypothesis 1 sheet carries waitShares, from the
   await app.close();
 });
 
-test("on real data (reduced form) it carries waitShares too, and no count anywhere", async () => {
-  // R-20261124-20 block 2 (model R-20261116-47): the lead time view is closed on real data, the sheet answers the refusal; the original
-  // assertions are listed by name in docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view.
-  const { app, depot } = await monter(REEL, true, true);
-  const id = await depot.creer({ chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
-  const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
-  assert.equal(r.statusCode, 500);
-  assert.deepEqual(r.json(), { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" });
-  assert.ok(!JSON.stringify(r.json()).includes(String(S1)));
+test("Kind opened: on real data it carries waitShares too, and the counts are shown", async () => {
+  const { app, depot } = await monter(REEL, true);
+  const { corps } = await lire(app, depot, "lead_cycle_h1");
+  assert.deepEqual(corps.waitShares?.median, { state: "value", ratio: 2.5, waitShare: 60, workShare: 40 });
+  assert.ok(JSON.stringify(corps).includes(String(S1)));
+  assert.equal((corps as { dataset?: string }).dataset, "real");
   await app.close();
 });
 
 test("a hypothesis 5 sheet carries no waitShares", async () => {
-  const { app, depot } = await monter(SYNTHETIQUE, false, true);
+  const { app, depot } = await monter(SYNTHETIQUE, true);
   const { corps } = await lire(app, depot, "lead_cycle_h5");
   assert.equal(corps.waitShares, undefined);
   assert.ok(!("waitShares" in corps));
@@ -153,14 +148,14 @@ test("a hypothesis 5 sheet carries no waitShares", async () => {
 });
 
 test("without the service layer (the option absent, as in the test doubles) the answer carries no waitShares, and is not an error", async () => {
-  const { app, depot } = await monter(SYNTHETIQUE, false, false);
+  const { app, depot } = await monter(SYNTHETIQUE, false);
   const { corps } = await lire(app, depot, "lead_cycle_h1");
   assert.ok(!("waitShares" in corps));
   await app.close();
 });
 
 test("the freeze stores no waitShares and the fingerprint is unchanged by the field; a frozen version read again gets its bars, recomputed", async () => {
-  const { app, depot } = await monter(REEL, true, true);
+  const { app, depot } = await monter(REEL, true);
   const auteur = { "x-mothra-user": "agile-lead-1" };
   const relecteur = { "x-mothra-user": "agile-lead-2" };
   const cree = await app.inject({
@@ -169,32 +164,46 @@ test("the freeze stores no waitShares and the fingerprint is unchanged by the fi
     headers: auteur,
     payload: { chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE, managementQuestion: "predictability", effect: { text: "Effect.", lang: "en" }, cause: { text: "Cause.", lang: "en" } },
   });
-  // R-20261124-20 block 2 (model R-20261116-47): the creation of a sheet of the lead time chart is refused on real data, nothing stored;
-  // the original assertions (creation, review, publication, frozen content, fingerprint, second reading) are listed by name in
-  // docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view. `relecteur` is kept for that restoration.
-  void relecteur;
-  assert.equal(cree.statusCode, 500);
-  assert.deepEqual(cree.json(), { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" });
-  assert.equal(depot.fiches.size, 0);
+  assert.equal(cree.statusCode, 200);
+  const id = (cree.json() as { id: string }).id;
+  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: relecteur, payload: readContent() })).statusCode, 200);
+  const publiee = await app.inject({ method: "POST", url: `/api/sheets/${id}/publish`, headers: auteur });
+  assert.equal(publiee.statusCode, 200);
+  assert.deepEqual((publiee.json() as { waitShares?: Barres }).waitShares?.median, { state: "value", ratio: 2.5, waitShare: 60, workShare: 40 });
+  const figee = depot.fiches.get(id)?.published;
+  assert.ok(figee !== undefined);
+  assert.ok(!("waitShares" in figee.content), "the frozen content holds no waitShares");
+  assert.equal(figee.fingerprint, empreinte(figee.content), "the fingerprint is that of the stored content, which holds no waitShares");
+  const relue = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
+  assert.equal(relue.statusCode, 200);
+  assert.deepEqual((relue.json() as { waitShares?: Barres }).waitShares, (publiee.json() as { waitShares?: Barres }).waitShares);
+  assert.ok(!("waitShares" in (depot.fiches.get(id)?.published?.content ?? {})));
+  assert.equal(depot.fiches.get(id)?.published?.fingerprint, empreinte(depot.fiches.get(id)?.published?.content as never));
   await app.close();
 });
 
 // Scenario "published before the field existed": a frozen version inserted directly into the storage, without waitShares.
 test("a frozen version inserted without waitShares is read with its bars recomputed from its frozen ratios and thresholds", async () => {
-  const { app, depot, calcul } = await monter(REEL, true, true);
+  const { app, depot, calcul } = await monter(REEL, true);
   const id = await depot.creer({ chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE, createdBy: "agile-lead-1" });
-  // R-20261124-20 block 2 (model R-20261116-47): the body of the lead time chart is no longer computed on real data (the view is closed), so no
-  // frozen version can be built from it here; the original assertions (the frozen version read with its bars recomputed, unchanged) are listed
-  // by name in docs/pmzilla/mothra-tests-bascules-refus.md and restored before the lifting of that view.
-  await assert.rejects(() => calcul.calculerCorps({ id, chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE }), RefusVueFermee);
-  assert.equal(depot.fiches.get(id)?.published, undefined, "nothing is frozen");
+  const corps = await calcul.calculerCorps({ id, chart: "lead_cycle_h1", scope: SCOPE, dataDate: DATE });
+  const content = { ...corps, effect: { text: "Effect.", lang: "en" as const }, cause: { text: "Cause.", lang: "en" as const }, managementQuestion: "predictability" as const };
+  assert.ok(!("waitShares" in content));
+  const fiche = depot.fiches.get(id);
+  assert.ok(fiche !== undefined);
+  fiche.state = "published";
+  fiche.published = { version: 1, content, fingerprint: empreinte(content), publishedBy: "agile-lead-1", publishedOn: "2026-10-30" };
+  const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual((r.json() as { waitShares?: Barres }).waitShares?.median, { state: "value", ratio: 2.5, waitShare: 60, workShare: 40 });
+  assert.deepEqual(depot.fiches.get(id)?.published?.content, content, "the frozen version is unchanged");
   await app.close();
 });
 
 // A closed list of the sheet routes (those of main), and the same routes whatever the option: lot 1b adds none.
 test("no route is added: the sheet routes are the closed list of main, identical with and without the service layer", async () => {
-  const avec = await monter(SYNTHETIQUE, false, true);
-  const sans = await monter(SYNTHETIQUE, false, false);
+  const avec = await monter(SYNTHETIQUE, true);
+  const sans = await monter(SYNTHETIQUE, false);
   await avec.app.ready();
   await sans.app.ready();
   const routes = avec.app.printRoutes({ commonPrefix: false });

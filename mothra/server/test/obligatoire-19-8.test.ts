@@ -1,5 +1,5 @@
 // Task 19.8 (R-20261031-22 Q52, R-20261031-24 Q55): the dashboard enters the cut after a collision of team identifiers, and the mode of the
-// computed body and the reduced form of the sheet routes are mandatory, refusal by default (never a fall back to the complete form).
+// computed body is mandatory, refusal by default. The reduced form of the sheet routes left with masking-optional.
 // Fake access and storage, no database; invented figures.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,11 +13,11 @@ import { construireServeur } from "../src/routes/serveur.ts";
 import type { OptionsFiches } from "../src/routes/fiches.ts";
 import type { OptionsTableaux } from "../src/routes/tableaux.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
+import { AccesFictif, CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
 
-const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
-const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
+const REEL: ModeDonnees = { jeu: "real" };
+const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic" };
 
 function monterTableau(desactivees?: () => boolean) {
   const tableaux = {
@@ -27,7 +27,7 @@ function monterTableau(desactivees?: () => boolean) {
     mode: REEL,
     ...(desactivees === undefined ? {} : { desactivees }),
   } as unknown as OptionsTableaux;
-  const { app } = construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false, tableaux, refus: refusSynthetique() });
+  const { app } = construireServeur({ contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, journal: false, tableaux });
   return app;
 }
 
@@ -54,7 +54,7 @@ test("19.8 A: the dashboard is served while the switch reads false or is absent"
 });
 
 const ACCES = new AccesFictif([]);
-const BASE_CALCUL = { acces: ACCES, contrat, seuil: 5, depot: new DepotMemoire(), identifiantEquipe };
+const BASE_CALCUL = { acces: ACCES, contrat, lireSeuil: async () => 5, depot: new DepotMemoire(), identifiantEquipe };
 
 test("19.8 B: the computed body without a mode is refused at its creation, never served in the complete form", () => {
   assert.throws(() => creerCalculCorps(BASE_CALCUL as unknown as Parameters<typeof creerCalculCorps>[0]), /mode/);
@@ -62,51 +62,31 @@ test("19.8 B: the computed body without a mode is refused at its creation, never
   assert.doesNotThrow(() => creerCalculCorps({ ...BASE_CALCUL, mode: SYNTHETIQUE }));
 });
 
-test("19.8 B: the sheet routes without an explicit reduced value are refused at the registration, never registered with the complete schema", () => {
-  const sans = { depot: new DepotMemoire(), calculerCorps: async () => corpsSynthetique(), motifsNoms: [] } as unknown as OptionsFiches;
-  assert.throws(() => construireServeur({ contrat, acces: ACCES, reglageSeuil: null, journal: false, fiches: sans }), /reduite/);
-  assert.throws(
-    () => construireServeur({ contrat, acces: ACCES, reglageSeuil: null, journal: false, fiches: { ...sans, reduite: undefined, aujourdhui: () => "2026-11-12" } as unknown as OptionsFiches }),
-    /reduite/,
-  );
-  for (const reduite of [true, false]) {
-    assert.doesNotThrow(() => construireServeur({ contrat, acces: ACCES, reglageSeuil: null, journal: false, fiches: { ...sans, reduite, aujourdhui: () => "2026-11-12" } }));
-  }
+test("19.8 B: the sheet routes register without a reduced value and serve the count field of the body", async () => {
+  const depot = new DepotMemoire();
+  const { app } = construireServeur({
+    contrat,
+    acces: ACCES,
+    lireSeuil: async () => 5,
+    journal: false,
+    fiches: {
+      depot,
+      calculerCorps: async () => corpsSynthetique(),
+      motifsNoms: [],
+      aujourdhui: () => "2026-11-12", // A-66: the data date of the sheet (October 2026) lies in the day's quarter, whatever the real clock
+    },
+  });
+  const id = await depot.creer({ chart: "lead_cycle_h5", scope: "team-a", dataDate: "2026-10-01", createdBy: "agile-lead-1" });
+  const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
+  assert.equal(r.statusCode, 200);
+  assert.notEqual((r.json() as { method: Record<string, unknown> }).method.coverage, undefined);
+  await app.close();
 });
 
-test("19.8 B: only the explicit value picks the form: reduite true omits the count field of a complete body, reduite false keeps it", async () => {
-  for (const [reduite, attendu] of [[true, false], [false, true]] as const) {
-    const depot = new DepotMemoire();
-    const { app } = construireServeur({
-      contrat,
-      acces: ACCES,
-      reglageSeuil: null,
-      journal: false,
-      // The body carries the count field (`coverage`) either way; the reduced shape adds its state and limit code.
-      fiches: {
-        depot,
-        calculerCorps: async () => {
-          const base = corpsSynthetique();
-          return reduite ? ({ ...base, method: { ...base.method, coverageState: "coverage_sufficient", limits: [...base.method.limits, "reduced_form"] } } as typeof base) : base;
-        },
-        motifsNoms: [],
-        reduite,
-        aujourdhui: () => "2026-11-12", // A-66: the data date of the sheet (October 2026) lies in the day's quarter, whatever the real clock
-      },
-    });
-    const id = await depot.creer({ chart: "lead_cycle_h5", scope: "team-a", dataDate: "2026-10-01", createdBy: "agile-lead-1" });
-    const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
-    assert.equal(r.statusCode, 200);
-    assert.equal((r.json() as { method: Record<string, unknown> }).method.coverage !== undefined, attendu, `reduite ${String(reduite)}`);
-    await app.close();
-  }
-});
-
-test("19.8 B: a mode whose dataset is neither real nor synthetic, or whose constant is not a boolean, is refused", () => {
+test("19.8 B: a mode whose dataset is neither real nor synthetic is refused", () => {
   const faux = [
-    { jeu: "other", comptesAutorises: false },
-    { jeu: "real", comptesAutorises: "no" },
-    { jeu: "real" },
+    { jeu: "other" },
+    {},
     null,
   ];
   for (const mode of faux) {

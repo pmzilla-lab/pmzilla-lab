@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.11.5"
 # dependencies = ["feedparser", "trafilatura", "httpx", "pyyaml", "beautifulsoup4", "markdownify", "psycopg[binary]", "numpy"]
 # ///
 """
@@ -58,11 +58,13 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import ipaddress
 import json
 import os
 import re
 import socket
 import sys
+import tempfile
 import time
 import unicodedata
 from collections import Counter, defaultdict
@@ -124,6 +126,7 @@ def local_config_dir() -> Path:
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15"
 TIMEOUT = 30
+MAX_ANSWER_BYTES = 10 * 1024 * 1024   # an article or a feed is far below
 MIN_FULL_TEXT = 1500      # en dessous, le flux ne donne qu'un extrait : on va chercher la page
 MIN_KEPT_TEXT = 300       # en dessous, article marqué « extrait seulement » (paywall probable)
 BLUESKY_API = "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed"
@@ -194,13 +197,43 @@ def source_of(url: str) -> dict:
 
 
 def client() -> httpx.Client:
-    return httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True)
+    return httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True,
+                        event_hooks={"request": [refuse_local_address]})
+
+
+def refuse_local_address(request: httpx.Request) -> None:
+    """Audit R-912, I-3: a feed, a link or a redirect never makes the watch call this machine or the local network.
+    Run before every request, redirects included."""
+    host = request.url.host.rstrip(".").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local")):
+        raise httpx.RequestError("local address refused", request=request)
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in socket.getaddrinfo(host, None)]
+        except (OSError, ValueError):
+            return   # a name that does not resolve: the request fails by itself
+    if any(a.is_private or a.is_loopback or a.is_link_local or a.is_unspecified or a.is_multicast for a in addresses):
+        raise httpx.RequestError("local address refused", request=request)
+
+
+def bounded_get(http: httpx.Client, url: str, params: dict | None = None) -> httpx.Response:
+    """Audit R-912, I-4: a GET whose body is never read beyond MAX_ANSWER_BYTES (httpx.RequestError past it)."""
+    with http.stream("GET", url, params=params) as response:
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > MAX_ANSWER_BYTES:
+                raise httpx.RequestError("answer too large", request=response.request)
+        response._content = bytes(body)   # what Response.read() sets
+    return response
 
 
 def resolve_short(http: httpx.Client, url: str) -> str | None:
     """Suit un lien raccourci. lnkd.in renvoie une page intermédiaire : on y lit le vrai lien."""
     try:
-        response = http.get(url)
+        response = bounded_get(http, url)
     except httpx.HTTPError:
         return None
     final = str(response.url)
@@ -218,7 +251,7 @@ def resolve_short(http: httpx.Client, url: str) -> str | None:
 def looks_like_feed(http: httpx.Client, url: str) -> bool:
     import feedparser
     try:
-        response = http.get(url)
+        response = bounded_get(http, url)
     except httpx.HTTPError:
         return False
     if response.status_code != 200:
@@ -234,7 +267,7 @@ def discover_feed(http: httpx.Client, source: dict, examples: list[str]) -> str 
         return source["feed"]
     for page in [*examples[:2], source["site"]]:
         try:
-            response = http.get(page)
+            response = bounded_get(http, page)
         except httpx.HTTPError:
             continue
         if response.status_code != 200 or "html" not in response.headers.get("content-type", ""):
@@ -265,7 +298,7 @@ def links_from_bluesky(http: httpx.Client, handle: str, max_pages: int = 50) -> 
         params = {"actor": handle, "limit": 100, "filter": "posts_no_replies"}
         if cursor:
             params["cursor"] = cursor
-        response = http.get(BLUESKY_API, params=params)
+        response = bounded_get(http, BLUESKY_API, params=params)
         if response.status_code == 400:
             raise SystemExit(f"Bluesky ne connaît pas le compte « {handle} » (ex. : prenom.bsky.social).")
         response.raise_for_status()
@@ -342,12 +375,11 @@ def json_documents(path: Path):
                     yield from parse(name, archive.read(name))
                 elif name.endswith(".zip"):  # archive dans l'archive
                     import io
-                    nested = Path(path.parent / "_tmp_nested.zip")
-                    nested.write_bytes(io.BytesIO(archive.read(name)).getvalue())
-                    try:
+                    # audit R-912, I-9: never in the folder of the export, where a file of that name may exist
+                    with tempfile.TemporaryDirectory() as temporary:
+                        nested = Path(temporary) / "nested.zip"
+                        nested.write_bytes(io.BytesIO(archive.read(name)).getvalue())
                         yield from json_documents(nested)
-                    finally:
-                        nested.unlink()
     else:
         yield from parse(path.name.lower(), path.read_bytes())
 
@@ -577,7 +609,7 @@ def html_to_markdown(html: str) -> str:
 
 def fetch_html(http: httpx.Client, url: str) -> str:
     try:
-        response = http.get(url)
+        response = bounded_get(http, url)
     except httpx.HTTPError:
         return ""
     return response.text if response.status_code == 200 else ""
@@ -593,6 +625,10 @@ def page_text(http: httpx.Client, url: str, html: str | None = None) -> str:
 
 
 MARKDOWN_LINK = re.compile(r"\]\((https?://[^)\s]+)\)")
+
+
+# Audit R-912, N-1: a longer address does not fit a btree index entry of PostgreSQL, which would refuse the whole write.
+MAX_URL_BYTES = 2700
 
 
 def content_links(article_url: str, feed_html: str = "", page_html: str = "") -> set[str]:
@@ -614,6 +650,8 @@ def content_links(article_url: str, feed_html: str = "", page_html: str = "") ->
         if not link.startswith(("http://", "https://")):
             continue
         link = clean_url(link)
+        if len(link.encode()) > MAX_URL_BYTES:
+            continue
         host = host_of(link)
         if is_social(host) or host in SHORTENERS or source_of(link)["key"] == own:
             continue
@@ -638,6 +676,10 @@ def keep(entry, source: dict) -> bool:
 
 def article_markdown(title: str, url: str, source: dict, author: str, published: str,
                      text: str, complete: bool) -> str:
+    # audit R-912, I-2: a field coming from a feed or an export stays on its line, it never writes another header field
+    one_line = lambda s: " ".join(str(s).split())  # noqa: E731
+    title, url, author, published = one_line(title), one_line(url), one_line(author), one_line(published)
+    source = {**source, "name": one_line(source["name"]), "key": one_line(source["key"])}
     safe = lambda s: s.replace('"', "'")  # noqa: E731
     header = [
         "---",
@@ -671,7 +713,7 @@ def write_and_commit(store: watch_store.WatchStore, target: Path, text: str) -> 
 
 def collect_source(http: httpx.Client, store: watch_store.WatchStore, source: dict, since: dt.date) -> tuple[int, int]:
     import feedparser
-    response = http.get(source["feed"])
+    response = bounded_get(http, source["feed"])
     response.raise_for_status()
     feed = feedparser.parse(response.content)
     if feed.bozo and not feed.entries:
@@ -684,7 +726,7 @@ def collect_source(http: httpx.Client, store: watch_store.WatchStore, source: di
         if not entry.get("link"):
             continue
         url = clean_url(entry.link)
-        if store.article_exists(url):
+        if len(url.encode()) > MAX_URL_BYTES or store.article_exists(url):
             continue
         published = entry_date(entry)
         if published and published < since:
@@ -777,6 +819,7 @@ def cmd_collect(args: argparse.Namespace) -> None:
                 except watch_store.WatchDatabaseUnavailable:
                     raise
                 except Exception as error:  # une source en panne ne bloque pas les autres
+                    store.rollback()   # a refused write leaves the transaction aborted: nothing is accepted before the rollback (N-1)
                     store.record_run_error(source["key"], now(), str(error)[:300])
                     failures.append(source["key"])
                     line = f"{source['key']} : ERREUR {str(error)[:150]}"
@@ -811,8 +854,16 @@ def cmd_links(args: argparse.Namespace) -> None:
                     print(f"[{number}/{len(todo)}] {title[:60]} · page inaccessible, reprise au prochain lancement")
                     continue
                 links = content_links(url, page_html=html)
-                store.add_links(url, links)
-                store.commit()
+                try:
+                    store.add_links(url, links)
+                    store.commit()
+                except watch_store.WatchDatabaseUnavailable:
+                    raise
+                except Exception as error:   # one refused page does not stop the others (N-1)
+                    store.rollback()
+                    failed += 1
+                    print(f"[{number}/{len(todo)}] {title[:60]} · liens non enregistrés ({type(error).__name__})")
+                    continue
                 found += len(links)
                 print(f"[{number}/{len(todo)}] {title[:60]} · {len(links)} liens")
                 time.sleep(1)  # politesse envers les sites
@@ -979,9 +1030,10 @@ def import_medium(args: argparse.Namespace) -> None:
             if store.article_exists(url):
                 skipped_known += 1
                 continue
-            day = post["date"] or Path(name).name[:10]
+            # audit R-912, I-8: a date of the export is a date or nothing; it never chooses the folder of the file
+            day = post["date"] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", post["date"]) else Path(name).name[:10]
             text = (f"*{post['subtitle']}*\n\n" if post["subtitle"] else "") + post["text"]
-            target = folder / f"{day}-{slugify(source['key'], 30)}-{slugify(post['title'], 60)}.md"
+            target = folder / f"{slugify(day, 10)}-{slugify(source['key'], 30)}-{slugify(post['title'], 60)}.md"
             published = day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
             store.add_article(url, source["key"], post["title"], target.name, published, True, dt.datetime.now().astimezone())
             write_and_commit(store, target, article_markdown(post["title"], post["url"], source, args.author, day, text, True))

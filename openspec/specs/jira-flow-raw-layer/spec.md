@@ -177,3 +177,10 @@ The system SHALL write, in the export's raw-layer transaction, one version snaps
 #### Scenario: Views role
 - **WHEN** the views role selects from the version snapshot table
 - **THEN** the database refuses for insufficient privilege
+
+### Requirement: Seeding copies nothing of a forbidden project
+The system SHALL, with `--rebuild --seed`, write no seeded snapshot for a live ticket of a forbidden project and SHALL NOT copy a forbidden parent or link into a seeded snapshot (design D1); it SHALL print the signal line of design D2 when at least one is set aside.
+
+#### Scenario: Forbidden live row without snapshot
+- **WHEN** the live tables hold a SUPX ticket without snapshot and a declared ticket without snapshot that links to SUPX-4
+- **THEN** only the declared ticket is seeded, without that link, and the signal line of design D2 is printed

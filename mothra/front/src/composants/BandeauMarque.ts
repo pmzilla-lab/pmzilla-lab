@@ -1,5 +1,5 @@
 // The brand band (mothra-pmzilla-identity I5): a `div` with no landmark role in `hero-bg`, holding the page `h1` in `hero-text` in the family of the
-// screen (Plex Serif for a statement, Outfit otherwise: I3), the secondary text in `hero-muted` when there is one, and a decorative mark: the Mascot
+// screen (Plex Serif for the statement of a conviction, passed by GabaritFiche alone; Outfit for the title of every other screen: R-1108), the secondary text in `hero-muted` when there is one, and a decorative mark: the Mascot
 // on the home (I14), the small silhouette elsewhere.
 // No action: no screen carries one in its band, so the `hero-action-*` tokens are used by no rule. The band is the first child of `main`.
 // Replaces: nothing. Removal: permanent while the screens open with the brand band.

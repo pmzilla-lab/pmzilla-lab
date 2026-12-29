@@ -10,14 +10,22 @@
     <string>/bin/bash</string>
     <string>__LAB__/portables_mac.sh</string>
   </array>
-  <!-- Chaque jour à 1 h 00, au plus tard (décision du 12/12). Si le Mac dort à cette heure, launchd lance la tâche au réveil : le script relit alors le train pendant sa passe. Ni lancement à la charge, ni relance, ni intervalle. -->
+  <!-- Chaque jour à 1 h 00, au plus tard (décision du 12/12), et à 18 h 00 (décision du 22/12). Si le Mac dort à l'une de ces heures, launchd lance la tâche au réveil : le script relit alors le train pendant sa passe. Ni lancement à la charge, ni relance, ni intervalle. -->
   <key>StartCalendarInterval</key>
-  <dict>
-    <key>Hour</key>
-    <integer>1</integer>
-    <key>Minute</key>
-    <integer>0</integer>
-  </dict>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>1</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>18</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
   <!-- Seul PATH est posé : le dossier fnm par défaut du compte (le Node de mothra/.node-version et npm), puis les dossiers du système (uv, git). La même liste que le job de la passe automatique, sans le dossier de son interpréteur. Aucun secret, aucune variable de session, de verrou ou de test. -->
   <key>EnvironmentVariables</key>
   <dict>

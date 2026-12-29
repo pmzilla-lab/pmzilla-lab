@@ -12,22 +12,59 @@ Module de fonctions pures, sans réseau ni gh, importé par l'outil d'écriture,
 - bloc `roadmap` du corps d'une feature : lecture, écriture, validation ;
 - table état -> (ouverture, Status) ;
 - parseur des groupes de `tasks.md` avec leurs tags et la règle de complétude ; un groupe sans tag valide est une erreur de plan ;
-- dépôt d'origine d'après l'URL d'un remote GitHub (change workflow-tooling-fixes, D7) ;
 - réglages de la file (`tools/roadmap_settings.yaml`, D12) : analyse du texte, sans lire le fichier.
 
 Usage : `import roadmap_model` après avoir ajouté `tools/` au chemin. Tests : tests/roadmap_model.
 """
 import datetime
+import getpass
+import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import yaml
 
-THEMES = ("fiabilite", "veille", "bibliotheque", "base", "cas", "postures", "edition", "outillage")
+import lab_paths
+
+THEMES = ("argumentaires", "mesures", "big-room", "administration", "protection",
+          "livraison", "outillage", "base", "edition", "bibliotheque")   # the queue's list, R-20261223-51
 MODELS = ("opus", "sonnet", "haiku")
 METHODS = ("openspec", "direct-prompt")
-STATUSES = ("Todo", "Ready", "In progress", "Done")
+
+AUTHOR_FILE = (".pmzilla", "tickets-author.txt")    # réglage local non suivi : le nom porté par le statut d'attente
+
+
+def _author_label():
+    """Nom de l'auteur affiché par le statut d'attente : le réglage local, sinon le compte de la session ; jamais écrit dans un fichier suivi."""
+    try:
+        content = lab_paths.content_root(os.environ, Path(__file__).resolve().parents[1])
+        name = content.joinpath(*AUTHOR_FILE).read_text(encoding="utf-8").strip()
+    except (lab_paths.LabPathsError, OSError, UnicodeDecodeError):
+        name = ""
+    return name or getpass.getuser()
+
+
+BACKLOG, TODO, SPEC, CODE, REVIEW = "Backlog", "To do", "Spec", "Code", "Review"
+WAITING = f"Waiting for {_author_label()}"
+DELIVERED, DROPPED = "Delivered", "Dropped"
+STATUSES = (BACKLOG, TODO, SPEC, CODE, REVIEW, WAITING, DELIVERED, DROPPED)
+RANKED_STATUSES = (TODO, SPEC, CODE, REVIEW, WAITING)      # rang exigé de « To do » à l'attente, jamais en Backlog
+STARTED_STATUSES = (SPEC, CODE, REVIEW, WAITING)
+TEXT_FIELD_AGENT, TEXT_FIELD_EXPECTED = "Agent", "Expected"   # champs texte du tableau (noms de GitHub)
+KIND_LABELS = ("produit", "atelier")
+
+_TOKEN = re.compile(r"gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}")
+
+
+def redact_tokens(text):
+    """Remplace tout jeton GitHub (forme connue, ou valeur de GH_TOKEN et GITHUB_TOKEN) par un repère."""
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if os.environ.get(name):
+            text = text.replace(os.environ[name], "[token withheld]")
+    return _TOKEN.sub("[token withheld]", text)
+
 
 LABEL_FEATURE = "type:feature"
 LABEL_TASK = "type:task"
@@ -36,21 +73,62 @@ LABEL_USER = "owner:user"
 OWNERS = ("user", "agent")      # liste fermée de set-owner et de new-task --owner : user = LABEL_USER, agent = un libellé model:<m> (--model, MODELS) ; étendre ici
 LABEL_EDITION_PUBLIC = "edition:public"     # édition publique (edition-publish-tooling, D19) : posée à la fermeture, jamais retirée
 LABEL_IDEA = "type:idea"     # hors de all_labels() : une idée n'est pas un élément de la file
+# Release calendar (author's decision of 23/12, R-20261223-91): the single source of the dates of the releases, as
+# (start, end of content, publication). Two-week pace, publication on Sunday (decision of the author of 26/12); a date does not move
+# because content is late, the content does.
+RELEASES = {
+    "Golem": ("2026-12-20", "2026-12-31", "2027-01-03"),
+    "Leviathan": ("2027-01-04", "2027-01-16", "2027-01-17"),
+    "Basilisk": ("2027-01-18", "2027-01-30", "2027-01-31"),
+    "Behemoth": ("2027-02-01", "2027-02-13", "2027-02-14"),
+    "Fenrir": ("2027-02-15", "2027-02-27", "2027-02-28"),
+    "Griffin": ("2027-03-01", "2027-03-13", "2027-03-14"),
+    "Jörmungandr": ("2027-03-15", "2027-03-27", "2027-03-28"),
+    "Manticore": ("2027-03-29", "2027-04-10", "2027-04-11"),
+    "Minotaur": ("2027-04-12", "2027-04-24", "2027-04-25"),
+    "Phoenix": ("2027-04-26", "2027-05-08", "2027-05-09"),
+    "Sphinx": ("2027-05-10", "2027-05-22", "2027-05-23"),
+    "Typhon": ("2027-05-24", "2027-06-05", "2027-06-06"),
+    "Wyvern": ("2027-06-07", "2027-06-19", "2027-06-20"),
+    "Ziz": ("2027-06-21", "2027-07-03", "2027-07-04"),
+}
+# A release milestone may carry a two-digit display number (“01 Golem”, author's decision of 23/12) so that the board sorts them by
+# date. The number is never part of the name of the release: every lookup and comparison goes through these helpers.
+_DISPLAY_NUMBER = re.compile(r"\A\d{2} ")
+
+
+def release_name(title):
+    """Milestone title without its display number; None stays None."""
+    return None if title is None else _DISPLAY_NUMBER.sub("", title)
+
+
+def same_release(first, second):
+    return release_name(first) == release_name(second)
+
+
+class ByRelease(dict):
+    """{milestone title: value}, also found by the name of the release with or without its number (the exact title wins)."""
+
+    def _title(self, name):
+        if dict.__contains__(self, name) or not isinstance(name, str):
+            return name
+        return next((title for title in self if same_release(title, name)), name)
+
+    def __contains__(self, name):
+        return dict.__contains__(self, self._title(name))
+
+    def __getitem__(self, name):
+        return dict.__getitem__(self, self._title(name))
+
+    def get(self, name, default=None):
+        return dict.get(self, self._title(name), default)
+
+
+DATE_FIELDS = ("Start date", "Target date")     # date issue fields (names of GitHub): start and end of content
 PRODUCTS = ("mothra",)       # produits étiquetés (liste fermée) ; l'absence de label `product:` vaut PMZilla, on ne réétiquette pas l'existant
 LABEL_PRODUCT_PREFIX = "product:"
 
 SEP = "·"
-
-# --- Dépôt d'origine (D7) -----------------------------------------------------------------------------------------
-
-_REMOTE = re.compile(r"github\.com[:/]([^/\s:]+)/([^/\s]+?)(?:\.git)?/?$")
-
-
-def repo_from_url(url):
-    """propriétaire/dépôt d'après l'URL d'un remote GitHub, ou None."""
-    mo = _REMOTE.search((url or "").strip())
-    return f"{mo.group(1)}/{mo.group(2)}" if mo else None
-
 
 # --- Lecture GraphQL de la file (niveau 2 du bac à sable, tâches 7.8 et 7.9 ; R-20261109-12, réponse 1) ----------------------------------
 # Une seule requête et une seule mise en forme des noeuds, pour l'outil d'écriture (sous-commandes de lecture `view` et `list`, qui écrivent
@@ -97,12 +175,14 @@ def normalise_node(noeud, project_title):
 # --- Réglages de la file (D12) ------------------------------------------------------------------------------------
 
 SETTINGS_FILE = "tools/roadmap_settings.yaml"
-SETTINGS_KEYS = ("current_release",)
+SETTINGS_KEYS = ("current_release", "tickets_repository", "first_key_number", "agent_roles")
+_REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 def parse_settings(text):
-    """Réglages d'après le texte du fichier : {"current_release": nom de jalon ou ""}. Texte vide ou valeur vide : "".
-    ValueError si le texte n'est pas un dictionnaire, a une clé inconnue ou une valeur qui n'est pas un nom de jalon."""
+    """Réglages d'après le texte du fichier : {"current_release": nom de jalon ou ""}, plus "tickets_repository" (propriétaire/dépôt),
+    "first_key_number" (entier positif) et "agent_roles" (liste de noms de rôle) quand ils sont écrits. Texte vide ou valeur vide : "" pour la release.
+    ValueError si le texte n'est pas un dictionnaire, a une clé inconnue ou une valeur mal formée."""
     try:
         data = yaml.safe_load(text or "")
     except yaml.YAMLError:
@@ -119,7 +199,23 @@ def parse_settings(text):
         valeur = ""
     if not isinstance(valeur, str) or valeur != valeur.strip() or "\n" in valeur:
         raise ValueError("current_release : un nom de jalon ou rien est attendu")
-    return {"current_release": valeur}
+    settings = {"current_release": valeur}
+    repository = data.get("tickets_repository")
+    if repository is not None:
+        if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository):
+            raise ValueError("tickets_repository : la forme propriétaire/dépôt est attendue")
+        settings["tickets_repository"] = repository
+    first = data.get("first_key_number")
+    if first is not None:
+        if isinstance(first, bool) or not isinstance(first, int) or first < 1:
+            raise ValueError("first_key_number : un entier positif est attendu")
+        settings["first_key_number"] = first
+    roles = data.get("agent_roles")
+    if roles is not None:
+        if not isinstance(roles, list) or not all(isinstance(role, str) and role.strip() for role in roles):
+            raise ValueError("agent_roles : une liste de noms de rôle est attendue")
+        settings["agent_roles"] = roles
+    return settings
 
 # --- Marqueurs et clés (D1) ---------------------------------------------------------------------------------------
 
@@ -241,7 +337,7 @@ def product_labels(labels):
 
 def all_labels():
     return ([LABEL_FEATURE, LABEL_TASK] + [label_theme(t) for t in THEMES] + [label_model(x) for x in MODELS]
-            + [LABEL_PARALLEL, LABEL_USER, LABEL_EDITION_PUBLIC] + [label_product(p) for p in PRODUCTS])
+            + [LABEL_PARALLEL, LABEL_USER, LABEL_EDITION_PUBLIC] + [label_product(p) for p in PRODUCTS] + list(KIND_LABELS))
 
 
 # --- Bloc roadmap (D5) --------------------------------------------------------------------------------------------
@@ -314,13 +410,14 @@ def _estimate_minutes(e):
     return int(mo.group(1)) * 60 + int(mo.group(2) or 0) if mo else None
 
 
-def validate_block(block, *, is_open=True, marker_key=None, theme_label=None):
-    """Liste des problèmes (vide si valide). marker_key et theme_label : valeurs du marqueur et du label à égaler."""
+def validate_block(block, *, is_open=True, marker_key=None, theme_label=None, rank_required=None):
+    """Liste des problèmes (vide si valide). marker_key et theme_label : valeurs du marqueur et du label à égaler.
+    rank_required : le rang est exigé (défaut : quand la feature est ouverte)."""
     pb = []
     for k in REQUIRED:
         if k not in block:
             pb.append(f"{k} : clé requise absente")
-    if is_open and "rank" not in block:
+    if (is_open if rank_required is None else rank_required) and "rank" not in block:
         pb.append("rank : requis sur une feature ouverte")
     for k in block:
         if k not in KEYS:

@@ -1,8 +1,9 @@
 #!/bin/bash
 # PMZilla Lab : lance les suites de tests qui ont besoin d'une base PostgreSQL, sur une instance JETABLE (installation.md, 14.5).
 #
-#     bash tools/dbtest.sh                          les suites par défaut : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste
+#     bash tools/dbtest.sh                          les suites par défaut : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste outils_figes
 #     bash tools/dbtest.sh flow_store flow_import   seulement ces suites (noms de tests/<suite>/, ou d'une suite npm de la ligne SUITES_NPM de tests/run_all.sh, comme « mothra »)
+#     bash tools/dbtest.sh db--test_a mothra--roles  one test file of a suite, <suite>--<file without extension> (mothra: a file of mothra/server/test/db/); no record, as for named suites
 #     bash tools/dbtest.sh --port 55433             port de l'hôte du conteneur (défaut 55432 ; jamais 5432 ni celui de la vraie base)
 #     bash tools/dbtest.sh --e2e                    la passe de bout en bout (mothra-slices D12), sans suite nommée : conteneur, migrations, jeu
 #                                                   synthétique (tests/mothra_donnees/jeu_synthetique.py), rôle des vues, bundle construit depuis l'arbre
@@ -99,7 +100,7 @@ cd "$RACINE" || exit 2
 NOM="pmzilla-lab-test-db"
 ATTENTE="${DBTEST_ATTENTE:-120}"
 LANCEUR="${DBTEST_RUN_ALL:-tests/run_all.sh}"
-SUITES_PAR_DEFAUT=(db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste)
+SUITES_PAR_DEFAUT=(db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste outils_figes)
 
 PORT="55432"
 SUITES=()
@@ -172,9 +173,31 @@ suite_npm_declaree() {   # nom : 0 si la ligne SUITES_NPM du lanceur de la racin
     }
     END { exit !trouvee }' tests/run_all.sh
 }
+npm_folder() {   # name of an npm suite: prints its folder (SUITES_NPM of the launcher), nothing when unknown
+  awk -v name="$1" '
+    /^SUITES_NPM=\(.*\)[ \t]*$/ {
+      line = $0; sub(/^SUITES_NPM=\(/, "", line); sub(/\)[ \t]*$/, "", line)
+      n = split(line, entries, /[ \t]+/)
+      for (i = 1; i <= n; i++) if (split(entries[i], p, ":") == 2 && p[2] == name) { print p[1]; exit }
+      exit
+    }' tests/run_all.sh 2>/dev/null
+}
+# A name limited to one test file, <suite>--<file> (change test-strategy-run-db-suites, D4): the file must exist.
+known_file() {   # suite file
+  if suite_npm_declaree "$1"; then [ -f "$(npm_folder "$1")/server/test/db/$2.test.ts" ]
+  else case "$2" in test_*) [ -f "tests/$1/$2.py" ] ;; *) return 1 ;; esac
+  fi
+}
+known_name() {   # <suite> or <suite>--<file>
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_]+(--[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*)?$' || return 1
+  case "$1" in
+    *--*) known_file "${1%%--*}" "${1#*--}" ;;
+    *) [ -d "tests/$1" ] || suite_npm_declaree "$1" ;;
+  esac
+}
 for suite in ${SUITES[@]+"${SUITES[@]}"}; do
-  if ! printf '%s' "$suite" | grep -Eq '^[A-Za-z0-9_]+$' || { [ ! -d "tests/$suite" ] && ! suite_npm_declaree "$suite"; }; then
-    echo "Suite inconnue : « $suite » (dossier tests/$suite absent)"; exit 2
+  if ! known_name "$suite"; then
+    echo "Suite inconnue : « $suite » (dossier tests/${suite%%--*} absent ou fichier de test inconnu)"; exit 2
   fi
 done
 
@@ -234,7 +257,7 @@ except Exception:
 }
 BESOIN_NPM=0
 { [ "$E2E" -eq 1 ] || [ "$DEMO" -eq 1 ]; } && BESOIN_NPM=1
-for suite in ${SUITES[@]+"${SUITES[@]}"}; do suite_npm_declaree "$suite" && BESOIN_NPM=1; done
+for suite in ${SUITES[@]+"${SUITES[@]}"}; do suite_npm_declaree "${suite%%--*}" && BESOIN_NPM=1; done
 if [ "$BESOIN_NPM" -eq 1 ] && [ -f mothra/package-lock.json ] && ! npm_a_jour; then
   echo "dbtest : dépendances npm de Mothra absentes ou plus anciennes que le verrou (mothra/node_modules/.package-lock.json)"
   if ! RAISON_NPM=$(conditions_npm); then

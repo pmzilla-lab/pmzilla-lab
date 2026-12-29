@@ -400,6 +400,10 @@ class Arbre(unittest.TestCase):
         (self.arbre / "b.bin").write_bytes(b"\xff\xfe" + ID.encode())
         self.assertEqual(ip.chercher_arbre(self.arbre, self.racine), {"a.md": [1]})
 
+    def test_file_with_a_nul_byte_is_searched(self):
+        (self.arbre / "c.tar").write_bytes(b"header\0\0\n" + ID.encode() + b"\n")
+        self.assertEqual(ip.chercher_arbre(self.arbre, self.racine), {"c.tar": [2]})
+
     def test_sanctums_du_skill_de_l_arbre(self):
         skill = self.arbre / ".claude" / "skills" / "pmzilla-delivery-bmad"
         (skill / "scripts").mkdir(parents=True)

@@ -9,8 +9,10 @@ import type { IntlShape } from "react-intl";
 
 import type { CycleLu, ReleaseProposeeLue, JalonLu, ReleaseLue, SourceEvenement, SynchroLue } from "../api/bigRoom.ts";
 import { cleErreur } from "../api/vue.ts";
+import { ErreurAvecReessai } from "../composants/ErreurAvecReessai.ts";
 import { DocumentsEvenement } from "./BigRoomDocuments.ts";
 import { CLES_AVERTISSEMENT, CLES_ERREUR_CALENDRIER, CLES_NECESSITE, CLES_RAISON, CLES_SYNCHRO, cleEtiquette } from "../i18n/bigRoom.ts";
+import { longDate, shortDate } from "../i18n/dates.ts";
 
 export interface PropsPlanEvenement {
   source: SourceEvenement;
@@ -29,12 +31,12 @@ const texteDeCode = (intl: IntlShape, cles: Readonly<Record<string, string>>, co
 function ligneJalon(intl: IntlShape, jalon: JalonLu): string {
   const libelle = intl.formatMessage({ id: cleEtiquette("milestone", jalon.label) ?? cleErreur("INTERNAL") });
   if (jalon.date === null) return libelle + " : " + (jalon.code === null ? "" : texteDeCode(intl, CLES_RAISON, jalon.code));
-  return intl.formatMessage({ id: "bigRoom.milestone.line" }, { label: libelle, date: jalon.date, necessity: texteDeCode(intl, CLES_NECESSITE, jalon.necessity) });
+  return intl.formatMessage({ id: "bigRoom.milestone.line" }, { label: libelle, date: shortDate(intl, jalon.date), necessity: texteDeCode(intl, CLES_NECESSITE, jalon.necessity) });
 }
 
 function ligneSynchro(intl: IntlShape, synchro: SynchroLue): string {
   const niveau = synchro.level === undefined || synchro.level === null ? "" : " (" + intl.formatMessage({ id: "bigRoom.sync.level" }, { level: synchro.level }) + ")";
-  const ligne = intl.formatMessage({ id: "bigRoom.sync.line" }, { type: texteDeCode(intl, CLES_SYNCHRO, synchro.type) + niveau, rank: synchro.rank, date: synchro.date });
+  const ligne = intl.formatMessage({ id: "bigRoom.sync.line" }, { type: texteDeCode(intl, CLES_SYNCHRO, synchro.type) + niveau, rank: synchro.rank, date: shortDate(intl, synchro.date) });
   return synchro.code === null ? ligne : ligne + " (" + texteDeCode(intl, CLES_RAISON, synchro.code) + ")";
 }
 
@@ -65,11 +67,11 @@ function CalendrierAnnuel({ cycles }: { cycles: readonly CycleLu[] }): ReactElem
             h(
               "li",
               { key: cycle.id },
-              h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.annual.line" }, { start: cycle.debut, end: cycle.fin })),
+              h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.annual.line" }, { start: longDate(intl, cycle.debut), end: longDate(intl, cycle.fin) })),
               h(
                 "p",
                 { className: "tableau-date" },
-                cycle.dateEvenement === null ? intl.formatMessage({ id: "bigRoom.annual.noEvent" }) : intl.formatMessage({ id: "bigRoom.annual.event" }, { date: cycle.dateEvenement }),
+                cycle.dateEvenement === null ? intl.formatMessage({ id: "bigRoom.annual.noEvent" }) : intl.formatMessage({ id: "bigRoom.annual.event" }, { date: longDate(intl, cycle.dateEvenement) }),
               ),
               cycle.avertissements.map((code) => h("p", { key: code, className: "tableau-date" }, texteDeCode(intl, CLES_AVERTISSEMENT, code))),
               cycle.jalons.length === 0 ? null : h("ul", null, cycle.jalons.map((jalon, rang) => h("li", { key: rang }, ligneJalon(intl, jalon)))),
@@ -88,7 +90,7 @@ function AnneeProposee({ releases }: { releases: readonly ReleaseProposeeLue[] }
     "div",
     null,
     h("h3", { id: ID_PROPOSITION }, intl.formatMessage({ id: "bigRoom.annual.proposal" })),
-    h("ul", { className: "liste-fiches", "aria-labelledby": ID_PROPOSITION }, releases.map((release) => h("li", { key: release.debut }, intl.formatMessage({ id: "bigRoom.annual.line" }, { start: release.debut, end: release.fin })))),
+    h("ul", { className: "liste-fiches", "aria-labelledby": ID_PROPOSITION }, releases.map((release) => h("li", { key: release.debut }, intl.formatMessage({ id: "bigRoom.annual.line" }, { start: shortDate(intl, release.debut), end: shortDate(intl, release.fin) })))),
   );
 }
 
@@ -125,7 +127,6 @@ export function PlanEvenement({ source, release }: PropsPlanEvenement): ReactEle
   // While no date is set, the field holds the proposal; it writes nothing until the organiser saves.
   const proposee = propositionDate.data?.ok === true ? propositionDate.data.valeur : null;
   const date = saisie ?? lu?.dateEvenement ?? proposee ?? "";
-  const code = refus ?? codeLecture;
 
   const enregistrer = async (evenement: FormEvent<HTMLFormElement>): Promise<void> => {
     evenement.preventDefault();
@@ -157,7 +158,12 @@ export function PlanEvenement({ source, release }: PropsPlanEvenement): ReactEle
     "div",
     { className: "big-room-evenement" },
     h("h2", null, intl.formatMessage({ id: "bigRoom.event.heading" })),
-    code === undefined ? null : h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cleDuRefus(code) })),
+    // A reading that failed can be asked again; the refusal of a date just written cannot.
+    refus !== undefined
+      ? h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cleDuRefus(refus) }))
+      : codeLecture !== undefined
+        ? h(ErreurAvecReessai, { code: codeLecture, message: intl.formatMessage({ id: cleDuRefus(codeLecture) }), reessayer: () => void plan.refetch() })
+        : null,
     enregistree ? h("p", { role: "status" }, intl.formatMessage({ id: "bigRoom.event.saved" })) : null,
     // The warnings of the plan read and those of the date just written, each shown once.
     Array.from(new Set([...avertissements, ...(lu?.avertissements ?? [])])).map((a) => h("p", { key: a, role: "status" }, texteDeCode(intl, CLES_AVERTISSEMENT, a))),

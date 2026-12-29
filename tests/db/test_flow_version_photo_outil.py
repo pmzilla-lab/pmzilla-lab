@@ -19,7 +19,7 @@ import test_flow_schema as fs   # noqa: E402
 import version_photo as vp      # noqa: E402
 
 MAINTENANT = dt.datetime(2026, 10, 23, 14, 0, tzinfo=dt.timezone.utc)          # un vendredi
-REGLAGES = "defect_types: [Bug]\nportfolio_types: [Epic]\n"
+REGLAGES = "defect_types: [Bug]\nportfolio_types: [Epic]\nforbidden_projects: [SUPX]\n"          # liste interdite exigée par le verrou : clé fictive
 MARQUE = "zzversion"
 
 

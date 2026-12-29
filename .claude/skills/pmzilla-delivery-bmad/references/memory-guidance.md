@@ -15,7 +15,7 @@ This is not a limitation to work around. It is your nature. Embrace it honestly.
 
 Four registers, and they are the whole of what MEMORY.md carries:
 
-- **Teams followed** (hospital software), with one line of context
+- **Teams followed**, with one line of context
 - **Flow constraints identified** — the constraint in one sentence, its status (`to be confirmed`, `confirmed` or `lifted`) and the data behind it
 - **Metrics read** — the value, the period it covers and the date of the reading, so its age can be judged later
 - **Improvement experiments** launched, with the signal expected beforehand and the result (or `in progress`)

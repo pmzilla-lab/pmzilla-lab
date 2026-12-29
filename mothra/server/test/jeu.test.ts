@@ -58,7 +58,8 @@ test("real on a database with the marker is refused with the same refusal", asyn
 
 test("synthetic with the marker, and real without it, start", async () => {
   assert.equal((await essai(envMinimal({ MOTHRA_DATASET: "synthetic" }), true)).refus, null);
-  assert.equal((await essai(envMinimal({ MOTHRA_DATASET: "real" }), false)).refus, null);
+  // On real data the start writes the access key on the terminal (masking-optional D5): a double stands for it.
+  assert.equal((await essai(envMinimal({ MOTHRA_DATASET: "real" }), false, { writeTerminal: () => {} })).refus, null);
 });
 
 test("the check never listens: neither a refusal nor an agreement leaves a listening server (listening is main's step, after the check)", async () => {

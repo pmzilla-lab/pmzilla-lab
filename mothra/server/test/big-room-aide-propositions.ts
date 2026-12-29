@@ -66,9 +66,9 @@ export async function monter(depot: unknown, fichierModele: string | null, fichi
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot: utilisateurs(), calculerCorps: async () => corpsSynthetique(), motifsNoms: motifsDeNoms(["Zorglub Martin"]), reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot: utilisateurs(), calculerCorps: async () => corpsSynthetique(), motifsNoms: motifsDeNoms(["Zorglub Martin"]), aujourdhui: () => "2026-12-14" },
     bigRoom: { depot, fichierModele, fichierFeries },
   };
   const { app, routes } = construireServeur(options as unknown as Parameters<typeof construireServeur>[0]);

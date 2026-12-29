@@ -244,6 +244,7 @@ class FichierGereAbsent(Base):
         texte = RUN_ALL.read_text(encoding="utf-8")
         self.assertIn(f'FICHIER_GERE="{CHEMIN_GERE}"', texte)
         self.assertNotIn("RUN_ALL_FICHIER_GERE", texte)
+        self.assertNotIn("RUN_ALL_FICHIER_GERE", (RACINE_DEPOT / "tools" / "suite_engine.sh").read_text(encoding="utf-8"))
 
 
 class StagedAvecEnveloppe(Base):

@@ -70,16 +70,16 @@ class TestNextFiltre(Base):
 
     def test_blocage_croise_conserve(self):
         # R-2 (Mothra) est bloquée par R-1 (PMZilla) ouverte : reste bloquée même avec le filtre mothra
-        _, sortie, _ = self.next(feature(1, status="Todo"), mothra(2, status="Todo", blocked_by=[101]), mothra(3), produit="mothra")
+        _, sortie, _ = self.next(feature(1, status="To do"), mothra(2, status="To do", blocked_by=[101]), mothra(3), produit="mothra")
         self.assertIn("proposés :\n  R-3 |", sortie)
         self.assertNotIn("R-2 |", sortie)
         # et inversement, R-1 (PMZilla) bloquée par R-2 (Mothra)
-        _, sortie, _ = self.next(mothra(2, status="Todo"), feature(1, status="Todo", blocked_by=[102]), feature(3), produit="pmzilla")
+        _, sortie, _ = self.next(mothra(2, status="To do"), feature(1, status="To do", blocked_by=[102]), feature(3), produit="pmzilla")
         self.assertIn("proposés :\n  R-3 |", sortie)
         self.assertNotIn("R-1 |", sortie)
 
     def test_bloqueur_ferme_d_un_autre_produit_ne_bloque_pas(self):
-        _, sortie, _ = self.next(feature(1, status="Done", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
+        _, sortie, _ = self.next(feature(1, status="Delivered", state="CLOSED", milestone="Tarasque", milestone_state="CLOSED"),
                                  mothra(2, blocked_by=[101]), produit="mothra")
         self.assertIn("R-2 |", sortie)
 
@@ -95,7 +95,7 @@ class TestStatusFiltre(Base):
         return self.lance("status", *(("--product", produit) if produit else ()))
 
     def test_comptes_par_produit(self):
-        noeuds = (feature(1), mothra(2, status="In progress"), mothra(3, status="Todo"))
+        noeuds = (feature(1), mothra(2, status="Code"), mothra(3, status="Backlog"))
         _, tout, _ = self.status(*noeuds)
         self.assertIn("ready 1", tout)
         self.assertIn("in-progress 1", tout)
@@ -111,7 +111,7 @@ class TestStatusFiltre(Base):
         self.assertNotIn("R-2 |", p)
 
     def test_blocage_croise_conserve(self):
-        noeuds = (feature(1, status="Todo"), mothra(2, status="Todo", blocked_by=[101]))
+        noeuds = (feature(1, status="Backlog"), mothra(2, status="Backlog", blocked_by=[101]))
         code, m, _ = self.status(*noeuds, produit="mothra")
         self.assertEqual(code, 0, m)
         self.assertIn("R-2 | Travail | attend R-1", m)

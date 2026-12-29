@@ -39,6 +39,14 @@ const TRACES = {
     ],
     detail: [["circle", { cx: 12, cy: 12, r: 7 }]],
   },
+  langue: {
+    encre: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" }]],
+    detail: [["path", { d: "M3 12h18" }]],
+  },
+  compte: {
+    encre: [["path", { d: "M4 21c0-4 4-6 8-6s8 2 8 6" }]],
+    detail: [["circle", { cx: 12, cy: 8, r: 4 }]],
+  },
   replier: {
     encre: [["path", { d: "M16 6l-6 6 6 6" }]],
     detail: [["path", { d: "M5 5v14" }]],

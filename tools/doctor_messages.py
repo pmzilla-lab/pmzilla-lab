@@ -54,6 +54,10 @@ CATALOGS = {
         "raison_backup_ok": "sauvegarde du jour complète ({found} dump(s))",
         "raison_backup_missing": "dossier de sauvegarde du jour absent",
         "raison_backup_short": "{found} dump(s) sur {expected}",
+        # sanctum-backup (change guard-sanctum-backup)
+        "raison_sanctum_backup_ok": "dernière sauvegarde du sanctum il y a {days} jour(s)",
+        "raison_sanctum_backup_warn_old": "dernière sauvegarde du sanctum il y a {days} jour(s)",
+        "raison_sanctum_backup_never": "aucune sauvegarde du sanctum",
         # offsite
         "raison_offsite_ok": "dernière copie hors du Mac il y a {days} jour(s)",
         "raison_offsite_warn_old": "dernière copie hors du Mac il y a {days} jour(s)",
@@ -180,6 +184,10 @@ CATALOGS = {
         "raison_backup_ok": "today's backup is complete ({found} dump(s))",
         "raison_backup_missing": "today's backup folder is missing",
         "raison_backup_short": "{found} dump(s) out of {expected}",
+        # sanctum-backup (change guard-sanctum-backup)
+        "raison_sanctum_backup_ok": "last sanctum backup {days} day(s) ago",
+        "raison_sanctum_backup_warn_old": "last sanctum backup {days} day(s) ago",
+        "raison_sanctum_backup_never": "no sanctum backup",
         "raison_offsite_ok": "last off-site copy {days} day(s) ago",
         "raison_offsite_warn_old": "last off-site copy {days} day(s) ago",
         "raison_offsite_problem_old": "last off-site copy {days} day(s) ago",

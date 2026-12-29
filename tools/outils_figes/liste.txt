@@ -6,7 +6,7 @@
 # Dépendances lues (7.1), sans jamais sourcer le module du verrou de fin :
 #   ci_local.sh : tools/ci_local.sh source tools/finish_lock.sh et tools/lab_paths.sh, lance tools/finish_lock.py, lit tools/e2e_steps.sh et
 #                 ci/passage.sh (« $ICI/../ci/passage.sh », d'où la disposition copie/tools et copie/ci).
-#   gh_issue.py : importe roadmap_model, sensitive_names et identifiants_personnels ; les deux derniers importent lab_paths ; il lit les réglages de la
+#   gh_issue.py : importe roadmap_model, sensitive_names, identifiants_personnels et secret_scan ; sensitive_names et identifiants_personnels importent lab_paths ; il lit les réglages de la
 #                 file (tools/roadmap_settings.yaml) dans le dossier du code, donc dans la copie figée, et non dans le dépôt de la session.
 #   flow_views.py : importe db, messages et flow_views_messages, et lab_paths (import tardif) ; lit contrats/vues-refusees.json depuis son propre dossier
 #                 (« <dossier du lecteur>/../contrats/vues-refusees.json », donc copie/contrats/ dans la copie figée ; tâche 15.4a du refus des vues fermées, V1, G5) :
@@ -22,6 +22,8 @@
 # masquage ; absent de la copie, l'alerte précoce du masquage n'est pas lancée et le dit (la porte du masquage décide au train). Remplace : rien (ligne neuve). Retrait : avec le bac à sable.
 # ci_local.sh (slow-suites-split, S1 ; R-20261119-05, R-20261119-06) : la copie figée lit aussi tools/suite_order.py (« $ICI/suite_order.py ») pour passer au conteneur les médianes
 # des durées du Mac ; absent de la copie, elle n'en passe aucune et le dit (ordre déclaré). Remplace : rien (ligne neuve). Retrait : avec le bac à sable.
+# ci_local.sh (masking-gate-simple-flow, F1 de la revue d'Argus f1e6511ea ; R-20261222-32) : `passage` importe tools/porte_masquage.py (« $ICI ») pour lire le change de la branche ;
+# il importe porte_masquage_messages.py et revues_entetes.py (neufs ici), lab_paths.py, refus_tronc.py et messages.py (déjà listés). Remplace : rien (lignes neuves). Retrait : avec la porte du masquage.
 E ci_local.sh
 E gh_issue.sh
 E flow_views.sh
@@ -29,6 +31,7 @@ E worktree.sh
 E gestes.sh
 E npm_ci.sh
 E enveloppe.sh
+E migrer.sh
 C tools/ci_local.sh
 C tools/finish_lock.sh
 C tools/finish_lock.py
@@ -36,15 +39,21 @@ C tools/lab_paths.sh
 C tools/e2e_steps.sh
 C tools/suite_order.py
 C tools/finish_masking_paths.txt
+C tools/porte_masquage.py
+C tools/porte_masquage_messages.py
+C tools/revues_entetes.py
 C ci/passage.sh
 C tools/gh_issue.py
 C tools/roadmap_model.py
 C tools/sensitive_names.py
 C tools/identifiants_personnels.py
+C tools/secret_scan.py
 C tools/lab_paths.py
 C tools/roadmap_settings.yaml
 C tools/flow_views.py
 C tools/db.py
+C tools/flux_config.py
+C tools/yaml_strict.py
 C tools/messages.py
 C tools/flow_views_messages.py
 C contrats/vues-refusees.json
@@ -62,5 +71,11 @@ C tools/clearance_masquage.py
 C tools/registre.py
 # Lot de la correction de la porte (12/12, décision de l'auteur 12:33, R-20261212-31 et -33). pousser_main.sh lance tools/refus_tronc.py (les listes desserrées et la garde d'écriture de Jira ; module autonome, jamais finish_checks.py) et source tools/finish_lock.sh (déjà là) pour prendre le verrou de fin. Remplace : rien (lignes neuves). Retrait : avec l'enveloppe.
 C tools/refus_tronc.py
+# migrer.sh (change guard-delegation-migrations-envelope, D1 à D6 ; R-20261221-20, -22, -24, -26) : l'enveloppe des migrations de la vraie base, sans argument. Elle ne lit qu'une dépendance C, contrats/vues-refusees.json (déjà là), et lance les outils de la copie épinglée (clé copie_epinglee de dossiers.conf), jamais ceux de la copie figée. Remplace : le geste groupé de l'auteur pour les migrations. Retrait : avec l'enveloppe.
 # Liste des gardes du relevé herite (change test-strategy-push-inherited-red, tâche 1.3) : pousser_main.sh lance tools/select_suites.py --gardes <révision> depuis la copie figée, sous python3 -I ; il n'importe que tools/voie_protegee.py (déjà là). Remplace : la recherche du fichier de liste par son nom dans l'arbre. Retrait : avec l'enveloppe.
 C tools/select_suites.py
+# gestes.sh `copie-epinglee create|update` (change guard-delegation-colima-pinned-shape, tâche 2.2, design D5) : l'enveloppe lance la copie FIGÉE de tools/copie_epinglee.sh (relevée au code 97, avec tools/copie_epinglee.py déjà là, qui calcule le dernier vert ;
+# tools/lab_paths.sh et tools/lab_paths.py sont plus haut), jamais l'outil du dépôt ni celui de la copie épinglée. Remplace : le geste de l'auteur (`create` et `update`). Retrait : avec la sous-commande.
+C tools/copie_epinglee.sh
+# gestes.sh `npm-ci --worktree <dossier>` (change guard-delegation-colima-pinned-shape, tâche 2.7, design D9) : l'enveloppe lance la copie FIGÉE de tools/npm_ci_conditions.py (entrée `--comparer-main`, lecture seule, sous python3 -I ; il importe tools/lab_paths.py, déjà là), relevée au code 97. Remplace : le geste de l'auteur et le npm ci direct de la session pour ce cas. Retrait : avec la sous-commande.
+C tools/npm_ci_conditions.py

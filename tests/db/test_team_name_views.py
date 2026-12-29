@@ -162,10 +162,9 @@ class AvecBase(unittest.TestCase):
         c = self.conn()
         self.jeu(c)
         lignes = {r[0]: r[1] for r in self.lire(c, "pmzilla_flow_views", f"SELECT team, team_type, tickets FROM {V_TEAMS}")}
-        self.assertEqual(lignes, {"Alpha": "Development Team", "Beta": None, "Gamma": "Other Team", "Delta": "Verification Team",
-                                  "Epsilon": "Product Management Team"})          # cinq équipes, quatre types et un type nul, aucun regroupement
+        self.assertEqual(lignes, {"Alpha": "Development Team", "Beta": None})   # les équipes sans ticket conservé ne sont pas listées
         total = self.lire(c, "pmzilla_flow_views", f"SELECT count(*) FROM {V_TEAMS}")[0][0]
-        self.assertEqual(total, c.execute("SELECT count(*) FROM flow.teams").fetchone()[0])
+        self.assertEqual(total, 2)                                              # une ligne par équipe portant un ticket conservé
 
     def test_masquage_sous_cinq_zero_compris_et_sortis_de_l_export_ecartes(self):
         c = self.conn()
@@ -173,8 +172,8 @@ class AvecBase(unittest.TestCase):
         comptes = {r[0]: r[1] for r in self.lire(c, "pmzilla_flow_views", f"SELECT team, tickets FROM {V_TEAMS}")}
         self.assertEqual(comptes["Alpha"], 10)               # dix dans l'export ; le onzième, sorti de l'export, n'est pas compté
         self.assertIsNone(comptes["Beta"])                   # deux : masqués
-        self.assertIsNone(comptes["Gamma"])                  # zéro : masqué aussi, jamais un zéro montré
-        self.assertIsNone(comptes["Delta"])
+        self.assertNotIn("Gamma", comptes)                   # sans ticket : aucune ligne
+        self.assertNotIn("Delta", comptes)
 
     def test_seul_le_dernier_instantane_compte_les_ticket_sortis_et_les_identifiants_nuls_sont_ecartes(self):
         c = self.conn()

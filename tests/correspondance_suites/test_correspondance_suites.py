@@ -22,6 +22,7 @@ Dans l'arbre généré (manifeste absent, exclu par lui-même), une déclaration
 simulation du dépôt de développement garantit que seules les déclarations exclues par le manifeste y manquent.
 """
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,30 +44,40 @@ DOSSIERS_DE_DONNEES = {
 }
 
 SUITES_TRANSVERSALES = {
+    "workshop_same_answers": "compare les outils posés à ceux de c50e8fcb, pas un outil",
     "agents_declares": "agents déclarés sous .claude/agents/ couverts par N1 et la garde de session (#722, R-20261115-10), pas un outil",
     CETTE_SUITE: "contrôle la correspondance entre tools/ et tests/ (R-42)",
     "db_backup_plist": "modèle launchd tools/com.pmzilla.db-backup.plist, pas un script",
     "db_scripts": "scripts shell de la base (db_up.sh, db_backup.sh, db_restore_test.sh, dbtest.sh)",
     "dbtest_npm": "contrôle des dépendances npm de Mothra avant le conteneur de tools/dbtest.sh (fix-dbtest-npm-ci), séparé de db_scripts, pas un tools/dbtest_npm.py ni .sh",
     "fin_piege": "gabarit du piège de sortie des fichiers de fin tools/etapes/modele-piege-fin.sh, pas un outil (R-148/u14)",
+    "finish_checks_controles": "membre parallèle de la famille finish_checks (tests/suites_familles.txt) : contrôles 16 et 20, classes, champ et contenu du masquage ; couvre tools/finish_checks.py, pas un tools/<nom>.py ni .sh",
+    "finish_checks_symboles": "membre parallèle de la famille finish_checks (tests/suites_familles.txt) : vérifications du module, redéfinitions, ensembles et liaisons ; couvre tools/finish_checks.py, pas un tools/<nom>.py ni .sh",
+    "finish_checks_tranches": "membre parallèle de la famille finish_checks (tests/suites_familles.txt) : tranches 1b et 1c, liaisons, plage du masquage ; couvre tools/finish_checks.py, pas un tools/<nom>.py ni .sh",
     "finish_codes": "registre des codes de sortie des scripts de fin, tools/finish_codes.yaml (R-148/u17), pas un outil",
     "hooks": "hooks Git de tools/hooks/ (pre-commit, post-commit, commit-msg, pre-push)",
     "installation": "liens et hooks de l'installation (install_links.sh, install_hooks.sh)",
     "forme_p_mac": "mode privilégié -p du vrai /bin/bash 3.2 du Mac sur la forme des enveloppes figées (bash-sandbox-n2, D13, tâche 19.1), pas un tools/<nom>.py ni .sh",
+    "laid_copies": "les fichiers posés depuis l'atelier contre la liste tests/laid_copies/laid_files.tsv (change test-strategy-workshop-common-files, D5), pas un outil",
     "library_backend":"choix de la voie de la bibliothèque et tools/knowledge_library.py",
     "migrations_groupees": "geste de l'auteur tools/etapes/migrations_groupees.zsh (script zsh de fichier d'étape, hors tools/<nom>.py ni .sh), testé par tests/migrations_groupees/",
     "mothra_donnees": "jeu synthétique du schéma flow et son chargeur (tests/mothra_donnees/jeu_synthetique.py), pas un outil de tools/ (#240)",
     "mothra_consignes":"consignes de session mothra/CLAUDE.md écrites par l'auteur, pas un outil (mothra-session-guards, D7)",
     "oracle_masquage": "oracle de masquage sans base (tests/oracle_masquage/oracle_masquage.py) contre tools/flow_views.py, pas un outil de tools/ (R-20261104-20)",
     "outils_figes": "enveloppes figées du dossier tools/outils_figes/ (bac à sable N2, K3), pas un tools/<nom>.py ni .sh",
+    "outils_figes_environnement": "membre parallèle de la famille outils_figes (tests/suites_familles.txt) : environnement fermé, empreintes, ci_local up et build, script de copie ; pas un tools/<nom>.py ni .sh",
+    "outils_figes_pousser": "membre parallèle de la famille outils_figes (tests/suites_familles.txt) : enveloppe de la poussée de main et ses variantes ; pas un tools/<nom>.py ni .sh",
+    "outils_figes_worktree": "membre parallèle de la famille outils_figes (tests/suites_familles.txt) : création et retrait de worktree, verrou de fin, copie figée ; pas un tools/<nom>.py ni .sh",
     "parity": "tools/library_parity.py (nom court) et le jeu figé de requêtes",
     "postures_skills": "skills de posture traduits en anglais, pas un outil",
     "protections_conservees": "ce que le lot de retrait de l'ancien a gardé (fragments deny, listes, garde de session) et le compte des suites de protection, rétablis le 16/12 après le retrait de tools/retrait_ancien.py ; transversale, pas un outil",
+    "run_all_balayages": "les six tests de tests/run_all qui parcourent tout le dépôt, sortis de run_all pour tourner au plancher avant poussée (R-20261221-54) ; transversale, pas un outil",
     "retrait_ancien": "test shell du crochet tools/hooks/pre-push (noms de main), seul reste de la suite du lot de retrait de l'ancien (tools/retrait_ancien.py retiré le 16/12) ; testé par le crochet, pas un outil",
     "private_guards": "réglages réels de la veille suivis (watch/sources.yaml, watch/tri.yaml)",
     "references_postures": "références des postures et sanctum (tools/references_postures.yaml)",
     "sqlite_guard": "garde-fou : plus de SQLite dans tools/ ni dans les fixtures de tests/ (change remove-sqlite)",
     "run_all": "lanceur tests/run_all.sh",
+    "simple_launcher": "lanceur simple de tests/run_all.sh, sans moteur ni version nommée (change test-strategy-workshop-launcher, D6), pas un outil",
     "script_dependencies": "en-têtes PEP 723 de tous les scripts lancés par uv run",
     "settings_deny": "règles de .claude/settings.json",
     "spec_sources": "lignes « Source: » des specs principales openspec/specs/, pas un outil (R-136)",
@@ -92,7 +103,7 @@ OUTILS_COUVERTS_HORS_EDITION = {
     "route_r2": "workshop tool: couvert par les suites exclues finish_checks et voie_protegee",
     "tri_gardes": "workshop tool: couvert par la suite exclue preuve_mecanique ; importé par tools/finish_checks.py",
 }
-SUITES_D_ATELIER = ("agents_declares", "copie_epinglee", "dossier_nuit", "finish_checks", "preuve_mecanique",
+SUITES_D_ATELIER = ("agents_declares", "copie_epinglee", "dossier_nuit", "finish_checks", "finish_checks_controles", "finish_checks_symboles", "finish_checks_tranches", "preuve_mecanique",
                     "protections_conservees", "select_suites", "settings_deny", "spec_sources", "voie_protegee")
 
 
@@ -177,6 +188,26 @@ def ecarts(racine: Path, suivis: list[str], donnees: dict, transversales: dict, 
     for nom in sorted(set(exceptions) - set(outils) - set(hors_edition)):
         messages.append(f"EXCEPTIONS_OUTILS déclare {nom} : tools/{nom}.py ou .sh absent, retirer l'exception")
     return messages
+
+
+def copy_shipped_tree(racine: Path, shipped: list[str], target: Path) -> Path:
+    """Only the files the edition ships, copied under `target`: a suite text read there cannot come from a file the edition leaves out."""
+    for path in shipped:
+        source = racine / path
+        if source.is_file():
+            (target / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target / path)
+    return target
+
+
+def edition_gaps(racine: Path, suivis: list[str], regles: list, donnees: dict, transversales: dict, exceptions: dict,
+                 appliquees: dict) -> list[str]:
+    """The gaps of the simulated edition, read from a copy of the shipped tree alone. `exceptions`: those of the repository, for the
+    declarations the edition leaves out; `appliquees`: the ones the edition applies."""
+    hors = declarations_hors_edition(suivis, regles, transversales, exceptions, donnees)   # R-20261109-18
+    shipped = arbre_de_l_edition(suivis, regles)
+    with tempfile.TemporaryDirectory() as tmp:
+        return ecarts(copy_shipped_tree(racine, shipped, Path(tmp)), shipped, donnees, transversales, appliquees, hors)
 
 
 class FauxDepot(unittest.TestCase):
@@ -345,6 +376,36 @@ class FauxDepot(unittest.TestCase):
         [message] = self.ecarts(donnees=donnees)
         self.assertIn("DOSSIERS_DE_DONNEES déclare fantome", message)
 
+    def edition_with_a_left_out_file(self, shipped_text: str) -> list:
+        """A fake repository: tool alpha, one shipped suite (tool beta) with `shipped_text`, and one file the edition leaves out that names alpha."""
+        self.ecrire("tools/alpha.py")
+        self.ecrire("tools/beta.py")
+        self.ecrire("tests/beta/test_beta.py", shipped_text)
+        self.ecrire("tests/beta/test_left_out.py", "import alpha\n")
+        self.ecrire(MANIFESTE, "rules:\n  - path: tests/beta/test_left_out.py\n    action: exclude\n    reason: x\n"
+                               "  - path: '**'\n    action: include\n")
+        return regles_du_manifeste(self.racine)
+
+    def gaps_of_the_edition(self, regles: list, exceptions: dict) -> list[str]:
+        return edition_gaps(self.racine, self.suivis, regles, {}, {}, exceptions, exceptions)
+
+    @unittest.skipUnless(OUTIL_DE_DEVELOPPEMENT, "outil de développement absent : arbre de l'édition")
+    def test_edition_gaps_ignore_a_file_the_edition_leaves_out(self):
+        regles = self.edition_with_a_left_out_file("")
+        self.assertEqual(self.gaps_of_the_edition(regles, {"alpha": "x"}), [])
+
+    @unittest.skipUnless(OUTIL_DE_DEVELOPPEMENT, "outil de développement absent : arbre de l'édition")
+    def test_edition_gaps_report_a_useless_declaration(self):
+        regles = self.edition_with_a_left_out_file("import alpha\n")
+        [message] = self.gaps_of_the_edition(regles, {"alpha": "x"})
+        self.assertIn("EXCEPTIONS_OUTILS déclare alpha alors qu'une suite le couvre", message)
+
+    @unittest.skipUnless(OUTIL_DE_DEVELOPPEMENT, "outil de développement absent : arbre de l'édition")
+    def test_edition_gaps_report_a_shipped_tool_without_test_nor_declaration(self):
+        regles = self.edition_with_a_left_out_file("")
+        [message] = self.gaps_of_the_edition(regles, {})
+        self.assertIn("tools/alpha.py sans suite", message)
+
     def test_sans_manifeste(self):
         self.assertIsNone(regles_du_manifeste(self.racine))
 
@@ -398,10 +459,8 @@ class DepotReel(unittest.TestCase):
         if regles is None:
             self.skipTest("arbre de l'édition : pas de manifeste à simuler")
         suivis = self.suivis()
-        hors = declarations_hors_edition(suivis, regles, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS,
-                                         DOSSIERS_DE_DONNEES)   # R-20261109-18
-        messages = ecarts(RACINE, arbre_de_l_edition(suivis, regles), DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES,
-                          exceptions_du_mode(edition=True), hors)
+        messages = edition_gaps(RACINE, suivis, regles, DOSSIERS_DE_DONNEES, SUITES_TRANSVERSALES, EXCEPTIONS_OUTILS,
+                                exceptions_du_mode(edition=True))
         self.assertEqual(messages, [], "\n" + "\n".join(messages))
 
     def test_la_declaration_d_atelier_est_fermee_a_sept_outils_avec_sa_phrase_cle(self):

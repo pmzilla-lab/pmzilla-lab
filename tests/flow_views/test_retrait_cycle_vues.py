@@ -29,9 +29,9 @@ NOMS_RETIRES = (
     "SeuilReleveRefuse", "CODE_SEUIL_RELEVE_REFUSE",
 )
 CLES_DE_MESSAGE_RETIREES = ("desc_v_cycle_keys", "desc_v_cycle_summary", "desc_v_cycle_columns", "cycle_threshold_refused", "cycle_masked_cells_refused")
-# Les neuf entrées refusées qui restent, dans l'ordre du fichier (les douze moins les trois du cycle).
-ENTREES_RESTANTES = ("v_team_fix_version_lag", "v_team_jira_ids", "v_teams", "quality_by_product", "v_version_quality_photo", "v_team_lead_time_throughput",
-                     "v_team_weekly_resolved", "v_team_flow_inout", "v_epic_governance_wait")
+# Les sept entrées refusées, dans l'ordre du fichier.
+ENTREES_RESTANTES = ("v_team_fix_version_lag", "v_team_jira_ids", "v_teams", "quality_by_product", "v_version_quality_photo",
+                     "v_team_blocked_share", "v_team_open_age")      # masking-optional, D9 : cinq entrées retirées avec leurs vues, deux ajoutées (R-20261222-147)
 GARDE_DE_MIGRATION = ("v_team_fix_version_lag", "v_teams", "v_team_jira_ids", "quality_by_team", "quality_by_product")
 
 
@@ -40,11 +40,11 @@ class LeLecteurSansLeCycle(unittest.TestCase):
         for nom in NOMS_RETIRES:
             self.assertFalse(hasattr(fv, nom), nom)
 
-    def test_aucune_vue_du_cycle_dans_la_liste_fermee_et_les_vingt_autres_restent(self):
+    def test_aucune_vue_du_cycle_dans_la_liste_fermee_et_les_autres_vues_restent(self):
         for vue in VUES_DU_CYCLE:
             self.assertNotIn(vue, fv.VUES)
-        self.assertEqual(len(fv.VUES), 20)
-        for vue in ("v_epic_governance_wait", "v_version_quality_photo", "v_team_flow_inout", "v_team_lead_time_throughput", "v_team_status"):
+        self.assertEqual(len(fv.VUES), 18)      # masking-optional, D9
+        for vue in ("v_version_quality_photo", "v_team_blocked_share", "v_team_open_age", "v_team_status"):
             self.assertIn(vue, fv.VUES)
 
     def test_la_source_du_lecteur_ne_nomme_plus_les_vues_du_cycle(self):
@@ -77,7 +77,7 @@ class LesMessagesSansLeCycle(unittest.TestCase):
 
 
 class LesContratsSansLeCycle(unittest.TestCase):
-    def test_les_entrees_refusees_sont_les_neuf_qui_restent_les_trois_du_cycle_en_moins(self):
+    def test_les_entrees_refusees_sont_les_sept_declarees(self):
         liste = json.loads((RACINE / "contrats" / "vues-refusees.json").read_text(encoding="utf-8"))
         self.assertEqual(tuple(e["view"] for e in liste["refused"]), ENTREES_RESTANTES)
         self.assertEqual(tuple(g["view"] for g in liste["migrationGuard"]), GARDE_DE_MIGRATION)

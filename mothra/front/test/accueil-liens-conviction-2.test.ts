@@ -7,10 +7,10 @@ import { test } from "node:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 
-import { reduceToStatistics, tableauLeadCycle } from "@mothra/contract";
-import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import { tableauLeadCycle } from "@mothra/contract";
+import type { ReponseLeadCycle } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 
 import { Application, convictionsServies } from "../src/Application.ts";
 import { adresseConviction } from "../src/api/adresse.ts";
@@ -26,7 +26,7 @@ function propre(html: string): string {
   return html.replaceAll("&#x27;", "'");
 }
 
-function reponseDe(jeu: "synthetic" | "real"): ReponseLeadCycle | ReponseLeadCycleReduite {
+function reponseDe(jeu: "synthetic" | "real"): ReponseLeadCycle {
   const val = (v: number) => ({ state: "value" as const, value: v });
   const ligne = (team: string, debut: string | null) => ({
     team,
@@ -41,7 +41,7 @@ function reponseDe(jeu: "synthetic" | "real"): ReponseLeadCycle | ReponseLeadCyc
   const rows = ["team-a", "team-b"].flatMap((team) => [...debuts.map((d) => ligne(team, d)), ligne(team, null)]);
   const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows, sources: ["flow"] };
   const base = tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
-  return jeu === "synthetic" ? { ...base, dataset: "synthetic" } : reduceToStatistics({ ...base, dataset: "real" });
+  return { ...base, dataset: jeu };
 }
 
 // The home as the application draws it, with a reader of sheets that counts what it is asked and answers the given sheet.
@@ -71,7 +71,8 @@ function liens(html: string): string[] {
 test("a conviction sheet published refuted, or in any other state, changes no link of the home: the same links, the same markup, no sheet read", async () => {
   for (const jeu of ["synthetic"] as const) {
     const sans = await accueil(jeu);
-    assert.ok(liens(sans.html).includes(adresseConviction("epic_governance_wait")), "the card of conviction 2 is among the links");
+    assert.ok(!liens(sans.html).includes(adresseConviction("epic_governance_wait")), "the card of conviction 2 is not among the links (R-835 task 4.1: its body is not computed)");
+    assert.ok(liens(sans.html).includes(adresseConviction("wip_age")), "positive witness: the card of a product-level conviction still offered is among the links");
     for (const cas of CAS_GOUVERNANCE) {
       for (const etat of ["draft", "reviewed", "published"] as const) {
         const avec = await accueil(jeu, ficheGouvernance(cas, { etat, jeu }));
@@ -85,7 +86,7 @@ test("a conviction sheet published refuted, or in any other state, changes no li
 
 test("the links of the home are the ones of the served kinds only: one card and one navigation entry each, no colour, no count, no verdict", async () => {
   const { html } = await accueil("synthetic", ficheGouvernance("refuted"));
-  const servies = convictionsServies(false, GRAPHIQUES_DE_FICHE);
+  const servies = convictionsServies(false, SHEET_CHARTS);
   const attendus = servies.map((g) => adresseConviction(g));
   const cartes = [...html.matchAll(/<a\b[^>]*class="carte-conviction"[^>]*\bhref="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(cartes, attendus);

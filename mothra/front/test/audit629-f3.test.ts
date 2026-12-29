@@ -11,14 +11,14 @@ import { createElement as h } from "react";
 import { createIntl } from "react-intl";
 
 import { TOUS_LES_CODES_SEUILS } from "@mothra/contract";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 
 import type { ReponseFiche } from "../src/api/fiche.ts";
 import { CarteConviction } from "../src/composants/CarteConviction.ts";
 import { FicheConviction } from "../src/composants/FicheConviction.ts";
 import { FORMES_SEUILS, valeurSeuil } from "../src/composants/valeurSeuil.ts";
 import { CLES_CONVICTION } from "../src/convictions.ts";
-import { ContenuTableau } from "../src/pages/PageTableau.ts";
+import { ContenuTableau, GENRES_DE_PORTEE_PRODUIT } from "../src/pages/PageTableau.ts";
 import { catalogues } from "../src/i18n/langue.ts";
 import { ficheH1 } from "./fiches-h1.ts";
 import { ficheH5 } from "./fiches-h5.ts";
@@ -101,7 +101,7 @@ test("point 13: the button 'make it a sheet' is in the actions row, under the da
   assert.ok(html.includes(`<div class="tableau-actions">${bouton}</div>`), "bouton absent de la rangée des actions");
   const rang = html.indexOf('<div class="tableau-actions">');
   assert.ok(html.indexOf('class="tableau-date"') < rang, "la ligne de date précède la rangée");
-  assert.ok(rang < html.indexOf('class="graphique"'), "le bouton précède le graphique");
+  assert.ok(rang < html.indexOf('class="chart-empty"'), "le bouton précède le graphique");
   assert.ok(rang < html.indexOf("<select"), "le bouton précède le sélecteur de périmètre");
   assert.ok(rang < html.indexOf("<table"), "le bouton précède le tableau");
 });
@@ -109,7 +109,7 @@ test("point 13: the button 'make it a sheet' is in the actions row, under the da
 test("point 13: without the date of the data the button stays in the row and stays disabled", () => {
   const html = contenu({ dataDate: "  " });
   assert.ok(html.includes(`<div class="tableau-actions"><button type="button" class="bouton" disabled="">${en["tableau.makeSheet"]}</button></div>`));
-  assert.ok(html.indexOf('class="tableau-actions"') < html.indexOf('class="graphique"'));
+  assert.ok(html.indexOf('class="tableau-actions"') < html.indexOf('class="chart-empty"'));
 });
 
 // ---- point 21: one colour for the two key figures of hypothesis 5 ------------------------------------------------------------------
@@ -153,12 +153,13 @@ test("Q1 (a): the card, the form and the menu read one name per conviction, conv
     const restes = Object.keys(catalogue).filter((cle) => cle.startsWith("conviction.theme.") || cle === "tableau.form.h5" || cle === "tableau.form.h1");
     assert.deepEqual(restes, [], langue);
   }
-  for (const genre of GRAPHIQUES_DE_FICHE) {
+  for (const genre of SHEET_CHARTS) {
     assert.deepEqual(Object.keys(CLES_CONVICTION[genre]).sort(), ["enonce", "nav"], genre);
     for (const langue of ["en", "fr"] as const) {
       const nom = catalogues[langue][CLES_CONVICTION[genre].nav];
       assert.ok(propre(texte(rendre(h(CarteConviction, { genre }), langue))).includes(nom), `carte ${genre} ${langue}`);
-      assert.ok(texte(champ(pageTableau("formulaire", langue))).includes(nom), `formulaire ${genre} ${langue}`);
+      // The team form draws the team convictions only; a product-level one is not listed there.
+      assert.equal(texte(champ(pageTableau("formulaire", langue))).includes(nom), !GENRES_DE_PORTEE_PRODUIT.includes(genre), `formulaire ${genre} ${langue}`);
     }
   }
 });
@@ -247,6 +248,23 @@ const EN_SEUILS: Record<string, string> = {
   // R-20261116-09: the closed list of the thresholds gains the two of conviction 2 (#695, task 4.1; design D10); shown as numbers.
   c2_governance_days_max: "30",
   c2_governance_share_max: "40",
+  // mothra-slice-2: stored in units, shown as numbers.
+  h2_size: "100",
+  h2_size_lower: "50",
+  h2_age: "40",
+  h2_age_lower: "20",
+  defects_team_coverage_min: "80",
+  freshness_days: "30",
+  // mothra-conviction-wip-cycle-time, task 5.2: ranks, a spread and a coverage in percent units, a number of pairs; shown as numbers.
+  wip_cycle_rank_min: "0.5",
+  wip_cycle_rank_null_max: "0.1",
+  wip_level_spread_min: "20",
+  wip_cycle_pairs_min: "6",
+  wip_start_coverage_min: "80",
+  // R-1109: weeks and percent units, shown as numbers (the unit is in the label).
+  capacity_ready_weeks_max: "4",
+  dependencies_blocked_share_max: "10",
+  unplanned_share_max: "25",
 };
 
 function valeurAffichee(html: string, code: string, langue: Langue): string | undefined {

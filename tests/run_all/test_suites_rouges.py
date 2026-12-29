@@ -139,6 +139,9 @@ class DossierParDefaut(unittest.TestCase):
         # T2 : en session, seules les suites propres au Mac tournent ici ; « casse » en est une, pour que le cas de session lance toujours la suite rouge
         (self.racine / "tests" / "suites_mac.txt").write_text("casse:python # essai : suite propre au Mac\n")
         shutil.copy(RUN_ALL.parents[1] / "tools" / "lab_paths.sh", self.racine / "tools" / "lab_paths.sh")
+        moteur = RUN_ALL.parents[1] / "tools" / "suite_engine.sh"   # lot 3, étape 2 : le lanceur coupé charge le moteur posé à côté de lui ; absent avant la coupe
+        if moteur.exists():
+            shutil.copy(moteur, self.racine / "tools" / "suite_engine.sh")
         self.home = self.base / "home"
         self.home.mkdir()
 

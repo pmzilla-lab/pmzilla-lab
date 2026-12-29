@@ -81,14 +81,11 @@ class Point3Reset(Base):
     def test_la_forme_voisine_passe(self):
         self.passe(("git reset HEAD f", "git reset -- f"), cwd=self.a.wt)
         self.refuse("A6-reset", ("git reset --hard",), cwd=self.a.wt)   # R-20261108-06 point 2 : `--hard` refusé sous toutes ses formes dans un worktree
-        self.refuse("A3", ("git reset --hard",), cwd=self.a.espace)   # --hard garde sa règle : l'arbre de l'espace de travail
+        self.refuse("A6-reset", ("git reset --hard",), cwd=self.a.espace)   # guard-radical-removal, D3 : --hard est refusé sous A6-reset dans tout arbre (ancienne clé A3)
 
 
 class Point3Reflog(Base):
-    def test_expire_et_delete_refuses(self):
-        self.refuse("A6-reflog", ("git reflog expire --expire=now --all", "git reflog expire", "git reflog delete HEAD@{1}", "git reflog delete --rewrite HEAD@{2}",
-                                  "git -C " + self.a.wt + " reflog expire --all"), cwd=self.a.wt)
-
+    # guard-radical-removal, D1 : la clé A6-reflog est retirée ; expire, delete, drop et write sont des cas admis de test_cles_retirees.py (ReflogExpire).
     def test_lecture_passe(self):
         self.passe(("git reflog", "git reflog show", "git reflog show HEAD", "git reflog -n 5", "git reflog main", "git reflog exists refs/heads/x"), cwd=self.a.wt)
 
@@ -148,7 +145,7 @@ class SuiteA_Reset(Base):
 
     def test_hard_garde_son_traitement(self):
         self.refuse("A6-reset", ("git reset --hard", "git reset --hard HEAD", "git reset --har HEAD", "git reset --h", "git reset --hard HEAD~1"), cwd=self.a.wt)   # R-20261108-06, point 2
-        self.refuse("A3", ("git reset --hard",), cwd=self.a.espace)
+        self.refuse("A6-reset", ("git reset --hard",), cwd=self.a.espace)   # guard-radical-removal, D3 : ancienne clé A3
 
     def test_pythonplatlibdir_refuse(self):
         self.refuse("E", ("PYTHONPLATLIBDIR=x git commit -m x", "export PYTHONPLATLIBDIR=/x", "env PYTHONPLATLIBDIR=x git status", "PYTHONPLATLIBDIR=/x python3 y.py",
@@ -184,10 +181,10 @@ class SuiteF_Variantes(Base):
         self.refuse("A6-reset", ("git reset HEAD $X", "git reset -q $X", "git reset -$X", "git reset $X -- f"), cwd=self.a.wt)
 
     def test_hard_abrege_refuse_dans_l_espace_de_travail(self):
-        self.refuse("A3", ("git reset --har", "git reset --ha", "git reset --har HEAD"), cwd=self.a.espace)
+        self.refuse("A6-reset", ("git reset --har", "git reset --ha", "git reset --har HEAD"), cwd=self.a.espace)   # guard-radical-removal, D3 : ancienne clé A3
 
     def test_hard_reconnu_des_h_dans_l_espace_de_travail(self):
-        self.refuse("A3", ("git reset --h", "git reset --h HEAD", "git reset --h HEAD~1"), cwd=self.a.espace)
+        self.refuse("A6-reset", ("git reset --h", "git reset --h HEAD", "git reset --h HEAD~1"), cwd=self.a.espace)   # guard-radical-removal, D3 : ancienne clé A3
 
     def test_hard_reconnu_des_h_avec_un_commit_dans_un_worktree(self):
         self.refuse("A6-reset", ("git reset --h HEAD~1", "git reset --h abc1234", "git reset --ha main"), cwd=self.a.wt)
@@ -226,10 +223,7 @@ class SuiteB_CleanOptions(Base):
 class SuiteC_Reflog(Base):
     """Point C : seule la lecture passe."""
 
-    def test_sous_commandes_qui_ecrivent_refusees(self):
-        self.refuse("A6-reflog", ("git reflog drop", "git reflog drop HEAD@{1}", "git reflog drop --all", "git reflog write", "git reflog write HEAD",
-                                  "git reflog expire --all", "git reflog delete HEAD@{1}", "git reflog $X", "git -C " + self.a.wt + " reflog drop"),
-                    cwd=self.a.wt)
+    # guard-radical-removal, D1 : sous-commandes qui écrivent, ex-A6-reflog : cas admis de test_cles_retirees.py (ReflogExpire).
 
     def test_lecture_passe(self):
         self.passe(("git reflog", "git reflog show", "git reflog list", "git reflog exists refs/heads/x", "git reflog --all", "git reflog -n 3", "git reflog HEAD",

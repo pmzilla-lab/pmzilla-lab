@@ -10,6 +10,7 @@ import { LIMITE_LISTE_FICHES } from "../src/fiches/depot.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { AccesFictif, contrat, journalCapture } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const motifsNoms = motifsDeNoms([...lireNoms("Zorglub Martin\n")]);
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
@@ -28,9 +29,9 @@ function monter(depot = new DepotMemoire(), options: { desactivees?: () => boole
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-11-12", ...options },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-11-12", ...options },
   });
   return { app, depot, journal };
 }
@@ -79,7 +80,7 @@ test("a sheet moves from the list of the drafts to the list of the reviewed shee
     return { draft: await lire("draft"), reviewed: await lire("reviewed"), published: await lire("published") };
   };
   assert.deepEqual(await etats(), { draft: [id], reviewed: [], published: [] });
-  assert.equal((await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR)).statut, 200);
+  assert.equal((await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent("A written effect.", "A written cause."))).statut, 200);
   assert.deepEqual(await etats(), { draft: [], reviewed: [id], published: [] });
   assert.equal((await appeler(app, "POST", `/api/sheets/${id}/publish`, AUTEUR)).statut, 200);
   assert.deepEqual(await etats(), { draft: [], reviewed: [], published: [id] });

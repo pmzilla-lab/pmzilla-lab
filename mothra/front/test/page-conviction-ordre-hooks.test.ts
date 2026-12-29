@@ -27,7 +27,7 @@ test("loading then loaded: the same number of hooks, and the loading state is sh
   const requetes = enChargement.getQueryCache().getAll().length;
 
   const charge = new QueryClient();
-  charge.setQueryData([...CLE_LISTES_FICHES, "published"], []);
+  charge.setQueryData([...CLE_LISTES_FICHES, "published", "lead_cycle_h1"], []);
   const htmlCharge = rendreAvec(charge, jamais);
   assert.ok(!htmlCharge.includes(catalogues.en["page.loading"]), "no loading state once the list is there");
   assert.equal(requetes, charge.getQueryCache().getAll().length, "the loading render calls the same hooks as the loaded one");

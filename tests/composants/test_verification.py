@@ -242,7 +242,7 @@ class Sources(AvecSources):
         for _, entetes in self.serveur.requetes:
             self.assertNotIn("jeton-invente", json.dumps(entetes))
         self.assertFalse([a for a in self.appels() if a.startswith(("security", "gh "))])
-        texte = SCRIPT.read_text()
+        texte = SCRIPT.read_text() + SCRIPT.with_name("components_project.py").read_text()
         for interdit in ("security", "netrc", "TOKEN", "Keychain", "Trousseau", "hosts.yml", "Authorization"):
             self.assertNotIn(interdit, texte)
 
@@ -385,7 +385,7 @@ class EssaiABlanc(AvecSources):
             self.assertNotRegex(appel, r"^uv (sync|cache|self|tool|pip)\b")
 
     def test_le_texte_du_script_ne_nettoie_pas_le_cache(self):
-        texte = SCRIPT.read_text()
+        texte = SCRIPT.read_text() + SCRIPT.with_name("components_project.py").read_text()
         self.assertNotRegex(texte, r"cache\W+(clean|prune)")
         self.assertNotRegex(texte, r"\"cache\"")
 
@@ -639,11 +639,20 @@ class Notification(AvecSources):
 
 class Source(unittest.TestCase):
     def test_adresses_amont_constantes_remplacables(self):
-        texte = SCRIPT.read_text()
+        # the laid tool builds these names from the prefix of components_project.py: each full name must replace one address, and only that one
+        constantes = c.Lecteur({}, 1.0).bases
+        self.assertEqual(len(constantes), 8, constantes)
+        remplacees = set()
         for variable in ("PMZILLA_COMPOSANTS_PYPI", "PMZILLA_COMPOSANTS_NPM", "PMZILLA_COMPOSANTS_HOMEBREW",
                          "PMZILLA_COMPOSANTS_GITHUB", "PMZILLA_COMPOSANTS_DOCKER_HUB", "PMZILLA_COMPOSANTS_NODE", "PMZILLA_COMPOSANTS_OLLAMA_REGISTRY",
                          "PMZILLA_COMPOSANTS_OLLAMA_LOCAL"):
-            self.assertIn(variable, texte)
+            with self.subTest(variable):
+                bases = c.Lecteur({variable: "http://adresse.invalid"}, 1.0).bases
+                changees = {cle for cle in constantes if bases[cle] != constantes[cle]}
+                self.assertEqual({bases[cle] for cle in changees}, {"http://adresse.invalid"})
+                self.assertEqual(len(changees), 1, changees)
+                remplacees |= changees
+        self.assertEqual(remplacees, set(constantes))
 
     def test_aucune_commande_d_installation_dans_le_texte(self):
         # seule la lecture des prérequis d'installation (prerequis) compare des mots « brew install » : elle ne lance rien

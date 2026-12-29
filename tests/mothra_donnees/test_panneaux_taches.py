@@ -2,7 +2,7 @@
 Témoins Task du jeu synthétique des panneaux de R-150 (tâche 36.1, décision R-20261031-27 Q58, plan R-150 Q2 A) : le groupe de types `story` de la vue
 v_team_flow_inout couvre Story et Task. Le jeu porte donc des tâches, en tables à part (CREES_TACHES, TERMINES_TACHES) : les tables de Story seul
 (CREES_ATTENDUS, TERMINES_ATTENDUS) et leur test (test_panneaux_r150.py) restent tels quels. Sans base : la forme du jeu ; la vue compte les tâches
-dans le groupe `story` (tests/db/test_flow_team_flow_inout.py).
+dans le groupe `story` (tests/db/test_flow_app_team_flow_inout.py).
 
     bash tests/run_all.sh mothra_donnees
 """

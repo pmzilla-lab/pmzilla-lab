@@ -68,7 +68,7 @@ class ListeFermee(unittest.TestCase):
             self.assertEqual(constante, vue)
             self.assertIn(vue, fv.VUES)
             self.assertNotIn(vue, fv.VUES_FLOW + fv.VUES_EQUIPES + fv.VUES_QUALITE)
-        self.assertEqual(len(fv.VUES), 20)                       # dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec la vue de 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36), vingt-deux avec la page « préparation d'un cycle » (R-20261116-09), vingt-trois avec l'attente de gouvernance des epics (tâche 3.1), vingt après le retrait des trois vues du cycle (R-20261205-02)
+        self.assertEqual(len(fv.VUES), 18)                       # masking-optional D9 : cinq vues sans lecteur retirées ; avant : mothra-slice-2 : +2 ; vingt et une avec la vue de la conviction C (mothra-conviction-wip-age, tâche 5.1 ; liste fermée alignée, R-20261116-09) ; dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec la vue de 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36), vingt-deux avec la page « préparation d'un cycle » (R-20261116-09), vingt-trois avec l'attente de gouvernance des epics (tâche 3.1), vingt après le retrait des trois vues du cycle (R-20261205-02)
         candidats = sorted((RACINE / "db" / "migrations").glob("*_flow_version_photo_views.sql"))
         self.assertEqual(len(candidats), 1)
         texte = candidats[0].read_text(encoding="utf-8")

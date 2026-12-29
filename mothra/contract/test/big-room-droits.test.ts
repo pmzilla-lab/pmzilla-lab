@@ -52,11 +52,11 @@ test("the action names and the table stay frozen", () => {
 });
 
 // Review 251-1a (D5, T4): the exact list of the actions of the module and the exact role each requires, frozen here (R-20261116-09 allows adding an element
-// by a decision, never opening the list). An action added under any name, or the removal of one of these two, breaks this test.
+// by a decision, never opening the list). An action added under any name, or the removal of one of them, breaks this test.
 test("the exact list of the actions of the module is frozen, each for agile_lead", () => {
-  assert.deepEqual(ACTIONS_DU_MODULE, ["manage_big_room_calendar", "read_big_room_release", "export_big_room_documents"]);
+  assert.deepEqual(ACTIONS_DU_MODULE, ["manage_big_room_calendar", "read_big_room_release", "export_big_room_documents", "declare_reach", "read_reach", "contest_sheet"]);
   assert.deepEqual(
     Object.fromEntries(ACTIONS_DU_MODULE.map((a) => [a, (DROIT_REQUIS as Record<string, string>)[a]])),
-    { manage_big_room_calendar: "agile_lead", read_big_room_release: "agile_lead", export_big_room_documents: "agile_lead" },
+    { manage_big_room_calendar: "agile_lead", read_big_room_release: "agile_lead", export_big_room_documents: "agile_lead", declare_reach: "agile_lead", read_reach: "agile_lead", contest_sheet: "agile_lead" },
   );
 });

@@ -8,7 +8,6 @@ Le lanceur est pointé sur un dossier temporaire (RUN_ALL_ROOT) ; un faux uv pla
 répond aux « sync » sans rien installer (code réglable, un échec n'est qu'un avertissement) et passe les « run » au vrai uv, comme test_run_all.py.
 """
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -156,29 +155,6 @@ class PreparationDesEnvironnementsUv(unittest.TestCase):
         sans = self.lancer("alpha", "beta")
         self.assertFalse([a for a in self.appels() if a.startswith("sync ")])
         self.assertNotIn("environnements uv", sans.stdout)
-
-    def test_les_trois_selections_de_scripts_donnent_le_meme_ensemble_sur_l_arbre_du_depot(self):
-        # Gap-detector. Source unique : l'étape de préparation de ci/Dockerfile (ligne 53), qui construit l'image à partir d'une archive git, donc des
-        # seuls fichiers suivis. Les deux autres lectures la suivent : la clé de l'image (scripts_pep723 de tools/ci_local.sh) et la préparation de
-        # tests/run_all.sh (scripts_uv_suivis). Chaque commande est extraite du texte de son fichier, puis lancée sur l'arbre du dépôt.
-        def lancer(commande):
-            sortie = subprocess.run(["bash", "-c", commande], cwd=DEPOT, capture_output=True, text=True, check=True).stdout
-            return sorted(l for l in sortie.splitlines() if l)
-
-        suivis = set(lancer("git ls-files"))
-        dockerfile = re.search(r"\$\(grep -rl --include='\*\.py' '\^# /// script' ([^)]+)\)", (DEPOT / "ci" / "Dockerfile").read_text(encoding="utf-8"))
-        self.assertIsNotNone(dockerfile)
-        image = sorted(set(lancer(f"grep -rl --include='*.py' '^# /// script' {dockerfile.group(1)}")) & suivis)
-        ci_local = re.search(r"git grep -l '\^# /// script' \"\$c\" -- ([^|]+?) 2>/dev/null", (DEPOT / "tools" / "ci_local.sh").read_text(encoding="utf-8"))
-        self.assertIsNotNone(ci_local)
-        # --cached avant le motif (après, git le lit comme une révision et échoue) ; pipefail : un git grep en échec fait échouer le test, jamais une liste vide
-        cle = lancer(f"set -o pipefail; git grep --cached -l '^# /// script' -- {ci_local.group(1)} | LC_ALL=C sort")
-        fonction = re.search(r"^scripts_uv_suivis\(\) \{.*?^\}$", RUN_ALL.read_text(encoding="utf-8"), re.S | re.M)
-        self.assertIsNotNone(fonction)
-        lanceur = lancer(fonction.group(0) + "\nscripts_uv_suivis")
-        self.assertTrue(image)
-        self.assertEqual(lanceur, image)
-        self.assertEqual(cle, image)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import { garderRoutes, construireServeur } from "../src/routes/serveur.ts";
 import type { MatriceDroits } from "../src/routes/serveur.ts";
 import { AccesFictif, contrat, envMinimal, journalCapture } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const motifsNoms = motifsDeNoms(["Zorglub Martin"]);
 const DEMANDE = { chart: "lead_cycle_h5", scope: "team-a", dataDate: "2026-10-01" };
@@ -62,9 +63,9 @@ function monter(depot: DepotEspion = depotDeRoles()) {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-11-12" },
   });
   return { app, depot, journal };
 }
@@ -93,7 +94,7 @@ interface Route {
 const ROUTES: Route[] = [
   { nom: "create_sheet", methode: "POST", url: "/api/sheets", corps: DEMANDE, permis: [["author-a", 200], ["lead-a", 200]] },
   { nom: "complete_draft", methode: "PATCH", url: "/api/sheets/1", corps: { managementQuestion: "scope_growth" }, permis: [["author-a", 200], ["lead-a", 403, "NOT_AUTHOR"]] },
-  { nom: "review_sheet", methode: "POST", url: "/api/sheets/1/review", permis: [["reviewer-a", 200], ["lead-b", 200]] },
+  { nom: "review_sheet", methode: "POST", url: "/api/sheets/1/review", corps: readContent(), permis: [["reviewer-a", 200], ["lead-b", 200]] },
   { nom: "publish_sheet", methode: "POST", url: "/api/sheets/2/publish", permis: [["author-a", 200], ["lead-a", 403, "NOT_AUTHOR"]] },
   { nom: "set_threshold", methode: "POST", url: "/api/thresholds", corps: SEUIL, permis: [["author-a", 200], ["lead-a", 200]] },
 ];
@@ -323,8 +324,8 @@ test("a storage access without the roles function is refused at the registration
       construireServeur({
         contrat,
         acces: new AccesFictif([]),
-        reglageSeuil: null,
-        fiches: { depot: sansRoles as unknown as DepotMemoire, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-11-12" },
+        lireSeuil: async () => 5,
+        fiches: { depot: sansRoles as unknown as DepotMemoire, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-11-12" },
       }),
     /rolesDe/,
   );

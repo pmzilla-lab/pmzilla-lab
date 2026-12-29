@@ -5,24 +5,24 @@
 """
 PMZilla Lab : seul chemin d'écriture vers GitHub pour la file de travail (change github-roadmap, design D7 à D9).
 
-    uv run tools/gh_issue.py new-feature --title T --theme X --milestone M [--blocked-by R-a,R-b] [--set key=value]... [--product mothra] [--value 1|2|3] [--body-file F]   (--value : étiquette value:N, 1 = haute, 3 = basse ; #512 ; --body-file : le texte de F suit le bloc roadmap dans le corps, mêmes contrôles de fichier que new-idea (code 2) et même garde-fou ; change gh-issue-autonomy, D6)
+    uv run tools/gh_issue.py new-feature --title T --theme X --kind produit|atelier [--blocked-by R-a,R-b] [--set key=value]... [--product mothra] [--value 1|2|3] [--body-file F]   (une entrée arrive en Backlog, sans jalon ni rang ; numéro à partir de first_key_number, refus (code 7) sans ce réglage ; --value : étiquette value:N, 1 = haute, 3 = basse ; #512 ; --body-file : le texte de F suit le bloc roadmap dans le corps, mêmes contrôles de fichier que new-idea (code 2) et même garde-fou ; change gh-issue-autonomy, D6)
     uv run tools/gh_issue.py edit R-<n> [--title T] [--milestone M] [--set key=value]... [--product mothra|none] [--value 1|2|3] [--body-file F] [--no-milestone]   (--no-milestone : retire le jalon de la feature puis celui de chacune de ses sous-issues lues (ouvertes ou fermées), sans toucher au jalon lui-même ; exclusif avec --milestone (code 2) ; sortie « removed milestone from R-<n> » et « removed milestone from <k> sub-issue(s) » ; sans jalon : « nothing to do » ; une feature fermée est refusée (code 7, rien d'envoyé, sous-issues comprises) : une feature livrée garde le jalon de sa release, pour le corriger : reopen-feature R-<n> --reason R, puis edit R-<n> --milestone M (ou --no-milestone), puis la fermeture (décision R-20261103-36) ; change gh-issue-autonomy, D5 ; --body-file : remplace le texte qui suit le bloc roadmap, marqueur et bloc gardés, dans la même requête PATCH que les autres champs ; fichier refusé : code 2 ; trouvaille du garde-fou : code 3 ; corps sans marqueur ni bloc : code 7 ; texte identique : « nothing to do » ; change gh-issue-autonomy, D6 ;--value : remplace l'étiquette value:N, une seule par issue ;--product : pose le label product:<valeur> (liste fermée, aujourd'hui mothra) ou, avec none, le retire ; l'absence de label vaut PMZilla ; sync-tasks recopie le label de la feature sur ses tâches ;--title : texte sans clé, la commande ajoute « R-<n> · » ; non vide, refusé s'il commence déjà par une clé)
-    uv run tools/gh_issue.py status <R-<n>|n|#n> <Todo|Ready|"In progress"|Done>   (une idée type:idea, désignée par son numéro, prend les mêmes statuts : ni jalon ni started_on ; une issue fermée ou sans type:idea est refusée, code 7 ; #423)
+    uv run tools/gh_issue.py status <R-<n>|n|#n> <Backlog|"To do"|Spec|Code|Review|"Waiting for <auteur>"|Delivered|Dropped> [--agent ROLE] [--expected LINE]   (--expected : obligatoire avec le statut d'attente, refusé sinon, une ligne, vidé en quittant l'attente ; Spec ou Code : started_on ; une feature sans jalon va dans la release en cours, une feature qui en a un le garde et le donne à ses sous-issues qui n'en ont pas (R-20261225-43) ; Backlog : rang retiré, jalon gardé ; une idée type:idea, désignée par son numéro, prend les mêmes statuts : ni jalon ni started_on ; une issue fermée ou sans type:idea est refusée, code 7 ; #423)
     uv run tools/gh_issue.py block R-<n> --by R-<m>      /      unblock R-<n> --by R-<m>
     uv run tools/gh_issue.py comment (R-<n> | --numero N) --body-file F
     uv run tools/gh_issue.py reopen-step (<clé> | --numero N) --reason R   (rouvre une tâche autonome R-<n>/u<k> fermée : commentaire du motif (marqueur roadmap-reopened, garde-fou) puis réouverture ; une tâche g/t de tasks.md est refusée (code 2) : décocher la case, sync-tasks la rouvrira ; jalon fermé : code 7 avant toute écriture ; déjà ouverte : « nothing to do » ; un close-step --reason posté après une réouverture poste son nouveau motif ; R-20261102-65)
     uv run tools/gh_issue.py sync-tasks R-<n> [--change NAME] [--groups 2-8,11] [--dry-run]   (--change : nom du change quand la feature n'a pas de champ change:, refusé s'il diffère du champ ; --groups : seulement ces groupes de tasks.md, liste et intervalles, un groupe inconnu est refusé (code 7) ; change et groups sont mémorisés dans le bloc de la feature au premier vrai lancement, ensuite sans --groups le bloc fait foi et un --groups contradictoire est refusé (code 7) ; --dry-run : liste ce qui serait créé, n'écrit rien ; pour une feature product:mothra, chaque titre de sous-issue prend « Mothra : » après la clé, une seule fois, et un titre sans ce préfixe est refusé (code 7) avant toute écriture)
     uv run tools/gh_issue.py set-owner R-<n>/<id> --owner user | --owner agent --model opus|sonnet|haiku   (une tâche porte exactement un model:<m> (agent) OU owner:user (utilisateur) ; user pose owner:user et retire tous les model: ; agent pose model:<m> et retire owner:user et tout autre model: ; --model obligatoire avec agent et refusé avec user (code 2) ; seuls les libellés de propriétaire (owner:user, model:*) sont remplacés, tous les autres libellés de l'issue sont gardés (la liste est réécrite : un libellé ajouté par ailleurs entre la lecture et l'écriture serait perdu ; fenêtre courte, choix documenté) ; casse ignorée, comme GitHub (Model:Opus est remplacé) ; tâche ouverte g, t ou u ; liste fermée rm.OWNERS ; refus code 2 d'une feature, d'une idée, d'une clé mal formée, d'une valeur hors liste ou d'une tâche fermée ; clé inconnue code 7 ; idempotente : même propriétaire, rien d'écrit et « nothing to do » ; au plus une création de libellé de dépôt manquant, puis la seule écriture de l'issue (ses libellés) ; une tâche d'agent exige --reason à close-step ; R-148/u11)
-    uv run tools/gh_issue.py edit-task (R-<n>/<id> | --numero N) [--milestone M] [--title T] [--body-file F] [--no-milestone] [--nouvelle-cle]   (--no-milestone : retire le jalon de cette seule tâche ouverte (tâche fermée : code 2, comme --milestone), exclusif avec --milestone (code 2), sans jalon : « nothing to do » ; change gh-issue-autonomy, D5 ; --body-file : remplace le texte qui suit le marqueur de la tâche, marqueur gardé, admis sur une tâche fermée comme --title, même garde-fou et mêmes refus de fichier (code 2), texte identique : « nothing to do » ; change gh-issue-autonomy, D6 ; au moins une des quatre options, sinon code 2 ; une écriture par option, le corps et le titre ensemble quand --nouvelle-cle et --title vont ensemble ; tâche fermée admise pour --title et --nouvelle-cle, refusée pour --milestone ; ne remplace rien ; tombe avec R-20261102-66 (--nouvelle-cle) et R-20261102-65 (--numero, --title). --title : change le titre, texte sans clé, la commande ajoute « R-<n> · » avec le n du marqueur de l'issue, non vide, refusé s'il commence déjà par une clé. --nouvelle-cle : donne à la tâche la prochaine clé libre R-<n>/u<k> de sa feature (k = plus grand u<k> de toutes les issues de la feature, ouvertes ou fermées, doublons compris, plus un), réécrit le seul marqueur roadmap-id du corps (le texte réécrit passe par le garde-fou), garde le titre (sauf --title) ; sortie « rekeyed #N : ancienne -> nouvelle » ; clé déjà unique : « nothing to do », rien d'écrit ; avec une clé portée par plusieurs issues : code 2, utiliser --numero ; feature ou idée : code 2. --milestone : change le jalon d'une seule tâche ouverte g, t ou u, sans toucher à la feature ni aux autres tâches (edit R-<n> --milestone déplace la feature et toutes ses sous-issues) ; le déplacement tient jusqu'à ce que la feature bouge : edit R-<n> --milestone et status R-<n> "In progress" (quand la release courante diffère) remettent toutes les sous-issues dans le jalon de la feature, sync-tasks remet les tâches g/t (une tâche u reste où elle est) ; jalon existant et ouvert seulement (inconnu ou fermé : code 7, rien d'écrit, rien créé) ; refus code 2 d'une feature, d'une idée, d'une clé mal formée ou d'une tâche fermée ; clé inconnue code 7 ; idempotente : même jalon, rien d'écrit et « nothing to do » ; une issue par appel, une seule écriture qui ne porte que le jalon, lien de sous-issue à la feature intact ; roadmap.py check n'exige pas qu'une tâche partage le jalon de sa feature (il refuse seulement une issue ouverte dans un jalon fermé) ; R-148/u12)
+    uv run tools/gh_issue.py edit-task (R-<n>/<id> | --numero N) [--milestone M] [--title T] [--body-file F] [--no-milestone] [--nouvelle-cle]   (--no-milestone : retire le jalon de cette seule tâche ouverte (tâche fermée : code 2, comme --milestone), exclusif avec --milestone (code 2), sans jalon : « nothing to do » ; change gh-issue-autonomy, D5 ; --body-file : remplace le texte qui suit le marqueur de la tâche, marqueur gardé, admis sur une tâche fermée comme --title, même garde-fou et mêmes refus de fichier (code 2), texte identique : « nothing to do » ; change gh-issue-autonomy, D6 ; au moins une des quatre options, sinon code 2 ; une écriture par option, le corps et le titre ensemble quand --nouvelle-cle et --title vont ensemble ; tâche fermée admise pour --title et --nouvelle-cle, refusée pour --milestone ; ne remplace rien ; tombe avec R-20261102-66 (--nouvelle-cle) et R-20261102-65 (--numero, --title). --title : change le titre, texte sans clé, la commande ajoute « R-<n> · » avec le n du marqueur de l'issue, non vide, refusé s'il commence déjà par une clé. --nouvelle-cle : donne à la tâche la prochaine clé libre R-<n>/u<k> de sa feature (k = plus grand u<k> de toutes les issues de la feature, ouvertes ou fermées, doublons compris, plus un), réécrit le seul marqueur roadmap-id du corps (le texte réécrit passe par le garde-fou), garde le titre (sauf --title) ; sortie « rekeyed #N : ancienne -> nouvelle » ; clé déjà unique : « nothing to do », rien d'écrit ; avec une clé portée par plusieurs issues : code 2, utiliser --numero ; feature ou idée : code 2. --milestone : change le jalon d'une seule tâche ouverte g, t ou u, sans toucher à la feature ni aux autres tâches (edit R-<n> --milestone déplace la feature et toutes ses sous-issues) ; le déplacement tient jusqu'à ce que la feature bouge : edit R-<n> --milestone remet toutes les sous-issues dans le jalon de la feature, status R-<n> Spec ou Code ne donne ce jalon qu'aux sous-issues qui n'en ont pas, sync-tasks remet les tâches g/t (une tâche u reste où elle est) ; jalon existant et ouvert seulement (inconnu ou fermé : code 7, rien d'écrit, rien créé) ; refus code 2 d'une feature, d'une idée, d'une clé mal formée ou d'une tâche fermée ; clé inconnue code 7 ; idempotente : même jalon, rien d'écrit et « nothing to do » ; une issue par appel, une seule écriture qui ne porte que le jalon, lien de sous-issue à la feature intact ; roadmap.py check n'exige pas qu'une tâche partage le jalon de sa feature (il refuse seulement une issue ouverte dans un jalon fermé) ; R-148/u12)
     uv run tools/gh_issue.py new-task R-<n> --title T --body-file F [--milestone M] [--owner user|agent --model opus|sonnet|haiku]   (owner:user sauf --owner agent --model <m> (alors model:<m>, --model obligatoire avec agent, refusé avec user, code 2 ; jamais une tâche sans l'un ni l'autre) ; tâche autonome, sans tasks.md : issue type:task + owner:user ou model:<m> (+ product: de la feature) de clé R-<n>/u<k>, k = prochain numéro libre, sous-issue de la feature, dans son jalon sauf --milestone (existant) ; --title : texte sans clé, la commande ajoute « R-<n> · » ; relance avec le même titre : rien de recréé et le propriétaire reste inchangé, même avec un autre --owner (« already exists », pour le changer : set-owner) ; garde-fou sur titre et corps)
     uv run tools/gh_issue.py close-step (<clé> | --numero N) [--reason R]   (R-<n>/g<groupe>, R-<n>/t<tâche> ou R-<n>/u<k> ; --reason obligatoire hors étape utilisateur : une tâche d'agent, model:<m>, exige --reason)
-    --numero N (R-20261102-65 ; close-step, reopen-step, edit-task, comment) : désigne l'issue par son numéro GitHub à la place de la clé, pour les clés portées par deux issues ou qui ne désignent pas l'issue voulue. La clé et --numero s'excluent (les deux ou aucun : code 2). Le numéro doit être celui d'une issue du dépôt de origin (inconnu : code 7) et du type attendu : type:task pour close-step, reopen-step et edit-task, type:feature pour comment (autre type : code 2). Ces refus ne remplacent rien : ils s'ajoutent à ceux de la clé ; ils tombent avec R-20261102-65 si --numero est retiré.
-    uv run tools/gh_issue.py close-feature R-<n> [--edition-public] [--after-merge --comment-file F] | close-feature R-<n> --reason replaced|dropped --comment-file F | close-feature R-<n> --duplicate-of N   (--duplicate-of : ferme la feature en doublon de l'issue N : un commentaire (marqueur roadmap-duplicate et « Duplicate of #N »), puis la fermeture avec la raison « duplicate » et duplicate_issue_id (forme REST de PATCH issues/<n>, state_reason duplicate, vérifiée dans la documentation de GitHub) ; ni Status Done ni done_on ni edition:public ; incompatible avec --reason, --after-merge, --edition-public et --comment-file (code 2 ; le refus de --comment-file ne remplace rien et tombe si --duplicate-of accepte un commentaire) ; refus avant toute écriture : soi-même (2), N inconnue (7), sous-issue ouverte (7, « open sub-issues remain: »), fermée pour une autre raison (7) ; rejeu : « nothing to do », avec le commentaire manquant posté une fois ; sortie « closed R-<n> as duplicate of #N » ; change gh-issue-autonomy, D7 ; --reason : feature remplacée ou abandonnée, travail non fusionné ; ferme « not planned », commentaire de F obligatoire, ni Status Done ni done_on ni edition:public, les features dépendantes restent bloquées ; incompatible avec --after-merge et --edition-public ; #524 ;--edition-public : ajoute l'étiquette edition:public avant la fermeture, ou seule sur une feature déjà fermée ; edition-publish-tooling, D19 ; --after-merge : fermeture après coup d'un travail déjà fusionné, le texte de F, passé par le garde-fou, est posté à la place de la phrase « before the merge », Status Done et done_on gardés ; les deux options vont ensemble, sinon code 2 ; #430)
+    --numero N (R-20261102-65 ; close-step, reopen-step, edit-task, comment) : désigne l'issue par son numéro GitHub à la place de la clé, pour les clés portées par deux issues ou qui ne désignent pas l'issue voulue. La clé et --numero s'excluent (les deux ou aucun : code 2). Le numéro doit être celui d'une issue du dépôt des tickets (inconnu : code 7) et du type attendu : type:task pour close-step, reopen-step et edit-task, type:feature pour comment (autre type : code 2). Ces refus ne remplacent rien : ils s'ajoutent à ceux de la clé ; ils tombent avec R-20261102-65 si --numero est retiré.
+    uv run tools/gh_issue.py close-feature R-<n> [--edition-public] [--after-merge --comment-file F] | close-feature R-<n> --reason replaced|dropped --comment-file F | close-feature R-<n> --duplicate-of N   (refus (code 7, rien d'écrit) tant que le tasks.md du change ouvert de la feature, limité à ses groups, a une case non cochée ; --duplicate-of : ferme la feature en doublon de l'issue N : un commentaire (marqueur roadmap-duplicate et « Duplicate of #N »), puis la fermeture avec la raison « duplicate » et duplicate_issue_id (forme REST de PATCH issues/<n>, state_reason duplicate, vérifiée dans la documentation de GitHub) ; ni Status Done ni done_on ni edition:public ; incompatible avec --reason, --after-merge, --edition-public et --comment-file (code 2 ; le refus de --comment-file ne remplace rien et tombe si --duplicate-of accepte un commentaire) ; refus avant toute écriture : soi-même (2), N inconnue (7), sous-issue ouverte (7, « open sub-issues remain: »), fermée pour une autre raison (7) ; rejeu : « nothing to do », avec le commentaire manquant posté une fois ; sortie « closed R-<n> as duplicate of #N » ; change gh-issue-autonomy, D7 ; --reason : feature remplacée ou abandonnée, travail non fusionné ; ferme « not planned », commentaire de F obligatoire, ni Status Done ni done_on ni edition:public, les features dépendantes restent bloquées ; incompatible avec --after-merge et --edition-public ; #524 ;--edition-public : ajoute l'étiquette edition:public avant la fermeture, ou seule sur une feature déjà fermée ; edition-publish-tooling, D19 ; --after-merge : fermeture après coup d'un travail déjà fusionné, le texte de F, passé par le garde-fou, est posté à la place de la phrase « before the merge », Status Done et done_on gardés ; les deux options vont ensemble, sinon code 2 ; #430)
     uv run tools/gh_issue.py detach-sub-issue <parent> <enfant> [--comment-file F]   (inverse du rattachement : clé R-<n> ou numéro ; refuse, code 7 et rien d'envoyé, si l'enfant n'est pas une sous-issue du parent ; commentaire facultatif posté sur l'enfant après le détachement ; #406)
     uv run tools/gh_issue.py new-idea --title T (--body B | --body-file F) [--milestone M] [--value 1|2|3] [--product mothra]   (idée : étiquette type:idea, marqueur roadmap-idea, jamais de Project ; --body et --body-file s'excluent, l'un des deux est obligatoire, le texte du fichier passe par le même garde-fou ; fichier absent, vide ou non ordinaire : code 2, rien d'envoyé ; jalon existant et étiquette value:N facultatifs ; change single-tracking-github, D7 ; #184)
     uv run tools/gh_issue.py edit-idea <n|#n> [--title T] [--milestone M] [--value 1|2|3] [--product mothra|none] [--body-file F] [--no-milestone]   (--no-milestone : retire le jalon de l'idée, exclusif avec --milestone (code 2), sans jalon : « nothing to do » ; change gh-issue-autonomy, D5 ; change le titre (non vide, marqueur conservé), le jalon, remplace l'étiquette value:N ou remplace le corps d'une idée par le texte de F, marqueur conservé, mêmes contrôles que new-idea ; refuse une issue sans type:idea ; #184)
     uv run tools/gh_issue.py comment-idea <n|#n> --body-file F   (commente une idée ; `comment` reste réservé aux R-<n> ; refuse une issue sans type:idea ; #244, point F)
-    uv run tools/gh_issue.py reopen-idea <n|#n> --reason R   /   reopen-feature R-<n> --reason R   (rouvre une idée ou une feature : motif non vide (code 2) et passé par le garde-fou (3), puis un commentaire (marqueur roadmap-reopened et « Reopened: R »), puis la réouverture ; pour une feature, done_on est retiré du bloc, un Status Done revient à Todo, et un rang libre est attribué si le bloc n'en a pas (en attendant la décision de l'auteur ; rang pris : code 7, le message nomme `edit R-<n> --set rank=<libre>`) ; l'état et le corps partent dans une seule requête PATCH, le commentaire n'est pas reposté à la relance, et une feature déjà ouverte dont la réouverture a été coupée est complétée (done_on retiré, Status Done remis à Todo) ; jalon fermé : code 7 « closed milestone: a reopened issue would sit in it; nothing was sent » ; type faux ou clé inconnue : 7 ; déjà ouverte : « nothing to do: <réf> is already open » ; sortie « reopened <réf> » ; change gh-issue-autonomy, D8)
+    uv run tools/gh_issue.py reopen-idea <n|#n> --reason R   /   reopen-feature R-<n> --reason R   (rouvre une idée ou une feature : motif non vide (code 2) et passé par le garde-fou (3), puis un commentaire (marqueur roadmap-reopened et « Reopened: R »), puis la réouverture ; pour une feature, done_on et rang sont retirés du bloc, le jalon est gardé et le Status revient à Backlog ; l'état et le corps partent dans une seule requête PATCH, le commentaire n'est pas reposté à la relance, et une feature déjà ouverte dont la réouverture a été coupée est complétée de même ; jalon fermé : code 7 « closed milestone: a reopened issue would sit in it; nothing was sent » ; type faux ou clé inconnue : 7 ; déjà ouverte : « nothing to do: <réf> is already open » ; sortie « reopened <réf> » ; change gh-issue-autonomy, D8)
     uv run tools/gh_issue.py horizon <R-<n>|n|#n> [V2|V3|V4|"Plus tard"]   (champ Horizon du Project, à créer par l'auteur avant le premier usage (sélection unique : V2, V3, V4, Plus tard) ; sans valeur : lit et imprime « horizon <réf> <valeur> » ou « horizon <réf> none », sans écriture ; avec une valeur : ajoute l'issue au Project si besoin (une idée), puis fixe la valeur, sortie « horizon <réf> <valeur> » ; même valeur : « nothing to do » ; seulement une feature ou une idée : une tâche est refusée (code 2, « a task follows its feature »), une issue fermée se lit mais ne s'écrit pas (code 7), valeur inconnue : code 2 ; champ ou option absent : code 6 « Project has no Horizon field or its options are incomplete; nothing was sent », sans gêner `status` ; passe par les requêtes GraphQL de l'outil ; change gh-issue-autonomy, D4)
     uv run tools/gh_issue.py edit-milestone M [--description-file F] [--due YYYY-MM-DD | --no-due]   (description et échéance d'un jalon ouvert, en une seule requête PATCH qui ne porte que ces deux champs, jamais le titre ni l'état ; au moins une option, date impossible, --due avec --no-due ou fichier refusé : code 2 ; jalon inconnu ou fermé : code 7 ; description passée par le garde-fou (3) ; mêmes valeurs (échéance comparée au jour) : « nothing to do » ; sortie « edited milestone M » ; change gh-issue-autonomy, D9)
     uv run tools/gh_issue.py close-idea <n|#n> [--comment-file F] | close-idea <n|#n> --duplicate-of N   (--duplicate-of : ferme l'idée en doublon de l'issue N, mêmes règles que close-feature --duplicate-of, incompatible avec --comment-file (code 2 ; ne remplace rien ; tombe si --duplicate-of accepte un commentaire) ; sortie « closed #n as duplicate of #N » ; change gh-issue-autonomy, D7 ; ferme une idée, avec un commentaire facultatif posté avant ; refuse une issue sans type:idea ; #244, point F)
@@ -31,9 +31,10 @@ PMZilla Lab : seul chemin d'écriture vers GitHub pour la file de travail (chang
     uv run tools/gh_issue.py sub-issues <R-<n>|n|#n>   (lecture seule, aucune requête d'écriture : une ligne par sous-issue triée par numéro, « #<n> <open|closed> <clé> » ou « #<n> <open|closed> no key », puis « <k> sub-issue(s), <o> open », puis « duplicate key <clé> : #<a>, #<b> » par clé de ces sous-issues portée par deux issues du dépôt ou plus (ouvertes ou fermées), ou « no duplicate key » ; ni titre ni corps imprimés ; code 0 même avec des doublons (la lecture rapporte, les écritures refuseront) ; parent inconnu : code 7 ; référence mal formée : code 2 ; change gh-issue-autonomy, D1)
     uv run tools/gh_issue.py view <n|#n|R-<n>|R-<n>/<id>> [--sortie F]   /   list [--milestone M] [--state open|closed|all] [--label L]... [--sortie F]   (lectures seules, niveau 2 du bac à sable 7.8, R-20261109-12 : le JSON {date, issues, milestones} des issues de la file, mises en forme comme le lit `roadmap.py --issues-json` ; écrit dans le fichier de --sortie (une ligne « wrote <n> issue(s) », jamais le chemin) ou, sans l'option, sur la sortie standard ; aucune requête d'écriture : une seule requête GraphQL de lecture, paginée ; view : inconnue code 7, référence mal formée code 2 ; --sortie illisible à écrire : code 2 ; remplace les lectures directes gh issue view et gh issue list de la session et l'appel de gh du lecteur ; retrait : permanent)
     uv run tools/gh_issue.py ensure-labels
+    uv run tools/gh_issue.py sync-release-dates [--dry-run] [--only N]   (--only : ce seul ticket, écrit puis relu ; champs d'issue Start date et Target date de l'organisation (REST issue-field-values, POST, jamais PUT ; retrait par la mutation deleteIssueFieldValue) : début et fin du contenu de la release du jalon, calendrier roadmap_model.RELEASES, R-20261223-91 ; tout changement de jalon par ces commandes les pose ou les retire dans la même opération ; cette commande les pose sur tous les tickets à jalon, les retire sans jalon, relit et rend une ligne de bilan, code 7 s'il reste un écart ; champs absents, ou jeton sans le droit (HTTP 403) : code 6)
     uv run tools/gh_issue.py ensure-milestone M [--closed]
 
-Le dépôt est celui du remote `origin` (lu par `git remote get-url origin` dans la racine) et figure dans chaque chemin de
+Le dépôt est celui de tickets_repository dans tools/roadmap_settings.yaml (jamais le remote origin) et figure dans chaque chemin de
 requête ; `--repo` ne sert qu'à le confirmer (un autre dépôt : code 2). `gh` tourne dans la racine du dépôt.
 Garde-fou avant toute requête (D8) : noms sensibles du hook pre-commit (module partagé, liste locale), identifiants
 personnels (scanner), motif de clé de ticket (deux majuscules au moins, un tiret, des chiffres ; les `R-<n>` passent).
@@ -65,12 +66,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import roadmap_model as rm  # noqa: E402
 import sensitive_names  # noqa: E402
 import identifiants_personnels  # noqa: E402
+import secret_scan  # noqa: E402
 
 RACINE_CODE = Path(__file__).resolve().parents[1]     # le dossier du code : réglages et imports ; sous l'enveloppe figée, la copie figée
 ENV_RACINE = "PMZILLA_GH_ISSUE_RACINE"                # posée par l'enveloppe figée seulement (niveau 2 du bac à sable, B4)
 ENV_BASES_LECTURE = "PMZILLA_GH_ISSUE_BASES_LECTURE"  # idem : dossiers permis aux fichiers lus (--body-file, --comment-file, --description-file), séparés par « : »
 ENV_BASES_SORTIE = "PMZILLA_GH_ISSUE_BASES_SORTIE"    # idem : dossiers permis au fichier écrit (--sortie)
-# RACINE : le dépôt sur lequel porte la commande (tasks.md des changes, identifiants du garde-fou, remote origin). Sans la variable, c'est le dossier du code,
+# RACINE : le dépôt sur lequel porte la commande (tasks.md des changes, identifiants du garde-fou). Sans la variable, c'est le dossier du code,
 # comme avant ; l'enveloppe figée la pose (dossier courant de la session s'il est le workspace ou un worktree inscrit, sinon le workspace) parce que le code,
 # lui, tourne depuis la copie figée.
 # Remplace : l'unique racine déduite de l'emplacement du script (qui, depuis la copie figée, ne désigne plus le dépôt). Retrait : avec le bac à sable.
@@ -78,7 +80,7 @@ RACINE = Path(os.environ[ENV_RACINE]) if os.environ.get(ENV_RACINE, "").startswi
 PREFIX = "gh_issue: "
 ENV_GH = "PMZILLA_GH"
 PROJECT_TITLE = "PMZilla Lab roadmap"
-TICKET_KEY = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}-\d+")
+TICKET_KEY = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}[A-Z0-9]*-\d+")   # two letters first: R2-12 is a register id, not a key
 FENCE = re.compile(r"^```roadmap[ \t]*\n.*?^```[ \t]*$", re.S | re.M)
 LABEL_COLORS = {"value": "bfd4f2", "type": "1f6feb", "theme": "0e8a16", "model": "5319e7", "parallel": "fbca04", "owner": "d93f0b", "edition": "c5def5",
                 "product": "b60205"}
@@ -118,17 +120,7 @@ class Stop(Exception):
         self.lines = list(lines)
 
 
-# --- Dépôt d'origine ----------------------------------------------------------------------------------------------
-
-def git_origin_url():
-    """URL de `origin` (lecture seule, dans la racine du dépôt) ; chaîne vide si elle manque."""
-    try:
-        p = subprocess.run(["git", "-C", str(RACINE), "remote", "get-url", "origin"], capture_output=True, text=True,
-                           timeout=30, cwd=RACINE)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return p.stdout.strip() if p.returncode == 0 else ""
-
+# --- Git ----------------------------------------------------------------------------------------------------------
 
 def git_head():
     """(branche courante ou None en tête détachée, commit court ou chaîne vide) ; lecture seule, dans la racine."""
@@ -149,19 +141,31 @@ def racine_reglages():
     return RACINE_CODE if os.environ.get(ENV_RACINE) else RACINE
 
 
-def current_release():
-    """Release en cours d'après tools/roadmap_settings.yaml (D12) ; chaîne vide si le fichier manque ou si rien n'est réglé.
-    Stop(7) si le fichier est invalide (rien n'a été envoyé)."""
+def load_settings():
+    """Réglages de tools/roadmap_settings.yaml ; {} si le fichier manque. Stop(7) s'il est invalide (rien n'a été envoyé)."""
     try:
         text = (racine_reglages() / rm.SETTINGS_FILE).read_text(encoding="utf-8")
     except FileNotFoundError:
-        return ""
+        return {}
     except (OSError, UnicodeDecodeError):
         raise Stop(7, f"{rm.SETTINGS_FILE} is unreadable; nothing was sent") from None
     try:
-        return rm.parse_settings(text)["current_release"]
+        return rm.parse_settings(text)
     except ValueError:
         raise Stop(7, f"{rm.SETTINGS_FILE} is invalid; nothing was sent") from None
+
+
+def current_release():
+    """Release en cours d'après les réglages (D12) ; chaîne vide si rien n'est réglé."""
+    return load_settings().get("current_release", "")
+
+
+def next_number(snap):
+    """Prochain numéro de clé : après les clés du dépôt, et jamais sous first_key_number (les anciens numéros de l'ancien dépôt)."""
+    first = load_settings().get("first_key_number")
+    if first is None:      # no default: R-1 would be mistaken for a number of the old repository
+        raise Stop(7, f"first_key_number is missing in {rm.SETTINGS_FILE}; nothing was sent")
+    return max(snap.max_id() + 1, first)
 
 
 def strip_headers(out):
@@ -198,6 +202,9 @@ class Guard:
     def scan(self, fields):
         """fields : champ -> texte. Lève Stop(3) à la première trouvaille ; ne cite jamais la valeur ni la ligne."""
         for champ, texte in fields.items():
+            found = secret_scan.findings(str(texte))   # audit R-912, s-I3
+            if found:
+                raise Stop(3, f"refused: secret in {champ}, line {found[0].line}; nothing was sent")
             for n, ligne in enumerate(str(texte).split("\n"), 1):
                 if sensitive_names.line_matches(self.motifs, ligne):
                     kind = "sensitive name"
@@ -218,10 +225,12 @@ class Client:
         self._repo = None
         self.writes = 0          # écritures confirmées par GitHub
         self.writing = False     # une écriture est partie et n'a pas encore de réponse
+        self.sent = False        # at least one write was sent, accepted or not
         self.waited = 0          # secondes d'attente cumulées sur les limites de débit
         self.target = None       # feature sur laquelle porte la commande (pour la commande de vérification)
         self._labels = None
         self._milestones = None
+        self.release_changes = {}    # issue number -> milestone received or confirmed (None: removed), for the board dates
 
     # exécution
     def wait_seconds(self, low, tentative):
@@ -256,7 +265,7 @@ class Client:
             self.guard.scan({"GitHub message": brut})
         except Stop:
             return withheld
-        return f"GitHub refused: {(premiere or 'no message')[:200]}"
+        return f"GitHub refused: {rm.redact_tokens(premiere or 'no message')[:200]}"
 
     def check(self, retry):
         """Fin de message : comment vérifier ce que la commande a fait. `retry` : phrase de rejeu pour une feature."""
@@ -311,6 +320,9 @@ class Client:
             if any(m in stderr for m in ("could not resolve host", "no such host", "dial tcp", "timed out", "timeout",
                                          "connection refused", "network is unreachable", "error connecting")):
                 raise self.lost()
+            if "http 403" in low and "rate limit" not in low and (any("issue-field" in a for a in args)
+                                                                  or "IssueFieldValue(" in (stdin or "")):
+                raise Stop(6, ISSUE_FIELDS_FORBIDDEN)
             if "rate limit" in low or "http 429" in low:
                 wait = self.wait_seconds(raw, tentative)
                 if self.waited + wait > max_wait:
@@ -325,10 +337,11 @@ class Client:
         raise Stop(1, "GitHub refused: rate limit still active after retries")
 
     def repo(self):
+        """Le dépôt des tickets, lu dans les réglages ; jamais de repli sur origin."""
         if self._repo is None:
-            self._repo = rm.repo_from_url(git_origin_url())
+            self._repo = load_settings().get("tickets_repository")
             if self._repo is None:
-                raise Stop(2, "usage: the origin remote is missing or is not a GitHub repository")
+                raise Stop(2, f"usage: tickets_repository is missing in {rm.SETTINGS_FILE}; nothing was sent")
         return self._repo
 
     def owner(self):
@@ -338,6 +351,11 @@ class Client:
     def get(self, path):
         out = self.run(["api", f"repos/{self.repo()}/{path}"])
         return json.loads(out) if out.strip() else None
+
+    def org_issue_fields(self):
+        """Definitions of the issue fields of the organisation that owns the repository."""
+        out = self.run(["api", f"orgs/{self.owner()}/issue-fields"])
+        return json.loads(out) if out.strip() else []
 
     def get_all(self, path):
         sep = "&" if "?" in path else "?"
@@ -358,7 +376,7 @@ class Client:
         if self.guard is None:
             raise Stop(4, "guard could not run: no guard loaded")
         self.guard.scan(texts)
-        self.writing = True
+        self.writing = self.sent = True
         try:
             out = self.run(["api", "-X", method, f"repos/{self.repo()}/{path}", "--input", "-"], json.dumps(payload))
         finally:
@@ -371,7 +389,7 @@ class Client:
         if self.guard is None:
             raise Stop(4, "guard could not run: no guard loaded")
         self.guard.scan(texts)
-        self.writing = True
+        self.writing = self.sent = True
         try:
             out = self.run(["api", "graphql", "--input", "-"], json.dumps({"query": query, "variables": variables}))
         finally:
@@ -393,7 +411,7 @@ class Client:
 
     def milestones(self):
         if self._milestones is None:
-            self._milestones = {m["title"]: m for m in self.get_all("milestones?state=all")}
+            self._milestones = rm.ByRelease({m["title"]: m for m in self.get_all("milestones?state=all")})
         return self._milestones
 
 
@@ -411,7 +429,9 @@ class Snapshot:
 
     def get(self, key):
         lst = self.by_key.get(key)
-        return lst[0] if lst else None
+        if not lst:
+            return None
+        return next((i for i in lst if i.get("state") == "open"), lst[0])
 
     def max_id(self):
         best = 0
@@ -425,7 +445,7 @@ class Snapshot:
         return best
 
     def features(self):
-        return [(k, v[0]) for k, v in self.by_key.items() if rm.parse_key(k)[0] == "feature"]
+        return [(k, self.get(k)) for k in self.by_key if rm.parse_key(k)[0] == "feature"]
 
     def add(self, issue):
         self.issues.append(issue)
@@ -488,11 +508,16 @@ def create_issue(client, snap, key, title, body, labels, milestone=None):
         texts["milestone"] = milestone
     issue = client.send("POST", "issues", payload, texts)
     snap.add(issue)
+    if milestone:
+        client.release_changes[issue["number"]] = milestone
     return issue, True
 
 
 def patch_issue(client, number, payload, texts):
-    return client.send("PATCH", f"issues/{number}", payload, texts)
+    answer = client.send("PATCH", f"issues/{number}", payload, texts)
+    if "milestone" in payload:
+        client.release_changes[number] = None if payload["milestone"] is None else texts.get("milestone")
+    return answer
 
 
 def close_issue(client, issue, reason="completed"):
@@ -525,7 +550,7 @@ def issue_milestone(issue):
 
 def set_milestone(client, issue, title):
     """Fixe le jalon de l'issue s'il diffère ; True si une requête est partie. Le texte du jalon passe par le garde."""
-    if issue_milestone(issue) == title:
+    if rm.same_release(issue_milestone(issue), title):
         return False
     number = milestone_number(client, title)
     patch_issue(client, issue["number"], {"milestone": number}, {"milestone": title})
@@ -576,15 +601,30 @@ def remove_blocked_by(client, issue, blocker):
 # --- Project (GraphQL) --------------------------------------------------------------------------------------------
 
 Q_PROJECTS = """query($login: String!) { repositoryOwner(login: $login) { ... on ProjectV2Owner { projectsV2(first: 50) {
- nodes { id title fields(first: 30) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } } } } } } }"""
+ nodes { id title fields(first: 30) { nodes { ... on ProjectV2Field { id name }
+ ... on ProjectV2SingleSelectField { id name options { id name } } } } } } } } }"""
 Q_ITEMS = """query($project: ID!, $after: String) { node(id: $project) { ... on ProjectV2 { items(first: 100, after: $after) {
  pageInfo { hasNextPage endCursor } nodes { id content { ... on Issue { number } }
  fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }"""
+Q_TEXTS = """query($project: ID!, $after: String) { node(id: $project) { ... on ProjectV2 { items(first: 100, after: $after) {
+ pageInfo { hasNextPage endCursor } nodes { id content { ... on Issue { number } }
+ agent: fieldValueByName(name: "Agent") { ... on ProjectV2ItemFieldTextValue { text } }
+ expected: fieldValueByName(name: "Expected") { ... on ProjectV2ItemFieldTextValue { text } } } } } } }"""      # final read only
 Q_HORIZONS = """query($project: ID!, $after: String) { node(id: $project) { ... on ProjectV2 { items(first: 100, after: $after) {
  pageInfo { hasNextPage endCursor } nodes { id content { ... on Issue { number } }
  fieldValueByName(name: "Horizon") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }"""      # lue par horizon seulement (D4)
+NO_DATE_FIELDS = "the organisation has no Start date / Target date issue field"
+M_CLEAR_ISSUE_FIELD = """mutation($issue: ID!, $field: ID!) { deleteIssueFieldValue(input:
+ {issueId: $issue, fieldId: $field}) { success } }"""
+ISSUE_FIELDS_FORBIDDEN = ("the token has no right on issue fields (HTTP 403): grant it the right; "
+                          "the issue fields were not changed")
+NO_DATES = (None, None)
 HORIZONS = ("V2", "V3", "V4", "Plus tard")      # options du champ Horizon du Project, créé par l'auteur (change gh-issue-autonomy, D4)
 HORIZON_MISSING = "Project has no Horizon field or its options are incomplete; nothing was sent"
+M_SET_TEXT = """mutation($project: ID!, $item: ID!, $field: ID!, $text: String!) { updateProjectV2ItemFieldValue(input:
+ {projectId: $project, itemId: $item, fieldId: $field, value: {text: $text}}) { projectV2Item { id } } }"""
+M_CLEAR = """mutation($project: ID!, $item: ID!, $field: ID!) { clearProjectV2ItemFieldValue(input:
+ {projectId: $project, itemId: $item, fieldId: $field}) { projectV2Item { id } } }"""
 M_ADD = "mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } } }"
 M_SET = """mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input:
  {projectId: $project, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }"""
@@ -606,8 +646,70 @@ class Project:
         # champs à sélection unique par nom (D4) : le Status garde son contrôle ci-dessus, Horizon n'est lu que par la commande horizon
         self.single_selects = {f["name"]: (f["id"], {o["name"]: o["id"] for o in f["options"]})
                                for f in found[0]["fields"]["nodes"] if f and f.get("name") and "options" in f}
+        self.text_fields = {f["name"]: f["id"] for f in found[0]["fields"]["nodes"] if f and f.get("name") and "options" not in f}
         self._items = None
         self._horizons = None
+        self._dates = {}          # issue number -> (start, target) read or written
+        self._date_fields = None
+        self._written_texts = {}      # (issue number, field name) -> value GitHub confirmed
+
+    def forget_reads(self):
+        """What was read or written on the items, so that the next read asks GitHub again."""
+        self._items = None
+        self.forget_dates()
+
+    def text_of(self, issue, name):
+        """Value of the text field `name` read from the board; when the answer does not carry it, the value GitHub confirmed."""
+        after = None
+        while True:
+            page = self.client.graphql_read(Q_TEXTS, {"project": self.id, "after": after})["data"]["node"]["items"]
+            for node in page["nodes"]:
+                if (node.get("content") or {}).get("number") == issue["number"] and name.lower() in node:
+                    return (node[name.lower()] or {}).get("text") or ""
+            if not page["pageInfo"]["hasNextPage"]:
+                return self._written_texts.get((issue["number"], name))
+            after = page["pageInfo"]["endCursor"]
+
+    def date_fields(self):
+        """Definitions of the two date issue fields, chosen by name in those of the organisation; None for an absent one."""
+        if self._date_fields is None:
+            found = {f.get("name"): f for f in self.client.org_issue_fields()}
+            self._date_fields = tuple(found.get(name) for name in rm.DATE_FIELDS)
+        return self._date_fields
+
+    def has_date_fields(self):
+        return None not in self.date_fields()
+
+    def dates_of(self, issue):
+        """(start, target) in the issue fields of the issue; None for a field without value."""
+        number = issue["number"]
+        if number not in self._dates:
+            values = {v.get("issue_field_id"): v.get("value") for v in self.client.get_all(f"issues/{number}/issue-field-values")}
+            self._dates[number] = tuple(values.get(f["id"]) for f in self.date_fields())
+        return self._dates[number]
+
+    def forget_dates(self):
+        self._dates = {}
+
+    def set_dates(self, issue, wanted):
+        """Sets or clears the two dates of the issue (added to the board when it receives dates); True if a request was sent."""
+        current = self.dates_of(issue)
+        if current == wanted:
+            return False
+        it = self.items().get(issue["number"])
+        if it is None:
+            d = self.add_item(issue)
+            it = (d["data"]["addProjectV2ItemById"]["item"]["id"], None)
+            self.items()[issue["number"]] = it
+        changes = [(f, new) for f, old, new in zip(self.date_fields(), current, wanted) if old != new]
+        values = [{"field_id": f["id"], "value": new} for f, new in changes if new]
+        if values:      # POST adds or replaces these fields only; PUT would drop every other issue field
+            self.client.send("POST", f"issues/{issue['number']}/issue-field-values", {"issue_field_values": values}, {})
+        for field, new in changes:
+            if not new:      # clearing has no POST form: the mutation GitHub names, on this field only
+                self.client.graphql_write(M_CLEAR_ISSUE_FIELD, {"issue": issue["node_id"], "field": field["node_id"]}, {})
+        self._dates[issue["number"]] = wanted
+        return True
 
     def horizon_field(self):
         """(identifiant du champ Horizon, {option: identifiant}) ; Stop(6) si le champ ou une option manque (D4)."""
@@ -675,6 +777,35 @@ class Project:
                 if not s.node_missing or delay is None:
                     raise
             sleep(delay)
+
+    def status_of(self, issue):
+        item = self.items().get(issue["number"])
+        return item[1] if item else None
+
+    def text_field(self, name):
+        """Identifiant du champ texte `name` ; Stop(6) s'il manque au tableau."""
+        field_id = self.text_fields.get(name)
+        if field_id is None:
+            raise Stop(6, f"Project has no {name} text field; nothing was sent")
+        return field_id
+
+    def set_text(self, issue, name, value, texts=None):
+        """Écrit le champ texte d'un item déjà au tableau, ou le vide quand `value` est vide."""
+        variables = {"project": self.id, "item": self.items()[issue["number"]][0], "field": self.text_field(name)}
+        if value:
+            self.client.graphql_write(M_SET_TEXT, {**variables, "text": value}, texts or {name: value})
+        else:
+            self.client.graphql_write(M_CLEAR, variables, {})
+        self._written_texts[(issue["number"], name)] = value
+
+    def move(self, issue, status):
+        """Vide Expected quand l'issue quitte l'attente, puis fixe le Status ; True si une requête est partie. Vider d'abord : après
+        une coupure, l'issue est encore en attente et la relance vide le champ."""
+        sent = False
+        if self.status_of(issue) == rm.WAITING and status != rm.WAITING and rm.TEXT_FIELD_EXPECTED in self.text_fields:
+            self.set_text(issue, rm.TEXT_FIELD_EXPECTED, "")
+            sent = True
+        return self.ensure_status(issue, status) or sent
 
     def ensure_status(self, issue, status):
         """Ajoute l'issue au Project si besoin et fixe le Status ; True si une requête est partie."""
@@ -755,6 +886,7 @@ class Ctx:
         self.out = []
         self._snap = None
         self._project = None
+        self.request = None      # what the final read checks (Request), set before the first write
 
     def say(self, line):
         self.out.append(line)
@@ -798,6 +930,132 @@ def _parse_feature_key(key):
     return key
 
 
+# --- Final read: what a command that sent a write was asked to set, and what is in place (R-1065) -------------------
+
+FIELD_ORDER = ("title", "text", "labels", "milestone", "sub-issues", "rank", "block", "status", "agent", "expected", "dates",
+               "state", "comment")
+
+
+class Request:
+    """Fields a command was asked to set on one ticket; each predicate takes the ticket read back and says if it is in place."""
+
+    def __init__(self, key, advice="run the same command again"):
+        self.key, self.advice = key, advice
+        self.wanted = {}
+
+    def want(self, field, predicate):
+        self.wanted[field] = predicate
+
+
+class Fresh:
+    def __init__(self, snap, issue):
+        self.snap, self.issue = snap, issue
+
+
+def want_dates(ctx, numbers, title):
+    """The dates of the release `title` (None: no release) on the tickets whose milestone the command sets."""
+    def in_place(fresh):
+        try:
+            project = ctx.project
+        except Stop as s:
+            if s.code != 6:
+                raise
+            return True
+        if not project.has_date_fields():
+            return True
+        wanted = release_dates(title)
+        for number in numbers:
+            issue = fresh.snap.by_number.get(number)
+            if issue is None or (number not in project.items() and (wanted == NO_DATES or not is_ticket(issue))):
+                continue
+            if project.dates_of(issue) != wanted:
+                return False
+        return True
+    ctx.request.want("dates", in_place)
+
+
+def in_release(fresh, numbers, title):
+    return all(rm.same_release(issue_milestone(fresh.snap.by_number.get(n, {})), title) for n in numbers)
+
+
+def want_release(ctx, feature, subs, title):
+    if feature:
+        ctx.request.want("milestone", lambda fresh: in_release(fresh, feature, title))
+    if subs:
+        ctx.request.want("sub-issues", lambda fresh: in_release(fresh, subs, title))
+    want_dates(ctx, feature + subs, title)
+
+
+def want_edit(ctx, a, issue, sets, texte, relabel, subs):
+    request = ctx.request = Request(a.key)
+    number, numbers = issue["number"], [s["number"] for s in subs]
+    if a.title is not None:
+        title = rm.feature_title(rm.parse_key(a.key)[1], a.title.strip())
+        request.want("title", lambda fresh: fresh.issue.get("title") == title)
+    if texte is not None:
+        request.want("text", lambda fresh: (fresh.issue.get("body") or "").endswith("\n\n" + texte))
+    if relabel or a.product is not None or getattr(a, "value", None):
+        product, value = a.product, getattr(a, "value", None)
+
+        def labelled(fresh):
+            names = label_names(fresh.issue)
+            return ((product is None or with_product(names, product) == names or rm.label_product(product) in names)
+                    and (not value or idea_value_label(value) in names)
+                    and ("theme" not in sets or rm.label_theme(sets["theme"]) in names))
+        request.want("labels", labelled)
+    if "rank" in sets:
+        request.want("rank", lambda fresh: ctx.block_of(fresh.issue).get("rank") == sets["rank"])
+    if sets:
+        request.want("block", lambda fresh: all(ctx.block_of(fresh.issue).get(k) == v for k, v in sets.items()))
+    if a.milestone is not None:
+        request.want("milestone", lambda fresh: rm.same_release(issue_milestone(fresh.issue), a.milestone))
+    elif a.no_milestone:
+        request.want("milestone", lambda fresh: issue_milestone(fresh.issue) is None)
+    if a.milestone is not None or a.no_milestone:
+        if numbers:
+            wanted = a.milestone
+            request.want("sub-issues", lambda fresh: (in_release(fresh, numbers, wanted) if wanted is not None else
+                                                      all(issue_milestone(fresh.snap.by_number.get(n, {})) is None for n in numbers)))
+        want_dates(ctx, [number] + numbers, a.milestone)
+
+
+def want_reopened(ctx, key, comment=None):
+    """`comment`: the text the command posts; None when it completes a cut reopening, which posts none."""
+    request = ctx.request = Request(key)
+    request.want("state", lambda fresh: fresh.issue.get("state") == "open")
+    request.want("rank", lambda fresh: "rank" not in ctx.block_of(fresh.issue))
+    request.want("block", lambda fresh: "done_on" not in ctx.block_of(fresh.issue))
+    request.want("status", lambda fresh: ctx.project.status_of(fresh.issue) == rm.BACKLOG)
+    if comment is not None:
+        request.want("comment", lambda fresh: any(b.strip() == comment for b in issue_comments(ctx.client, fresh.issue["number"])))
+
+
+def missing_fields(ctx, request):
+    """Reads the ticket again and names the requested fields that are not in place. Sends no write."""
+    snap = load_snapshot(ctx.client)
+    issue = snap.get(request.key)
+    if issue is None:
+        return []
+    if ctx._project is not None:
+        ctx._project.forget_reads()
+    fresh = Fresh(snap, issue)
+    return [f for f in FIELD_ORDER if f in request.wanted and not request.wanted[f](fresh)]
+
+
+def final_read(ctx, code):
+    """(exit code, lines to add) once a command sent a write. A refusal keeps its code; a difference after accepted writes, or a
+    ticket that cannot be read back, gives 8."""
+    request = ctx.request
+    try:
+        missing = missing_fields(ctx, request)
+    except Stop as s:
+        line = f"{request.key} not read back; run the same command again, it completes what is missing"
+        return (code, [line]) if code else (8, [*s.lines, line])
+    if not missing:
+        return code, []
+    return code or 8, [f"{request.key} incomplete: missing {', '.join(missing)}; {request.advice}"]
+
+
 # --- Sous-commandes -----------------------------------------------------------------------------------------------
 
 def parse_sets(sets):
@@ -810,8 +1068,8 @@ def parse_sets(sets):
     return out
 
 
-def invalid_block(block, is_open, key=None):
-    pb = rm.validate_block(block, is_open=is_open, marker_key=key)
+def invalid_block(block, is_open, key=None, rank_required=None):
+    pb = rm.validate_block(block, is_open=is_open, marker_key=key, rank_required=rank_required)
     if pb:
         raise Stop(7, "invalid block: " + ", ".join(sorted({p.split(" :")[0] for p in pb})))
 
@@ -853,36 +1111,37 @@ def cmd_new_feature(ctx, a):
     if a.theme not in rm.THEMES:
         raise Stop(2, "usage: --theme must be one of " + ", ".join(rm.THEMES))
     texte = read_body_file(a.body_file).strip() if getattr(a, "body_file", None) is not None else None      # D6
-    n = snap.max_id() + 1
+    n = next_number(snap)
     key = rm.feature_key(n)
     client.target = key
     block = {"id": key, "theme": a.theme, "estimate": "tbd", "method": "direct-prompt", "model": "tbd", "conditions": ""}
     block.update(parse_sets(a.set))
     block["id"] = key
     block["theme"] = a.theme
-    ranks = open_ranks(snap)
-    if "rank" not in block:
-        block["rank"] = (max(ranks) if ranks else 0) + 10
-    elif block["rank"] in ranks:
-        raise Stop(7, f"rank already used by {ranks[block['rank']]}")
-    invalid_block(block, True, key)
+    if "rank" in block:
+        raise Stop(2, f"usage: a new entry arrives in {rm.BACKLOG} without a rank")
+    invalid_block(block, True, key, rank_required=False)
     blockers = [b for b in (a.blocked_by or "").split(",") if b]
     blocker_issues = [ctx.feature(b) for b in blockers]
     title = rm.feature_title(n, a.title)
     body = feature_body(key, block, texte)
-    labels = [rm.LABEL_FEATURE, rm.label_theme(a.theme)]
+    labels = [rm.LABEL_FEATURE, rm.label_theme(a.theme), a.kind]
     if a.product:
         labels.append(rm.label_product(a.product))
     if getattr(a, "value", None):
         labels.append(idea_value_label(a.value))
-    client.guard.scan({"title": title, "body": body, "labels": "\n".join(labels), "milestone": a.milestone})
+    client.guard.scan({"title": title, "body": body, "labels": "\n".join(labels)})
     project = ctx.project
-    milestone_number(client, a.milestone)
-    issue, _ = create_issue(client, snap, key, title, body, labels, a.milestone)
+    request = ctx.request = Request(key, "complete it with status or edit, do not run new-feature again")
+    request.want("title", lambda fresh: fresh.issue.get("title") == title)
+    request.want("labels", lambda fresh: set(labels) <= set(label_names(fresh.issue)))
+    request.want("block", lambda fresh: fresh.issue.get("body") == body)
+    request.want("status", lambda fresh: project.status_of(fresh.issue) == rm.BACKLOG)
+    issue, _ = create_issue(client, snap, key, title, body, labels)
     await_listed(client, key, issue)
     for b in blocker_issues:
         add_blocked_by(client, issue, b)
-    project.ensure_status(issue, "Todo")
+    project.ensure_status(issue, rm.BACKLOG)
     ctx.say(f"created {key} (#{issue['number']})")
 
 
@@ -914,7 +1173,9 @@ def cmd_edit(ctx, a):
     sets = parse_sets(a.set)
     sets.pop("id", None)
     block.update(sets)
-    invalid_block(block, issue.get("state") == "open", key)
+    is_open = issue.get("state") == "open"
+    ranked = is_open and "rank" not in block and ctx.project.status_of(issue) in rm.RANKED_STATUSES
+    invalid_block(block, is_open, key, rank_required=ranked)
     if "rank" in sets and sets["rank"] in open_ranks(ctx.snap, ignore=key):
         raise Stop(7, f"rank already used by {open_ranks(ctx.snap, ignore=key)[sets['rank']]}")
     payload, texts = {}, {}
@@ -947,7 +1208,7 @@ def cmd_edit(ctx, a):
     if getattr(a, "value", None):      # une seule étiquette value:N par issue (#512)
         labels = [l for l in labels if not re.fullmatch(r"value:\d+", l)] + [idea_value_label(a.value)]
         relabel = relabel or sorted(labels) != sorted(label_names(issue))
-    if relabel:
+    if relabel and sorted(labels) != sorted(label_names(issue)):
         payload["labels"] = labels
         texts["labels"] = "\n".join(labels)
     if a.milestone is not None:
@@ -956,13 +1217,21 @@ def cmd_edit(ctx, a):
     if a.milestone is not None:
         if issue.get("state") == "open" and client.milestones().get(a.milestone, {}).get("state") == "closed":
             raise Stop(7, "closed milestone: an open feature cannot move to it")
-        payload["milestone"] = milestone_number(client, a.milestone)
+        number = milestone_number(client, a.milestone)
+        if rm.same_release(issue_milestone(issue), a.milestone):
+            client.release_changes[issue["number"]] = a.milestone      # nothing to send, the dates still follow
+        else:
+            payload["milestone"] = number
     late = []
     if a.no_milestone:      # D5 : le jalon de la feature, puis celui de chaque sous-issue lue (ouverte ou fermée) ; le jalon reste
         late = [s for s in sub_issues(client, issue["number"]) if issue_milestone(s) is not None]
         if issue_milestone(issue) is not None:
             payload["milestone"] = None
-    if not payload and not late:
+    moving = []
+    if a.milestone is not None:
+        moving = [s for s in sub_issues(client, issue["number"]) if not rm.same_release(issue_milestone(s), a.milestone)]
+    want_edit(ctx, a, issue, sets, texte, "labels" in payload, late + moving)
+    if not payload and not late and not moving:
         ctx.say("nothing to do")
         return
     if "labels" in payload:
@@ -980,71 +1249,148 @@ def cmd_edit(ctx, a):
             clear_milestone(client, sub)
         ctx.say(f"removed milestone from {len(late)} sub-issue(s)")
     if a.milestone is not None:
-        moved = sum(set_milestone(client, sub, a.milestone) for sub in sub_issues(client, issue["number"]))
+        moved = sum(set_milestone(client, sub, a.milestone) for sub in moving)
         if moved:
             ctx.say(f"moved {moved} sub-issue(s) to {a.milestone}")
 
 
 def move_to_release(ctx, issue, key):
-    """D12 : la feature et ses sous-issues (ouvertes ou fermées) passent dans la release en cours, avant le Status.
-    Refus (7) avant toute écriture si la release n'est pas un jalon ouvert."""
+    """A change of status never changes the release of a ticket that has one (R-20261225-43). A feature without a release goes
+    to the current one, with its sub-issues that have none; under a feature that has one, those sub-issues take it. Refusal (7)
+    before any write when the current release, read only for a feature without one, is not an open milestone."""
     client = ctx.client
-    release = current_release()
-    if not release:
-        ctx.say("no current release; milestone unchanged")
-        return
-    if client.milestones().get(release, {}).get("state") != "open":
-        raise Stop(7, f"current release {release} is not an open milestone; nothing was sent")
-    client.guard.scan({"milestone": release})
-    subs = sub_issues(client, issue["number"])
-    late = [s for s in subs if issue_milestone(s) != release]
-    feature_moved = issue_milestone(issue) != release
-    if not feature_moved and not late:
-        return
-    if feature_moved:
-        set_milestone(client, issue, release)
+    own = issue_milestone(issue)
+    target = own
+    if not own:
+        target = current_release()
+        if not target:
+            ctx.say("no current release; milestone unchanged")
+            return
+        if client.milestones().get(target, {}).get("state") != "open":
+            raise Stop(7, f"current release {target} is not an open milestone; nothing was sent")
+        client.guard.scan({"milestone": target})
+    late = [s for s in sub_issues(client, issue["number"]) if issue_milestone(s) is None]
+    if own:
+        if not late:
+            return
+        client.guard.scan({"milestone": target})
+    want_release(ctx, [] if own else [issue["number"]], [s["number"] for s in late], target)
+    if not own:
+        set_milestone(client, issue, target)
     for sub in late:
-        set_milestone(client, sub, release)
-    if feature_moved:
-        ctx.say(f"moved {key} and {len(late)} sub-issue(s) to {release}")
+        set_milestone(client, sub, target)
+    if own:
+        ctx.say(f"moved {len(late)} sub-issue(s) of {key} to {target}")
     else:
-        ctx.say(f"moved {len(late)} sub-issue(s) of {key} to {release}")
+        ctx.say(f"moved {key} and {len(late)} sub-issue(s) to {target}")
 
 
 def is_issue_number(ref):
     return re.fullmatch(r"#?\d+", ref or "") is not None
 
 
-def cmd_status_idea(ctx, a):
-    """Statut d'une idée au tableau (#423) : mêmes statuts qu'une feature, sans jalon ni started_on ; une issue fermée ne bouge pas."""
+def declared_agent_roles():
+    """Rôles déclarés (agent_roles) dans les réglages livrés avec le code : une arborescence sans fiche d'agent les nomme là.
+    [] si le fichier manque ; Stop(7) s'il est illisible ou invalide."""
+    try:
+        text = (RACINE_CODE / rm.SETTINGS_FILE).read_text(encoding="utf-8")
+        return rm.parse_settings(text).get("agent_roles", [])
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):     # UnicodeDecodeError est une ValueError
+        raise Stop(7, f"{rm.SETTINGS_FILE} is unreadable or invalid; nothing was sent") from None
+
+
+def agent_names():
+    """Noms admis pour le champ Agent : les fiches .claude/agents, les rôles déclarés dans les réglages et l'orchestrateur, sans accents ni casse."""
+    names = {"ulysse"}
+    names.update(rm.idea_slug(role) for role in declared_agent_roles())
+    for root in (RACINE, RACINE_CODE):
+        names.update(path.stem for path in (root / ".claude" / "agents").glob("*.md"))
+    return names
+
+
+def check_status_args(a):
+    """Refus (code 2) avant toute lecture : statut inconnu, ligne attendue absente, en trop ou sur plusieurs lignes, agent inconnu."""
     if a.status not in rm.STATUSES:
         raise Stop(2, "usage: status must be one of " + ", ".join(rm.STATUSES))
+    if a.status == rm.WAITING:
+        if not (a.expected or "").strip():
+            raise Stop(2, f"usage: status {rm.WAITING} needs --expected (one line: what is expected)")
+    elif a.expected is not None:
+        raise Stop(2, f"usage: --expected goes with status {rm.WAITING} only")
+    if a.expected is not None and len(a.expected.strip().splitlines()) > 1:
+        raise Stop(2, "usage: --expected takes one line")
+    if a.agent is not None and rm.idea_slug(a.agent) not in agent_names():
+        raise Stop(2, "usage: --agent must be the role name of an agent of the lab")
+
+
+def checked_fields(ctx, a):
+    """Champs Agent et Expected demandés ; tableau, champs et garde-fou vérifiés, rien n'est écrit."""
+    project = ctx.project
+    values = {name: value.strip() for name, value in
+              ((rm.TEXT_FIELD_AGENT, a.agent), (rm.TEXT_FIELD_EXPECTED, a.expected)) if value is not None}
+    for name in values:
+        project.text_field(name)
+    ctx.client.guard.scan(values)
+    return values
+
+
+def apply_status(ctx, a, issue):
+    """Status puis champs Agent et Expected ; `checked_fields` précède la première écriture."""
+    values = checked_fields(ctx, a)
+    project = ctx.project
+    sent = project.move(issue, a.status)
+    for name, value in values.items():
+        project.set_text(issue, name, value)
+        sent = True
+    return sent
+
+
+def cmd_status_idea(ctx, a):
+    """Statut d'une idée au tableau (#423) : mêmes statuts qu'une feature, sans jalon ni started_on ; une issue fermée ne bouge pas."""
     issue = idea_of(ctx, a.key)
     if issue.get("state") == "closed":
         raise Stop(7, f"#{issue['number']} is closed; its status is not changed")
-    sent = ctx.project.ensure_status(issue, a.status)
+    sent = apply_status(ctx, a, issue)
     ctx.say(f"status #{issue['number']} {a.status}" if sent else "nothing to do")
 
 
+def write_block(ctx, issue, block):
+    body = replace_block(issue.get("body") or "", block)
+    ctx.client.guard.scan({"body": body})
+    patch_issue(ctx.client, issue["number"], {"body": body}, {"body": body})
+    issue["body"] = body
+
+
 def cmd_status(ctx, a):
+    check_status_args(a)
     if is_issue_number(a.key):
         return cmd_status_idea(ctx, a)
     issue = ctx.feature(a.key)
-    if a.status not in rm.STATUSES:
-        raise Stop(2, "usage: status must be one of " + ", ".join(rm.STATUSES))
-    project = ctx.project
+    checked_fields(ctx, a)      # un tableau ou un champ manquant est refusé avant toute écriture
     sent = False
-    if a.status == "In progress":
+    request = ctx.request = Request(a.key)
+    request.want("status", lambda fresh: ctx.project.status_of(fresh.issue) == a.status)
+    for field, name, value in (("agent", rm.TEXT_FIELD_AGENT, a.agent), ("expected", rm.TEXT_FIELD_EXPECTED, a.expected)):
+        if value is not None:
+            request.want(field, lambda fresh, name=name, value=value.strip(): ctx.project.text_of(fresh.issue, name) == value)
+    if a.status in (rm.SPEC, rm.CODE):      # première entrée en travail : release en cours et started_on
+        request.want("block", lambda fresh: "started_on" in ctx.block_of(fresh.issue))
         move_to_release(ctx, issue, a.key)
         block = ctx.block_of(issue)
         if "started_on" not in block:
             block["started_on"] = today()
-            body = replace_block(issue.get("body") or "", block)
-            ctx.client.guard.scan({"body": body})
-            patch_issue(ctx.client, issue["number"], {"body": body}, {"body": body})
-            issue["body"] = body
+            write_block(ctx, issue, block)
             sent = True
-    sent = project.ensure_status(issue, a.status) or sent
+    elif a.status == rm.BACKLOG:            # un retour en Backlog retire le rang, jamais la release
+        request.want("rank", lambda fresh: "rank" not in ctx.block_of(fresh.issue))
+        block = ctx.block_of(issue)
+        if "rank" in block:
+            block.pop("rank")
+            write_block(ctx, issue, block)
+            sent = True
+    sent = apply_status(ctx, a, issue) or sent
     ctx.say(f"status {a.key} {a.status}" if sent else "nothing to do")
 
 
@@ -1153,7 +1499,8 @@ def check_mothra_titles(plan):
         raise Stop(7, f"title of a product:mothra sub-issue must start with '{MOTHRA_PREFIX}': {', '.join(bad)}")
 
 
-def sync_plan(ctx, feature_issue, key, required=True, change_opt=None, groups_opt=None):
+def change_groups(ctx, feature_issue, key, required=True, change_opt=None, groups_opt=None):
+    """(change, groups of its tasks.md kept by the feature), or None without an open change when `required` is false."""
     block = ctx.block_of(feature_issue)
     change = block.get("change")
     if change_opt:
@@ -1183,7 +1530,12 @@ def sync_plan(ctx, feature_issue, key, required=True, change_opt=None, groups_op
         if unknown:
             raise Stop(7, f"unknown group(s) in tasks.md of {change}: {', '.join(str(x) for x in unknown)}")
         groups = [g for g in groups if g.number in wanted]
-    return subissue_plan(rm.parse_key(key)[1], change, groups)
+    return change, groups
+
+
+def sync_plan(ctx, feature_issue, key, required=True, change_opt=None, groups_opt=None):
+    found = change_groups(ctx, feature_issue, key, required, change_opt, groups_opt)
+    return None if found is None else subissue_plan(rm.parse_key(key)[1], *found)
 
 
 def effective_groups(block, key, groups_opt):
@@ -1212,7 +1564,7 @@ def remembered_block(issue, block, key, change_opt, groups_opt):
         new["groups"] = format_groups(groups_opt)
     if new == block:
         return None
-    invalid_block(new, issue.get("state") == "open", key)
+    invalid_block(new, issue.get("state") == "open", key, rank_required=False)
     return new
 
 
@@ -1306,7 +1658,7 @@ def exactly_one_ref(a, command):
 
 
 def issue_by_numero(ctx, numero, label, noun, command):
-    """L'issue du dépôt de origin portant ce numéro (R-20261102-65) : code 7 si elle manque, code 2 si elle n'est pas du type attendu
+    """L'issue du dépôt des tickets portant ce numéro (R-20261102-65) : code 7 si elle manque, code 2 si elle n'est pas du type attendu
     (`label` : type:task pour une tâche, type:feature pour une feature), comme les refus d'une clé du mauvais type."""
     issue = ctx.snap.by_number.get(numero)
     if issue is None:
@@ -1418,8 +1770,10 @@ def cmd_new_task(ctx, a):
         kind, kn, k_id = rm.parse_key(k)
         if kind == "user-task" and kn == n:
             taken = max(taken, int(k_id))
-            if issues[0].get("title") == title and key is None:
+            matching = [i for i in issues if i.get("title") == title]
+            if matching and key is None:
                 key = k
+                existing = next((i for i in matching if i.get("state") == "open"), matching[0])
     new_key = rm.user_task_key(n, taken + 1)
     body = f"{rm.marker(new_key)}\n\n{texte.strip()}"
     labels = [rm.LABEL_TASK] + owner_labels_for(a) + [l for l in label_names(feature) if l in {rm.label_product(x) for x in rm.PRODUCTS}]
@@ -1431,12 +1785,11 @@ def cmd_new_task(ctx, a):
     if milestone:
         milestone_number(ctx.client, milestone)
     if key is not None:
-        issue = ctx.snap.get(key)
-        if issue["number"] not in sub_issue_numbers(ctx.client, feature["number"]):
-            add_sub_issue(ctx.client, feature, issue)
-            ctx.say(f"linked {key} (#{issue['number']}) to {a.key}")
+        if existing["number"] not in sub_issue_numbers(ctx.client, feature["number"]):
+            add_sub_issue(ctx.client, feature, existing)
+            ctx.say(f"linked {key} (#{existing['number']}) to {a.key}")
         else:
-            ctx.say(f"already exists: {key} (#{issue['number']}); the owner is unchanged, use set-owner to change it")
+            ctx.say(f"already exists: {key} (#{existing['number']}); the owner is unchanged, use set-owner to change it")
         return
     issue, _ = create_issue(ctx.client, ctx.snap, new_key, title, body, labels, milestone)
     add_sub_issue(ctx.client, feature, issue)
@@ -1555,10 +1908,11 @@ def cmd_edit_task(ctx, a):
     if a.milestone is not None:
         ctx.client.guard.scan({"milestone": a.milestone})
         milestone_number(ctx.client, a.milestone)
-        if issue_milestone(issue) != a.milestone and ctx.client.milestones()[a.milestone].get("state") == "closed":
+        if not rm.same_release(issue_milestone(issue), a.milestone) and ctx.client.milestones()[a.milestone].get("state") == "closed":
             raise Stop(7, "closed milestone: an open task cannot move to it")
     if a.milestone is not None:
-        if issue_milestone(issue) == a.milestone:
+        if rm.same_release(issue_milestone(issue), a.milestone):
+            ctx.client.release_changes[issue["number"]] = a.milestone
             ctx.say(f"nothing to do: {ref} (#{issue['number']}) is already in {a.milestone}")
         else:
             set_milestone(ctx.client, issue, a.milestone)
@@ -1620,8 +1974,10 @@ def close_feature_unmerged(ctx, a):
     if issue.get("state") == "closed" and has_comment(client, issue["number"], CLOSE_UNMERGED_MARKER):
         ctx.say("nothing to do")
         return
+    project = ctx.project      # un tableau incomplet est refusé avant le commentaire
     if not has_comment(client, issue["number"], CLOSE_UNMERGED_MARKER):
         client.send("POST", f"issues/{issue['number']}/comments", {"body": comment}, {"comment": comment})
+    project.move(issue, rm.DROPPED)
     close_issue(client, issue, "not_planned")
     ctx.say(f"closed {a.key} as not planned ({a.reason})")
     waiting = []
@@ -1665,8 +2021,8 @@ def close_as_duplicate(ctx, issue, ref, target, feature=False):
 
 def reopen_with_reason(ctx, issue, ref, reason, feature=False):
     """Rouvre une idée ou une feature (change gh-issue-autonomy, D8) : motif non vide, garde, jalon ouvert, puis commentaire
-    (marqueur et motif), puis réouverture. Pour une feature : done_on retiré du bloc (même requête que l'état), Status Done remis
-    à Todo, rang libre. Le commentaire n'est pas reposté quand le dernier commentaire de l'issue est déjà le même (relance après
+    (marqueur et motif), puis réouverture. Pour une feature : done_on et rang retirés du bloc (même requête que l'état), jalon
+    gardé, Status remis en Backlog quel qu'il soit. Le commentaire n'est pas reposté quand le dernier commentaire de l'issue est déjà le même (relance après
     coupure ; limite : le même motif sans autre commentaire entre-temps est tenu pour déjà posté)."""
     client = ctx.client
     reason = (reason or "").strip()
@@ -1675,7 +2031,7 @@ def reopen_with_reason(ctx, issue, ref, reason, feature=False):
     text = f"{REOPEN_MARKER}\nReopened: {reason}"
     client.guard.scan({"comment": text})
     if issue.get("state") != "closed":      # déjà ouverte : une feature dont la réouverture a été coupée est complétée (comme promote-idea)
-        if feature and complete_reopened_feature(ctx, issue):
+        if feature and complete_reopened_feature(ctx, issue, text):
             ctx.say(f"completed the reopening of {ref}")
         else:
             ctx.say(f"nothing to do: {ref} is already open")
@@ -1683,17 +2039,14 @@ def reopen_with_reason(ctx, issue, ref, reason, feature=False):
     title = issue_milestone(issue)
     if title and client.milestones().get(title, {}).get("state") == "closed":
         raise Stop(7, "closed milestone: a reopened issue would sit in it; nothing was sent")
+    if feature:
+        want_reopened(ctx, ref, text)      # before the first write
     new_body = None
     if feature:
         block = ctx.block_of(issue)
         block.pop("done_on", None)
-        if "rank" not in block:
-            ranks = open_ranks(ctx.snap)
-            block["rank"] = (max(ranks) if ranks else 0) + 10
-        elif block["rank"] in open_ranks(ctx.snap, ignore=ref):
-            raise Stop(7, f"rank already used by {open_ranks(ctx.snap, ignore=ref)[block['rank']]}; "
-                          f"correct it with: edit {ref} --set rank=<free>")
-        invalid_block(block, True, ref)
+        block.pop("rank", None)      # une réouverture arrive en Backlog : sans rang, la release reste
+        invalid_block(block, True, ref, rank_required=False)
         new_body = replace_block(issue.get("body") or "", block)
         client.guard.scan({"body": new_body})
         project = ctx.project
@@ -1706,28 +2059,35 @@ def reopen_with_reason(ctx, issue, ref, reason, feature=False):
     else:
         reopen_issue(client, issue)
     if feature:
-        known = project.items().get(issue["number"])
-        if known and known[1] == "Done":
-            project.ensure_status(issue, "Todo")
+        project.move(issue, rm.BACKLOG)
     ctx.say(f"reopened {ref}")
 
 
-def complete_reopened_feature(ctx, issue):
-    """Feature déjà ouverte (réouverture coupée avant la fin) : retire un done_on resté dans le bloc et remet un Status Done à Todo.
-    True si quelque chose a été complété."""
+def complete_reopened_feature(ctx, issue, text):
+    """Feature déjà ouverte : finit une réouverture coupée (done_on et rang retirés du bloc, Status en Backlog). La coupure
+    se lit à un done_on ou un Status de fin restés, ou au commentaire de cette réouverture encore dernier sur une feature sans rang :
+    une feature rouverte puis reprise n'est pas touchée. True si quelque chose a été complété."""
     client = ctx.client
     block = ctx.block_of(issue)
+    project = ctx.project
+    status = project.status_of(issue)
+    ended = "done_on" in block or status in (rm.DELIVERED, rm.DROPPED)
+    if not ended:
+        last = issue_comments(client, issue["number"])[-1:]
+        if "rank" in block or not (last and last[0].strip() == text):
+            return False
+    want_reopened(ctx, rm.parse_marker(issue.get("body") or ""))
     done = False
-    if "done_on" in block:
-        block.pop("done_on")
+    if "done_on" in block or "rank" in block:
+        block.pop("done_on", None)
+        block.pop("rank", None)
         new_body = replace_block(issue.get("body") or "", block)
         client.guard.scan({"body": new_body})
         patch_issue(client, issue["number"], {"body": new_body}, {"body": new_body})
         issue["body"] = new_body
         done = True
-    known = ctx.project.items().get(issue["number"])
-    if known and known[1] == "Done":
-        ctx.project.ensure_status(issue, "Todo")
+    if status != rm.BACKLOG:
+        project.move(issue, rm.BACKLOG)
         done = True
     return done
 
@@ -1784,17 +2144,19 @@ def cmd_close_feature(ctx, a):
         block["done_on"] = today()
         new_body = replace_block(issue.get("body") or "", block)
         fields["body"] = new_body
-    client.guard.scan(fields)      # le refus du garde précède toute écriture, synchronisation comprise
-    do_sync(ctx, a.key, issue, required=False)
+    client.guard.scan(fields)      # le refus du garde précède toute écriture
     subs = client.get_all(f"issues/{issue['number']}/sub_issues")
     open_subs = [rm.parse_marker(s.get("body") or "") or f"#{s['number']}" for s in subs if s.get("state") == "open"]
     if open_subs:
         raise Stop(7, "open sub-issues remain: " + ", ".join(sorted(open_subs)))
+    found = change_groups(ctx, issue, a.key, required=False)
+    if found and any(not task.done for group in found[1] for task in group.tasks):
+        raise Stop(7, f"unchecked tasks remain in tasks.md of {found[0]}; nothing was sent")
     if new_labels is not None:      # l'étiquette précède l'état, le commentaire et le statut (D19)
         patch_issue(client, issue["number"], {"labels": new_labels}, {"labels": "\n".join(new_labels)})
         issue["labels"] = [{"name": n} for n in new_labels]
         ctx.say(f"label {rm.LABEL_EDITION_PUBLIC} added to {a.key}")
-    if issue.get("state") == "closed" and had_done and project.items().get(issue["number"], (0, None))[1] == "Done":
+    if issue.get("state") == "closed" and had_done and project.status_of(issue) == rm.DELIVERED:
         if has_comment(client, issue["number"], CLOSE_MARKER):
             if new_labels is None:
                 ctx.say("nothing to do")
@@ -1805,7 +2167,7 @@ def cmd_close_feature(ctx, a):
     if new_body is not None:
         client.send("PATCH", f"issues/{issue['number']}", {"body": new_body}, {"body": new_body})
         issue["body"] = new_body
-    project.ensure_status(issue, "Done")
+    project.move(issue, rm.DELIVERED)
     if not has_comment(client, issue["number"], CLOSE_MARKER):
         client.send("POST", f"issues/{issue['number']}/comments", {"body": comment}, {"comment": comment})
     close_issue(client, issue)
@@ -1846,6 +2208,9 @@ def cmd_new_idea(ctx, a):
         ensure_label(ctx.client, l)
     issue = ctx.client.send("POST", "issues", payload, texts)
     ctx.say(f"created idea {slug} (#{issue['number']})")
+    if a.milestone:
+        ctx.snap.add(issue)
+        ctx.client.release_changes[issue["number"]] = a.milestone
 
 
 def read_body_file(path):
@@ -1904,8 +2269,10 @@ def cmd_edit_idea(ctx, a):
         labels = with_product(payload.get("labels", label_names(issue)), a.product)
         if sorted(labels) != sorted(label_names(issue)):
             payload["labels"], texts["labels"] = labels, "\n".join(labels)
-    if a.milestone is not None and issue_milestone(issue) != a.milestone:
+    if a.milestone is not None and not rm.same_release(issue_milestone(issue), a.milestone):
         texts["milestone"] = a.milestone
+    if a.milestone is not None and rm.same_release(issue_milestone(issue), a.milestone):
+        client.release_changes[issue["number"]] = a.milestone      # nothing to move, the dates are still ensured
     clear = a.no_milestone and issue_milestone(issue) is not None      # D5 : le jalon de l'idée est retiré, le jalon lui-même reste
     if not texts and not clear:
         ctx.say("nothing to do")
@@ -2105,7 +2472,7 @@ def cmd_list(ctx, a):
     Retrait : permanent (l'outil d'écriture est l'unique chemin vers GitHub)."""
     issues, milestones = read_queue(ctx.client)
     if a.milestone:
-        issues = [i for i in issues if (i["milestone"] or {}).get("title") == a.milestone]
+        issues = [i for i in issues if rm.same_release((i["milestone"] or {}).get("title"), a.milestone)]
     if a.state != "all":
         issues = [i for i in issues if i["state"] == a.state]
     for label in a.label or []:
@@ -2144,7 +2511,7 @@ def check_key_free(snap, key):
 
 def cmd_promote_idea(ctx, a):
     """Promeut une idée en feature (change gh-issue-autonomy, D2) : même issue, même numéro, une seule requête PATCH pour le titre,
-    le corps et les étiquettes ; le jalon n'est pas touché ; puis le Project (Status gardé, Todo sinon)."""
+    le corps et les étiquettes ; le jalon n'est pas touché ; puis le Project (Status gardé, Backlog sinon)."""
     snap, client = ctx.snap, ctx.client
     if a.theme not in rm.THEMES:
         raise Stop(2, "usage: --theme must be one of " + ", ".join(rm.THEMES))
@@ -2158,24 +2525,22 @@ def cmd_promote_idea(ctx, a):
         if issue.get("state") == "open":      # une feature fermée n'est pas remise au Project
             project = ctx.project
             known = project.items().get(issue["number"])
-            project.ensure_status(issue, known[1] if known and known[1] else "Todo")
+            project.ensure_status(issue, known[1] if known and known[1] else rm.BACKLOG)
         ctx.say(f"nothing to do: #{issue['number']} is already {key}")
         return
     issue = idea_of(ctx, a.number)
     if issue.get("state") != "open":
         raise Stop(7, f"#{issue['number']} is closed; reopen it before promoting it")
-    n = snap.max_id() + 1
+    n = next_number(snap)
     key = rm.feature_key(n)
     client.target = key
     block = {"id": key, "theme": a.theme, "estimate": "tbd", "method": "direct-prompt", "model": "tbd", "conditions": ""}
     block.update(parse_sets(a.set))
     block["id"], block["theme"] = key, a.theme
     ranks = open_ranks(snap)
-    if "rank" not in block:
-        block["rank"] = (max(ranks) if ranks else 0) + 10
-    elif block["rank"] in ranks:
+    if block.get("rank") in ranks:
         raise Stop(7, f"rank already used by {ranks[block['rank']]}")
-    invalid_block(block, True, key)
+    invalid_block(block, True, key, rank_required=False)
     check_key_free(snap, key)
     text = re.sub(r"\A<!-- roadmap-idea: [a-z0-9-]+ -->", "", issue.get("body") or "").strip()
     title = rm.feature_title(n, (issue.get("title") or "").strip())
@@ -2186,7 +2551,7 @@ def cmd_promote_idea(ctx, a):
     client.guard.scan(texts)
     project = ctx.project
     known = project.items().get(issue["number"])
-    status = known[1] if known and known[1] else "Todo"
+    status = known[1] if known and known[1] else rm.BACKLOG
     for l in labels:
         ensure_label(client, l)
     patch_issue(client, issue["number"], {"title": title, "body": body, "labels": labels}, texts)
@@ -2303,6 +2668,77 @@ def cmd_ensure_milestone(ctx, a):
     ctx.say(f"created milestone {a.name}" if ensure_milestone(ctx.client, a.name, a.closed) else "nothing to do")
 
 
+# --- Release dates on the board (R-20261223-91) -------------------------------------------------------------------
+
+def release_dates(title):
+    """(start, end of content) of the release, or (None, None) without milestone or outside the calendar."""
+    calendar = rm.RELEASES.get(rm.release_name(title))
+    return calendar[:2] if calendar else NO_DATES
+
+
+def is_ticket(issue):
+    """A feature or an idea; a task is dated only when it already sits on the board."""
+    return bool({rm.LABEL_FEATURE, rm.LABEL_IDEA} & set(label_names(issue)))
+
+
+def apply_release_dates(ctx):
+    """Same operation as the milestone change: the dates follow every milestone received or removed by the command."""
+    changes = ctx.client.release_changes
+    if not changes:
+        return
+    dated = any(release_dates(title) != NO_DATES for title in changes.values())
+    try:
+        project = ctx.project
+    except Stop as s:
+        if s.code != 6:
+            raise
+        project = None
+    if project is None or not project.has_date_fields():
+        if dated:
+            ctx.say(f"dates not set: {NO_DATE_FIELDS}")
+        return
+    for number, title in sorted(changes.items()):
+        issue = ctx.snap.by_number.get(number)
+        wanted = release_dates(title)
+        if issue is None or (number not in project.items() and (wanted == NO_DATES or not is_ticket(issue))):
+            continue
+        if project.set_dates(issue, wanted):
+            ctx.say(f"dates #{number}: {wanted[0]} to {wanted[1]}" if wanted != NO_DATES else f"dates removed from #{number}")
+
+
+def cmd_sync_release_dates(ctx, a):
+    """Puts the dates of every ticket in line with its release, reads the board again and reports the gaps in one line."""
+    project = ctx.project
+    if not project.has_date_fields():
+        raise Stop(6, f"{NO_DATE_FIELDS}; nothing was sent")
+    checked, undated = [], 0
+    for issue in ctx.snap.issues:
+        title = issue_milestone(issue)
+        wanted = release_dates(title)
+        on_board = issue["number"] in project.items()
+        if title and wanted == NO_DATES:      # a release outside the calendar: left as it is, counted
+            undated += 1
+        elif on_board or (title and is_ticket(issue)):
+            checked.append((issue, wanted))
+    if a.only is not None:      # trial on one ticket: same writes and same read back, the others untouched
+        checked, undated = [(i, w) for i, w in checked if i["number"] == a.only], 0
+        if not checked:
+            raise Stop(7, f"#{a.only} is not a ticket that this command dates; nothing was sent")
+    changed = cleared = 0
+    if not a.dry_run:
+        for issue, wanted in checked:
+            if project.set_dates(issue, wanted):
+                changed, cleared = changed + (wanted != NO_DATES), cleared + (wanted == NO_DATES)
+        project.forget_dates()
+    missing = sum(w != NO_DATES and None in project.dates_of(i) for i, w in checked)
+    different = sum(project.dates_of(i) != w and (w == NO_DATES or None not in project.dates_of(i)) for i, w in checked)
+    line = (f"release dates: {sum(w != NO_DATES for _, w in checked)} ticket(s) in a dated release, {changed} set, "
+            f"{cleared} cleared, {missing} without dates, {different} different, {undated} in a release without calendar")
+    if not a.dry_run and (missing or different):
+        raise Stop(7, line)
+    ctx.say(line + (" (dry run, nothing written)" if a.dry_run else ""))
+
+
 # --- Ligne de commande --------------------------------------------------------------------------------------------
 
 class Parser(argparse.ArgumentParser):
@@ -2313,13 +2749,13 @@ class Parser(argparse.ArgumentParser):
 def build_parser():
     p = Parser(prog="gh_issue.py", description="Seul chemin d'écriture vers GitHub pour la file de travail")
     common = Parser(add_help=False)
-    common.add_argument("--repo", help="confirme le dépôt de origin (un autre dépôt est refusé)")
+    common.add_argument("--repo", help="confirme le dépôt des tickets (un autre dépôt est refusé)")
     sub = p.add_subparsers(dest="cmd", required=True, parser_class=Parser)
 
     s = sub.add_parser("new-feature", parents=[common])
     s.add_argument("--title", required=True)
     s.add_argument("--theme", required=True)
-    s.add_argument("--milestone", required=True)
+    s.add_argument("--kind", required=True, choices=rm.KIND_LABELS, help="adds the label produit or atelier")
     s.add_argument("--blocked-by")
     s.add_argument("--set", action="append")
     s.add_argument("--product", choices=rm.PRODUCTS, help="adds the label product:<value> (no label means PMZilla)")
@@ -2341,6 +2777,8 @@ def build_parser():
     s = sub.add_parser("status", parents=[common])
     s.add_argument("key")
     s.add_argument("status")
+    s.add_argument("--agent", help="role name of the agent who now has the work")
+    s.add_argument("--expected", help="one line: what is expected (required with the waiting status, refused otherwise)")
     s.set_defaults(fn=cmd_status)
 
     for name, remove in (("block", False), ("unblock", True)):
@@ -2493,6 +2931,11 @@ def build_parser():
     due.add_argument("--no-due", action="store_true", help="removes the due date")
     s.set_defaults(fn=cmd_edit_milestone)
 
+    s = sub.add_parser("sync-release-dates", parents=[common])
+    s.add_argument("--dry-run", action="store_true", help="count the gaps, write nothing")
+    s.add_argument("--only", type=int, metavar="N", help="writes and reads back the dates of issue N only")
+    s.set_defaults(fn=cmd_sync_release_dates)
+
     s = sub.add_parser("ensure-labels", parents=[common])
     s.set_defaults(fn=cmd_ensure_labels)
     s = sub.add_parser("ensure-milestone", parents=[common])
@@ -2509,7 +2952,8 @@ def emit(code, lines):
 
 
 def main(argv=None):
-    client = None
+    client = ctx = None
+    code, lines = 0, []
     try:
         args = build_parser().parse_args(argv)
         guard = Guard.load()
@@ -2517,17 +2961,22 @@ def main(argv=None):
         if getattr(args, "key", None) and not is_issue_number(args.key):
             client.target = args.key.split("/")[0]
         if args.repo and args.repo != client.repo():
-            raise Stop(2, "usage: the repository is the one of origin; another repository is refused")
+            raise Stop(2, "usage: the repository is the one of the settings; another repository is refused")
         ctx = Ctx(client)
         args.fn(ctx, args)
-        emit(0, ctx.out)
-        return 0
+        apply_release_dates(ctx)
     except Stop as s:
-        lines = list(s.lines)
+        code, lines = s.code, list(s.lines)
         if s.code in (1, 6) and client is not None and client.writes:
             lines.append(client.confirmed_line())
-        emit(s.code, lines)
-        return s.code
+    if code == 0:
+        emit(0, ctx.out)
+    if ctx is not None and ctx.request is not None and client.sent:
+        code, added = final_read(ctx, code)
+        lines += added
+    if code:
+        emit(code, lines)
+    return code
 
 
 if __name__ == "__main__":

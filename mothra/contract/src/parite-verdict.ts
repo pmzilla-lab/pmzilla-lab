@@ -10,6 +10,7 @@ import {
   echantillonSuffisant,
   h1Evaluer,
   h1Verdict,
+  h2Verdict,
   h5Evaluer,
   h5Verdict,
   linkColour,
@@ -32,6 +33,7 @@ export interface CasVerdict {
 const FONCTIONS: Record<string, (entree: never) => unknown> = {
   twoThresholds,
   h1Verdict,
+  h2Verdict,
   h5Verdict,
   // The same functions with the finding of the verdict (audit #629, A-01), and the one that bars a confirmation.
   h1Evaluer,

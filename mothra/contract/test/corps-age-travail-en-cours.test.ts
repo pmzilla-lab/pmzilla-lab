@@ -20,7 +20,7 @@ import {
 } from "../src/corps-age-travail-en-cours.ts";
 import type { EntreeAgeTravailEnCours, EntreeVerdictAgeTravailEnCours } from "../src/corps-age-travail-en-cours.ts";
 import { codeDeSeuilConnu, seuilDansLesBornes } from "../src/bornes-seuils.ts";
-import { CODES_LIMITES, CODES_SEUILS, estGraphiqueDeFiche } from "../src/listes-fiche.ts";
+import { CODES_LIMITES, CODES_SEUILS, isSheetChart } from "../src/listes-fiche.ts";
 import type { LigneReponse, ReponseVue } from "../src/reponse.ts";
 
 const M = { state: "masked" as const, threshold: 5 };
@@ -453,11 +453,11 @@ test("the seven threshold codes are known codes of the closed list, and the defa
   assert.ok(!seuilDansLesBornes("wip_age_month_ends_min", 0));
 });
 
-// Design D11, exposure of the kind (review of 4768cfeba, findings 1 to 3 and 7): until task 7.2 the kind is OUTSIDE the closed list of sheet kinds
-// (before: the test said "in the closed list", the spec said so; the spec has changed). Its seven threshold codes stay declared, by the lists of codes.
-test("the kind wip_age is outside the closed list of sheet kinds until its page, its seven threshold codes stay declared", () => {
+// Design D11, exposure of the kind: since task 7.2 the kind is IN the closed list of sheet kinds, with its page (inverted from "outside the closed list
+// until its page", which the header of the hidden-kind cases made fall at 7.2). Its seven threshold codes stay declared, by the lists of codes.
+test("the kind wip_age is in the closed list of sheet kinds since its page, its seven threshold codes stay declared", () => {
   assert.equal(KIND_AGE_TRAVAIL_EN_COURS, "wip_age");
-  assert.ok(!estGraphiqueDeFiche("wip_age"));
+  assert.ok(isSheetChart("wip_age"));
   assert.deepEqual([...CODES_SEUILS.wip, "sample_p85_min_items"].sort(), [...CODES_SEPT].sort());
 });
 
@@ -649,4 +649,12 @@ test("a masking never leads to contradicted: the data disagree (balance 100 for 
   assert.equal(r.verdict, "insufficient_data");
   assert.deepEqual(r.reasons, ["insufficient_sample"]);
   assert.equal(r.trend, null);
+});
+
+// Floor of the minimum of month ends (design D6, task 6.5, R-20261219-18): the guarantee "under 6 month ends, never contradicted" is held by the contract.
+test("scenario Minimum of month ends under 6 refused: wip_age_month_ends_min 5 is out of the bounds, 6 is inside", () => {
+  assert.equal(seuilDansLesBornes("wip_age_month_ends_min", 1), false);
+  assert.equal(seuilDansLesBornes("wip_age_month_ends_min", 5), false);
+  assert.equal(seuilDansLesBornes("wip_age_month_ends_min", 6), true);
+  assert.equal(seuilDansLesBornes("wip_age_month_ends_min", 120), true);
 });

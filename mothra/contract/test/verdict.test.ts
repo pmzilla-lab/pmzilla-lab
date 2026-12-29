@@ -100,7 +100,7 @@ test("the configuration of the hypothesis 5 verdict is mandatory", () => {
 });
 
 test("unplanned work refuses a team sheet whose defects carry a team but with no team state", () => {
-  assert.throws(() => unplannedWorkExplanation({ scope: "team", defectsCarryTeam: true, productState: "ruled_out" }), Error);
+  assert.throws(() => unplannedWorkExplanation({ scope: "team", productState: "ruled_out" }), Error);
 });
 
 test("the attachment signal and the sample size take their configuration from the caller", () => {

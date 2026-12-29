@@ -58,12 +58,12 @@ function monter({ administrateur = "admin-a", avecFiches = false, motifs = [], d
   const { app, routes } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
     administrateur,
     comptes: { depot, motifsIdentifiants: motifs },
     ...(avecFiches
-      ? { fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12" } }
+      ? { fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-12" } }
       : {}),
   });
   return { app, routes, depot, journal };
@@ -101,7 +101,7 @@ test("a storage access without the roles or the account functions is refused at 
     const depot = depotDeComptes() as unknown as Record<string, unknown>;
     depot[manquante] = undefined;
     assert.throws(
-      () => construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, administrateur: "admin-a", comptes: { depot: depot as unknown as DepotEspion, motifsIdentifiants: [] } }),
+      () => construireServeur({ contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, administrateur: "admin-a", comptes: { depot: depot as unknown as DepotEspion, motifsIdentifiants: [] } }),
       new RegExp(manquante),
       manquante,
     );

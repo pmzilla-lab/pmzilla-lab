@@ -24,6 +24,18 @@ class MagasinMemoire:
         self.ecritures_de_type: list[str] = []          # noms d'équipe dont la colonne a été écrite (créée ou mise à jour)
         self.instantanes_de_version: list[dict] = []    # {"object_id", "content", "passage"} : ajout seulement, écrit quand le contenu change
         self.versions_recues: list = []                 # l'argument `versions` de chaque enregistrement (None : aucune recherche de versions)
+        # Reading of the project bans (change jira-flow-forbidden-list-refusal): None means "the same as the settings".
+        self.bans: list[str] | None = None
+        self.bans_error: Exception | None = None
+
+    def forbidden_bans(self) -> list[str]:
+        if self.bans_error is not None:
+            raise self.bans_error
+        if self.bans is not None:
+            return list(self.bans)
+        import flux_config
+        import history_jira
+        return list(flux_config.forbidden_from_file(history_jira.CONFIG_FILE) or ())
 
     def derniers(self) -> dict:
         derniers: dict = {}

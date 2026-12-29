@@ -1,0 +1,11 @@
+# Liste fermée des relevés de forme nommés (change guard-delegation-colima-pinned-shape, design D6) : ce que `gestes.sh releve-forme <nom>` peut lire de la base réelle.
+# Un relevé = une ou plusieurs lignes de cinq champs séparés par des TABULATIONS : nom (lettres minuscules, chiffres, tirets), capacité dont l'exigence nomme le relevé,
+# schéma, table ou vue, filtre du projet interdit. Plusieurs lignes de même nom forment un seul relevé (une ligne par table ou vue lue).
+# Filtre du projet interdit (obligatoire, une table sans filtre est refusée, code 21) : soit `colonne:<colonne>`, la colonne de projet de la table elle-même ;
+# soit `jointure:<colonne>=<table>.<clé>:<colonne>`, la colonne de la table qui pointe la clé d'une table du même schéma qui porte, elle, la colonne de projet.
+# Le relevé n'imprime que le nom de la table, les noms et types des champs et un compte masqué sous 5 : jamais une valeur, jamais une ligne. Une table lue par une vue
+# n'a aucun compte (masquage complémentaire). Les projets interdits viennent des réglages de flux (flux_config.forbidden_list), jamais de cette liste.
+# Lue depuis la COPIE ÉPINGLÉE seulement : un relevé ajouté ne compte qu'une fois poussé sur main avec la revue d'Argus. Chaque table ou vue ajoutée demande aussi son droit
+# SELECT dans une migration du rôle pmzilla_releve_ro (db/migrations/0057_releve_ro_role.sql et suivantes), jamais un droit plus large.
+# Sur la liste sensible (tools/voie_protegee_paths.txt) et sur la liste du masquage (tools/finish_masking_paths.txt).
+# Remplace : rien (liste neuve, vide : aucun relevé n'est encore nommé). Retrait : avec le relevé de forme.

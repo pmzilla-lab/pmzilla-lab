@@ -10,17 +10,20 @@
 #                                     complète pour un fichier qu'aucune suite ne nomme (alors c'est un lancement complet, empreinte comprise)
 #     bash tests/run_all.sh --portable  les suites absentes de tests/suites_mac.txt (conteneur de la CI locale), après la ligne
 #                                     « run_all : suites propres au Mac non lancées : <n> (<nom:genre …>) »
-#     bash tests/run_all.sh --mac       seulement les suites de tests/suites_mac.txt (passe Mac)
+#     bash tests/run_all.sh --mac       les suites de tests/suites_mac.txt et de tests/suites_both.txt, chacune une fois (passe Mac)
 #     bash tests/run_all.sh --avant-poussee  lancement AVANT POUSSÉE (change test-strategy-simple-push, design D2 et D3 ; R-20261216-14, -16) : forme nue, seule (tout autre argument : code 2).
 #                                     Natif, aussi en session (aucun appel du conteneur), sur une branche de travail au worktree propre, plage main...HEAD. D'abord les gardes des données réelles (jamais
 #                                     coupées) : toujours secret_scan et identifiants_personnels, les trois du masquage quand la plage touche un chemin du masquage (classeur tools/voie_protegee.py), voie_protegee et migrations_groupees
-#                                     quand le sélecteur les nomme (toutes quand il exige l'exécution complète) ; puis les suites EXIGÉES du produit (celles que tools/select_suites.py --range choisit ; toutes en exécution complète, code 3, R-20261216-48), qui tournent en entier, jamais coupées ; seul le RESTE
-#                                     des suites du produit est coupé au plafond RUN_ALL_PLAFOND_S (480 s par défaut, durées estimées de RUN_ALL_DURATIONS : gardes et exigées comptées d'abord), la plus longue d'abord. La porte est rouge si une suite exigée n'a pas tourné en entier. Ligne des suites du reste coupées :
-#                                     « run_all : suites produit coupées au plafond : <n> (<noms séparés par ", ">) ; elles tournent la nuit ». Quand la plage touche la liste du masquage, la porte
+#                                     quand le sélecteur les nomme (toutes quand il exige l'exécution complète) ; puis les suites EXIGÉES du produit (celles que tools/select_suites.py --range choisit ; sous son code 3, la liste des suites touchées lue sur sa sortie standard ; toutes les suites du produit seulement quand la liste est douteuse), les quatre protectrices de tests/suites_protectrices.txt (sous le code 0 comme sous le code 3, R-20261220-31) et les suites du plancher : chacune une fois, en entier, jamais coupées ; aucune autre suite du produit n'est lancée
+#                                     (test-strategy-fill-removal, R-20261223-50 ; les autres attendent la passe complète suivante sur main). La porte est rouge si une suite exigée n'a pas tourné en entier. RUN_ALL_PLAFOND_S (480 s par défaut) ne borne plus que la relance des suites rouges sur la base, au temps qui reste sous ce plafond depuis le départ (aucune relance quand il est consommé). Quand la plage touche la liste du masquage, la porte
 #                                     (python3 -I tools/porte_masquage.py verifier <branche> --json) donne le champ masquage {etat, sommet, raisons} ; tout état autre que « conforme » est rouge.
 #                                     Le relevé <dossier de données du compte>/ci/avant-poussee/<arbre>.json (format, arbre, base, debut, duree_s, gardes, produit, masquage, verdict) est écrit par cette seule commande,
 #                                     d'un bloc, lisible du seul propriétaire, vert ou rouge ; pas de relevé (« run_all : relevé avant poussée non écrit (arbre non propre ou changé pendant le lancement) »,
-#                                     code 1) quand l'arbre de HEAD ou le worktree a changé. Codes : 0 relevé vert, 1 rouge ou non écrit, 2 usage ou worktree sale, 4 gel. Les suites tournent par ce lanceur,
+#                                     code 1) quand l'arbre de HEAD ou le worktree a changé. Codes : 0 relevé vert, 1 rouge ou non écrit, 2 usage ou worktree sale, 4 gel, 7 prérequis du lancement non reconstruit (change test-strategy-run-prerequisites : Python du worktree, Node de .node-version, node_modules, image du conteneur de l'arbre quand la plage touche le masquage ; chacun est contrôlé en tête, après les refus qui protègent les données réelles (codes 3, 6, 4, 2) et avant le sélecteur, les gardes, tout dossier temporaire et tout relevé, et reconstruit s'il manque, sans relance ; seul ce lancement lance « npm ci --no-audit --no-fund », jamais npm install, sans npm-shrinkwrap.json et avec package.json, package-lock.json et .npmrc identiques à ceux de origin/main ; le code 7 n'est rendu que si une reconstruction échoue, avec sa cause ; aucune suite lancée, aucun relevé écrit ; une ligne par prérequis dans journal/prerequis-avant-poussee.tsv). Les suites tournent par ce lanceur,
+#                                     Phase « base » (test-strategy-run-db-suites), après les exigées et le plancher, jamais coupée : tous les tests de base TOUCHÉS, suite choisie ou non,
+#                                     (tools/select_suites.py --range … --base-tests) sont joués par tools/dbtest.sh sur la base jetable ; sélection douteuse : toute sa liste par défaut. Un test sauté faute de
+#                                     base, ou non lancé, est « non joué » : relevé rouge, jamais hérité de main. Les tests de base non touchés sont laissés à la nuit.
+#                                     Sur la base jetable seule, « <suite npm>--<fichier> » lance ce seul fichier de <dossier>/server/test/db/ (ailleurs : nom inconnu, code 5).
 #                                     sans la variable de session (un enfant nommé : le chemin natif). Le lancement complet nu reste refusé en session (code 6). --branch est retirée : code 2.
 #                                     Remplace : --branch et son empreinte de branche (retirés dans ce change). Retrait : avec le tronc direct.
 #   --portable et --mac (local-ci-container, D3) : ni empreinte pre-commit écrite ni effacée, comme un lancement filtré ; avec --staged, un nom de
@@ -31,11 +34,11 @@
 #   une fois chacun, rien pour un échec d'import ou de fixture) ; un nom « <suite>--<module>--<Classe>--<méthode> » ne lance que ce test (tous les noms d'une suite dans un seul processus ; avec le nom de la suite, elle tourne
 #   entière) ; un autre nom contenant « -- » est inconnu (code 5). Aucune empreinte, aucun verdict, aucun compte ne change. Remplace : rien. Retrait : avec le rejeu de la passe (tools/portables_mac.sh).
 #
-# Codes de sortie : 0 tout vert, 1 une suite en échec, 2 usage ou aucune suite trouvée sans nom donné, 4 fin de branche en cours (gel),
+# Codes de sortie : 0 tout vert, 1 une suite en échec, 2 usage, aucune suite trouvée sans nom donné, ou moteur introuvable, illisible ou incomplet (« run_all : moteur introuvable ou illisible (suite_engine.sh) »), ou réglage du moteur absent ou invalide (« suite_engine : réglage absent|invalide : <nom> »), 4 fin de branche en cours (gel),
 # 5 des noms de suites donnés dont aucun ne correspond à une suite (« run_all : aucune suite ne correspond aux noms donnés (<noms>) » : aucune
 # suite lancée, aucune empreinte ni durée écrite ; deux noms dont un existe lancent celui-là ; --staged garde son code 2, le sélecteur décide),
-# 6 lancement refusé dans une session Claude Code (voir ci-dessous : lancement complet, --branch et --portable compris, la preuve passe par le conteneur), 7 lancement complet arrêté avant la première suite : Node ou node_modules
-# de Mothra à mettre en conformité (voir « Suites npm » ci-dessous ; installation.md dit quand lancer npm ci),
+# 6 lancement refusé dans une session Claude Code (voir ci-dessous : lancement complet, --branch et --portable compris, la preuve passe par le conteneur), 7 lancement complet ou lancement avant poussée arrêté avant la première suite : Node ou node_modules
+# de Mothra à mettre en conformité (voir « Suites npm » ci-dessous ; installation.md dit quand lancer npm ci) ; pour le lancement avant poussée, un prérequis non reconstruit (voir le code 7 ci-dessus),
 # 9 session Claude Code : conteneur indisponible (codes 3, 5, 6, 7 ou 8 de tools/ci_local.sh, ou script introuvable : 127), sans repli sur le Mac, aucune suite
 # lancée (celles du Mac comprises), aucune empreinte écrite ni effacée, aucune ligne de durées. Phrase :
 # run_all : conteneur indisponible (code <c>) : aucune suite portable lancée ; rien n'est écrit
@@ -221,7 +224,14 @@
 #
 # Aucun appel réseau ni payant ; chaque suite travaille dans un dossier temporaire (voir son en-tête).
 # Variables (pour les tests de ce script) : RUN_ALL_ROOT (racine du dépôt), RUN_ALL_DEPS (options `uv run --with …`).
-# Délai par suite : RUN_ALL_SUITE_TIMEOUT (secondes entières, défaut 900). Une suite plus longue est arrêtée avec ses processus
+# Lanceur simple (test-strategy-workshop-launcher, D6) : sans moteur voisin, sans workshop.version et sans RUN_ALL_MOTEUR (absente ou vide), les suites passent une à la fois, par ce fichier
+# seul. Aucune option (code 2), --avant-poussee refusé (code 2) ; ni relevé, ni empreinte, ni journal, ni durées, ni délai par suite. Base visée autre que la base de test : code 3, comme
+# avant une poussée. Sans DBTEST_PORT, PMZILLA_LAB_DB_* et MOTHRA_DB_* sont retirées à toutes les suites. L'un des trois présent mais inutilisable : code 2, jamais ce repli.
+# Moteur : celui de la version que nomme workshop.version (dossier workshop-versions du lab), sans repli, son contenu comparé à la ligne de tests/laid_copies/laid_files.tsv ; sans cette ligne, tools/suite_engine.sh à côté du lanceur, à défaut le fichier nommé par RUN_ALL_MOTEUR (copie du lanceur seul) ; le chemin trouvé est exporté aux
+# suites et aux relances du lanceur. Version sans VERSION : son numéro est lu dans tests/laid_copies/version_number.tsv ; VERSION présent et différent : code 2. Avec --avant-poussee, la valeur reçue est ignorée. Cherché juste après le gel : aucun moteur lisible, code 2, rien n'est
+# lancé, conteneur compris. Chargé plus loin : en erreur ou privé d'une de ses fonctions, code 2, sans empreinte ni durée ; en session, les suites du
+# conteneur ont alors pu tourner ; avec --avant-poussee, le parent ne charge pas le moteur : ses relances rendent 2 et il rend un relevé rouge, code 1.
+# Délai par suite : RUN_ALL_SUITE_TIMEOUT (secondes entières, défaut 1200). Une suite plus longue est arrêtée avec ses processus
 # (TERM puis KILL sur son groupe), comptée en échec « délai dépassé », et le lanceur passe à la suivante. Valeur invalide : code 2.
 # Mesures (change test-speed) : chaque ligne de suite finit par sa durée (« · 12,3 s »), les dix suites les plus lentes sont listées avant
 # la ligne de total, qui finit par « durée totale ». Une ligne par suite est ajoutée au fichier des durées (dix champs séparés par une
@@ -232,8 +242,7 @@ set -u
 exec </dev/null   # entrée standard fermée : aucune suite, aucun outil lancé par une suite ne peut attendre le clavier (D1)
 LANCEUR_DIR=$(cd "$(dirname "$0")" && pwd -P)   # dossier du lanceur, lu avant tout cd : une session y trouve tools/ci_local.sh, tools/preuve_arbre.py et tools/morning_state.sh
 RACINE="${RUN_ALL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-# pymupdf4llm<2 : la 2.0 (parue le 2026-10-19) ne déclare plus pymupdf, que les suites de convert_books importent.
-DEPS="${RUN_ALL_DEPS---with numpy --with httpx --with pyyaml --with requests --with feedparser --with trafilatura --with beautifulsoup4 --with markdownify --with "pymupdf4llm<2" --with ebooklib --with "psycopg[binary]" --with jsonschema}"
+DEPS="${RUN_ALL_DEPS---with numpy==2.5.4 --with httpx==0.28.1 --with pyyaml==6.0.3 --with requests==2.34.2 --with feedparser==6.0.14 --with trafilatura==2.3.1 --with beautifulsoup4==4.15.0 --with markdownify==1.2.3 --with "psycopg[binary]==3.3.8" --with jsonschema==4.26.0}"
 # Suites npm (mothra-slices, groupe 3, D9) : « <dossier>:<nom> » par suite. UNE ligne, sans commentaire à sa suite (voir l'en-tête).
 SUITES_NPM=(mothra:mothra)
 if [ -n "${RUN_ALL_SUITES_NPM+x}" ]; then read -r -a SUITES_NPM <<< "$RUN_ALL_SUITES_NPM"   # tests de ce script : remplace la ligne ci-dessus
@@ -264,14 +273,30 @@ if [ "$AVANT" -eq 1 ] && [ $# -ne 1 ]; then
   echo "run_all : --avant-poussee s'écrit seule (aucun nom de suite ni autre option)"
   exit 2
 fi
+# Lanceur simple (test-strategy-workshop-launcher, D6) : choisi ici, avant la garde de la base, qu'il passe à chaque lancement. Un fichier présent, même illisible ou en lien cassé, l'écarte :
+# la recherche du moteur, plus loin, juge ce fichier et refuse (code 2). Remplace : rien. Retrait : permanent (édition publique).
+SIMPLE=0
+if [ "$AVANT" -eq 0 ] && [ -z "${RUN_ALL_MOTEUR:-}" ] \
+   && [ ! -e "$LANCEUR_DIR/../tools/suite_engine.sh" ] && [ ! -L "$LANCEUR_DIR/../tools/suite_engine.sh" ] \
+   && [ ! -e "$LANCEUR_DIR/../workshop.version" ] && [ ! -L "$LANCEUR_DIR/../workshop.version" ]; then
+  SIMPLE=1
+  for argument in "$@"; do
+    case "$argument" in
+      -*) echo "run_all : lanceur simple (sans moteur ni version nommée) : aucune option admise ($argument)"; exit 2 ;;
+    esac
+  done
+fi
+# Lancement avant poussée : la valeur reçue de RUN_ALL_MOTEUR est écartée dès que le mode est connu, pour que ni ce lanceur ni ses enfants ne la suivent.
+[ "$AVANT" -eq 0 ] || unset RUN_ALL_MOTEUR
 # Garde de la base du lancement avant poussée (test-strategy-simple-push, tâche 2.11 ; décision de l'auteur du 16/12 08:54) : après les refus d'usage, avant tout autre refus et toute suite, le lanceur
 # refuse (code 3) quand une base est visée (DBTEST_PORT non vide) et que ce n'est pas la base de test : règle unique de tools/db.py (base_jetable_refusee, verifier_url), appliquée aussi hors session.
 # Base de test : DBTEST_PORT de forme décimale simple (1 à 65535, sans zéro en tête), différent de 5432, PMZILLA_LAB_DB_PORT égal à lui, et PMZILLA_LAB_DB_URL, si elle est posée, sur ce même port.
 # Constat d'audit Q1 (décision de l'auteur du 17/12) : l'URL ne porte aucun paramètre de destination (port, host, hostaddr, service : libpq s'y connecte malgré l'adresse), et DBTEST_PORT vide avec une URL posée est refusé.
 # DBTEST_PORT absente ou vide sans PMZILLA_LAB_DB_URL : aucune base visée, la passe continue. Remplace : rien. Retrait : avec le lancement natif avant poussée.
-if [ "$AVANT" -eq 1 ] && { [ -n "${DBTEST_PORT:-}" ] || [ -n "${PMZILLA_LAB_DB_URL:-}" ]; }; then
+# Lanceur simple : même garde à chaque lancement ; en session, DBTEST_PORT posée garde son refus d'aujourd'hui (code 6, plus loin, avant toute suite).
+if { [ "$AVANT" -eq 1 ] || { [ "$SIMPLE" -eq 1 ] && { [ -z "${CLAUDECODE+x}" ] || [ -z "${DBTEST_PORT:-}" ]; }; }; } && { [ -n "${DBTEST_PORT:-}" ] || [ -n "${PMZILLA_LAB_DB_URL:-}" ]; }; then
   base_refusee=0
-  case "$DBTEST_PORT" in
+  case "${DBTEST_PORT:-}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) ;;
     *) base_refusee=1 ;;
   esac
@@ -341,7 +366,8 @@ if [ -n "$MODE" ] && [ ${#NOMS[@]} -gt 0 ]; then
   echo "run_all : --$MODE ne se combine pas avec des noms de suites (${NOMS[*]})"
   exit 2
 fi
-DELAI_DEFAUT=900   # délai par suite par défaut ; le repère de la sortie en est la moitié (reduire-gestes-auteur-preuve-courte, D8)
+DELAI_DEFAUT=1200   # délai par suite par défaut (relevé de 900 à 1200 le 20/12 : outils_figes mesurée à 762-808 s à une ou deux places ; jamais coupé sans mesure)
+REPERE_LENTEUR=450   # repère de lenteur de la sortie, fixe et sans lien avec le délai (reduire-gestes-auteur-preuve-courte, D8) : une suite au-delà revient au découpage
 DELAI="${RUN_ALL_SUITE_TIMEOUT-$DELAI_DEFAUT}"
 case "$DELAI" in
   ''|*[!0-9]*|0*) echo "run_all : délai par suite invalide ($DELAI) : un nombre entier de secondes est attendu"; exit 2 ;;
@@ -375,6 +401,19 @@ if [ -n "$MODE" ] || [ -n "${CLAUDECODE+x}" ]; then   # T2 : une session scinde 
     entree=${entree%%#*}; entree=${entree//[[:space:]]/}
     [ -n "$entree" ] && LISTE_MAC+=("$entree")
   done < tests/suites_mac.txt
+fi
+# Suites jouées aux deux endroits (change test-strategy-mac-part, design D1) : lues par --mac seul, qui les joue avec celles du Mac ; --portable, le découpage de session et l'exécution
+# complète n'en lisent rien, elles restent au conteneur. Remplace : le rejeu de ces suites après le verdict de la passe. Retrait : avec la liste, quand elle est vide.
+LISTE_BOTH=()
+if [ "$MODE" = mac ]; then
+  if [ ! -r tests/suites_both.txt ]; then
+    echo "run_all : liste des suites jouées aux deux endroits illisible (tests/suites_both.txt)"
+    exit 2
+  fi
+  while IFS= read -r entree || [ -n "$entree" ]; do
+    entree=${entree%%#*}; entree=${entree//[[:space:]]/}
+    [ -n "$entree" ] && LISTE_BOTH+=("$entree")
+  done < tests/suites_both.txt
 fi
 
 # Suites shell (R-130) : tests/suites_shell.txt de la racine, à défaut celui qui est à côté du lanceur (racine injectée des tests). Une ligne
@@ -594,6 +633,58 @@ if [ -n "$GEL_COMMUN" ] && [ -d "$GEL_COMMUN/pmzilla-fin-en-cours" ]; then
   esac
 fi
 
+# Moteur du lanceur, recherche : après les refus 3, 4 et 6 donnés jusqu'ici, avant avant_poussee et tout appel du conteneur. Le chemin trouvé n'est plus
+# recherché ; il est exporté pour les suites qui copient run_all.sh seul. Avec --avant-poussee, RUN_ALL_MOTEUR a été retirée plus haut.
+if [ "$SIMPLE" -eq 1 ]; then
+  engine_file=""; TACHES=1; unset RUN_ALL_MOTEUR
+  echo "run_all : lanceur simple, une suite à la fois (ni relevé ni empreinte)"
+else
+  engine_file=""; engine_used=""; engine_commit=""
+  if [ -e "$LANCEUR_DIR/../workshop.version" ] || [ -L "$LANCEUR_DIR/../workshop.version" ]; then
+    # Version nommée d'abord : ligne mal formée, version ou moteur absents, code 2, jamais de repli sur la copie voisine ni sur la variable. PMZILLA_LAB_WORKSPACE et
+    # les variables de Git de l'appelant ne déplacent pas le dossier des versions.
+    engine_commit=$(cat "$LANCEUR_DIR/../workshop.version" 2>/dev/null) || engine_commit=""
+    if ( LC_ALL=C; [[ "$engine_commit" =~ ^[0-9a-f]{40}$ ]] ); then
+      engine_lab=$( ( unset PMZILLA_LAB_WORKSPACE GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; . "$LANCEUR_DIR/../tools/lab_paths.sh" 2>/dev/null && lab_paths_init 2>/dev/null \
+        && printf '%s' "$LAB_FOLDER" ) ) || engine_lab=""
+      if [ -n "$engine_lab" ]; then
+        engine_file="$engine_lab/workshop-versions/$engine_commit/tools/suite_engine.sh"
+        engine_number=$(head -n 1 "$engine_lab/workshop-versions/$engine_commit/VERSION" 2>/dev/null) || engine_number=""
+        # Numéro épinglé pour ce commit : il fait foi quand VERSION est absent (le conteneur ne reçoit que tools/) ; un VERSION présent qui dit autre chose, code 2. Retrait : quand VERSION voyage avec tools/.
+        engine_pinned=$(LC_ALL=C awk -F'\t' -v c="$engine_commit" '$2 == c { print $1 }' "$LANCEUR_DIR/laid_copies/version_number.tsv" 2>/dev/null) || engine_pinned=""
+        if [ -n "$engine_pinned" ]; then
+          if [ ! -e "$engine_lab/workshop-versions/$engine_commit/VERSION" ] && [ ! -L "$engine_lab/workshop-versions/$engine_commit/VERSION" ]; then engine_number=$engine_pinned
+          elif [ "$engine_number" != "$engine_pinned" ]; then
+            echo "run_all : numéro de la version installée différent du numéro épinglé (tests/laid_copies/version_number.tsv)"
+            exit 2
+          fi
+        fi
+        if ( LC_ALL=C; [[ "$engine_number" =~ ^[0-9]+(\.[0-9]+)*$ ]] ); then engine_used="version $engine_number ($engine_commit)"; else engine_used="version $engine_commit"; fi
+      fi
+    fi
+  elif [ -r "$LANCEUR_DIR/../tools/suite_engine.sh" ]; then
+    engine_file="$LANCEUR_DIR/../tools/suite_engine.sh"; engine_used="copie de l'arbre"
+  elif [ -n "${RUN_ALL_MOTEUR:-}" ]; then
+    engine_file=$RUN_ALL_MOTEUR; engine_used="RUN_ALL_MOTEUR ($RUN_ALL_MOTEUR)"
+  fi
+  if [ -z "$engine_file" ] || [ ! -f "$engine_file" ] || [ ! -r "$engine_file" ]; then
+    echo "run_all : moteur introuvable ou illisible (suite_engine.sh)"
+    exit 2
+  fi
+  # Contenu du moteur installé : son empreinte Git est celle que nomme la liste des fichiers posés ; ligne absente, double ou différente, code 2. Sans ce contrôle, un moteur
+  # modifié hors du dépôt pourrait rendre un vert à tort. Remplace : rien. Retrait : permanent tant que le moteur vient de la version installée.
+  if [ "$engine_used" != "copie de l'arbre" ] && [ -n "$engine_commit" ]; then
+    engine_expected=$(LC_ALL=C awk -F'\t' '$1 == "tools/suite_engine.sh" { print $3 }' "$LANCEUR_DIR/laid_copies/laid_files.tsv" 2>/dev/null) || engine_expected=""
+    engine_actual=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git hash-object --no-filters -- "$engine_file" 2>/dev/null) || engine_actual=""
+    if [ -z "$engine_expected" ] || [ "$engine_expected" != "$engine_actual" ]; then
+      echo "run_all : moteur de la version nommée différent de la liste des fichiers posés (tests/laid_copies/laid_files.tsv)"
+      exit 2
+    fi
+  fi
+  export RUN_ALL_MOTEUR="$engine_file"
+  echo "run_all : moteur : $engine_used"
+fi
+
 # --avant-poussee (test-strategy-simple-push, design D2 et D3 ; R-20261216-14, -16) : le lancement local avant une poussée et son relevé, pour l'arbre exact de HEAD. Natif, aussi en session
 # (jamais d'appel du conteneur) : les suites tournent par un enfant de ce lanceur, nommé et sans la variable de session. Après les refus d'usage, de session et le gel ; avant tout le reste.
 # Remplace : --branch (retiré). Retrait : avec le tronc direct.
@@ -603,6 +694,10 @@ touche_masquage() {   # 0 si la plage main...HEAD touche un chemin du masquage :
   sortie=$(cd "$RACINE" && python3 -I "$LANCEUR_DIR/../tools/voie_protegee.py" main...HEAD --json 2>/dev/null) || [ "$?" -eq 1 ] || return 0
   case "$sortie" in *'"masquage": []'*) return 1 ;; esac
   return 0
+}
+categorie_plage() {   # « hors-sensible » (le classeur rend 0 pour main...HEAD) ou « sensible » (1, 4 ou toute autre réponse, plage ou classeur illisible : le doute est sensible, même sens que touche_masquage) ; écrit dans le relevé (R-20261221-54 (2))
+  [ "$PLAGE_ILLISIBLE" -eq 0 ] || { echo sensible; return; }
+  if (cd "$RACINE" && python3 -I "$LANCEUR_DIR/../tools/voie_protegee.py" main...HEAD --json >/dev/null 2>&1); then echo hors-sensible; else echo sensible; fi
 }
 code_de_garde() {   # nom fichier-de-sortie code-de-l-enfant : 0 si la ligne de la suite est verte, 1 sinon ; sans ligne, le code de l'enfant (1 s'il est nul : une garde sans ligne n'est pas verte)
   local ligne_suite
@@ -672,292 +767,19 @@ relance_sur_base() {
   echo "run_all : rouges vérifiés sur main (${base_commune:0:12}) : $n_herites hérités, $n_nouveaux nouveaux"
   return 0
 }
-avant_poussee() {
-  local rouges_suites=() n_herites=0 n_nouveaux=0 rouge_dur=0 n_liste
-  local branche etat_depart code_etat plafond donnees maison depart debut_iso arbre_depart base_commune brut nom_garde nom_suite selection code_sel complet=0
-  local gardes_a=() gardes_codes="" produit=() lancees=() coupees=() sortie_porte code_porte etat_porte="" masq_json="" verdict=vert
-  local estimations plan code_g code_p code_s arbre_fin etat_fin code_etat_fin dossier_releves fichier_releve budget somme_gardes liste_coupees n_coupees
-  PLAGE_ILLISIBLE=0; CHEMINS_PLAGE=()
-  branche=$(git symbolic-ref -q --short HEAD 2>/dev/null) || branche=""
-  etat_depart=$(git status --porcelain 2>/dev/null); code_etat=$?
-  if [ -z "$branche" ] || [ "$branche" = main ] || [ "$code_etat" -ne 0 ] || [ -n "$etat_depart" ]; then
-    echo "run_all : --avant-poussee exige une branche de travail et un worktree propre"
-    exit 2
-  fi
-  plafond="${RUN_ALL_PLAFOND_S-480}"
-  case "$plafond" in
-    ''|*[!0-9]*|0*) echo "run_all : plafond invalide ($plafond) : un nombre entier positif de secondes est attendu"; exit 2 ;;
-  esac
-  if [ ! -r tests/suites_protection.txt ]; then
-    echo "run_all : liste des gardes illisible (tests/suites_protection.txt)"
-    exit 2
-  fi
-  # Le dossier de données du compte : en session, celui de getpwuid (la garde du lanceur refuse une racine injectée et un dossier étranger) ; sinon celui que désigne PMZILLA_LAB_DATA, à défaut celui du compte.
-  if [ -n "${CLAUDECODE+x}" ]; then
-    garde_racine_et_donnees
-    donnees=$donnees_session
-  else
-    donnees="${PMZILLA_LAB_DATA:-}"
-    if [ -z "$donnees" ]; then   # hors session et sans variable : le dossier de données du lab, lu comme lire_donnees_lab (tools/lab_paths.sh)
-      donnees=$( ( . "$LANCEUR_DIR/../tools/lab_paths.sh" 2>/dev/null && lab_paths_init 2>/dev/null && printf '%s' "$LAB_DATA_FOLDER" ) ) || donnees=""
-      [ -n "$donnees" ] || { echo "run_all : dossier de données introuvable, --avant-poussee refusé"; exit 2; }
-    fi
-  fi
-  depart=$(date +%s)
-  debut_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  arbre_depart=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || arbre_depart=""
-  if [ -z "$arbre_depart" ]; then
-    echo "run_all : --avant-poussee exige une branche de travail et un worktree propre"
-    exit 2
-  fi
-  base_commune=$(git merge-base main HEAD 2>/dev/null) || base_commune=""
-  AVANT_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pmzilla-avant-poussee.XXXXXX") || { echo "run_all : dossier temporaire impossible"; exit 2; }
-  trap 'rm -rf "$AVANT_TMP"' EXIT
-  local tmp=$AVANT_TMP
-  # La plage main...HEAD : ses chemins.
-  if ! git rev-parse --verify -q main >/dev/null 2>&1; then PLAGE_ILLISIBLE=1
-  elif ! git diff --name-only -z main...HEAD > "$tmp/plage" 2>/dev/null; then PLAGE_ILLISIBLE=1
-  else
-    while IFS= read -r -d '' brut; do CHEMINS_PLAGE+=("$brut"); done < "$tmp/plage"
-  fi
-  # Les suites : le sélecteur sur la plage ; code 3 ou échec : toutes les suites du produit sont candidates et toutes les gardes tournent.
-  selection=$(python3 "$LANCEUR_DIR/../tools/select_suites.py" --range main...HEAD --root "$RACINE" 2>&1); code_sel=$?
-  printf '%s\n' "$selection"
-  local noms_selection=()
-  if [ "$code_sel" -eq 0 ]; then
-    while IFS= read -r nom_suite; do [ -n "$nom_suite" ] && noms_selection+=("$nom_suite"); done < <(printf '%s\n' "$selection" | sed -n 's/^select_suites : \([^ ]*\) : .*/\1/p')
-  else
-    complet=1
-    [ "$code_sel" -eq 3 ] || echo "run_all : le sélecteur a échoué (code $code_sel) : exécution complète"
-  fi
-  # (a) Les gardes des données réelles, dans l'ordre de tests/suites_protection.txt : jamais coupées.
-  local toutes_gardes=() voulue oracle_voulu=0
-  # R-20261216-34 : oracle_masquage ne tourne que si la plage de masquage (clearance_masquage.py masking-range) n'est pas vide ; code 1 (chemins) ou 4 (liste illisible, doute) : il tourne ; 0 (vide) ou autre (outil absent, usage) : non. Jamais coupé au plafond.
-  if [ -f "$LANCEUR_DIR/../tools/clearance_masquage.py" ]; then
-    python3 -I "$LANCEUR_DIR/../tools/clearance_masquage.py" masking-range main...HEAD --repo "$RACINE" --json >/dev/null 2>&1; code_clr=$?
-    case "$code_clr" in 1|4) oracle_voulu=1 ;; esac
-  elif touche_masquage; then oracle_voulu=1   # outil absent : la liste du masquage décide
-  fi
-  while IFS= read -r brut || [ -n "$brut" ]; do
-    nom_garde=${brut%%#*}; nom_garde=${nom_garde//[[:space:]]/}
-    [ -n "$nom_garde" ] && toutes_gardes+=("$nom_garde")
-  done < tests/suites_protection.txt
-  for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do
-    voulue=0
-    case "$nom_garde" in
-      secret_scan|identifiants_personnels) voulue=1 ;;
-      porte_masquage|mutation_masking) if touche_masquage; then voulue=1; fi ;;
-      oracle_masquage) if [ "$oracle_voulu" -eq 1 ]; then voulue=1; fi ;;
-    esac
-    if [ "$nom_garde" = oracle_masquage ]; then :   # R-20261216-34 : jamais lancé par défaut ni par le sélecteur ; la suite de nuit (complet) le garde
-    elif [ "$voulue" -eq 0 ]; then
-      if [ "$complet" -eq 1 ]; then voulue=1
-      else for nom_suite in ${noms_selection[@]+"${noms_selection[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || voulue=1; done
-      fi
-    fi
-    [ "$voulue" -eq 0 ] || gardes_a+=("$nom_garde")
-  done
-  # Les durées estimées : suite<TAB>secondes (le fichier des durées du lanceur) ; une ligne de garde d'abord pour que le fichier ne soit jamais vide.
-  local fichier_durees="${RUN_ALL_DURATIONS:-$donnees/mesures/run_all-durees.tsv}"
-  printf '__aucune__\t0\n' > "$tmp/estimations"
-  if [ -f "$LANCEUR_DIR/../tools/suite_order.py" ] && [ -f "$fichier_durees" ]; then
-    python3 -I -B "$LANCEUR_DIR/../tools/suite_order.py" --durations "$fichier_durees" 2>/dev/null | awk -F'\t' '{ n = split($1, a, ":"); print a[1] "\t" $2 }' >> "$tmp/estimations"
-  fi
-  somme_gardes=0
-  if [ ${#gardes_a[@]} -gt 0 ]; then
-    somme_gardes=$(printf '%s\n' "${gardes_a[@]}" | awk -F'\t' 'NR == FNR { e[$1] = $2; next } { s += ($1 in e ? e[$1] : 0) } END { printf "%d", s }' "$tmp/estimations" -)
-  fi
-  echo "run_all : --avant-poussee : ${#gardes_a[@]} garde(s) des données réelles : ${gardes_a[*]:-aucune}"
-  if [ ${#gardes_a[@]} -gt 0 ]; then
-    env -u CLAUDECODE bash "$LANCEUR_DIR/${0##*/}" "${gardes_a[@]}" > "$tmp/gardes.out" 2>&1; code_g=$?
-    cat "$tmp/gardes.out"
-    for nom_garde in "${gardes_a[@]}"; do
-      code_p=$(code_de_garde "$nom_garde" "$tmp/gardes.out" "$code_g")
-      gardes_codes="${gardes_codes:+$gardes_codes,}$nom_garde:$code_p"
-      [ "$code_p" -eq 0 ] || verdict=rouge
-    done
-  fi
-  # La mesure du masquage, quand la plage touche la liste du masquage : la porte, en lecture seule, sur la branche.
-  if touche_masquage; then
-    sortie_porte=$(python3 -I "$LANCEUR_DIR/../tools/porte_masquage.py" verifier "$branche" --json 2>/dev/null); code_porte=$?
-    # Le champ du relevé (spec 8022593b9, D3) : etat, sommet, raisons recopiés de la sortie de la porte ; sortie illisible ou code ni 0, 1, 4 : impossible.
-    masq_json=$(printf '%s' "$sortie_porte" | python3 -I -c '
-import json, re, sys
-impossible = {"etat": "impossible", "sommet": None, "raisons": []}
-try:
-    d = json.loads(sys.stdin.read())
-    ok = (sys.argv[1] in ("0", "1", "4") and d["etat"] in ("conforme", "refuse", "impossible")
-          and isinstance(d["raisons"], list)
-          and (d["sommet"] is None or (isinstance(d["sommet"], str) and re.fullmatch(r"[0-9a-f]{40}", d["sommet"]))))
-    r = {"etat": d["etat"], "sommet": d["sommet"], "raisons": d["raisons"]} if ok else impossible
-except Exception:
-    r = impossible
-print(json.dumps(r, ensure_ascii=False))
-' "$code_porte" 2>/dev/null) || masq_json='{"etat": "impossible", "sommet": null, "raisons": []}'
-    [ -n "$masq_json" ] || masq_json='{"etat": "impossible", "sommet": null, "raisons": []}'
-    etat_porte=$(printf '%s' "$masq_json" | python3 -I -c 'import json, sys; print(json.loads(sys.stdin.read())["etat"])' 2>/dev/null) || etat_porte=impossible
-    echo "run_all : masquage : $etat_porte"
-    [ "$etat_porte" = conforme ] || verdict=rouge
-  fi
-  # Revue d'Argus B1 : une garde rouge ou un masquage non conforme pose rouge_dur ici, avant toute phase produit, quels que soient le code du sélecteur et le budget.
-  [ "$verdict" = vert ] || rouge_dur=1
-  # (b) Les suites du produit, ordre fixe (R-20261216-41) : 1) les suites EXIGÉES (celles du sélecteur ; toutes en exécution complète) tournent en entier, jamais coupées, après les gardes ;
-  # 2) ensuite seulement le RESTE, la plus longue d'abord, jusqu'au plafond : seul le reste peut être coupé ; la porte est rouge si une suite exigée n'a pas tourné en entier. Jamais une garde ici.
-  local tout=() exigees=() reste=() exigees_lancees=() somme_exigees
-  for dossier in tests/*/; do
-    ls "$dossier"test_*.py >/dev/null 2>&1 || continue
-    tout+=("$(basename "$dossier")")
-  done
-  for nom_suite in ${SHELL_NOM[@]+"${SHELL_NOM[@]}"} ${NPM_NOM[@]+"${NPM_NOM[@]}"}; do tout+=("$nom_suite"); done
-  if [ "$complet" -eq 1 ]; then exigees=(${tout[@]+"${tout[@]}"}); else exigees=(${noms_selection[@]+"${noms_selection[@]}"}); fi
-  : > "$tmp/exigees"
-  for nom_suite in ${exigees[@]+"${exigees[@]}"}; do
-    voulue=1
-    for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || voulue=0; done
-    grep -qx -- "$nom_suite" "$tmp/exigees" 2>/dev/null && voulue=0
-    [ "$voulue" -eq 0 ] || { printf '%s\n' "$nom_suite" >> "$tmp/exigees"; exigees_lancees+=("$nom_suite"); }
-  done
-  # Le plancher (test-strategy-escapes, design D3) : sous le code 0 du sélecteur, les suites du plancher effectif absentes de la sélection s'ajoutent aux exigées (jamais coupées, après les gardes) ; sous le code 3, rien
-  # (tout est exigé) ; `echappements.py socle` absent ou en échec : la liste entière de main (fermé par défaut). Une suite du plancher rouge alors que le sélecteur ne l'avait pas choisie est une prise (<donnees>/echappements/socle.tsv).
-  local socle_lancees=() socle_noms=() socle_calcule=0 socle_texte="" socle_json="" socle_nom socle_liste=""
-  if [ "$complet" -eq 0 ]; then
-    if socle_json=$(python3 -I "$LANCEUR_DIR/../tools/echappements.py" socle --donnees "$donnees" --root "$RACINE" --json 2>/dev/null) \
-       && socle_texte=$(printf '%s' "$socle_json" | python3 -I -c 'import json, sys
-d = json.loads(sys.stdin.read())
-assert d["format"] == 1 and isinstance(d["socle"], list)
-print("\n".join(str(s) for s in d["socle"]))' 2>/dev/null); then
-      socle_calcule=1
-      while IFS= read -r socle_nom; do [ -z "$socle_nom" ] || socle_noms+=("$socle_nom"); done <<< "$socle_texte"
-    elif socle_liste=$(git -C "$RACINE" show main:tests/socle_poussee.txt 2>/dev/null) || { [ -r tests/socle_poussee.txt ] && socle_liste=$(cat tests/socle_poussee.txt); }; then
-      # la liste entière est celle de main (argus-bugs N5 : une branche qui réduit la liste ne réduit pas son plancher) ; la liste de l'arbre seulement quand main ne se lit pas
-      while IFS= read -r brut || [ -n "$brut" ]; do
-        socle_nom=${brut%%#*}; socle_nom=${socle_nom//[[:space:]]/}
-        [ -z "$socle_nom" ] || socle_noms+=("$socle_nom")
-      done <<< "$socle_liste"
-    fi
-    for socle_nom in ${socle_noms[@]+"${socle_noms[@]}"}; do
-      case "$socle_nom" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
-      voulue=0
-      for nom_suite in ${tout[@]+"${tout[@]}"}; do [ "$nom_suite" != "$socle_nom" ] || voulue=1; done
-      for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do [ "$nom_garde" != "$socle_nom" ] || voulue=0; done
-      grep -qx -- "$socle_nom" "$tmp/exigees" 2>/dev/null && voulue=0
-      [ "$voulue" -eq 0 ] || { printf '%s\n' "$socle_nom" >> "$tmp/exigees"; socle_lancees+=("$socle_nom"); }
-    done
-    if [ "$socle_calcule" -eq 0 ]; then echo "run_all : socle : liste entière (calcul impossible) : ${socle_lancees[*]:-aucune}"
-    elif [ ${#socle_lancees[@]} -gt 0 ]; then echo "run_all : socle : ${socle_lancees[*]}"
-    fi
-  fi
-  : > "$tmp/produit"
-  for nom_suite in ${tout[@]+"${tout[@]}"}; do
-    voulue=1
-    for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || voulue=0; done
-    grep -qx -- "$nom_suite" "$tmp/exigees" 2>/dev/null && voulue=0
-    grep -qx -- "$nom_suite" "$tmp/produit" 2>/dev/null && voulue=0
-    [ "$voulue" -eq 0 ] || printf '%s\n' "$nom_suite" >> "$tmp/produit"
-  done
-  somme_exigees=0
-  if [ ${#exigees_lancees[@]} -gt 0 ] || [ ${#socle_lancees[@]} -gt 0 ]; then
-    somme_exigees=$(awk -F'\t' 'NR == FNR { e[$1] = $2; next } { s += ($1 in e ? e[$1] : 0) } END { printf "%d", s }' "$tmp/estimations" "$tmp/exigees")
-  fi
-  budget=$(( plafond - somme_gardes - somme_exigees ))
-  plan=$(awk -F'\t' 'NR == FNR { e[$1] = $2; next } { printf "%s\t%s\n", ($1 in e ? e[$1] : 0), $1 }' "$tmp/estimations" "$tmp/produit" \
-    | LC_ALL=C sort -t "$(printf '\t')" -k1,1gr -k2,2 \
-    | awk -F'\t' -v budget="$budget" '{ if (cumul + $1 <= budget) { cumul += $1; print "L\t" $2 } else { print "C\t" $2 } }')
-  lancees=(${exigees_lancees[@]+"${exigees_lancees[@]}"} ${socle_lancees[@]+"${socle_lancees[@]}"})
-  while IFS=$'\t' read -r marque nom_suite; do
-    [ -n "$nom_suite" ] || continue
-    if [ "$marque" = L ]; then reste+=("$nom_suite"); else coupees+=("$nom_suite"); fi
-  done <<< "$plan"
-  lancees+=(${reste[@]+"${reste[@]}"})
-  n_coupees=${#coupees[@]}
-  if [ "$n_coupees" -gt 0 ]; then
-    liste_coupees=""; for nom_suite in "${coupees[@]}"; do liste_coupees="${liste_coupees:+$liste_coupees, }$nom_suite"; done
-    echo "run_all : suites produit coupées au plafond : $n_coupees ($liste_coupees) ; elles tournent la nuit"
-  fi
-  : > "$tmp/echecs.branche"; : > "$tmp/heritees.tsv"; : > "$tmp/produit.out"
-  code_p=0
-  # Ordre fixe de main : les suites exigées d'abord, puis le reste ; une exigée rouge passe, comme le reste, par la relance sur la base (rouge hérité ou nouveau).
-  if [ ${#exigees_lancees[@]} -gt 0 ]; then
-    env -u CLAUDECODE RUN_ALL_ECHECS_FICHIER="$tmp/echecs.branche" bash "$LANCEUR_DIR/${0##*/}" "${exigees_lancees[@]}" 2>&1 | tee -a "$tmp/produit.out"; code_e=${PIPESTATUS[0]}
-    [ "$code_e" -eq 0 ] || { code_p=$code_e; echo "run_all : une suite exigée n'a pas tourné en entier ou est rouge : porte rouge"; }
-  fi
-  for nom_suite in ${socle_lancees[@]+"${socle_lancees[@]}"}; do   # une suite à la fois : la prise nomme la suite rouge
-    env -u CLAUDECODE bash "$LANCEUR_DIR/${0##*/}" "$nom_suite" 2>&1 | tee -a "$tmp/produit.out"; code_s=${PIPESTATUS[0]}   # sortie dans produit.out : une suite du plancher verte n'y est jamais comptée rouge ; code_p (exigée, reste) n'est jamais écrasé
-    if [ "$code_s" -ne 0 ]; then
-      verdict=rouge; echo "run_all : une suite du plancher est rouge : $nom_suite (prise)"
-      # la ligne du jour (socle.tsv, trois colonnes) et sa jumelle datée à la seconde (socle-instants.tsv, instant ISO de Paris avec décalage) : la prise n'est dite qu'à un seul rapport du matin
-      ( mkdir -p "$donnees/echappements" && instant_prise=$(TZ=Europe/Paris date +%Y-%m-%dT%H:%M:%S%z) && instant_prise="${instant_prise:0:22}:${instant_prise:22}" \
-        && printf '%s\t%s\t%s\n' "${instant_prise:0:10}" "$nom_suite" "${arbre_depart:0:12}" >> "$donnees/echappements/socle.tsv" \
-        && printf '%s\t%s\t%s\n' "$instant_prise" "$nom_suite" "${arbre_depart:0:12}" >> "$donnees/echappements/socle-instants.tsv" ) 2>/dev/null || true
-    fi
-  done
-  if [ ${#reste[@]} -gt 0 ]; then
-    env -u CLAUDECODE RUN_ALL_ECHECS_FICHIER="$tmp/echecs.branche" bash "$LANCEUR_DIR/${0##*/}" "${reste[@]}" 2>&1 | tee -a "$tmp/produit.out"; code_r=${PIPESTATUS[0]}
-    [ "$code_r" -eq 0 ] || code_p=$code_r
-  fi
-  if [ "$code_p" -ne 0 ]; then
-    # test-strategy-push-inherited-red : les suites rouges, puis (jamais après une garde ou le masquage rouge) leur relance sur la base ; verdict herite si toutes sont héritées.
-    for nom_suite in "${lancees[@]}"; do
-      [ "$(code_de_garde "$nom_suite" "$tmp/produit.out" "$code_p")" -eq 0 ] || rouges_suites+=("$nom_suite")
-    done
-    if [ ${#rouges_suites[@]} -eq 0 ] || [ "$rouge_dur" -eq 1 ]; then verdict=rouge
-    elif relance_sur_base && [ "$n_nouveaux" -eq 0 ] && [ "$n_herites" -gt 0 ]; then verdict=herite
-    else verdict=rouge
-    fi
-  fi
-  # Le relevé : écrit ici et seulement ici, d'un bloc, lisible du seul propriétaire ; rien quand l'arbre de HEAD ou le worktree a changé depuis le départ.
-  arbre_fin=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || arbre_fin=""
-  etat_fin=$(git status --porcelain 2>/dev/null); code_etat_fin=$?
-  if [ "$arbre_fin" != "$arbre_depart" ] || [ "$code_etat_fin" -ne 0 ] || [ -n "$etat_fin" ]; then
-    echo "run_all : relevé avant poussée non écrit (arbre non propre ou changé pendant le lancement)"
-    exit 1
-  fi
-  dossier_releves="$donnees/ci/avant-poussee"
-  fichier_releve="$dossier_releves/$arbre_depart.json"
-  local liste_lancees liste_coupees_csv
-  liste_lancees=$(IFS=,; printf '%s' "${lancees[*]-}"); liste_coupees_csv=$(IFS=,; printf '%s' "${coupees[*]-}")
-  if ( umask 077; mkdir -p "$dossier_releves" \
-       && python3 -I -c '
-import json, sys
-a = sys.argv[1:]
-def liste(t):
-    return [x for x in t.split(",") if x]
-gardes = [{"suite": s, "code": int(c)} for s, c in (x.rsplit(":", 1) for x in liste(a[5]))]
-masquage = None if a[8] == "" else json.loads(a[8])
-heritees = []
-for ligne in open(a[9], encoding="utf-8").read().splitlines():
-    suite, test, genre = ligne.split("\t")
-    if not heritees or heritees[-1]["suite"] != suite:
-        heritees.append({"suite": suite, "tests": []})
-    heritees[-1]["tests"].append({"test": test, "genre": genre})
-print(json.dumps({"format": 2, "arbre": a[0], "base": a[1], "debut": a[2], "duree_s": int(a[3]), "gardes": gardes,
-                  "produit": {"lancees": liste(a[6]), "coupees": liste(a[7])}, "masquage": masquage, "heritees": heritees, "verdict": a[4]}, ensure_ascii=False, indent=2))
-' "$arbre_depart" "$base_commune" "$debut_iso" "$(( $(date +%s) - depart ))" "$verdict" "$gardes_codes" "$liste_lancees" "$liste_coupees_csv" "$masq_json" "$tmp/heritees.tsv" > "$dossier_releves/.$arbre_depart.json.tmp.$$" ) 2>/dev/null \
-     && mv "$dossier_releves/.$arbre_depart.json.tmp.$$" "$fichier_releve" 2>/dev/null; then
-    if [ "$verdict" = herite ]; then echo "run_all : relevé avant poussée écrit pour l'arbre ${arbre_depart:0:12} (hérité de main : $n_herites suites rouges)"
-    else echo "run_all : relevé avant poussée écrit pour l'arbre ${arbre_depart:0:12} ($verdict)"; fi
-  else
-    rm -f "$dossier_releves/.$arbre_depart.json.tmp.$$" 2>/dev/null
-    echo "run_all : relevé avant poussée non écrit (écriture impossible)"
-    exit 1
-  fi
-  [ "$verdict" = vert ] || [ "$verdict" = herite ] || exit 1
-  exit 0
+# Contrôles d'une suite npm (D9) : le Node trouvé est celui de <dossier>/.node-version, puis node_modules correspond au verrou (tools/npm_lock_check.py,
+# sans Node ni réseau). Rend 0 si tout concorde ; sinon 1 avec CAUSE_NPM (« node » ou « verrou »), VERSION_ATTENDUE et VERSION_NODE, ou ECART_NPM (la ligne du contrôle).
+CAUSE_NPM=""; ECART_NPM=""; VERSION_ATTENDUE=""; VERSION_NODE=""
+controle_npm() {   # dossier
+  local dossier=$1
+  CAUSE_NPM=""; ECART_NPM=""
+  VERSION_ATTENDUE=$(tr -d '[:space:]' < "$dossier/.node-version" 2>/dev/null); VERSION_ATTENDUE=${VERSION_ATTENDUE#v}
+  VERSION_NODE=$(node --version 2>/dev/null | tr -d '[:space:]'); VERSION_NODE=${VERSION_NODE#v}
+  if [ -z "$VERSION_ATTENDUE" ] || [ "$VERSION_NODE" != "$VERSION_ATTENDUE" ]; then CAUSE_NPM=node; return 1; fi
+  ECART_NPM=$(python3 -I -B "$LANCEUR_DIR/../tools/npm_lock_check.py" "$dossier" 2>&1) || { CAUSE_NPM=verrou; return 1; }
+  return 0
 }
-if [ "$AVANT" -eq 1 ]; then avant_poussee; fi
-
-# Interpréteur de la suite npm de Mothra (mothra-local-accounts, tâche 16.6, R-20261116-04, design L14 « Interpreter of the test suites ») : avant « npm test »,
-# le lanceur pose MOTHRA_PYTHON pour cette suite seule, jamais reprise de l'environnement de l'appelant. Sur le Mac : le chemin résolu (liens suivis) de
-# l'interpréteur que « uv python find » donne dans la racine ; dans le conteneur de la CI locale (uname -s : Linux) : l'interpréteur de l'image, le chemin
-# /usr/local/bin/python3 que ci/Dockerfile fixe. Jamais cherché dans PATH. Contrôles dans l'ordre, chacun rend la suite ROUGE par un « échec nommé : MOTHRA_PYTHON : <raison> »
-# (jamais sautée, jamais un autre interpréteur à la place) : valeur trouvée, absolue, présente, fichier exécutable, hors des racines refusées de L14 (racine du
-# dépôt, les quatre dossiers workspace, worktrees, brouillons et etapes de <dossier personnel du compte>/PMZilla-Lab lu par getpwuid et jamais par HOME, dossiers
-# temporaires /tmp, /private/tmp et TMPDIR ; chemins résolus comparés, une racine absente ne refuse rien, un lien sous une racine qui pointe hors racine est accepté), version 3.10 ou plus.
-# Pour les tests de ce script, sur une racine injectée (RUN_ALL_ROOT) seulement : RUN_ALL_FOURNIR_MOTHRA_PYTHON=1 active le contrôle (sans lui, une racine injectée ne
-# pose rien : les autres tests du lanceur ne dépendent pas de uv), RUN_ALL_RACINES_REFUSEES (liste séparée par « : », non vide) remplace les racines refusées,
-# RUN_ALL_PYTHON_IMAGE remplace le chemin de l'interpréteur de l'image. Si l'interpréteur de l'image est sous 3.10, la suite est rouge : la modification de l'image est celle de l'auteur.
-# Remplace : rien (la suite npm de Mothra ne recevait aucun interpréteur ; /usr/bin/python3, 3.9 sur le Mac, est écarté par R-20261116-01).
-# Retrait : avec la décision qui retire le réglage MOTHRA_PYTHON du serveur de Mothra (R-20261116-01, tâche 16.4), ou quand la CI cesse de lancer cette suite.
+# Défini ici, avant son premier appel (le contrôle du Python des prérequis, revue d'Argus B3) ; le reste de sa description est plus bas.
 MOTHRA_PYTHON_ERREUR=""
 fournir_mothra_python() {   # rend 0 et exporte MOTHRA_PYTHON ; sinon 1 et MOTHRA_PYTHON_ERREUR (une raison, jamais un chemin)
   local brut="" reel racine maison nom_compte
@@ -1002,19 +824,681 @@ fournir_mothra_python() {   # rend 0 et exporte MOTHRA_PYTHON ; sinon 1 et MOTHR
   export MOTHRA_PYTHON="$reel"
   return 0
 }
+# Prérequis du lancement avant poussée (test-strategy-run-prerequisites, design D1 à D7 ; R-20261220-144, -145) : en tête du lancement, après les refus qui protègent les données réelles
+# (codes 3, 6, 4, 2 ; les suites de garde, elles, tournent après les reconstructions) et avant le sélecteur, toute suite, tout dossier temporaire du lancement et tout relevé, quatre prérequis sont contrôlés dans cet ordre : le Python du worktree
+# (.python-version), le Node attendu (<dossier npm>/.node-version), node_modules contre package-lock.json, et, quand la plage touche le masquage, l'image du conteneur pour l'arbre.
+# Ce qui manque est reconstruit par le lancement lui-même (uv python install, fnm install, npm ci --no-audit --no-fund sous les conditions de tools/npm_ci_conditions.py, tools/ci_local.sh build),
+# puis contrôlé de nouveau ; un arbre conforme ne reconstruit rien. Échec seulement si la reconstruction échoue : code 7, le prérequis et la cause, aucune suite, aucun relevé.
+# Une ligne par prérequis et par lancement est ajoutée à <données>/journal/prerequis-avant-poussee.tsv (instant de départ, prérequis, état, secondes ; ni chemin, ni branche, ni commande).
+# Variables pour les tests, sur une racine injectée (RUN_ALL_ROOT) seulement : RUN_ALL_DELAI_PREREQUIS (secondes, remplace chaque borne), RUN_ALL_WORKTREES (dossier des worktrees pour npm_ci_conditions).
+# Remplace : controle_npm_avant_poussee (refus de code 7 sans reconstruction, test-strategy-run-npm-precheck). Retrait : avec le tronc direct.
+PREREQ_PRESENTS=""; PREREQ_RECONSTRUIT=0; PREREQ_JOURNAL_DIT=0; PREREQ_DEBUT=""; PREREQ_DONNEES=""; PREREQ_TMP=""; PREREQ_TROUVE=""; PREREQ_REFUS=""
+PREREQ_PY_BORNE='import os, signal, subprocess, sys
+delai, sortie = int(sys.argv[1]), sys.argv[2]
+env = {k: v for k, v in os.environ.items() if not k.lower().startswith("npm_config_")}
+with open(sortie, "wb") as f:
+    p = subprocess.Popen(sys.argv[3:], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+    try:
+        code = p.wait(timeout=delai)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+        open(sortie + ".delai", "w").close()
+        sys.exit(124)
+sys.exit(code if code >= 0 else 128 - code)'
+PREREQ_PY_VERIF='import sys
+try:
+    sys.path.insert(0, sys.argv[1])
+    import npm_ci_conditions as n
+except Exception:
+    print("module\tnpm_ci_conditions illisible")
+    sys.exit(0)
+try:
+    lignes = [code + "\t" + n.phrase(code, chemin) for code, chemin in n.verifier(sys.argv[2], sys.argv[3] or None)]
+except Exception:
+    print("impossible\tvérification impossible")
+    sys.exit(0)
+print("\n".join(lignes) if lignes else "ok")'
+prerequis_borne() {   # défaut en secondes ; sur une racine injectée, RUN_ALL_DELAI_PREREQUIS le remplace
+  local borne=$1
+  if [ -n "${RUN_ALL_ROOT+x}" ]; then
+    case "${RUN_ALL_DELAI_PREREQUIS:-}" in ''|*[!0-9]*|0*) ;; *) borne=$RUN_ALL_DELAI_PREREQUIS ;; esac
+  fi
+  printf '%s' "$borne"
+}
+prerequis_journal() {   # prérequis état secondes ; un échec d'écriture est dit une fois et ne change aucun code
+  local dossier="$PREREQ_DONNEES/journal"
+  if ! { mkdir -p "$dossier" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$PREREQ_DEBUT" "$1" "$2" "$3" >> "$dossier/prerequis-avant-poussee.tsv" 2>/dev/null; }; then
+    if [ "$PREREQ_JOURNAL_DIT" -eq 0 ]; then echo "run_all : journal des prérequis non écrit (écriture impossible)"; PREREQ_JOURNAL_DIT=1; fi
+  fi
+}
+prerequis_present() {   # prérequis début
+  PREREQ_PRESENTS="${PREREQ_PRESENTS:+$PREREQ_PRESENTS, }$1"
+  prerequis_journal "$1" present $((SECONDS - $2))
+}
+prerequis_absent() {   # prérequis cause commande
+  echo "run_all : --avant-poussee : prérequis $1 absent ($2) : reconstruction : $3"
+}
+prerequis_reconstruit() {   # prérequis début
+  PREREQ_RECONSTRUIT=1
+  echo "run_all : --avant-poussee : prérequis $1 reconstruit en $((SECONDS - $2)) s"
+  prerequis_journal "$1" reconstruit $((SECONDS - $2))
+}
+prerequis_echec() {   # prérequis début cause [fichier de sortie de la commande] : code 7, rien n'a tourné
+  local ligne
+  prerequis_journal "$1" echec $((SECONDS - $2))
+  echo "run_all : --avant-poussee : prérequis $1 non reconstruit : $3"
+  if [ -n "${4:-}" ] && [ -s "$4" ]; then
+    tail -n 20 "$4" | while IFS= read -r ligne; do
+      case "$ligne" in *[![:space:]]*) printf '  %s\n' "$ligne" ;; esac
+    done
+  fi
+  echo "run_all : aucune suite lancée, aucun relevé écrit"
+  rm -rf "$PREREQ_TMP"
+  exit 7
+}
+prerequis_executer() {   # prérequis début borne dossier texte commande… : la commande bornée (son groupe de processus est arrêté au délai), échec nommé avec la fin de sa sortie
+  local nom=$1 debut=$2 borne=$3 rep=$4 texte=$5 sortie code
+  shift 5
+  sortie="$PREREQ_TMP/$nom.out"
+  rm -f "$sortie.delai"
+  ( cd "$rep" && python3 -I -B -c "$PREREQ_PY_BORNE" "$borne" "$sortie" "$@" ); code=$?
+  # le délai est dit par le fichier marqueur du relais, jamais par le code 124, que la commande peut rendre elle-même (revue d'Argus B6)
+  if [ -e "$sortie.delai" ]; then prerequis_echec "$nom" "$debut" "délai dépassé ($borne s)" "$sortie"; fi
+  case "$code" in
+    0) return 0 ;;
+    *) prerequis_echec "$nom" "$debut" "$texte en échec (code $code$(prerequis_cause_ci "$nom" "$code"))" "$sortie" ;;
+  esac
+}
+prerequis_cause_ci() {   # image code : la cause des codes 8 et 9 de tools/ci_local.sh (place libre de la machine Colima, profil Colima absent), sinon rien
+  [ "$1" = image ] || return 0
+  case "$2" in
+    8) printf ' : place libre insuffisante dans la machine Colima' ;;
+    9) printf ' : aucun profil Colima' ;;
+  esac
+}
+prerequis_python_trouve() {   # le Python du worktree (uv python find) a la version majeure.mineure de .python-version
+  local brut v
+  PREREQ_TROUVE=""; PREREQ_REFUS=""
+  brut=$(cd "$RACINE" 2>/dev/null && uv python find 2>/dev/null) || brut=""
+  case "$brut" in /*) ;; *) return 1 ;; esac
+  [ -x "$brut" ] || return 1
+  v=$("$brut" --version 2>/dev/null | awk '{ print $2; exit }')
+  v=$(printf '%s' "$v" | cut -d. -f1,2)
+  PREREQ_TROUVE=$v
+  [ -n "$v" ] && [ "$v" = "$1" ] || return 1
+  # D2 : l'interpréteur doit aussi être accepté par fournir_mothra_python (revue d'Argus B3) ; même condition d'activation que son appel plus loin
+  if [ -z "${RUN_ALL_ROOT+x}" ] || [ -n "${RUN_ALL_FOURNIR_MOTHRA_PYTHON:-}" ]; then
+    if ! fournir_mothra_python; then PREREQ_REFUS=$MOTHRA_PYTHON_ERREUR; return 1; fi
+  fi
+}
+prerequis_python() {
+  local attendu debut=$SECONDS
+  [ -r "$RACINE/.python-version" ] || return 0
+  if [ -z "${RUN_ALL_ROOT+x}" ] && [ "$(uname -s)" = Linux ]; then return 0; fi   # le conteneur a son interpréteur d'image (fournir_mothra_python)
+  attendu=$(tr -d '[:space:]' < "$RACINE/.python-version"); attendu=${attendu#v}
+  attendu=$(printf '%s' "$attendu" | cut -d. -f1,2)
+  if prerequis_python_trouve "$attendu"; then prerequis_present python "$debut"; return 0; fi
+  if [ -n "$PREREQ_REFUS" ]; then prerequis_absent python "interpréteur refusé : $PREREQ_REFUS" "uv python install"
+  else prerequis_absent python "Python ${PREREQ_TROUVE:-introuvable} au lieu de $attendu, fixé par .python-version" "uv python install"; fi
+  command -v uv >/dev/null 2>&1 || prerequis_echec python "$debut" "uv introuvable"
+  prerequis_executer python "$debut" "$(prerequis_borne 300)" "$RACINE" "uv python install" uv python install
+  prerequis_python_trouve "$attendu" || prerequis_echec python "$debut" "toujours absent après reconstruction${PREREQ_REFUS:+ (interpréteur refusé : $PREREQ_REFUS)}"
+  prerequis_reconstruit python "$debut"
+}
+prerequis_node() {
+  local i=0 dossier attendu actuel debut=$SECONDS vu=0 refait=0 bin borne
+  while [ "$i" -lt "${#NPM_DOSSIER[@]}" ]; do
+    dossier=${NPM_DOSSIER[$i]}; i=$((i + 1))
+    [ -d "$dossier" ] || continue
+    vu=1
+    attendu=$(tr -d '[:space:]' < "$dossier/.node-version" 2>/dev/null); attendu=${attendu#v}
+    [ -n "$attendu" ] || prerequis_echec node "$debut" "$dossier/.node-version absent ou vide"
+    actuel=$(node --version 2>/dev/null | tr -d '[:space:]'); actuel=${actuel#v}
+    [ "$actuel" != "$attendu" ] || continue
+    prerequis_absent node "Node ${actuel:-introuvable} au lieu de $attendu, fixé par $dossier/.node-version" "fnm install $attendu"
+    command -v fnm >/dev/null 2>&1 || prerequis_echec node "$debut" "fnm introuvable"
+    borne=$(prerequis_borne 300)
+    prerequis_executer node "$debut" "$borne" "$RACINE" "fnm install" fnm install "$attendu"
+    prerequis_executer node "$debut" "$borne" "$RACINE" "fnm exec" fnm exec --using "$attendu" -- sh -c 'dirname "$(command -v node)"'
+    bin=$(tail -n 1 "$PREREQ_TMP/node.out")
+    case "$bin" in /*) PATH="$bin:$PATH"; export PATH ;; *) prerequis_echec node "$debut" "toujours absent après reconstruction" "$PREREQ_TMP/node.out" ;; esac
+    actuel=$(node --version 2>/dev/null | tr -d '[:space:]'); actuel=${actuel#v}
+    [ "$actuel" = "$attendu" ] || prerequis_echec node "$debut" "toujours absent après reconstruction"
+    refait=1
+  done
+  [ "$vu" -eq 1 ] || return 0
+  if [ "$refait" -eq 1 ]; then prerequis_reconstruit node "$debut"; else prerequis_present node "$debut"; fi
+}
+prerequis_node_modules() {
+  local i=0 dossier debut=$SECONDS vu=0 refait=0 ecart verif code_v phrases worktrees="" ligne
+  [ -z "${RUN_ALL_ROOT+x}" ] || worktrees=${RUN_ALL_WORKTREES:-}
+  while [ "$i" -lt "${#NPM_DOSSIER[@]}" ]; do
+    dossier=${NPM_DOSSIER[$i]}; i=$((i + 1))
+    [ -d "$dossier" ] || continue
+    vu=1
+    ecart=$(python3 -I -B "$LANCEUR_DIR/../tools/npm_lock_check.py" "$dossier" 2>&1) && continue
+    # npm ci installe depuis npm-shrinkwrap.json avant package-lock.json et verifier ne le compare pas : refus ici, avant tout appel à npm (revue d'Argus B1)
+    if [ -e "$dossier/npm-shrinkwrap.json" ]; then
+      prerequis_echec node_modules "$debut" "conditions de npm ci non remplies : npm-shrinkwrap.json présent : $dossier/npm-shrinkwrap.json"
+    fi
+    verif=$(python3 -I -B -c "$PREREQ_PY_VERIF" "$LANCEUR_DIR/../tools" "$RACINE/$dossier" "$worktrees" 2>/dev/null); code_v=$?
+    # échec fermé (revue d'Argus B2) : npm ci n'est admis que sur un code 0 et la ligne exacte « ok » ; une sortie vide ou un code non nul refuse
+    if [ "$code_v" -ne 0 ] || [ -z "$verif" ]; then
+      prerequis_echec node_modules "$debut" "conditions de npm ci non remplies : vérification impossible"
+    fi
+    if [ "$verif" != ok ]; then
+      case "$verif" in
+        worktree"$(printf '\t')"*|module"$(printf '\t')"*)   # pas un worktree lié, ou conditions illisibles : npm ci n'est pas admis ici, la commande est donnée comme avant (code 7)
+          echo "run_all : --avant-poussee : dépendances npm à mettre en conformité (node_modules absent ou différent du verrou : $dossier)"
+          if [ -d "$dossier/node_modules" ] && [ -n "$ecart" ]; then echo "  $ecart"; fi
+          echo "run_all : lancer : cd $RACINE/$dossier && npm ci --no-audit --no-fund"
+          prerequis_journal node_modules echec $((SECONDS - debut))
+          echo "run_all : aucune suite lancée, aucun relevé écrit"
+          rm -rf "$PREREQ_TMP"
+          exit 7 ;;
+      esac
+      phrases=""
+      while IFS= read -r ligne; do phrases="${phrases:+$phrases; }${ligne#*$(printf '\t')}"; done <<< "$verif"
+      prerequis_echec node_modules "$debut" "conditions de npm ci non remplies : $phrases"
+    fi
+    prerequis_absent node_modules "node_modules absent ou différent du verrou : $dossier" "npm ci --no-audit --no-fund"
+    prerequis_executer node_modules "$debut" "$(prerequis_borne 600)" "$RACINE/$dossier" "npm ci" npm ci --no-audit --no-fund
+    python3 -I -B "$LANCEUR_DIR/../tools/npm_lock_check.py" "$dossier" >/dev/null 2>&1 || prerequis_echec node_modules "$debut" "toujours absent après reconstruction"
+    refait=1
+  done
+  [ "$vu" -eq 1 ] || return 0
+  if [ "$refait" -eq 1 ]; then prerequis_reconstruit node_modules "$debut"; else prerequis_present node_modules "$debut"; fi
+}
+prerequis_cle() {   # tools/ci_local.sh cle borné à 30 s : PREREQ_CODE_CLE, la sortie dans $PREREQ_TMP/image.out
+  rm -f "$PREREQ_TMP/image.out.delai"
+  ( cd "$RACINE" && python3 -I -B -c "$PREREQ_PY_BORNE" 30 "$PREREQ_TMP/image.out" bash tools/ci_local.sh cle ); PREREQ_CODE_CLE=$?
+  [ ! -e "$PREREQ_TMP/image.out.delai" ] || PREREQ_CODE_CLE=delai
+}
+prerequis_image() {
+  local debut=$SECONDS arbre contenu cle12="" motif='([0-9a-f]{12})'
+  touche_masquage || return 0
+  prerequis_cle
+  case "$PREREQ_CODE_CLE" in
+    0) prerequis_present image "$debut"; return 0 ;;
+    3) prerequis_echec image "$debut" "Docker ne répond pas" "$PREREQ_TMP/image.out" ;;
+    5) ;;
+    delai) prerequis_echec image "$debut" "délai dépassé (30 s)" ;;
+    *) prerequis_echec image "$debut" "bash tools/ci_local.sh cle en échec (code $PREREQ_CODE_CLE$(prerequis_cause_ci image "$PREREQ_CODE_CLE"))" "$PREREQ_TMP/image.out" ;;
+  esac
+  arbre=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || arbre=""
+  contenu=$(cat "$PREREQ_TMP/image.out" 2>/dev/null)
+  if [[ $contenu =~ $motif ]]; then cle12=${BASH_REMATCH[1]}; fi
+  prerequis_absent image "image de la clé $cle12 absente pour l'arbre ${arbre:0:12}" "bash tools/ci_local.sh build"
+  prerequis_executer image "$debut" "$(prerequis_borne 1800)" "$RACINE" "bash tools/ci_local.sh build" bash tools/ci_local.sh build
+  prerequis_cle
+  [ "$PREREQ_CODE_CLE" -eq 0 ] || prerequis_echec image "$debut" "toujours absent après reconstruction"
+  prerequis_reconstruit image "$debut"
+}
+prerequis_avant_poussee() {   # dossier de données
+  PREREQ_DONNEES=$1; PREREQ_PRESENTS=""; PREREQ_RECONSTRUIT=0; PREREQ_JOURNAL_DIT=0
+  PREREQ_DEBUT=$(TZ=Europe/Paris date +%Y-%m-%dT%H:%M:%S)
+  PREREQ_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pmzilla-prerequis.XXXXXX") || { echo "run_all : dossier temporaire impossible"; exit 2; }
+  prerequis_python
+  prerequis_node
+  prerequis_node_modules
+  prerequis_image
+  if [ "$PREREQ_RECONSTRUIT" -eq 0 ] && [ -n "$PREREQ_PRESENTS" ]; then echo "run_all : --avant-poussee : prérequis présents : $PREREQ_PRESENTS"; fi
+  rm -rf "$PREREQ_TMP"
+}
+# Phase `base` of the pre-push run (change test-strategy-run-db-suites, design D2, D3, D5): every touched database test, its suite chosen or not, is played by tools/dbtest.sh on the
+# throwaway database, never cut. A test skipped for want of a database, or not launched, is « non joué »: red record. A red is never inherited from main (rouge_dur).
+# Called by avant_poussee only; reads and writes its variables. A doubtful selection plays the whole default list of tools/dbtest.sh. Replaces: the green verdict of a run
+# whose touched database tests were skipped. Removal: with the pre-push run.
+database_phase() {
+  local script="$LANCEUR_DIR/../tools/dbtest.sh" line="" answer name suite other doubt=0 code_b=0 expected played skipped
+  local default=() touched=() kept=() chosen=() left="" said=""
+  if [ -f "$script" ]; then line=$(sed -n 's/^SUITES_PAR_DEFAUT=(\([^)]*\)).*/\1/p' "$script" | head -1); fi
+  read -r -a default <<< "$line"
+  if [ ${#default[@]} -eq 0 ]; then
+    git cat-file -e main:tools/dbtest.sh 2>/dev/null || return 0   # no throwaway database in this repository
+    echo "run_all : non joué : tests de base : liste de tools/dbtest.sh illisible"
+    verdict=rouge; rouge_dur=1; return 0
+  fi
+  if [ "$complet" -eq 1 ] && [ "$code3_valide" -eq 0 ]; then doubt=1
+  elif answer=$(python3 "$LANCEUR_DIR/../tools/select_suites.py" --range main...HEAD --root "$RACINE" --base-tests); then
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      [[ "$name" =~ ^[A-Za-z0-9_]+(--[A-Za-z0-9_-]+)?$ ]] || { doubt=1; break; }
+      touched+=("$name")
+    done <<< "$answer"
+  else doubt=1
+  fi
+  chosen=(${gardes_a[@]+"${gardes_a[@]}"} ${exigees_lancees[@]+"${exigees_lancees[@]}"} ${socle_lancees[@]+"${socle_lancees[@]}"})
+  # every touched name is played, its suite chosen by the range selection or not: a touched database test is never dropped in silence
+  if [ "$doubt" -eq 1 ]; then kept=("${default[@]}")
+  else kept=(${touched[@]+"${touched[@]}"})
+  fi
+  for suite in "${default[@]}"; do
+    case " ${kept[*]-} " in *" $suite "*) continue ;; esac
+    for other in ${chosen[@]+"${chosen[@]}"}; do [ "$suite" != "$other" ] || { left="${left:+$left, }$suite"; break; }; done
+  done
+  for name in ${kept[@]+"${kept[@]}"}; do said="${said:+$said, }$name"; done
+  echo "run_all : tests de base touchés : ${said:-aucun}"
+  [ -z "$left" ] || echo "run_all : tests de base non touchés, laissés à la nuit : $left"
+  [ ${#kept[@]} -gt 0 ] || return 0
+  env -u CLAUDECODE -u DBTEST_RUN_ALL RUN_ALL_DUREES_SUITES_FICHIER="$tmp/durees-suites.tsv" RUN_ALL_PHASE=base bash "$script" "${kept[@]}" 2>&1 | tee "$tmp/base.out"; code_b=${PIPESTATUS[0]}
+  [ "$code_b" -eq 0 ] || { verdict=rouge; rouge_dur=1; }
+  for name in "${kept[@]}"; do
+    suite=${name%%--*}; expected=0
+    for other in "${kept[@]}"; do [ "${other%%--*}" != "$suite" ] || expected=$((expected + 1)); done
+    played=$(awk -F'\t' -v s="$suite" '$1 == s && $2 == "base" { n++ } END { print n + 0 }' "$tmp/durees-suites.tsv" 2>/dev/null)
+    if [ "${played:-0}" -lt "$expected" ]; then
+      echo "run_all : non joué : $name : base jetable non démarrée (code $code_b)"
+      verdict=rouge; rouge_dur=1; continue
+    fi
+    skipped=$(awk -v p="run_all : sauts faute de base : $name : " 'index($0, p) == 1 { n += substr($0, length(p) + 1) } END { print n + 0 }' "$tmp/base.out")
+    if [ "$skipped" -gt 0 ]; then
+      echo "run_all : non joué : $name : $skipped test(s) sauté(s) faute de base"
+      verdict=rouge; rouge_dur=1
+    fi
+  done
+}
 
-# Contrôles d'une suite npm (D9) : le Node trouvé est celui de <dossier>/.node-version, puis node_modules correspond au verrou (tools/npm_lock_check.py,
-# sans Node ni réseau). Rend 0 si tout concorde ; sinon 1 avec CAUSE_NPM (« node » ou « verrou »), VERSION_ATTENDUE et VERSION_NODE, ou ECART_NPM (la ligne du contrôle).
-CAUSE_NPM=""; ECART_NPM=""; VERSION_ATTENDUE=""; VERSION_NODE=""
-controle_npm() {   # dossier
-  local dossier=$1
-  CAUSE_NPM=""; ECART_NPM=""
-  VERSION_ATTENDUE=$(tr -d '[:space:]' < "$dossier/.node-version" 2>/dev/null); VERSION_ATTENDUE=${VERSION_ATTENDUE#v}
-  VERSION_NODE=$(node --version 2>/dev/null | tr -d '[:space:]'); VERSION_NODE=${VERSION_NODE#v}
-  if [ -z "$VERSION_ATTENDUE" ] || [ "$VERSION_NODE" != "$VERSION_ATTENDUE" ]; then CAUSE_NPM=node; return 1; fi
-  ECART_NPM=$(python3 -I -B "$LANCEUR_DIR/../tools/npm_lock_check.py" "$dossier" 2>&1) || { CAUSE_NPM=verrou; return 1; }
+# Preuve des appels de l'atelier (décision de l'auteur du 27/12, point 1), seulement quand workshop.version nomme une version (engine_commit) : la recherche des suites que le sélecteur a
+# réellement chargée (chemin écrit par lui-même, SELECT_SUITES_SEARCH_PROOF) doit être celle de cette version, sinon le relevé est rouge. Remplace : rien. Retrait : avec workshop.version.
+search_proof_line() {   # fichier de preuve : 0 prouvé ou aucune version nommée, 1 non prouvé
+  [ -n "$engine_commit" ] || return 0
+  local loaded="" head="run_all : recherche des suites : version ${engine_number:-inconnue}, commit $engine_commit"
+  loaded=$(cat "$1" 2>/dev/null) || loaded=""
+  if [ -z "$loaded" ]; then echo "$head : APPEL NON PROUVÉ : le sélecteur n'a chargé aucune recherche"; return 1; fi
+  if ! [ "$loaded" -ef "$engine_lab/workshop-versions/$engine_commit/tools/suite_search.py" ]; then
+    echo "$head : APPEL NON PROUVÉ : autre fichier chargé ($loaded)"; return 1
+  fi
+  echo "$head, fichier $loaded"
+}
+# La dérive des specifications, par l'outil de la même version, sur l'arbre poussé : une ligne, jamais dans le verdict. Même lecture que pm_drift_line (tools/portables_mac.sh) : seule la dernière
+# ligne de l'outil, d'accord avec son code, vaut un calcul abouti. Arrêté à DRIFT_MAX_SECONDS. Remplace : rien. Retrait : avec workshop.version.
+push_drift_line() {   # toujours 0
+  [ -n "$engine_commit" ] || return 0
+  local DRIFT_MAX_SECONDS=30 tool out rc last count="" head="run_all : dérive des specifications : version ${engine_number:-inconnue}, commit $engine_commit"
+  tool="$engine_lab/workshop-versions/$engine_commit/tools/spec_drift.py"
+  if [ ! -f "$tool" ]; then echo "$head : APPEL NON PROUVÉ : outil absent de la version"; return 0; fi
+  out=$(cd "$RACINE" && python3 -I -c 'import os, signal, sys; signal.alarm(int(sys.argv[1])); os.execvp(sys.argv[2], sys.argv[2:])' \
+    "$DRIFT_MAX_SECONDS" python3 -I -B -X utf8 "$tool" check </dev/null 2>/dev/null); rc=$?
+  last=${out##*$'\n'}
+  case "$rc:$last" in
+    "0:spec_drift : aucun écart dans les parties lues") count=0 ;;
+    "1:spec_drift : "*" écart(s)") count=${last#spec_drift : }; count=${count% écart(s)}; case "$count" in ''|0*|*[!0-9]*) count="" ;; esac ;;
+  esac
+  if [ -n "$count" ]; then echo "$head : écarts : $count"
+  elif [ "$rc" -eq 142 ]; then echo "$head : APPEL NON PROUVÉ : durée maximale dépassée ($DRIFT_MAX_SECONDS s)"
+  else echo "$head : APPEL NON PROUVÉ : contrôle sans résultat lisible (code $rc)"; fi
   return 0
 }
+avant_poussee() {
+  local rouges_suites=() n_herites=0 n_nouveaux=0 rouge_dur=0 n_liste
+  local branche etat_depart code_etat plafond donnees maison depart debut_iso arbre_depart base_commune brut nom_garde nom_suite selection code_sel complet=0
+  local gardes_a=() gardes_codes="" lancees=() sortie_porte code_porte etat_porte="" masq_json="" verdict=vert
+  local code_g code_p code_s arbre_fin etat_fin code_etat_fin dossier_releves fichier_releve
+  PLAGE_ILLISIBLE=0; CHEMINS_PLAGE=()
+  branche=$(git symbolic-ref -q --short HEAD 2>/dev/null) || branche=""
+  etat_depart=$(git status --porcelain 2>/dev/null); code_etat=$?
+  if [ -z "$branche" ] || [ "$branche" = main ] || [ "$code_etat" -ne 0 ] || [ -n "$etat_depart" ]; then
+    echo "run_all : --avant-poussee exige une branche de travail et un worktree propre"
+    exit 2
+  fi
+  plafond="${RUN_ALL_PLAFOND_S-480}"
+  case "$plafond" in
+    ''|*[!0-9]*|0*) echo "run_all : plafond invalide ($plafond) : un nombre entier positif de secondes est attendu"; exit 2 ;;
+  esac
+  if [ ! -r tests/suites_protection.txt ]; then
+    echo "run_all : liste des gardes illisible (tests/suites_protection.txt)"
+    exit 2
+  fi
+  # Le dossier de données du compte : en session, celui de getpwuid (la garde du lanceur refuse une racine injectée et un dossier étranger) ; sinon celui que désigne PMZILLA_LAB_DATA, à défaut celui du compte.
+  if [ -n "${CLAUDECODE+x}" ]; then
+    garde_racine_et_donnees
+    donnees=$donnees_session
+  else
+    donnees="${PMZILLA_LAB_DATA:-}"
+    if [ -z "$donnees" ]; then   # hors session et sans variable : le dossier de données du lab, lu comme lire_donnees_lab (tools/lab_paths.sh)
+      donnees=$( ( . "$LANCEUR_DIR/../tools/lab_paths.sh" 2>/dev/null && lab_paths_init 2>/dev/null && printf '%s' "$LAB_DATA_FOLDER" ) ) || donnees=""
+      [ -n "$donnees" ] || { echo "run_all : dossier de données introuvable, --avant-poussee refusé"; exit 2; }
+    fi
+  fi
+  prerequis_avant_poussee "$donnees"
+  depart=$(date +%s)
+  debut_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  arbre_depart=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || arbre_depart=""
+  if [ -z "$arbre_depart" ]; then
+    echo "run_all : --avant-poussee exige une branche de travail et un worktree propre"
+    exit 2
+  fi
+  base_commune=$(git merge-base main HEAD 2>/dev/null) || base_commune=""
+  AVANT_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pmzilla-avant-poussee.XXXXXX") || { echo "run_all : dossier temporaire impossible"; exit 2; }
+  trap 'rm -rf "$AVANT_TMP"' EXIT
+  local tmp=$AVANT_TMP
+  # La plage main...HEAD : ses chemins.
+  if ! git rev-parse --verify -q main >/dev/null 2>&1; then PLAGE_ILLISIBLE=1
+  elif ! git diff --name-only -z main...HEAD > "$tmp/plage" 2>/dev/null; then PLAGE_ILLISIBLE=1
+  else
+    while IFS= read -r -d '' brut; do CHEMINS_PLAGE+=("$brut"); done < "$tmp/plage"
+  fi
+  # Les suites : le sélecteur sur la plage ; code 3 ou échec : toutes les gardes tournent ; sous le code 3 d'une liste valide, les suites exigées sont celles de la liste, sinon toutes les suites du produit.
+  # Code 3 (test-strategy-code3-touched-first, D2) : la liste du sélecteur se lit sur sa sortie standard seule ; l'erreur standard est imprimée, jamais lue.
+  selection=$(SELECT_SUITES_SEARCH_PROOF="$tmp/search_loaded" python3 "$LANCEUR_DIR/../tools/select_suites.py" --range main...HEAD --root "$RACINE" 2> "$tmp/selection.err"); code_sel=$?
+  printf '%s\n' "$selection"
+  [ ! -s "$tmp/selection.err" ] || cat "$tmp/selection.err"
+  search_proof_line "$tmp/search_loaded" || verdict=rouge
+  local noms_selection=() code3_valide=0
+  if [ "$code_sel" -eq 0 ] || [ "$code_sel" -eq 3 ]; then
+    while IFS= read -r nom_suite; do [ -n "$nom_suite" ] && noms_selection+=("$nom_suite"); done < <(printf '%s\n' "$selection" | sed -n 's/^select_suites : \([^ ]*\) : .*/\1/p')
+  fi
+  if [ "$code_sel" -ne 0 ]; then
+    complet=1
+    [ "$code_sel" -eq 3 ] || echo "run_all : le sélecteur a échoué (code $code_sel) : exécution complète"
+  fi
+  # (a) Les gardes des données réelles, dans l'ordre de tests/suites_protection.txt : jamais coupées.
+  local toutes_gardes=() voulue oracle_voulu=0
+  # R-20261216-34 : oracle_masquage ne tourne que si la plage de masquage (clearance_masquage.py masking-range) n'est pas vide ; code 1 (chemins) ou 4 (liste illisible, doute) : il tourne ; 0 (vide) ou autre (outil absent, usage) : non. Jamais coupé au plafond.
+  if [ -f "$LANCEUR_DIR/../tools/clearance_masquage.py" ]; then
+    python3 -I "$LANCEUR_DIR/../tools/clearance_masquage.py" masking-range main...HEAD --repo "$RACINE" --json >/dev/null 2>&1; code_clr=$?
+    case "$code_clr" in 1|4) oracle_voulu=1 ;; esac
+  elif touche_masquage; then oracle_voulu=1   # outil absent : la liste du masquage décide
+  fi
+  while IFS= read -r brut || [ -n "$brut" ]; do
+    nom_garde=${brut%%#*}; nom_garde=${nom_garde//[[:space:]]/}
+    [ -n "$nom_garde" ] && toutes_gardes+=("$nom_garde")
+  done < tests/suites_protection.txt
+  for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do
+    voulue=0
+    case "$nom_garde" in
+      secret_scan|identifiants_personnels) voulue=1 ;;
+      porte_masquage|mutation_masking) if touche_masquage; then voulue=1; fi ;;
+      oracle_masquage) if [ "$oracle_voulu" -eq 1 ]; then voulue=1; fi ;;
+    esac
+    if [ "$nom_garde" = oracle_masquage ]; then :   # R-20261216-34 : jamais lancé par défaut ni par le sélecteur ; la suite de nuit (complet) le garde
+    elif [ "$voulue" -eq 0 ]; then
+      if [ "$complet" -eq 1 ]; then voulue=1
+      else for nom_suite in ${noms_selection[@]+"${noms_selection[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || voulue=1; done
+      fi
+    fi
+    [ "$voulue" -eq 0 ] || gardes_a+=("$nom_garde")
+  done
+  echo "run_all : --avant-poussee : ${#gardes_a[@]} garde(s) des données réelles : ${gardes_a[*]:-aucune}"
+  if [ ${#gardes_a[@]} -gt 0 ]; then
+    env -u CLAUDECODE RUN_ALL_DUREES_SUITES_FICHIER="$tmp/durees-suites.tsv" RUN_ALL_PHASE=gardes bash "$LANCEUR_DIR/${0##*/}" "${gardes_a[@]}" > "$tmp/gardes.out" 2>&1; code_g=$?
+    cat "$tmp/gardes.out"
+    for nom_garde in "${gardes_a[@]}"; do
+      code_p=$(code_de_garde "$nom_garde" "$tmp/gardes.out" "$code_g")
+      gardes_codes="${gardes_codes:+$gardes_codes,}$nom_garde:$code_p"
+      [ "$code_p" -eq 0 ] || verdict=rouge
+    done
+  fi
+  # La plage de la branche, commit par commit (secrets, noms, identifiants), avant la poussée (décision de l'auteur du 23/12 : mesuré sous 10 s, 1 à 3 s pour 7 à 29 commits,
+  # 14 s pour 47). Tout code non nul (trouvaille, liste indisponible, plage illisible) rend rouge, sauf 124 : au-delà de SCAN_LIMIT_S l'outil est arrêté (son groupe), sans rouge,
+  # et la plage est notée pour la passe (tools/portables_mac.sh) ; une note impossible rend rouge. Remplace : rien. Retrait : avec l'outil.
+  if [ -f "$LANCEUR_DIR/../tools/range_scan.py" ]; then
+    local SCAN_LIMIT_S=10
+    python3 -I -c '
+import os, signal, subprocess, sys
+process = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    code = process.wait(timeout=int(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+    sys.exit(124)
+sys.exit(code if code >= 0 else 1)
+' "$SCAN_LIMIT_S" python3 -I "$LANCEUR_DIR/../tools/range_scan.py" HEAD --repo "$RACINE"; code_p=$?
+    if [ "$code_p" -eq 124 ]; then
+      if mkdir -p "$donnees/ci" 2>/dev/null && printf '%s\t%s\t%s\n' "$(git rev-parse refs/remotes/origin/main)" "$(git rev-parse HEAD)" "$branche" >> "$donnees/ci/range_scan-pending.tsv"; then
+        echo "run_all : range_scan arrêté au-delà de $SCAN_LIMIT_S s : sans rouge, la passe le joue"
+      else
+        echo "run_all : range_scan arrêté au-delà de $SCAN_LIMIT_S s et plage impossible à noter pour la passe"
+        verdict=rouge
+      fi
+    elif [ "$code_p" -ne 0 ]; then verdict=rouge
+    fi
+  fi
+  # La mesure du masquage, quand la plage touche la liste du masquage : la porte, en lecture seule, sur la branche.
+  if touche_masquage; then
+    sortie_porte=$(python3 -I "$LANCEUR_DIR/../tools/porte_masquage.py" verifier "$branche" --json 2>/dev/null); code_porte=$?
+    # Le champ du relevé (spec 8022593b9, D3) : etat, sommet, raisons recopiés de la sortie de la porte ; sortie illisible ou code ni 0, 1, 4 : impossible.
+    masq_json=$(printf '%s' "$sortie_porte" | python3 -I -c '
+import json, re, sys
+impossible = {"etat": "impossible", "sommet": None, "raisons": []}
+try:
+    d = json.loads(sys.stdin.read())
+    ok = (sys.argv[1] in ("0", "1", "4") and d["etat"] in ("conforme", "refuse", "impossible")
+          and isinstance(d["raisons"], list)
+          and (d["sommet"] is None or (isinstance(d["sommet"], str) and re.fullmatch(r"[0-9a-f]{40}", d["sommet"]))))
+    r = {"etat": d["etat"], "sommet": d["sommet"], "raisons": d["raisons"]} if ok else impossible
+except Exception:
+    r = impossible
+print(json.dumps(r, ensure_ascii=False))
+' "$code_porte" 2>/dev/null) || masq_json='{"etat": "impossible", "sommet": null, "raisons": []}'
+    [ -n "$masq_json" ] || masq_json='{"etat": "impossible", "sommet": null, "raisons": []}'
+    etat_porte=$(printf '%s' "$masq_json" | python3 -I -c 'import json, sys; print(json.loads(sys.stdin.read())["etat"])' 2>/dev/null) || etat_porte=impossible
+    echo "run_all : masquage : $etat_porte"
+    [ "$etat_porte" = conforme ] || verdict=rouge
+  fi
+  # Revue d'Argus B1 : une garde rouge ou un masquage non conforme pose rouge_dur ici, avant toute phase produit, quels que soient le code du sélecteur et le budget.
+  [ "$verdict" = vert ] || rouge_dur=1
+  # (b) Les suites du produit (test-strategy-fill-removal) : les suites EXIGÉES (celles du sélecteur, sous le code 3 la liste des suites touchées ; toutes en exécution complète), les protectrices et le plancher, chacune en entier après les gardes ;
+  # aucune autre suite du produit n'est lancée ; la porte est rouge si une suite exigée n'a pas tourné en entier. Jamais une garde ici.
+  local tout=() exigees=() exigees_lancees=()
+  for dossier in tests/*/; do
+    ls "$dossier"test_*.py >/dev/null 2>&1 || continue
+    tout+=("$(basename "$dossier")")
+  done
+  for nom_suite in ${SHELL_NOM[@]+"${SHELL_NOM[@]}"} ${NPM_NOM[@]+"${NPM_NOM[@]}"}; do tout+=("$nom_suite"); done
+  # Code 3 (D3) : la liste n'est crue que si elle passe les contrôles, dans l'ordre du tableau du design (un seul constat, le premier cas qui tient) ; sinon l'exécution complète.
+  # La liste des protectrices (design D7) : union du sommet (HEAD, obligatoire) et de la base (main, facultative) ; code 1 : absente ou illisible au sommet. Remplit protectrices.
+  local protectrices=() nom_prot
+  lire_protectrices() {
+    local texte_base texte_sommet ligne
+    texte_sommet=$(git cat-file blob "HEAD:tests/suites_protectrices.txt" 2>/dev/null) || return 1
+    texte_base=$(git cat-file blob "main:tests/suites_protectrices.txt" 2>/dev/null) || texte_base=""
+    while IFS= read -r ligne || [ -n "$ligne" ]; do
+      nom_prot=${ligne%%#*}; nom_prot=${nom_prot%%:*}; nom_prot=${nom_prot//[[:space:]]/}
+      [ -z "$nom_prot" ] || protectrices+=("$nom_prot")
+    done <<< "$texte_sommet
+$texte_base"
+  }
+  if [ "$code_sel" -eq 3 ]; then
+    local cause_doute="" lue_prot trouvee
+    if ! printf '%s\n' "$selection" | grep -q '^select_suites : exécution complète requise : '; then
+      cause_doute="code 3 sans ligne d'exécution complète"
+    fi
+    if [ -z "$cause_doute" ]; then
+      for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do
+        trouvee=0
+        for nom_suite in ${noms_selection[@]+"${noms_selection[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || trouvee=1; done
+        [ "$trouvee" -eq 1 ] || { cause_doute="code 3 : garde absente de la liste : $nom_garde"; break; }
+      done
+    fi
+    if [ -z "$cause_doute" ]; then
+      # D7 : absente ou illisible au sommet : le nom du fichier.
+      if lire_protectrices; then
+        for nom_prot in ${protectrices[@]+"${protectrices[@]}"}; do
+          lue_prot=0; trouvee=0
+          for nom_suite in ${noms_selection[@]+"${noms_selection[@]}"}; do [ "$nom_suite" != "$nom_prot" ] || trouvee=1; done
+          for nom_suite in ${tout[@]+"${tout[@]}"}; do [ "$nom_suite" != "$nom_prot" ] || lue_prot=1; done
+          if [ "$trouvee" -eq 0 ] || [ "$lue_prot" -eq 0 ]; then cause_doute="code 3 : suite protectrice absente de la liste : $nom_prot"; break; fi
+        done
+      else
+        cause_doute="code 3 : suite protectrice absente de la liste : suites_protectrices.txt"
+      fi
+    fi
+    if [ -z "$cause_doute" ]; then
+      for nom_suite in ${noms_selection[@]+"${noms_selection[@]}"}; do
+        lue_prot=0
+        for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"} ${tout[@]+"${tout[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || lue_prot=1; done
+        [ "$lue_prot" -eq 1 ] || { cause_doute="code 3 : suite inconnue dans la liste : $nom_suite"; break; }
+      done
+    fi
+    if [ -n "$cause_doute" ]; then echo "run_all : $cause_doute : exécution complète"; else code3_valide=1; fi
+  fi
+  if [ "$complet" -eq 1 ] && [ "$code3_valide" -eq 0 ]; then exigees=(${tout[@]+"${tout[@]}"}); else exigees=(${noms_selection[@]+"${noms_selection[@]}"}); fi
+  # Sous le code 0, les protectrices s'ajoutent aux exigées (test-strategy-fill-removal, D1) ; liste illisible au sommet ou nom sans suite : toutes les suites du produit.
+  if [ "$code_sel" -eq 0 ]; then
+    local protectrice_introuvable="" connue
+    if lire_protectrices; then
+      for nom_prot in ${protectrices[@]+"${protectrices[@]}"}; do
+        connue=0
+        for nom_suite in ${tout[@]+"${tout[@]}"}; do [ "$nom_suite" != "$nom_prot" ] || connue=1; done
+        [ "$connue" -eq 1 ] || { protectrice_introuvable=$nom_prot; break; }
+      done
+    else
+      protectrice_introuvable=suites_protectrices.txt
+    fi
+    if [ -n "$protectrice_introuvable" ]; then
+      echo "run_all : suite protectrice introuvable : $protectrice_introuvable : exécution complète"
+      exigees=(${tout[@]+"${tout[@]}"})
+    else
+      exigees+=(${protectrices[@]+"${protectrices[@]}"})
+    fi
+  fi
+  : > "$tmp/exigees"
+  for nom_suite in ${exigees[@]+"${exigees[@]}"}; do
+    voulue=1
+    for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do [ "$nom_suite" != "$nom_garde" ] || voulue=0; done
+    grep -qx -- "$nom_suite" "$tmp/exigees" 2>/dev/null && voulue=0
+    [ "$voulue" -eq 0 ] || { printf '%s\n' "$nom_suite" >> "$tmp/exigees"; exigees_lancees+=("$nom_suite"); }
+  done
+  if [ "$code3_valide" -eq 1 ]; then
+    local liste_mode=""
+    for nom_suite in ${exigees_lancees[@]+"${exigees_lancees[@]}"}; do liste_mode="${liste_mode:+$liste_mode, }$nom_suite"; done
+    echo "run_all : code 3 : ${#exigees_lancees[@]} suite(s) touchée(s) exigée(s) : ${liste_mode:-aucune}"
+  fi
+  # Le plancher (test-strategy-escapes, design D3) : sous le code 0 du sélecteur et sous une liste valide du code 3, les suites du plancher effectif absentes de la sélection s'ajoutent aux exigées (jamais coupées, après les gardes) ; sous une réponse douteuse
+  # (exécution complète), rien (tout est exigé) ; `echappements.py socle` absent ou en échec : la liste entière de main (fermé par défaut). Une suite du plancher rouge alors que le sélecteur ne l'avait pas choisie est une prise (<donnees>/echappements/socle.tsv).
+  local socle_lancees=() socle_noms=() socle_calcule=0 socle_texte="" socle_json="" socle_nom socle_liste=""
+  if [ "$complet" -eq 0 ] || [ "$code3_valide" -eq 1 ]; then
+    if socle_json=$(python3 -I "$LANCEUR_DIR/../tools/echappements.py" socle --donnees "$donnees" --root "$RACINE" --json 2>/dev/null) \
+       && socle_texte=$(printf '%s' "$socle_json" | python3 -I -c 'import json, sys
+d = json.loads(sys.stdin.read())
+assert d["format"] == 1 and isinstance(d["socle"], list)
+print("\n".join(str(s) for s in d["socle"]))' 2>/dev/null); then
+      socle_calcule=1
+      while IFS= read -r socle_nom; do [ -z "$socle_nom" ] || socle_noms+=("$socle_nom"); done <<< "$socle_texte"
+    elif socle_liste=$(git -C "$RACINE" show main:tests/socle_poussee.txt 2>/dev/null) || { [ -r tests/socle_poussee.txt ] && socle_liste=$(cat tests/socle_poussee.txt); }; then
+      # la liste entière est celle de main (argus-bugs N5 : une branche qui réduit la liste ne réduit pas son plancher) ; la liste de l'arbre seulement quand main ne se lit pas
+      while IFS= read -r brut || [ -n "$brut" ]; do
+        socle_nom=${brut%%#*}; socle_nom=${socle_nom//[[:space:]]/}
+        [ -z "$socle_nom" ] || socle_noms+=("$socle_nom")
+      done <<< "$socle_liste"
+    fi
+    # Les balayages du dépôt entier (dont UnSeulEcrivain) tournent à chaque poussée (R-20261221-54 (2), B1 d'Argus) : jamais retirés par le plancher calculé (sans mesure, 14 jours, budget, calcul impossible), jamais reportés par le sélecteur ; un balayage rouge rend la poussée rouge.
+    case " ${socle_noms[*]-} " in *" run_all_balayages "*) ;; *) socle_noms+=("run_all_balayages") ;; esac
+    case " ${socle_noms[*]-} " in *" laid_copies "*) ;; *) socle_noms+=("laid_copies") ;; esac
+    for socle_nom in ${socle_noms[@]+"${socle_noms[@]}"}; do
+      case "$socle_nom" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
+      voulue=0
+      for nom_suite in ${tout[@]+"${tout[@]}"}; do [ "$nom_suite" != "$socle_nom" ] || voulue=1; done
+      for nom_garde in ${toutes_gardes[@]+"${toutes_gardes[@]}"}; do [ "$nom_garde" != "$socle_nom" ] || voulue=0; done
+      grep -qx -- "$socle_nom" "$tmp/exigees" 2>/dev/null && voulue=0
+      [ "$voulue" -eq 0 ] || { printf '%s\n' "$socle_nom" >> "$tmp/exigees"; socle_lancees+=("$socle_nom"); }
+    done
+    if [ "$socle_calcule" -eq 0 ]; then echo "run_all : socle : liste entière (calcul impossible) : ${socle_lancees[*]:-aucune}"
+    elif [ ${#socle_lancees[@]} -gt 0 ]; then echo "run_all : socle : ${socle_lancees[*]}"
+    fi
+  fi
+  lancees=(${exigees_lancees[@]+"${exigees_lancees[@]}"} ${socle_lancees[@]+"${socle_lancees[@]}"})
+  : > "$tmp/echecs.branche"; : > "$tmp/heritees.tsv"; : > "$tmp/produit.out"
+  code_p=0
+  # Les suites exigées d'abord, puis le plancher ; une exigée rouge passe par la relance sur la base (rouge hérité ou nouveau).
+  if [ ${#exigees_lancees[@]} -gt 0 ]; then
+    env -u CLAUDECODE RUN_ALL_DUREES_SUITES_FICHIER="$tmp/durees-suites.tsv" RUN_ALL_PHASE=exigees RUN_ALL_ECHECS_FICHIER="$tmp/echecs.branche" bash "$LANCEUR_DIR/${0##*/}" "${exigees_lancees[@]}" 2>&1 | tee -a "$tmp/produit.out"; code_e=${PIPESTATUS[0]}
+    [ "$code_e" -eq 0 ] || { code_p=$code_e; echo "run_all : une suite exigée n'a pas tourné en entier ou est rouge : porte rouge"; }
+  fi
+  for nom_suite in ${socle_lancees[@]+"${socle_lancees[@]}"}; do   # une suite à la fois : la prise nomme la suite rouge
+    env -u CLAUDECODE RUN_ALL_DUREES_SUITES_FICHIER="$tmp/durees-suites.tsv" RUN_ALL_PHASE=exigees bash "$LANCEUR_DIR/${0##*/}" "$nom_suite" 2>&1 | tee -a "$tmp/produit.out"; code_s=${PIPESTATUS[0]}   # sortie dans produit.out : une suite du plancher verte n'y est jamais comptée rouge ; code_p (exigée) n'est jamais écrasé
+    if [ "$code_s" -ne 0 ]; then
+      verdict=rouge; echo "run_all : une suite du plancher est rouge : $nom_suite (prise)"
+      # la ligne du jour (socle.tsv, trois colonnes) et sa jumelle datée à la seconde (socle-instants.tsv, instant ISO de Paris avec décalage) : la prise n'est dite qu'à un seul rapport du matin
+      ( mkdir -p "$donnees/echappements" && instant_prise=$(TZ=Europe/Paris date +%Y-%m-%dT%H:%M:%S%z) && instant_prise="${instant_prise:0:22}:${instant_prise:22}" \
+        && printf '%s\t%s\t%s\n' "${instant_prise:0:10}" "$nom_suite" "${arbre_depart:0:12}" >> "$donnees/echappements/socle.tsv" \
+        && printf '%s\t%s\t%s\n' "$instant_prise" "$nom_suite" "${arbre_depart:0:12}" >> "$donnees/echappements/socle-instants.tsv" ) 2>/dev/null || true
+    fi
+  done
+  database_phase
+  if [ "$code_p" -ne 0 ]; then
+    # test-strategy-push-inherited-red : les suites rouges, puis (jamais après une garde ou le masquage rouge) leur relance sur la base ; verdict herite si toutes sont héritées.
+    for nom_suite in "${lancees[@]}"; do
+      [ "$(code_de_garde "$nom_suite" "$tmp/produit.out" "$code_p")" -eq 0 ] || rouges_suites+=("$nom_suite")
+    done
+    if [ ${#rouges_suites[@]} -eq 0 ] || [ "$rouge_dur" -eq 1 ]; then verdict=rouge
+    elif relance_sur_base && [ "$n_nouveaux" -eq 0 ] && [ "$n_herites" -gt 0 ]; then verdict=herite
+    else verdict=rouge
+    fi
+  fi
+  push_drift_line
+  # Le relevé : écrit ici et seulement ici, d'un bloc, lisible du seul propriétaire ; rien quand l'arbre de HEAD ou le worktree a changé depuis le départ.
+  arbre_fin=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || arbre_fin=""
+  etat_fin=$(git status --porcelain 2>/dev/null); code_etat_fin=$?
+  if [ "$arbre_fin" != "$arbre_depart" ] || [ "$code_etat_fin" -ne 0 ] || [ -n "$etat_fin" ]; then
+    echo "run_all : relevé avant poussée non écrit (arbre non propre ou changé pendant le lancement)"
+    exit 1
+  fi
+  dossier_releves="$donnees/ci/avant-poussee"
+  fichier_releve="$dossier_releves/$arbre_depart.json"
+  local liste_lancees
+  liste_lancees=$(IFS=,; printf '%s' "${lancees[*]-}")
+  if ( umask 077; mkdir -p "$dossier_releves" \
+       && python3 -I -c '
+import json, sys
+a = sys.argv[1:]
+def liste(t):
+    return [x for x in t.split(",") if x]
+gardes = [{"suite": s, "code": int(c)} for s, c in (x.rsplit(":", 1) for x in liste(a[5]))]
+masquage = None if a[7] == "" else json.loads(a[7])
+heritees = []
+for ligne in open(a[8], encoding="utf-8").read().splitlines():
+    suite, test, genre = ligne.split("\t")
+    if not heritees or heritees[-1]["suite"] != suite:
+        heritees.append({"suite": suite, "tests": []})
+    heritees[-1]["tests"].append({"test": test, "genre": genre})
+print(json.dumps({"format": 2, "arbre": a[0], "base": a[1], "debut": a[2], "duree_s": int(a[3]), "gardes": gardes,
+                  "produit": {"lancees": liste(a[6]), "coupees": []}, "masquage": masquage, "heritees": heritees, "verdict": a[4],
+                  "branche": a[9], "categorie": a[10]}, ensure_ascii=False, indent=2))
+' "$arbre_depart" "$base_commune" "$debut_iso" "$(( $(date +%s) - depart ))" "$verdict" "$gardes_codes" "$liste_lancees" "$masq_json" "$tmp/heritees.tsv" "$branche" "$(categorie_plage)" > "$dossier_releves/.$arbre_depart.json.tmp.$$" ) 2>/dev/null \
+     && mv "$dossier_releves/.$arbre_depart.json.tmp.$$" "$fichier_releve" 2>/dev/null; then
+    # Durées par suite (mesure seulement) : ci/avant-poussee-suites/<arbre>.json (dossier voisin : celui du relevé ne contient que <arbre>.json), écrit après le relevé, vert ou rouge ; une panne d'écriture ne change ni le relevé ni le code.
+    local dossier_suites="$donnees/ci/avant-poussee-suites" dossier_suites_tmp
+    dossier_suites_tmp="$donnees/ci/avant-poussee-suites/.$arbre_depart.json.tmp.$$"
+    ( umask 077; mkdir -p "$dossier_suites" && python3 -I -c '
+import json, sys, time
+arbre, source = sys.argv[1:3]
+suites = []
+for ligne in open(source, encoding="utf-8").read().splitlines():
+    suite, phase, debut, secondes, code = ligne.split("\t")
+    suites.append({"suite": suite, "phase": phase, "debut": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(debut))), "duree_s": float(secondes), "code": int(code)})
+print(json.dumps({"format": 1, "arbre": arbre, "suites": suites}, ensure_ascii=False, indent=2))
+' "$arbre_depart" "$tmp/durees-suites.tsv" > "$dossier_suites_tmp" \
+      && mv "$dossier_suites_tmp" "$dossier_suites/$arbre_depart.json" ) 2>/dev/null || rm -f "$dossier_suites_tmp" 2>/dev/null
+    if [ "$verdict" = herite ]; then echo "run_all : relevé avant poussée écrit pour l'arbre ${arbre_depart:0:12} (hérité de main : $n_herites suites rouges)"
+    else echo "run_all : relevé avant poussée écrit pour l'arbre ${arbre_depart:0:12} ($verdict)"; fi
+  else
+    rm -f "$dossier_releves/.$arbre_depart.json.tmp.$$" 2>/dev/null
+    echo "run_all : relevé avant poussée non écrit (écriture impossible)"
+    exit 1
+  fi
+  [ "$verdict" = vert ] || [ "$verdict" = herite ] || exit 1
+  exit 0
+}
+if [ "$AVANT" -eq 1 ]; then avant_poussee; fi
+
+# Interpréteur de la suite npm de Mothra (mothra-local-accounts, tâche 16.6, R-20261116-04, design L14 « Interpreter of the test suites ») : avant « npm test »,
+# le lanceur pose MOTHRA_PYTHON pour cette suite seule, jamais reprise de l'environnement de l'appelant. Sur le Mac : le chemin résolu (liens suivis) de
+# l'interpréteur que « uv python find » donne dans la racine ; dans le conteneur de la CI locale (uname -s : Linux) : l'interpréteur de l'image, le chemin
+# /usr/local/bin/python3 que ci/Dockerfile fixe. Jamais cherché dans PATH. Contrôles dans l'ordre, chacun rend la suite ROUGE par un « échec nommé : MOTHRA_PYTHON : <raison> »
+# (jamais sautée, jamais un autre interpréteur à la place) : valeur trouvée, absolue, présente, fichier exécutable, hors des racines refusées de L14 (racine du
+# dépôt, les quatre dossiers workspace, worktrees, brouillons et etapes de <dossier personnel du compte>/PMZilla-Lab lu par getpwuid et jamais par HOME, dossiers
+# temporaires /tmp, /private/tmp et TMPDIR ; chemins résolus comparés, une racine absente ne refuse rien, un lien sous une racine qui pointe hors racine est accepté), version 3.10 ou plus.
+# Pour les tests de ce script, sur une racine injectée (RUN_ALL_ROOT) seulement : RUN_ALL_FOURNIR_MOTHRA_PYTHON=1 active le contrôle (sans lui, une racine injectée ne
+# pose rien : les autres tests du lanceur ne dépendent pas de uv), RUN_ALL_RACINES_REFUSEES (liste séparée par « : », non vide) remplace les racines refusées,
+# RUN_ALL_PYTHON_IMAGE remplace le chemin de l'interpréteur de l'image. Si l'interpréteur de l'image est sous 3.10, la suite est rouge : la modification de l'image est celle de l'auteur.
+# Remplace : rien (la suite npm de Mothra ne recevait aucun interpréteur ; /usr/bin/python3, 3.9 sur le Mac, est écarté par R-20261116-01).
+# Retrait : avec la décision qui retire le réglage MOTHRA_PYTHON du serveur de Mothra (R-20261116-01, tâche 16.4), ou quand la CI cesse de lancer cette suite.
+
 # Arrêt immédiat d'un lancement COMPLET (sans nom de suite ni --portable ni --mac ; un --staged devenu complet compte) dont une suite npm a son dossier
 # mais un Node ou un node_modules qui ne conviennent pas : avant la première suite, avant tout effacement d'empreinte, code 7, la commande à lancer.
 arret_si_lancement_complet_npm() {
@@ -1250,9 +1734,16 @@ if [ "${PMZILLA_ENTREES_JUGE_CHANGEES:-}" = "1" ]; then
 fi
 
 # Fichier des échecs du lancement avant poussée (design D8) : lu ici une fois, puis retiré de l'environnement du lanceur, donc de toute suite et de tout lanceur qu'une suite démarre ;
-# seul ce lanceur-ci (celui que avant_poussee ou sa relance a démarré) y écrit, par ligne_tests_en_echec.
+# seul ce lanceur-ci (celui que avant_poussee ou sa relance a démarré) y écrit, par failed_tests_line.
 ECHECS_FICHIER=${RUN_ALL_ECHECS_FICHIER:-}
 unset RUN_ALL_ECHECS_FICHIER
+
+# Durée de chaque suite dans le relevé avant poussée (run-all-suite-durations, mesure seulement : ni seuil, ni coupure, ni changement d'ordre) : le lancement avant poussée donne à
+# chacun des lanceurs qu'il démarre un fichier (RUN_ALL_DUREES_SUITES_FICHIER) et sa phase (RUN_ALL_PHASE : gardes ou exigees) ; noter_suite y ajoute une ligne
+# « suite<TAB>phase<TAB>début (secondes depuis 1970)<TAB>secondes<TAB>code » ; les deux variables sont lues ici une fois puis retirées de l'environnement, donc de toute suite.
+DUREES_SUITES_FICHIER=${RUN_ALL_DUREES_SUITES_FICHIER:-}
+PHASE_SUITES=${RUN_ALL_PHASE:-}
+unset RUN_ALL_DUREES_SUITES_FICHIER RUN_ALL_PHASE
 
 # Variables de la base (test-speed-2, D2) : hors passage de la base jetable (DBTEST_PORT absent ou vide), aucune suite ne reçoit de variable
 # PMZILLA_LAB_DB_* (adresse, port, mots de passe, Trousseau) ; l'environnement du lanceur lui-même ne change pas.
@@ -1264,6 +1755,13 @@ if [ -z "${DBTEST_PORT:-}" ]; then
   if [ ${#RETRAIT[@]} -gt 0 ]; then
     echo "run_all : variables PMZILLA_LAB_DB_* retirées de l'environnement des suites (la base jetable passe par tools/dbtest.sh)"
   fi
+fi
+
+# Lanceur simple (D6) : hors base jetable, les variables de connexion de Mothra sont retirées à toutes les suites, pas seulement à la suite npm.
+if [ "$SIMPLE" -eq 1 ] && [ -z "${DBTEST_PORT:-}" ]; then
+  while IFS= read -r nom_variable; do
+    [ -n "$nom_variable" ] && RETRAIT+=(-u "$nom_variable")
+  done < <(compgen -e MOTHRA_DB_)
 fi
 
 # Suites passées en série après toutes les autres (D20), chacune avec son genre et sa raison ; un test vérifie que chaque entrée nomme
@@ -1286,8 +1784,7 @@ MODE_SERIE=(
 # chaque entrée nomme une suite existante du genre dit et porte sa raison. Candidats de #582 non gardés après lecture de leur en-tête et de leurs
 # attentes (task 3.3) : finish_checks, finish_codes (aucune attente, seulement des délais de sécurité de 120 s), pre-push (aucune attente).
 SANS_CHEVAUCHEMENT=(
-  ci_local:shell             # cas d'interruption : kill -INT puis attente d'une seconde avant la sortie du faux processus
-  ci_local_base:shell        # séparée de ci_local (R-20261204-16) : même faux Docker et même disposition temporaire du dossier de données du laboratoire ; attentes bornées sur de vrais processus de fond
+  ci_local_base:shell        # séparée de ci_local (R-20261204-16) : même faux Docker et même disposition temporaire du dossier de données du laboratoire ; attentes bornées sur de vrais processus de fond ; cas d'interruption (kill -INT puis une seconde)
   ci_local_e2e:shell         # séparée de ci_local (R-20261204-16) : même faux Docker et même disposition temporaire du dossier de données du laboratoire ; attentes de la file
   ci_local_index:shell       # séparée de ci_local (R-20261204-16) : même faux Docker et même disposition temporaire du dossier de données du laboratoire ; places typées tenues par de vrais processus, cle en dernier
   run_worktree:shell         # fenêtres de 10 s sans pid lues sur l'horloge réelle
@@ -1296,7 +1793,7 @@ SANS_CHEVAUCHEMENT=(
 
 # Le découpage des suites shell en morceaux parallèles (R-139 : tableau MORCEAUX, morceaux_de, SU_MORC, afficher_morceaux, option --chunks de tools/suite_order.py) est retiré
 # avec la seule suite qui l'utilisait, finish_branch (B9, finish-single-b7-b9, décisions de l'auteur R-20261105-32 Q2 (b) et R-20261105-33 Q2 bis (a)). Chaque suite
-# reçoit toujours `-u FINISH_MORCEAU` (le retrait de la variable de l'appelant reste). Remplace : ce découpage ; retrait : permanent.
+# tourne sans FINISH_MORCEAU : le lanceur retire la variable de l'appelant avec les réglages du moteur. Remplace : ce découpage ; retrait : permanent.
 
 voulue() {   # sans nom donné, tout est voulu
   [ "$SESSION_RIEN_ICI" -eq 0 ] || return 1   # session (T2) : toutes les suites nommées sont parties au conteneur, rien ne tourne ici
@@ -1326,13 +1823,38 @@ ids_de_suite() {   # nom de suite : les identifiants pointés des tests demandé
   return 0
 }
 
+# One test file of the npm suite (change test-strategy-run-db-suites, design D4): the files of <folder>/server/test/db named by « <suite>--<file> », one per line. Only on the throwaway
+# database (DBTEST_PORT): elsewhere the name stays unknown (code 5). Replaces: nothing.
+npm_files() {   # suite folder
+  local n file LC_ALL=C
+  [ -n "${DBTEST_PORT:-}" ] || return 0
+  voulue "$1" && return 0
+  for n in ${NOMS[@]+"${NOMS[@]}"}; do
+    case "$n" in "$1"--*) file=${n#"$1"--}; [[ "$file" =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$2/server/test/db/$file.test.ts" ] && printf '%s\n' "$file" ;; esac
+  done
+  return 0
+}
+
+# Phase `base` (same change, D3): each skip for want of a database is counted and said under the requested name, for the pre-push run that started this launcher.
+say_database_skips() {   # suite genre output
+  local n asked="$1" count pattern
+  for n in ${NOMS[@]+"${NOMS[@]}"}; do case "$n" in "$1"--*) asked=$n; break ;; esac; done
+  if [ "$2" = python ]; then pattern="skipped ['\"].*(base jetable absente|pas de base jetable)"
+  else pattern='[^[:space:]].*# (SKIP )?[^#]*(base jetable absente|pas de base jetable)'; fi
+  count=$(printf '%s\n' "$3" | LC_ALL=C grep -cE "$pattern")
+  [ "$count" -eq 0 ] || echo "run_all : sauts faute de base : $asked : $count"
+}
+
 SAUTEES_MAC=()
 retenue() {   # nom genre : la suite est-elle lancée selon --portable / --mac ? (sans option, toujours) ; note les suites sautées
   local entree dans=1
   [ -z "$MODE" ] && [ "$FILTRE_MAC" -eq 0 ] && return 0
   for entree in ${LISTE_MAC[@]+"${LISTE_MAC[@]}"}; do [ "$entree" = "$1:$2" ] && dans=0; done
   if [ "$FILTRE_MAC" -eq 1 ]; then return $dans; fi   # T2 : toute la passe Mac d'un --staged complet de session, sans l'empreinte Mac
-  if [ "$MODE" = mac ]; then return $dans; fi
+  if [ "$MODE" = mac ]; then
+    for entree in ${LISTE_BOTH[@]+"${LISTE_BOTH[@]}"}; do [ "$entree" = "$1:$2" ] && dans=0; done
+    return $dans
+  fi
   [ "$dans" -eq 0 ] && { SAUTEES_MAC+=("$1:$2"); return 1; }
   return 0
 }
@@ -1388,7 +1910,7 @@ indice_npm=0   # SUITES_NPM, dans l'ordre de la ligne, après les suites shell
 while [ "$indice_npm" -lt "${#NPM_NOM[@]}" ]; do
   nom=${NPM_NOM[$indice_npm]}; dossier=${NPM_DOSSIER[$indice_npm]}
   indice_npm=$((indice_npm + 1))
-  voulue "$nom" || continue
+  voulue "$nom" || [ -n "$(npm_files "$nom" "$dossier")" ] || continue
   retenue "$nom" npm || continue
   SU_NOM+=("$nom"); SU_GENRE+=(npm); SU_CHEMIN+=("$dossier"); SU_INTERP+=("")
   if [ -d "$dossier" ]; then SU_ABSENT+=(0); else SU_ABSENT+=(1); fi
@@ -1418,17 +1940,141 @@ elif [ -z "${RUN_ALL_ROOT+x}" ]; then
   if [ -n "$DONNEES_LAB" ]; then DUREES_FICHIER="$DONNEES_LAB/mesures/run_all-durees.tsv"; else DUREES_PANNE="dossier de données introuvable"; fi
 fi
 
+# Réglages du moteur (ce qui appartient à ce lanceur), aucun exporté. Ils sont d'abord retirés : une valeur laissée dans l'environnement de l'appelant
+# ne tient pas lieu d'une ligne oubliée, et un lanceur démarré par une suite n'hérite de rien. FINISH_MORCEAU de l'appelant : retiré, aucune suite ne le reçoit.
+unset ENGINE_LABEL ENGINE_OVERLAP_VARIABLE ENGINE_ORDER_TOOL ENGINE_PYTHON_PATH ENGINE_SKIP_PHASE ENGINE_SKIP_REPORT \
+  ENGINE_COUNT_LINE ENGINE_FAILURE_LINE ENGINE_SKIP_LINE ENGINE_NAMED_FAILURE FINISH_MORCEAU
+ENGINE_LABEL=run_all
+ENGINE_OVERLAP_VARIABLE=RUN_ALL_OVERLAP
+ENGINE_ORDER_TOOL="$LANCEUR_DIR/../tools/suite_order.py"
+ENGINE_PYTHON_PATH="$RACINE/tools"
+ENGINE_SKIP_PHASE=base
+ENGINE_SKIP_REPORT=say_database_skips
+ENGINE_COUNT_LINE='^\([0-9][0-9]*\) réussis, \([0-9][0-9]*\) échec.*'
+ENGINE_FAILURE_LINE='^(ECHEC|ÉCHEC|not ok)'
+ENGINE_SKIP_LINE='^saut :'
+ENGINE_NAMED_FAILURE='^échec nommé : '
+
+# Fonctions du lanceur simple, à la place de celles du moteur : même noms pour ce que le reste du lanceur appelle, une suite à la fois dans l'ordre déclaré.
+define_simple_launcher() {
+  simple_pid=""
+  prepare_overlap() { :; }
+  order_starts() { :; }
+  observer_concurrence() { :; }
+  prepare_uv_environments() { :; }
+  horloge() { printf '%s' "$(( $(date +%s) * 1000 ))"; }
+  duree() { printf '%d,%d' $(( $1 / 1000 )) $(( ($1 % 1000) / 100 )); }
+  duree_point() { printf '%d.%d' $(( $1 / 1000 )) $(( ($1 % 1000) / 100 )); }
+  arreter_suites() { [ -z "$simple_pid" ] || kill -TERM -- "-$simple_pid" >/dev/null 2>&1; }
+  interrompre() {   # signal
+    trap '' INT TERM
+    arreter_suites
+    rm -rf "$RUN"
+    trap - EXIT; trap - "$1"
+    kill -s "$1" $$
+  }
+  simple_count() {   # text sed-pattern group: last matching count, digits only, 9 at most ; empty when unreadable
+    local value
+    value=$(printf '%s\n' "$1" | LC_ALL=C sed -n "s/$2/\\$3/p" | tail -1)
+    case "$value" in ''|*[!0123456789]*|??????????*) return 0 ;; esac
+    printf '%s' "$((10#$value))"
+  }
+  simple_start() {   # index: the suite in its own process group, output in $RUN/sortie.<index>
+    local i=$1 test_ids word
+    mkdir "$RUN/tmp.$i"
+    set -m
+    if [ "${SU_GENRE[$i]}" = python ]; then
+      test_ids=$(ids_de_suite "${SU_NOM[$i]}")
+      if [ -n "$test_ids" ]; then
+        # shellcheck disable=SC2086
+        env ${RETRAIT[@]+"${RETRAIT[@]}"} PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" PYTHONPATH="${SU_CHEMIN[$i]}:$RACINE/tools${PYTHONPATH:+:$PYTHONPATH}" \
+          uv run $DEPS python -W ignore -m unittest $test_ids >"$RUN/sortie.$i" 2>&1 &
+      else
+        # shellcheck disable=SC2086
+        env ${RETRAIT[@]+"${RETRAIT[@]}"} PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" \
+          uv run $DEPS python -W ignore -m unittest discover -s "${SU_CHEMIN[$i]}" >"$RUN/sortie.$i" 2>&1 &
+      fi
+    elif [ "${SU_GENRE[$i]}" = npm ]; then
+      (
+        for word in ${RETRAIT[@]+"${RETRAIT[@]}"}; do [ "$word" = -u ] || unset -v "$word" || exit 1; done
+        lancer_corps_npm
+      ) >"$RUN/sortie.$i" 2>&1 &
+    else
+      env ${RETRAIT[@]+"${RETRAIT[@]}"} PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" \
+        "${SU_INTERP[$i]}" "${SU_CHEMIN[$i]}" >"$RUN/sortie.$i" 2>&1 &
+    fi
+    simple_pid=$!
+    set +m
+  }
+  boucle_des_suites() {
+    local label code output passed failed count skipped verdict start_ms
+    shown=0
+    while [ "$shown" -lt "$NB" ]; do
+      i=$shown
+      label=${SU_NOM[$i]}
+      [ "${SU_GENRE[$i]}" = python ] || label="$label (${SU_GENRE[$i]})"
+      if [ "${SU_ABSENT[$i]}" = 1 ]; then
+        printf "%-22s %5s tests · %s\n" "$label" "?" "ÉCHEC : suite absente : ${SU_CHEMIN[$i]}"
+        suites=$((suites + 1)); echecs=$((echecs + 1)); echouees+=("$label (absente)")
+        shown=$((shown + 1)); continue
+      fi
+      [ "${SU_GENRE[$i]}" != npm ] || npm_lancees=$((npm_lancees + 1))
+      start_ms=$(horloge)
+      simple_start "$i"
+      { wait "$simple_pid"; code=$?; } 2>/dev/null
+      kill -KILL -- "-$simple_pid" >/dev/null 2>&1   # descendants left behind by the suite
+      simple_pid=""
+      MS=$(( $(horloge) - start_ms )); [ "$MS" -ge 0 ] || MS=0
+      LENTES="$LENTES$MS"$'\t'"$i"$'\t'"$label"$'\n'
+      output=$(cat "$RUN/sortie.$i" 2>/dev/null)
+      if [ "${SU_GENRE[$i]}" = python ]; then
+        passed=$(simple_count "$output" '^Ran \([0-9][0-9]*\) test.*' 1); failed=0; [ "$code" -eq 0 ] || failed=1
+        skipped=$(simple_count "$output" '^OK (.*skipped=\([0-9][0-9]*\).*' 1); sautes_python=$((sautes_python + ${skipped:-0}))
+      else
+        passed=$(simple_count "$output" "$ENGINE_COUNT_LINE" 1); failed=$(simple_count "$output" "$ENGINE_COUNT_LINE" 2)
+        skipped=$(printf '%s\n' "$output" | grep -c -e "$ENGINE_SKIP_LINE")
+        if [ "${SU_GENRE[$i]}" = npm ]; then sautes_npm=$((sautes_npm + skipped)); else sautes_shell=$((sautes_shell + skipped)); fi
+      fi
+      count=${passed:-0}; [ "${SU_GENRE[$i]}" = python ] || count=$((count + ${failed:-0}))
+      suites=$((suites + 1)); total=$((total + count))
+      # Green only with code 0, a readable count, no failure and at least one test run.
+      if [ "$code" -eq 0 ] && [ -n "$passed" ] && [ "${failed:-1}" -eq 0 ] && [ "$count" -gt 0 ]; then
+        printf "%-22s %5s tests · %s\n" "$label" "$count" "OK · $(duree "$MS") s"
+      else
+        verdict="ÉCHEC (code $code)"
+        [ "$count" -gt 0 ] || verdict="$verdict : aucun test compté"
+        printf "%-22s %5s tests · %s\n" "$label" "$count" "$verdict · $(duree "$MS") s"
+        printf '%s\n' "$output" | tail -30 | sed 's/^/    /'
+        echecs=$((echecs + 1)); echouees+=("$label")
+      fi
+      shown=$((shown + 1))
+    done
+  }
+}
+
+# Moteur du lanceur, chargement : ici, dans ce processus (il ne définit que des fonctions), depuis le chemin trouvé après le gel.
+# Les fonctions du moteur sont d'abord retirées : une fonction exportée dans l'environnement ne tient pas lieu d'une fonction absente du fichier.
+engine_functions="engine_refuse_setting engine_is_word engine_is_identifier engine_setting_usable engine_check_settings descend_de_ce_lanceur observer_concurrence arreter_suites interrompre ligne garder_rouge horloge duree duree_point noter_suite
+  start_suite list_failures failed_tests_line show_suite serie_peut_partir prepare_uv_environments prepare_overlap
+  order_starts boucle_des_suites"
+unset -f $engine_functions
+engine_loaded=0
+if [ "$SIMPLE" -eq 1 ]; then
+  define_simple_launcher
+  engine_loaded=1
+elif [ -r "$engine_file" ] && . "$engine_file"; then
+  engine_loaded=1
+  for function_name in $engine_functions; do declare -F "$function_name" >/dev/null || engine_loaded=0; done
+fi
+if [ "$engine_loaded" -eq 0 ]; then
+  echo "run_all : moteur introuvable ou illisible (suite_engine.sh)"
+  exit 2
+fi
+
 # Mode de chevauchement de chaque suite (D2) : SU_CHEV vaut 1 pour une entrée en série de mode « chevauche », SU_SANS 1 pour une suite de la liste
 # SANS_CHEVAUCHEMENT. RUN_ALL_OVERLAP=0 coupe le chevauchement ; toute autre valeur, ou aucune, le laisse.
 SU_CHEV=(); SU_SANS=()
-i=0; while [ "$i" -lt "$NB" ]; do
-  if [ "${SU_SERIE[$i]}" = 1 ] && [ "$(mode_serie "${SU_NOM[$i]}" "${SU_GENRE[$i]}")" = chevauche ]; then SU_CHEV+=(1); else SU_CHEV+=(0); fi
-  if sans_chevauchement "${SU_NOM[$i]}" "${SU_GENRE[$i]}"; then SU_SANS+=(1); else SU_SANS+=(0); fi
-  i=$((i + 1))
-done
-CHEVAUCHEMENT=1
-[ "${RUN_ALL_OVERLAP-}" != 0 ] || CHEVAUCHEMENT=0
-MAX_CHEVAUCHEMENT=$(( TACHES / 2 )); [ "$MAX_CHEVAUCHEMENT" -ge 1 ] || MAX_CHEVAUCHEMENT=1   # au plus la moitié des tâches, au moins une
+prepare_overlap
 
 # Journal des runners complets (D4) : RUN_ALL_RUNS_JOURNAL, sinon journal/run-all-complets.tsv du dossier de données du compte en session, du lab
 # hors session ; sur une racine injectée, rien sans la variable. Les entrées de présence sont dans le dossier voisin run-all-presence/.
@@ -1443,6 +2089,7 @@ elif [ -z "${RUN_ALL_ROOT+x}" ]; then
     [ -z "$DONNEES_LAB" ] || JOURNAL_COMPLETS="$DONNEES_LAB/journal/run-all-complets.tsv"
   fi
 fi
+if [ "$SIMPLE" -eq 1 ]; then JOURNAL_COMPLETS=""; EMPREINTE=""; fi   # lanceur simple : ni journal, ni empreinte (l'empreinte précédente a déjà été retirée)
 # Sortie des suites rouges (R-20261101-01) : RUN_ALL_RED_DIR, sinon suites-rouges/ du dossier de données du compte en session, du lab hors session ;
 # sur une racine injectée, rien sans la variable.
 ROUGES_DIR=""
@@ -1464,59 +2111,7 @@ fi
 PRESENCE_DIR=""
 [ -z "$JOURNAL_COMPLETS" ] || PRESENCE_DIR="$(dirname "$JOURNAL_COMPLETS")/run-all-presence"
 
-# Ordre de départ : avec une seule tâche, l'ordre déclaré ; avec plusieurs, les suites en parallèle (sans mesure d'abord, puis la plus longue
-# estimée d'abord, D1), puis les suites en série dans l'ordre déclaré.
-DEPART=()
-if [ "$TACHES" -le 1 ]; then
-  i=0; while [ "$i" -lt "$NB" ]; do DEPART+=("$i"); i=$((i + 1)); done
-else
-  LIGNE_ORDRE=""; ordre_calcule=0
-  if [ -n "$DUREES_FICHIER" ] || [ -n "$DUREES_PANNE" ]; then
-    LIGNE_ORDRE="run_all : ordre de départ déclaré (durées indisponibles)"   # sans durées utilisables (fichier absent, illisible, vide, outil muet)
-    if [ -z "$DUREES_PANNE" ] && [ -f "$LANCEUR_DIR/../tools/suite_order.py" ]; then
-      estimations_suites=$(python3 -I -B "$LANCEUR_DIR/../tools/suite_order.py" --durations "$DUREES_FICHIER" 2>/dev/null); code_estimations=$?
-      if [ "$code_estimations" -eq 0 ]; then
-        ordre_brut=$( { printf '%s\n' "$estimations_suites" | awk '{ print "E\t" $0 }'
-                        i=0; while [ "$i" -lt "$NB" ]; do
-                          [ "${SU_SERIE[$i]}" = 0 ] && printf 'S\t%s\t%s:%s\n' "$i" "${SU_NOM[$i]}" "${SU_GENRE[$i]}"
-                          i=$((i + 1))
-                        done; } \
-          | awk -F'\t' '$1 == "E" { est[$2] = $3; next }
-                        $1 == "S" { if ($3 in est) printf "1\t%d\t%d\t%s\n", 100000000 - int(est[$3] * 10 + 0.5), $2, $3; else printf "0\t0\t%d\t%s\n", $2, $3 }' \
-          | sort -t $'\t' -k1,1n -k2,2n -k3,3n )
-        while IFS= read -r i; do [ -n "$i" ] && DEPART+=("$i"); done <<< "$(printf '%s\n' "$ordre_brut" | cut -f3)"
-        compte_mesures=$(printf '%s\n' "$ordre_brut" | awk -F'\t' 'NF == 4 && !vu[$4]++ { if ($1 == 1) k++; else u++ } END { printf "%d %d", k, u }')
-        set -- $compte_mesures
-        LIGNE_ORDRE="run_all : ordre de départ selon les durées mesurées ($1 suites mesurées, $2 sans mesure)"
-        ordre_calcule=1
-      fi
-    fi
-  fi
-  if [ "$ordre_calcule" -eq 0 ]; then
-    i=0; while [ "$i" -lt "$NB" ]; do
-      [ "${SU_SERIE[$i]}" = 0 ] && DEPART+=("$i")
-      i=$((i + 1))
-    done
-  fi
-  liste_serie=""
-  i=0; while [ "$i" -lt "$NB" ]; do
-    if [ "${SU_SERIE[$i]}" = 1 ]; then DEPART+=("$i"); liste_serie="${liste_serie:+$liste_serie, }${SU_NOM[$i]}"; fi
-    i=$((i + 1))
-  done
-  echo "run_all : $TACHES suites à la fois, puis en série : ${liste_serie:-aucune}"
-  if [ "$CHEVAUCHEMENT" -eq 1 ]; then
-    liste_chevauche=""; liste_sans=""
-    i=0; while [ "$i" -lt "$NB" ]; do
-      case ", $liste_chevauche, " in *", ${SU_NOM[$i]}, "*) ;; *) [ "${SU_CHEV[$i]}" = 1 ] && liste_chevauche="${liste_chevauche:+$liste_chevauche, }${SU_NOM[$i]}" ;; esac
-      case ", $liste_sans, " in *", ${SU_NOM[$i]}, "*) ;; *) [ "${SU_SANS[$i]}" = 1 ] && liste_sans="${liste_sans:+$liste_sans, }${SU_NOM[$i]}" ;; esac
-      i=$((i + 1))
-    done
-    echo "run_all : chevauchement de la phase en série : ${liste_chevauche:-aucune} ; jamais avec : ${liste_sans:-aucune}"
-  else
-    echo "run_all : chevauchement coupé (RUN_ALL_OVERLAP=0)"
-  fi
-  [ -z "$LIGNE_ORDRE" ] || echo "$LIGNE_ORDRE"
-fi
+order_starts
 
 RUN=$(mktemp -d "${TMPDIR:-/tmp}/pmzilla-suites.XXXXXX") || { echo "run_all : dossier temporaire impossible"; exit 2; }
 RUNNING=(); WRAP=()
@@ -1534,53 +2129,6 @@ presence_creer() {   # genre : l'entrée journal/run-all-presence/<pid>, retiré
 }
 presence_retirer() {
   [ -z "$PRESENCE" ] || rm -f "$PRESENCE" 2>/dev/null
-  return 0
-}
-descend_de_ce_lanceur() {   # pid : 0 si ce processus descend de ce lanceur (chaîne des parents lue par ps), 1 sinon ou si la chaîne est illisible
-  local p=$1 pp profondeur=0
-  while [ "$profondeur" -lt 32 ]; do
-    pp=$(ps -o ppid= -p "$p" 2>/dev/null) || return 1
-    pp=${pp//[[:space:]]/}
-    case "$pp" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$pp" = "$$" ] && return 0
-    [ "$pp" -le 1 ] && return 1
-    p=$pp
-    profondeur=$((profondeur + 1))
-  done
-  return 1
-}
-observer_concurrence() {   # à chaque départ de suite et à la fin d'un lancement complet : les autres lancements vivants (hors ce lanceur et ses descendants), la charge
-  [ "$GENRE" = complet ] && [ -n "$JOURNAL_COMPLETS" ] || return 0
-  local fichier pid genre nombre=0 genres="" reste g charge
-  if [ -d "$PRESENCE_DIR" ]; then
-    for fichier in "$PRESENCE_DIR"/*; do
-      [ -f "$fichier" ] || continue
-      pid=${fichier##*/}
-      case "$pid" in ''|*[!0-9]*) continue ;; esac
-      [ "$pid" = "$$" ] && continue
-      if ! processus_vivant "$pid"; then rm -f "$fichier" 2>/dev/null; continue; fi   # entrée d'un processus mort : ignorée et retirée
-      descend_de_ce_lanceur "$pid" && continue
-      genre=$(cat "$fichier" 2>/dev/null)
-      nombre=$((nombre + 1))
-      case ",$genres," in *",$genre,"*) ;; *) genres="${genres:+$genres,}$genre" ;; esac
-    done
-  fi
-  if [ "$nombre" -gt 0 ]; then
-    CONCURRENT=1
-    [ "$nombre" -le "$AUTRES_MAX" ] || AUTRES_MAX=$nombre
-    reste=$genres
-    while [ -n "$reste" ]; do
-      g=${reste%%,*}
-      case "$reste" in *,*) reste=${reste#*,} ;; *) reste="" ;; esac
-      case ",$AUTRES_GENRES," in *",$g,"*) ;; *) AUTRES_GENRES="${AUTRES_GENRES:+$AUTRES_GENRES,}$g" ;; esac
-    done
-  fi
-  charge=$(sysctl -n vm.loadavg 2>/dev/null) || charge=""
-  if [ -n "$charge" ]; then set -- $charge; charge=${2:-}; else charge=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null) || charge=""; fi
-  case "$charge" in ''|*[!0-9.]*) charge="" ;; esac
-  if [ -n "$charge" ]; then
-    CHARGE_MAX=$(LC_ALL=C awk -v a="$CHARGE_MAX" -v b="$charge" 'BEGIN { if (a == "" || b + 0 > a + 0) print b; else print a }')
-  fi
   return 0
 }
 ecrire_journal() {   # verdict secondes : une ligne au journal des runners complets (purge des lignes de plus d'un an) ; panne : PANNE_JOURNAL
@@ -1609,63 +2157,16 @@ ecrire_journal() {   # verdict secondes : une ligne au journal des runners compl
   return 0
 }
 
-# Arrête les suites en cours : TERM puis KILL sur le groupe de chacune et sur son chien de garde.
-arreter_suites() {
-  local k=0 i pid garde
-  while [ "$k" -lt "${#RUNNING[@]}" ]; do
-    i=${RUNNING[$k]}
-    pid=$(cat "$RUN/pid.$i" 2>/dev/null); garde=$(cat "$RUN/garde.$i" 2>/dev/null)
-    [ -n "$garde" ] && kill -TERM -- "-$garde" >/dev/null 2>&1
-    kill -TERM "${WRAP[$i]}" >/dev/null 2>&1
-    [ -n "$pid" ] && kill -TERM -- "-$pid" >/dev/null 2>&1
-    k=$((k + 1))
-  done
-  sleep 1
-  k=0
-  while [ "$k" -lt "${#RUNNING[@]}" ]; do
-    i=${RUNNING[$k]}
-    pid=$(cat "$RUN/pid.$i" 2>/dev/null); garde=$(cat "$RUN/garde.$i" 2>/dev/null)
-    [ -n "$garde" ] && kill -KILL -- "-$garde" >/dev/null 2>&1
-    kill -KILL "${WRAP[$i]}" >/dev/null 2>&1
-    [ -n "$pid" ] && kill -KILL -- "-$pid" >/dev/null 2>&1
-    k=$((k + 1))
-  done
-}
-interrompre() {   # signal : arrêt des suites, nettoyage, sortie par le signal reçu (comme un lanceur interrompu d'avant)
-  trap '' INT TERM
-  arreter_suites
-  # Un lancement complet interrompu écrit sa ligne de journal (verdict « interrompu ») ; une panne du journal n'y change rien.
-  if [ "$GENRE" = complet ] && [ -n "$DEBUT_TOTAL" ]; then ecrire_journal interrompu "$(duree_point $(( $(horloge) - DEBUT_TOTAL )))"; fi
-  rm -rf "$RUN"
-  presence_retirer
-  trap - EXIT; trap - "$1"
-  kill -s "$1" $$
-}
 trap 'rm -rf "$RUN"; presence_retirer' EXIT
 trap 'interrompre INT' INT
 trap 'interrompre TERM' TERM
 
 total=0; ignores=0; suites=0; echecs=0; echouees=(); sautes_python=0; sautes_shell=0; sautes_npm=0; npm_lancees=0
-ligne() { printf "%-22s %5s tests · %s\n" "$1" "$2" "$3"; }
 
 # Sortie des suites rouges gardée (R-20261101-01, Q136 (a)) : le texte de chaque suite rouge est accumulé ici, puis écrit une fois en fin de passage
 # rouge (ecrire_rouges). Aucune valeur sensible n'est ajoutée : la sortie que la suite a produite, sous son nom, son verdict, la date et le mode.
 ROUGES_TEXTE=""
-garder_rouge() {   # étiquette verdict sortie
-  [ -n "$ROUGES_DIR" ] || return 0
-  ROUGES_TEXTE="$ROUGES_TEXTE=== $1 : $2"$'\n'"$3"$'\n\n'
-  return 0
-}
 
-# Mesures (change test-speed, D1 à D4). Horloge en millisecondes par perl (Time::HiRes), à défaut les secondes entières du shell.
-horloge() {
-  local t
-  t=$(perl -MTime::HiRes=time -e 'printf "%d\n", time() * 1000' 2>/dev/null) || t=""
-  case "$t" in ''|*[!0-9]*) t=$(( $(date +%s) * 1000 )) ;; esac
-  printf '%s' "$t"
-}
-duree() { printf '%d,%d' $(( $1 / 1000 )) $(( ($1 % 1000) / 100 )); }          # 12,3 (virgule décimale, pour l'affichage)
-duree_point() { printf '%d.%d' $(( $1 / 1000 )) $(( ($1 % 1000) / 100 )); }    # 12.3 (point décimal, pour le fichier)
 DEBUT_TOTAL=$(horloge)
 DATE_DEBUT=$(date +%Y-%m-%dT%H:%M:%S)
 IDENTIFIANT="$DATE_DEBUT-$$"
@@ -1675,18 +2176,6 @@ POSTE="espace"
 if [ "$(cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" != "$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" ]; then POSTE="worktree"; fi
 presence_creer "$GENRE"   # ce lancement est présent pour les lancements complets en cours (D4), jusqu'à sa sortie
 LENTES=""; RANG=0
-noter_suite() { # nom étiquette type verdict temps-unittest : liste des plus lentes et ligne du fichier des durées
-  RANG=$((RANG + 1))
-  LENTES="$LENTES$MS"$'\t'"$RANG"$'\t'"$2"$'\n'
-  [ -n "$DUREES_FICHIER" ] && [ -z "$DUREES_PANNE" ] || return 0
-  if [ ! -s "$DUREES_FICHIER" ]; then
-    ( umask 077; mkdir -p "$(dirname "$DUREES_FICHIER")" ) 2>/dev/null \
-      && printf 'lancement\tidentifiant\tgenre\tposte\tsuite\ttype\tsecondes\tsecondes_unittest\tverdict\traison\n' >> "$DUREES_FICHIER" 2>/dev/null \
-      || { DUREES_PANNE="écriture impossible"; return 0; }
-  fi
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n' "$DATE_DEBUT" "$IDENTIFIANT" "$GENRE" "$POSTE" "$1" "$3" "$(duree_point "$MS")" "$5" "$4" \
-    >> "$DUREES_FICHIER" 2>/dev/null || DUREES_PANNE="écriture impossible"
-}
 
 # Corps d'une suite npm (D9), exécuté dans le groupe de processus de la suite : les contrôles dans l'ordre, puis « npm test » dans le dossier de la
 # suite, puis le rapporteur. Un échec nommé est une ligne « échec nommé : <message> » et le code 1 ; rien n'est installé ni téléchargé.
@@ -1710,7 +2199,10 @@ corps_suite_npm() {   # dossier nom
   fi
   sortie_npm="$TMPDIR/npm-sortie"
   # La sortie de npm test passe par tee : imprimée en direct (un délai dépassé la montre), puis analysée.
-  ( cd "$dossier" && npm test ) 2>&1 | tee "$sortie_npm"
+  local file files=()
+  while IFS= read -r file; do [ -z "$file" ] || files+=("test/db/$file.test.ts"); done < <(npm_files "$nom" "$dossier")
+  if [ ${#files[@]} -gt 0 ]; then ( cd -P "$dossier/server" && node --test --test-concurrency=1 "${files[@]}" ) 2>&1 | tee "$sortie_npm"
+  else ( cd "$dossier" && npm test ) 2>&1 | tee "$sortie_npm"; fi
   code=${PIPESTATUS[0]}
   # Bilan de node --test : seulement les lignes de RÉSUMÉ du rapporteur, en tête de ligne, formats spec (« ℹ tests 5 », « ℹ pass 3 ») et TAP
   # (« # tests 5 », « # pass 3 ») : un bloc qui commence par « tests », puis les compteurs qui le suivent sans rien entre eux, sommé sur la racine et
@@ -1743,32 +2235,7 @@ corps_suite_npm() {   # dossier nom
   return "$code"
 }
 
-# Lance la suite d'indice $1 en arrière-plan : un processus relais qui met la suite dans son propre groupe de processus (set -m ; pas de
-# commande timeout sur le bash 3.2 de macOS) avec un chien de garde : TERM sur le groupe à l'échéance, puis KILL après 2 s. Le relais
-# écrit fin.<i> (code, délai dépassé, horloge de début, horloge de fin) quand plus aucun processus de la suite ne reste.
-demarrer_suite() {
-  local i=$1
-  mkdir "$RUN/tmp.$i"
-  (
-    local debut fin pid garde code delai_depasse=0 drapeau="$RUN/delai.$i"
-    debut=$(horloge)
-    set -m
-    if [ "${SU_GENRE[$i]}" = python ]; then
-      # shellcheck disable=SC2086
-      ids_test=$(ids_de_suite "${SU_NOM[$i]}")
-      if [ -n "$ids_test" ]; then   # nom(s) au niveau du test : seulement ces tests, dans un seul processus (le dossier de la suite sur le chemin des modules, comme discover -s)
-        # shellcheck disable=SC2086
-        env ${RETRAIT[@]+"${RETRAIT[@]}"} -u FINISH_MORCEAU PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" PYTHONPATH="${SU_CHEMIN[$i]}${PYTHONPATH:+:$PYTHONPATH}" \
-          uv run $DEPS python -W ignore -m unittest $ids_test >"$RUN/sortie.$i" 2>&1 &
-      else
-      # shellcheck disable=SC2086
-      env ${RETRAIT[@]+"${RETRAIT[@]}"} -u FINISH_MORCEAU PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" \
-        uv run $DEPS python -W ignore -m unittest discover -s "${SU_CHEMIN[$i]}" >"$RUN/sortie.$i" 2>&1 &
-      fi
-    elif [ "${SU_GENRE[$i]}" = npm ]; then
-      # Suite npm (D9) : même relais, même groupe de processus. Les variables de la base retirées par RETRAIT (paires « -u NOM ») le sont ici par unset ;
-      # npm ne contacte aucun registre (offline), ne vérifie rien en ligne et n'écrit aucune notice.
-      (
+lancer_corps_npm() {
         for mot_retrait in ${RETRAIT[@]+"${RETRAIT[@]}"}; do [ "$mot_retrait" = -u ] || unset "$mot_retrait"; done
         # Les variables de connexion du serveur de Mothra (MOTHRA_DB_*) ne passent, comme celles du lab, que dans le passage de la base jetable.
         if [ -z "${DBTEST_PORT:-}" ]; then
@@ -1778,194 +2245,6 @@ demarrer_suite() {
         export PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" npm_config_offline=true npm_config_audit=false npm_config_fund=false \
                npm_config_update_notifier=false npm_config_progress=false NO_COLOR=1 NODE_DISABLE_COLORS=1
         corps_suite_npm "${SU_CHEMIN[$i]}" "${SU_NOM[$i]}"
-      ) >"$RUN/sortie.$i" 2>&1 &
-    else
-      env ${RETRAIT[@]+"${RETRAIT[@]}"} -u FINISH_MORCEAU PYTHONDONTWRITEBYTECODE=1 TMPDIR="$RUN/tmp.$i" \
-        "${SU_INTERP[$i]}" "${SU_CHEMIN[$i]}" >"$RUN/sortie.$i" 2>&1 &
-    fi
-    pid=$!
-    printf '%s' "$pid" > "$RUN/pid.$i"
-    # Au délai, avant l'arrêt : une ligne par processus encore vivant du groupe (5 au plus), ajoutée à la sortie de la suite. Diagnostic
-    # seulement, aucun refus (R-20261030-22 et -23, blocage de convert_books du 2026-10-30). Pas de pile native : elle noierait la sortie
-    # de la suite que le détail d'échec doit encore montrer.
-    ( sleep "$DELAI"; : >"$drapeau"
-      { vivants=$(pgrep -g "$pid" 2>/dev/null | head -5)
-        [ -n "$vivants" ] && ps -o pid=,ppid=,stat=,etime=,command= -p "$(printf '%s' "$vivants" | tr '\n' ',')" 2>/dev/null | sed 's/^/run_all : vivant au délai : /'
-      } >>"$RUN/sortie.$i" 2>/dev/null
-      kill -TERM -- "-$pid"; sleep 2; kill -KILL -- "-$pid" ) >/dev/null 2>&1 &
-    garde=$!
-    printf '%s' "$garde" > "$RUN/garde.$i"
-    set +m
-    { wait "$pid"; code=$?; } 2>/dev/null
-    if [ -f "$drapeau" ]; then
-      delai_depasse=1
-      { wait "$garde"; } 2>/dev/null   # le chien de garde finit son KILL : plus aucun processus de la suite
-    else
-      kill -TERM -- "-$garde" >/dev/null 2>&1
-      { wait "$garde"; } 2>/dev/null
-      kill -KILL -- "-$pid" >/dev/null 2>&1   # descendants éventuels restés après la fin normale
-    fi
-    fin=$(horloge)
-    printf '%s %s %s %s\n' "$code" "$delai_depasse" "$debut" "$fin" > "$RUN/fin.$i.ecrit"
-    mv "$RUN/fin.$i.ecrit" "$RUN/fin.$i"
-  ) &
-  WRAP[$i]=$!
-}
-
-# Liste complète des échecs d'une suite rouge (test-speed, idée #525), avant l'extrait de fin : genre et sortie de la suite. Python : chaque ligne
-# « FAIL: » ou « ERROR: » avec la première ligne d'exception qui la suit ; shell : les lignes « ECHEC », « ÉCHEC » ou « not ok » de son bilan.
-# Rien que ce que la suite imprime déjà ; rien d'imprimé s'il n'y en a aucune.
-liste_echecs() {
-  local liste
-  if [ "$1" = python ]; then
-    liste=$(printf '%s\n' "$2" | awk '
-      /^(FAIL|ERROR): / { print "    " $0; attente = 1; next }
-      /^(=====|-----)/ { next }
-      attente && /^[^ \t]/ && !/^(Traceback|Ran |During handling|The above exception|OK|FAILED)/ { print "        " $0; attente = 0 }')
-  else
-    liste=$(printf '%s\n' "$2" | grep -E '^(ECHEC|ÉCHEC|not ok)' | sed 's/^/    /')
-  fi
-  [ -n "$liste" ] || return 0
-  echo "    Tous les échecs de la suite :"
-  printf '%s\n' "$liste"
-}
-
-# Ligne des tests en échec d'une suite Python rouge (test-runner-rerun-failed-only, D1) : « run_all : tests en échec : <suite> : <id> <id> … », les identifiants pointés <module>.<Classe>.<méthode> des entrées
-# FAIL ou ERROR, dans l'ordre de première apparition, une fois chacun ; les deux formes d'unittest (« test_x (mod.C.test_x) » et « test_x (mod.C) »). Aucune ligne si une entrée n'est pas une méthode de test
-# (setUpClass, échec d'import…), si un composant n'est pas un identifiant ASCII, ou au-delà de 50 identifiants : la suite est alors relancée entière. Ne change ni verdict, ni compte, ni code. Argument : nom de la suite, sortie.
-# Remplace : rien. Retrait : avec le rejeu de la passe.
-ligne_tests_en_echec() {
-  local liste sortie_awk genres racine_reelle
-  racine_reelle=$(cd "$RACINE" 2>/dev/null && pwd -P) || racine_reelle=$RACINE
-  sortie_awk=$(printf '%s\n' "$2" | LC_ALL=C RACINE_A="$RACINE" RACINE_B="$racine_reelle" awk '
-    BEGIN { a = ENVIRON["RACINE_A"]; b = ENVIRON["RACINE_B"]; if (length(a) >= length(b)) { long_r = a; court_r = b } else { long_r = b; court_r = a } }
-    /^UNEXPECTED SUCCESS: / || /unexpected successes=/ { mauvais = 1 }   # un succes inattendu est rouge sans etre un FAIL ni un ERROR : le rejeu des seuls FAIL le perdrait (revue Argus, P1)
-    function remplacer(s, r, m,   i, sortie) { if (r == "") return s; sortie = ""; while ((i = index(s, r)) > 0) { sortie = sortie substr(s, 1, i - 1) m; s = substr(s, i + length(r)) } return sortie s }
-    /^(FAIL|ERROR): / {
-      encours = 0; courant = ""
-      ligne = $0; genre_ligne = ($0 ~ /^FAIL: /) ? "echec" : "erreur"; sub(/^(FAIL|ERROR): /, "", ligne)
-      if (!match(ligne, /^[A-Za-z0-9_]+ \([^)]*\)/)) { mauvais = 1; next }
-      nom = ligne; sub(/ .*$/, "", nom)
-      interieur = substr(ligne, length(nom) + 3, RLENGTH - length(nom) - 3)
-      if (nom !~ /^test/) { mauvais = 1; next }
-      if (substr(interieur, length(interieur) - length(nom)) == "." nom) id = interieur; else id = interieur "." nom
-      n = split(id, parties, ".")
-      for (k = 1; k <= n; k++) if (parties[k] !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { mauvais = 1 }
-      if (id ~ /^unittest\.loader\./) mauvais = 1
-      if (!(id in vus)) { vus[id] = 1; ordre[++nb] = id; genre_de[id] = genre_ligne; courant = id; encours = 1; tiret_vu = 0 }
-      next
-    }
-    # Message du test : la derniere ligne non vide de son rapport, entre la ligne de tirets sous son en-tete et la ligne suivante de signes egal ou de tirets.
-    encours {
-      if ($0 ~ /^-+$/ && length($0) >= 40 && !tiret_vu) { tiret_vu = 1; next }
-      if ($0 ~ /^[=-]+$/ && length($0) >= 40) { encours = 0; next }
-      if (tiret_vu && $0 ~ /[^ \t\r]/) { m = $0; gsub(/[\t\r]/, " ", m); message_de[courant] = m }
-    }
-    END { if (mauvais || nb == 0 || nb > 50) exit; s = ""; for (k = 1; k <= nb; k++) s = s (k > 1 ? " " : "") ordre[k]; print s; for (k = 1; k <= nb; k++) { m = message_de[ordre[k]]; m = remplacer(m, long_r, "<racine>"); m = remplacer(m, court_r, "<racine>"); print ordre[k] "\t" genre_de[ordre[k]] "\t" m } }')
-  liste=${sortie_awk%%$'\n'*}
-  genres=${sortie_awk#*$'\n'}
-  [ -z "$liste" ] || echo "run_all : tests en échec : $1 : $liste"
-  # test-strategy-push-inherited-red (D2) : quand le lanceur a reçu RUN_ALL_ECHECS_FICHIER (celui que le lancement avant poussée démarre pour sa phase produit ou sa relance, et lui seul : la variable est retirée de l'environnement avant toute suite, D8), les mêmes tests avec leur genre (echec|erreur) et leur message (racine de l'arbre remplacée par <racine>) y sont ajoutés ; aucune sortie ne change.
-  if [ -n "$liste" ] && [ -n "$ECHECS_FICHIER" ]; then
-    printf '%s\n' "$genres" | awk -F'\t' -v s="$1" '{ print s "\t" $1 "\t" $2 "\t" $3 }' >> "$ECHECS_FICHIER" 2>/dev/null
-  fi
-}
-
-# Affiche la ligne de la suite d'indice $1 (sa suite et toutes les précédentes ont fini) et compte son résultat.
-afficher_suite() {
-  local i=$1 nom genre etiquette code delai_depasse debut fin n temps_unittest bilan reussis rates
-  nom=${SU_NOM[$i]}; genre=${SU_GENRE[$i]}
-  if [ "$genre" = python ]; then etiquette=$nom; elif [ "$genre" = npm ]; then etiquette="$nom (npm)"; else etiquette="$nom (shell)"; fi
-  if [ "${SU_ABSENT[$i]}" = 1 ]; then
-    if [ "$genre" = npm ]; then
-      ligne "$etiquette" "?" "ÉCHEC : suite npm absente : $nom"
-      echouees+=("$nom (suite npm absente)")
-    else
-      ligne "$etiquette" "?" "ÉCHEC : script listé mais absent : ${SU_CHEMIN[$i]}"
-      garder_rouge "$etiquette" "script absent" ""
-      echouees+=("$nom (${SU_CHEMIN[$i]} absent)")
-    fi
-    suites=$((suites + 1)); echecs=$((echecs + 1))
-    return
-  fi
-  [ "$genre" != npm ] || npm_lancees=$((npm_lancees + 1))
-  read -r code delai_depasse debut fin < "$RUN/fin.$i"
-  MS=$(( fin - debut )); [ "$MS" -ge 0 ] || MS=0; DUREE_TXT=$(duree "$MS")
-  sortie=$(cat "$RUN/sortie.$i")
-  if [ "$delai_depasse" -eq 1 ]; then
-    noter_suite "$nom" "$etiquette" "$genre" "délai" ""
-    ligne "$etiquette" "?" "ÉCHEC : délai dépassé ($DELAI s) · $DUREE_TXT s"
-    printf '%s\n' "$sortie" | tail -30 | sed 's/^/    /'
-    garder_rouge "$etiquette" "ÉCHEC : délai dépassé ($DELAI s)" "$sortie"
-    suites=$((suites + 1)); echecs=$((echecs + 1)); echouees+=("$nom (délai dépassé)")
-    return
-  fi
-  if [ "$genre" = python ]; then
-    n=$(printf '%s\n' "$sortie" | sed -n 's/^Ran \([0-9][0-9]*\) test.*/\1/p' | tail -1)
-    temps_unittest=$(printf '%s\n' "$sortie" | sed -n 's/^Ran [0-9][0-9]* tests\{0,1\} in \([0-9][0-9]*\.[0-9]*\)s.*/\1/p' | tail -1)
-    bilan=$(printf '%s\n' "$sortie" | tail -1)
-    sautes_python=$((sautes_python + $(printf '%s\n' "$bilan" | sed -n 's/.*skipped=\([0-9][0-9]*\).*/\1/p' | tail -1 | grep . || echo 0)))
-    suites=$((suites + 1)); total=$((total + ${n:-0}))
-    if [ "$code" -eq 0 ] && [ -n "$n" ]; then
-      noter_suite "$nom" "$etiquette" python ok "$temps_unittest"
-      ligne "$etiquette" "$n" "$bilan · $DUREE_TXT s"
-      [ "$BAVARD" -eq 1 ] && printf '%s\n' "$sortie"
-    else
-      noter_suite "$nom" "$etiquette" python "échec" "$temps_unittest"
-      ligne "$etiquette" "${n:-?}" "ÉCHEC (code $code) : $bilan · $DUREE_TXT s"
-      liste_echecs python "$sortie"
-      ligne_tests_en_echec "$nom" "$sortie"
-      printf '%s\n' "$sortie" | tail -30 | sed 's/^/    /'
-      garder_rouge "$etiquette" "ÉCHEC (code $code)" "$sortie"
-      echecs=$((echecs + 1)); echouees+=("$nom")
-    fi
-  else
-    reussis=$(printf '%s\n' "$sortie" | LC_ALL=C sed -n 's/^\([0-9][0-9]*\) réussis, [0-9][0-9]* échec.*/\1/p' | tail -1)
-    rates=$(printf '%s\n' "$sortie" | LC_ALL=C sed -n 's/^[0-9][0-9]* réussis, \([0-9][0-9]*\) échec.*/\1/p' | tail -1)
-    n=$(( ${reussis:-0} + ${rates:-0} ))
-    sautes_suite=$(printf '%s\n' "$sortie" | grep -c '^saut :')   # une ligne « saut : … » par branche sautée, comptée une fois (skips-visible, D1)
-    if [ "$genre" = npm ]; then sautes_npm=$((sautes_npm + sautes_suite)); else sautes_shell=$((sautes_shell + sautes_suite)); fi   # les sauts npm à part (D9)
-    mention_sauts=""; mention_sauts_echec=""
-    if [ "$sautes_suite" -gt 0 ]; then mention_sauts=" (sautés=$sautes_suite)"; mention_sauts_echec=", sautés=$sautes_suite"; fi
-    suites=$((suites + 1)); total=$((total + n))
-    echec_nomme=""
-    [ "$genre" != npm ] || echec_nomme=$(printf '%s\n' "$sortie" | LC_ALL=C sed -n 's/^échec nommé : //p' | head -1)   # suite npm : un contrôle a refusé de la lancer
-    if [ -n "$echec_nomme" ]; then
-      noter_suite "$nom" "$etiquette" "$genre" "échec" ""
-      ligne "$etiquette" "?" "ÉCHEC : $echec_nomme · $DUREE_TXT s"
-      printf '%s\n' "$sortie" | tail -30 | sed 's/^/    /'
-      garder_rouge "$etiquette" "ÉCHEC : $echec_nomme" "$sortie"
-      echecs=$((echecs + 1)); echouees+=("$nom")
-    elif [ "$code" -eq 0 ] && [ -n "$reussis" ] && [ "${rates:-1}" -eq 0 ]; then
-      noter_suite "$nom" "$etiquette" "$genre" ok ""
-      ligne "$etiquette" "$n" "OK$mention_sauts · $DUREE_TXT s"
-      [ "$BAVARD" -eq 1 ] && printf '%s\n' "$sortie"
-    else
-      noter_suite "$nom" "$etiquette" "$genre" "échec" ""
-      ligne "$etiquette" "$n" "ÉCHEC (code $code, ${rates:-?} échec(s)$mention_sauts_echec) · $DUREE_TXT s"
-      liste_echecs shell "$sortie"
-      printf '%s\n' "$sortie" | tail -30 | sed 's/^/    /'
-      garder_rouge "$etiquette" "ÉCHEC (code $code)" "$sortie"
-      echecs=$((echecs + 1)); echouees+=("$nom")
-    fi
-  fi
-}
-
-# Une suite en série peut-elle partir maintenant ? (D2) Toujours quand plus rien ne tourne. Sinon seulement une entrée « chevauche », le
-# chevauchement permis, au plus la moitié des tâches (au moins une) en cours, aucune d'elles en série ni dans SANS_CHEVAUCHEMENT. Que toutes les
-# suites en parallèle aient démarré tient à l'ordre de départ : les suites en série sont à la fin, la boucle les atteint après la dernière.
-serie_peut_partir() {   # indice
-  local i=$1 k=0 j
-  [ "${#RUNNING[@]}" -gt 0 ] || return 0
-  [ "$CHEVAUCHEMENT" -eq 1 ] && [ "${SU_CHEV[$i]}" = 1 ] || return 1
-  [ "${#RUNNING[@]}" -le "$MAX_CHEVAUCHEMENT" ] || return 1
-  while [ "$k" -lt "${#RUNNING[@]}" ]; do
-    j=${RUNNING[$k]}
-    [ "${SU_SERIE[$j]}" = 0 ] || return 1
-    [ "${SU_SANS[$j]}" = 0 ] || return 1
-    k=$((k + 1))
-  done
-  return 0
 }
 
 # Scripts à bloc « # /// script » SUIVIS par Git (tools, tests, .claude/skills) : la sélection du conteneur (git archive de l'étape de préparation de
@@ -1981,74 +2260,26 @@ scripts_uv_suivis() {
 
 # Préparation des environnements uv (R-20261101-104) : voir l'en-tête.
 AVERT_PREP=""   # scripts dont la préparation a échoué (avertissement de la ligne TOTAL, R-20261101-106)
-preparer_environnements_uv() {
-  local script debut fin n=0 sortie_prep code=0 existait
-  local scripts_uv=()
-  while IFS= read -r script; do
-    [ -n "$script" ] && scripts_uv+=("$script")
-  done < <(scripts_uv_suivis)
-  [ "${#scripts_uv[@]}" -gt 0 ] || return 0
-  debut=$(horloge)
-  for script in "${scripts_uv[@]}"; do
-    existait=0; [ -e "$script.lock" ] && existait=1
-    if [ "$existait" -eq 1 ]; then
-      sortie_prep=$(uv sync --script "$script" --frozen 2>&1); code=$?
-    else
-      sortie_prep=$(uv sync --script "$script" 2>&1); code=$?
-      rm -f "$script.lock" 2>/dev/null   # verrou créé par la préparation : retiré, l'arbre reste propre
-    fi
-    n=$((n + 1))
-    if [ "$code" -ne 0 ]; then   # avertissement, pas un rouge : les autres scripts sont préparés, aucune suite n'est sautée
-      AVERT_PREP="${AVERT_PREP:+$AVERT_PREP, }$script"
-      echo "run_all : avertissement : préparation uv en échec : $script (code $code)"
-      printf '%s\n' "$sortie_prep" | tail -10 | sed 's/^/    /'
-    fi
-  done
-  fin=$(horloge)
-  MS=$(( fin - debut )); [ "$MS" -ge 0 ] || MS=0
-  if [ -n "$AVERT_PREP" ]; then
-    noter_suite preparation "préparation uv" uv "échec" ""
-  else
-    noter_suite preparation "préparation uv" uv ok ""
-  fi
-  echo "run_all : environnements uv préparés : $n script(s) · $(duree "$MS") s"
-}
-if [ "$TACHES" -gt 1 ] && [ "$NB" -gt 1 ]; then preparer_environnements_uv; fi
+if [ "$TACHES" -gt 1 ] && [ "$NB" -gt 1 ]; then prepare_uv_environments; fi
 
-# Boucle de planification : terminer, lancer, afficher dans l'ordre déclaré, attendre.
-ETAT=()   # 0 à lancer, 1 en cours, 2 fini
-i=0; while [ "$i" -lt "$NB" ]; do ETAT+=(0); i=$((i + 1)); done
-prochain=0; affiche=0; nb_depart=${#DEPART[@]}
-while [ "$affiche" -lt "$NB" ]; do
-  restantes=(); k=0
-  while [ "$k" -lt "${#RUNNING[@]}" ]; do
-    i=${RUNNING[$k]}
-    if [ -f "$RUN/fin.$i" ]; then ETAT[$i]=2; else restantes+=("$i"); fi
-    k=$((k + 1))
+boucle_des_suites
+
+# A display loop dropped part way (an arithmetic error discards the whole while) must not end green: every suite not displayed is a failure.
+if [ "$shown" -lt "$NB" ]; then
+  arreter_suites
+  while [ "$shown" -lt "$NB" ]; do
+    echo "run_all : ÉCHEC : suite jamais affichée : ${SU_NOM[$shown]}"
+    echouees+=("${SU_NOM[$shown]} (jamais affichée)")
+    suites=$((suites + 1)); echecs=$((echecs + 1)); shown=$((shown + 1))
   done
-  RUNNING=(); k=0
-  while [ "$k" -lt "${#restantes[@]}" ]; do RUNNING+=("${restantes[$k]}"); k=$((k + 1)); done
-  while [ "$prochain" -lt "$nb_depart" ] && [ "${#RUNNING[@]}" -lt "$TACHES" ]; do
-    i=${DEPART[$prochain]}
-    # une suite en série tourne seule, sauf une entrée « chevauche » sous les quatre conditions de D2 (serie_peut_partir)
-    if [ "$TACHES" -gt 1 ] && [ "${SU_SERIE[$i]}" = 1 ] && ! serie_peut_partir "$i"; then break; fi
-    prochain=$((prochain + 1))
-    if [ "${SU_ABSENT[$i]}" = 1 ]; then ETAT[$i]=2; continue; fi
-    observer_concurrence
-    demarrer_suite "$i"
-    ETAT[$i]=1; RUNNING+=("$i")
-  done
-  while [ "$affiche" -lt "$NB" ] && [ "${ETAT[$affiche]}" = 2 ]; do
-    afficher_suite "$affiche"
-    affiche=$((affiche + 1))
-  done
-  [ "$affiche" -lt "$NB" ] || break
-  if [ "$TACHES" -eq 1 ] && [ "${#RUNNING[@]}" -eq 1 ]; then
-    { wait "${WRAP[${RUNNING[0]}]}"; } 2>/dev/null   # une seule tâche : pas de sondage, la suite finie réveille le lanceur
-  else
-    sleep 0.1
-  fi
-done
+fi
+
+# Chaque suite retenue doit avoir été comptée : un moteur qui en oublie une ne finit jamais vert (D5, étape 3b).
+if ! [ "$suites" -eq "$NB" ] 2>/dev/null; then
+  echo "run_all : ÉCHEC : $suites suite(s) comptée(s) pour $NB demandée(s)"
+  echouees+=("suites non comptées"); echecs=$((echecs + 1))
+  if ! [ "$suites" -gt 0 ] 2>/dev/null; then exit 1; fi
+fi
 
 if [ "$suites" -gt 0 ]; then
   [ -z "$DUREES_PANNE" ] || echo "run_all : durées non enregistrées ($DUREES_PANNE)"
@@ -2056,9 +2287,9 @@ if [ "$suites" -gt 0 ]; then
   printf '%s' "$LENTES" | sort -t $'\t' -k1,1nr -k2,2n | head -10 | while IFS=$'\t' read -r ms_lente rang_lente etiquette_lente; do
     printf '  %s s  %s\n' "$(duree "$ms_lente")" "$etiquette_lente"
   done
-  # Repère (reduire-gestes-auteur-preuve-courte, D8) : une ligne par suite au-delà de la moitié du délai par défaut, quel que soit RUN_ALL_SUITE_TIMEOUT ;
-  # jamais de changement de verdict ni de code. RUN_ALL_DELAI_DEFAUT : réservé aux tests (remplace le défaut de 900 s pour le calcul du repère).
-  REPERE_S=$(( ${RUN_ALL_DELAI_DEFAUT-$DELAI_DEFAUT} / 2 ))
+  # Repère (reduire-gestes-auteur-preuve-courte, D8) : une ligne par suite au-delà de REPERE_LENTEUR (450 s, fixe), quel que soit RUN_ALL_SUITE_TIMEOUT ;
+  # jamais de changement de verdict ni de code. RUN_ALL_DELAI_DEFAUT : réservé aux tests (le repère devient la moitié de la valeur donnée) ; sans lui, le repère est REPERE_LENTEUR (450 s).
+  if [ -n "${RUN_ALL_DELAI_DEFAUT-}" ]; then REPERE_S=$(( RUN_ALL_DELAI_DEFAUT / 2 )); else REPERE_S=$REPERE_LENTEUR; fi
   printf '%s' "$LENTES" | sort -t $'\t' -k1,1nr -k2,2n | while IFS=$'\t' read -r ms_lente rang_lente etiquette_lente; do
     if [ -n "$ms_lente" ] && [ "$ms_lente" -gt $(( REPERE_S * 1000 )) ]; then
       printf 'Repère dépassé : %s · %s s (repère %s s)\n' "$etiquette_lente" "$(duree "$ms_lente")" "$REPERE_S"

@@ -243,7 +243,7 @@ test("the dashboard opened by the link selects the team and the period of the sh
   const lignes = ordre.flatMap((e) => [...debuts.map((d) => ligne(e, d)), ligne(e, null)]);
   const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows: lignes, sources: ["flow"] };
   const base = tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
-  const reponse = servirTableau(base, { jeu: "synthetic", comptesAutorises: false, afficherNoms: false });
+  const reponse = servirTableau(base, { jeu: "synthetic", afficherNoms: false });
   const lire = async () => reponse;
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   await client.prefetchQuery(optionsLeadCycle(lire));

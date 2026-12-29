@@ -38,6 +38,7 @@ if sys.path[:1] != [_DOSSIER]:
     sys.path.insert(0, _DOSSIER)
 
 import lab_paths  # noqa: E402
+import refus_tronc  # noqa: E402   # la règle de la date des dossiers d'archive : une seule fonction (change_du_chemin)
 import revues_entetes  # noqa: E402
 from messages import Messages  # noqa: E402
 from porte_masquage_messages import CATALOGS  # noqa: E402
@@ -55,7 +56,7 @@ RAISON_REVUE = "masquage-revue-absente"
 RAISON_ECART = "masquage-mesure-ecart"
 DELAI_ARBRE = 1800   # secondes par arbre : le conteneur de la mesure (D9)
 DECISION = re.compile(r"R-\d{8}-\d{2,}")
-FIN_TRANCHE = re.compile(r"-t\d+$")
+DOSSIER_CHANGES = "openspec/changes/"
 LIGNE_MESURE = re.compile(r"^ci_passage : mesure masquage : (\S+) : (\d+) (\d+)$")
 LIGNE_CLE = re.compile(r"^ci_passage : cle masquage : (\S+) : (\S+) : ([0-9a-f]{64}) : (masquee|publiee)$")
 
@@ -178,15 +179,6 @@ def _git(repo, *args, entree=None):
     return fait.stdout
 
 
-def change_de(branche):
-    """Le change propre d'une branche (D8) : le dernier segment du nom, sans `-t<chiffres>` final."""
-    return FIN_TRANCHE.sub("", branche.rsplit("/", 1)[-1])
-
-
-def _chemin_prediction(branche):
-    return f"openspec/changes/{change_de(branche)}/{FICHIER_PREDICTION}"
-
-
 def _lire_a(repo, revision, chemin):
     """Le texte du fichier à la révision, ou None quand le fichier y est absent ; une erreur de Git lève."""
     _git(repo, "rev-parse", "--verify", f"{revision}^{{commit}}")
@@ -195,10 +187,99 @@ def _lire_a(repo, revision, chemin):
     return _git(repo, "cat-file", "blob", f"{revision}:{chemin}")
 
 
-def prediction_de_main(repo, branche):
-    """(texte lu à origin/main ou None, prédiction valide ou None)."""
-    texte = _lire_a(repo, BASE, _chemin_prediction(branche))
-    return texte, (None if texte is None else lire_prediction(texte))
+def _chemin_premier(nom):
+    return f"{DOSSIER_CHANGES}{nom}/{FICHIER_PREDICTION}"
+
+
+def _etat_des_changes(repo, revision):
+    """{change: {"premier": bool, "archive": bool, "predictions": [chemins]}} lu dans l'arbre de la révision, sous openspec/changes/ (D1, D3) ; le nom d'un chemin d'archive perd sa date
+    par la fonction unique de tools/refus_tronc.py. Un fichier posé directement sous openspec/changes/ ou sous archive/ n'appartient à aucun change."""
+    etat = {}
+    for chemin in _git(repo, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", revision, "--", DOSSIER_CHANGES).splitlines():
+        entree = _entree_de_chemin(chemin)
+        if entree is None:
+            continue
+        nom, archive = entree
+        e = etat.setdefault(nom, {"premier": False, "archive": False, "predictions": []})
+        e["archive" if archive else "premier"] = True
+        if chemin.endswith("/" + FICHIER_PREDICTION):
+            e["predictions"].append(chemin)
+    return etat
+
+
+def _entree_de_chemin(chemin):
+    """(nom du change, sous l'archive ?) d'un chemin sous openspec/changes/, ou None."""
+    morceaux = chemin[len(DOSSIER_CHANGES):].split("/")
+    if len(morceaux) < 2 or (morceaux[0] == "archive" and len(morceaux) < 3):
+        return None
+    return refus_tronc.change_du_chemin(chemin), morceaux[0] == "archive"
+
+
+def _changes_touches(repo, base, sommet):
+    """D1 : les noms lus des chemins de git diff --name-status -M <base> <sommet> sous openspec/changes/, les deux chemins d'un renommage compris. Le nom de la branche n'est pas lu."""
+    noms = set()
+    for ligne in _git(repo, "-c", "core.quotepath=false", "diff", "--name-status", "-M", base, sommet, "--", DOSSIER_CHANGES).splitlines():
+        for chemin in ligne.split("\t")[1:]:
+            entree = _entree_de_chemin(chemin)
+            if entree is not None:
+                noms.add(entree[0])
+    return sorted(noms)
+
+
+def _predictions_de(repo, revision, etat, nom):
+    """{chemin: texte} des fichiers de prédiction du change à la révision."""
+    return {chemin: _lire_a(repo, revision, chemin) for chemin in etat.get(nom, {"predictions": []})["predictions"]}
+
+
+def examiner(repo, sommet):
+    """D1 à D3 : les changes de la plage, le change propre, la prédiction appliquée et les refus de prédiction. Rend `changes` (noms triés), `propres` (noms triés), `appliquee` (nom ou None),
+    `prediction` (le dictionnaire valide lu à origin/main du change propre seul, ou None), `a_comparer` (False quand rien ne se compare), `raisons` (codes, chacun une fois),
+    `creees` ([(change, chemin lu à origin/main sinon premier chemin)] des refus `masquage-prediction-absente`) et `impossible` (`prediction` pour deux changes propres, sinon None). Lève sur un doute."""
+    base = _git(repo, "merge-base", BASE, sommet).strip()
+    changes = _changes_touches(repo, base, sommet)
+    etat_base, etat_sommet, etat_main = (_etat_des_changes(repo, r) for r in (base, sommet, BASE))
+    propres = [n for n in changes if not etat_base.get(n, {}).get("archive")
+               and ((etat_sommet.get(n, {}).get("premier") and not etat_base.get(n, {}).get("premier"))
+                    or (not etat_sommet.get(n, {}).get("premier") and etat_sommet.get(n, {}).get("archive")))]
+    modifiee, absente, creees = False, False, []
+    for nom in changes:
+        sur_main, au_sommet = _predictions_de(repo, BASE, etat_main, nom), _predictions_de(repo, sommet, etat_sommet, nom)
+        premier = _chemin_premier(nom)
+        texte_premier = sur_main.get(premier)
+        crees = [c for c in au_sommet if c not in sur_main]
+        invalide = [c for c, t in sur_main.items() if lire_prediction(t) is None]     # D3 : invalide à origin/main, refusée pour tout change de la plage, propre ou seulement touché
+        if invalide:
+            absente = True
+            creees.append((nom, invalide[0]))
+        if texte_premier is not None:
+            if not au_sommet or any(t != texte_premier for t in au_sommet.values()):
+                modifiee = True
+            if premier not in au_sommet:      # D3 : le premier chemin retiré n'est excusé que par des copies d'archive aux mêmes octets (le déplacement par l'archive)
+                copies_d_archive = all((_entree_de_chemin(c) or (None, False))[1] for c in au_sommet)
+                if copies_d_archive and all(t == texte_premier for t in au_sommet.values()):
+                    crees = []
+                elif not copies_d_archive:
+                    modifiee = True
+        elif sur_main:      # change déjà archivé sur main : seules ses copies, inchangées, sans aucun autre fichier
+            if any(au_sommet.get(c) != t for c, t in sur_main.items()) or crees:
+                modifiee = True
+        if crees:
+            absente = True
+            if not any(n == nom for n, _ in creees):      # D4 : la ligne du chemin une seule fois par change
+                creees.append((nom, next(iter(sur_main), premier)))
+    prediction, appliquee, a_comparer, impossible = None, None, True, None
+    if len(propres) > 1:
+        impossible, a_comparer = "prediction", False
+    elif propres:
+        texte = _lire_a(repo, BASE, _chemin_premier(propres[0]))
+        if texte is not None:
+            prediction = lire_prediction(texte)
+            if prediction is None:      # invalide à origin/main : refusée par la boucle ci-dessus, rien à comparer
+                a_comparer = False
+            else:
+                appliquee = propres[0]
+    return {"changes": changes, "propres": propres, "appliquee": appliquee, "prediction": prediction, "a_comparer": a_comparer, "impossible": impossible,
+            "raisons": ([RAISON_ABSENTE] if absente else []) + ([RAISON_MODIFIEE] if modifiee else []), "creees": creees}
 
 
 def _dossier_des_revues():
@@ -298,25 +379,19 @@ def mesurer(repo, sommet):
 
 
 def porte(repo, branche, sommet, mesure=True, dossier_revues=None):
-    """La porte de D11, en lecture seule : la prédiction, la revue, la mesure recalculée, puis la comparaison. Chaque étape tourne et chaque raison est listée, dans cet ordre ;
+    """La porte de D11, en lecture seule : les changes de la plage (le nom de la branche n'est jamais lu, `branche` ne sert qu'à l'affichage), la prédiction du change propre, la revue, la mesure recalculée, puis la comparaison. Chaque étape tourne et chaque raison est listée, dans cet ordre ;
     une étape qui ne peut pas tourner (Git, fichier illisible, exception) nomme `impossible` et laisse les autres refus. Sans prédiction à origin/main ni au sommet, la porte applique l'invariant par
     défaut (aucune cellule masquée sur main n'est publiée, D4) ; une prédiction invalide à origin/main, ou créée par la branche seule, est refusée (`masquage-prediction-absente`) et ne se compare pas.
     `mesure=False` saute l'étape 3."""
     raisons, impossible, comparaison, predite, a_comparer = [], None, None, None, False
+    changes, appliquee = [], None
     try:
-        texte, predite = prediction_de_main(repo, branche)
-        if texte is None:
-            a_comparer = True                # pas de prédiction à origin/main : l'invariant par défaut, aussi quand la branche en crée une (refusée ci-dessous)
-            if _lire_a(repo, sommet, _chemin_prediction(branche)) is not None:
-                raisons.append(RAISON_ABSENTE)
-        elif predite is None:
-            raisons.append(RAISON_ABSENTE)   # invalide à origin/main : rien à comparer
-        else:
-            a_comparer = True
-            if _lire_a(repo, sommet, _chemin_prediction(branche)) != texte:
-                raisons.append(RAISON_MODIFIEE)
+        plage = examiner(repo, sommet)
+        changes, appliquee, predite, a_comparer = plage["changes"], plage["appliquee"], plage["prediction"], plage["a_comparer"]
+        raisons.extend(plage["raisons"])
+        impossible = plage["impossible"]
     except Exception:   # tout doute est un calcul impossible, jamais une exception hors de la fonction
-        impossible = impossible or "prediction"
+        impossible, a_comparer = "prediction", False
     try:
         dossier = Path(dossier_revues) if dossier_revues is not None else _dossier_des_revues()
         if not revues_entetes.revue_complete_au_sommet(sommet, dossier):   # routes-gardes-sensibles, D5 : le lecteur partagé de tools/revues_entetes.py
@@ -333,7 +408,7 @@ def porte(repo, branche, sommet, mesure=True, dossier_revues=None):
         except Exception:
             impossible = impossible or "mesure"
     etat = "impossible" if impossible else ("refuse" if raisons else "conforme")
-    return {"format": FORMAT, "branche": branche, "sommet": sommet, "etat": etat, "raisons": raisons, "impossible": impossible, "comparaison": comparaison}
+    return {"format": FORMAT, "branche": branche, "sommet": sommet, "etat": etat, "raisons": raisons, "impossible": impossible, "comparaison": comparaison, "changes": changes, "prediction_appliquee": appliquee}
 
 
 def _sommet_de(repo, branche):
@@ -362,7 +437,20 @@ def verifier(args, repo):
     if args.json:
         print(json.dumps(resultat, ensure_ascii=False, indent=2))
         return code
-    print(t("change_read", change=change_de(args.branche)))
+    try:
+        plage = examiner(repo, sommet)
+    except Exception:
+        plage = None
+    if resultat["changes"]:
+        print(t("change_read", change=", ".join(resultat["changes"])))
+    else:
+        print(t("change_none"))
+    if plage is not None and len(plage["propres"]) > 1:
+        print(t("several_own", changes=", ".join(plage["propres"])))
+    elif resultat["prediction_appliquee"] is not None:
+        print(t("applied", change=resultat["prediction_appliquee"]))
+    else:
+        print(t("applied_none"))
     if resultat["comparaison"] is not None:
         print(t("mode_" + resultat["comparaison"]["mode"]))
         print(t("recomputed", n=len(resultat["comparaison"]["vues"]), s=f"{duree:.0f}"))
@@ -374,9 +462,12 @@ def verifier(args, repo):
         return code
     for raison in resultat["raisons"]:
         print(t("refused", branch=args.branche, label=t("reason:" + raison)))
+        if raison == RAISON_ABSENTE and plage is not None:
+            for _nom, chemin in plage["creees"]:
+                print(t("path_read", path=chemin))
     if resultat["comparaison"] is not None:
         try:
-            bandes = {v["vue"]: v["masquees_ecart_pct"] for v in prediction_de_main(repo, args.branche)[1]["vues"]}
+            bandes = {v["vue"]: v["masquees_ecart_pct"] for v in plage["prediction"]["vues"]}
         except Exception:
             bandes = {}
         for vue in resultat["comparaison"]["vues"]:

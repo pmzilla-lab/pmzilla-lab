@@ -10,6 +10,7 @@ import { BaseIndisponible } from "../src/db/acces.ts";
 import { empreinte as empreinteDe } from "../src/fiches/depot.ts";
 import { AccesFictif, SENTINELLE, contrat, journalCapture } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const LISTE_SENSIBLE = "Zorglub Martin\nabc\n";
 const LISTE_EQUIPES = "Quentin Duval\n";
@@ -26,9 +27,9 @@ function monter(depot = new DepotMemoire(), corps = () => corpsSynthetique(), jo
   const { app, routes } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot, calculerCorps: async () => corps(), motifsNoms, reduite: false, aujourdhui },
+    fiches: { depot, calculerCorps: async () => corps(), motifsNoms, aujourdhui },
   });
   return { app, routes, depot, journal };
 }
@@ -142,7 +143,7 @@ test("the author cannot review their own sheet; another Agile Lead can", async (
   assert.equal(refus.statut, 403);
   assert.deepEqual(refus.corps, { error: "SELF_REVIEW_REFUSED" });
   assert.equal(depot.fiches.get(id)?.state, "draft");
-  const ok = await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR);
+  const ok = await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent());
   assert.equal(ok.statut, 200);
   assert.equal(ok.corps.state, "reviewed");
   await app.close();
@@ -231,7 +232,7 @@ test("the author completes a draft: the effect, the cause and the question, any 
   assert.deepEqual(suite.corps.cause, { text: "Peu de relectures.", lang: "fr" });
   assert.equal(suite.corps.managementQuestion, "next_version_quality", "a field not given keeps its value");
   // A draft completed in this way can be reviewed by another Agile Lead.
-  assert.equal((await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR)).statut, 200);
+  assert.equal((await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, { ...readContent("Quality dropped.", "", "next_version_quality"), cause: { text: "Peu de relectures.", lang: "fr" } })).statut, 200);
   await app.close();
 });
 
@@ -254,7 +255,7 @@ test("a published version is frozen (409 VERSION_FROZEN) and a reviewed sheet is
   const { app, depot } = monter();
   const { corps } = await appeler(app, "POST", "/api/sheets", AUTEUR, COMPLETE);
   const id = String(corps.id);
-  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR);
+  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent());
   // One review only: a second one answers 409 NOT_DRAFT.
   const seconde = await appeler(app, "POST", `/api/sheets/${id}/review`, { "x-mothra-user": "agile-lead-3" });
   assert.equal(seconde.statut, 409);
@@ -311,7 +312,7 @@ test("a reviewed sheet is published and frozen with the fingerprint of its conte
   const { app, depot } = monter(new DepotMemoire(), () => corps);
   const cree = await appeler(app, "POST", "/api/sheets", AUTEUR, COMPLETE);
   const id = String(cree.corps.id);
-  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR);
+  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent());
   const publie = await appeler(app, "POST", `/api/sheets/${id}/publish`, AUTEUR);
   assert.equal(publie.statut, 200);
   assert.equal(publie.corps.state, "published");
@@ -433,7 +434,7 @@ test("a header that is not an identifier is a schema violation answered 400 on e
   for (const [methode, url, payload] of [
     ["POST", "/api/sheets", DEMANDE],
     ["PATCH", `/api/sheets/${id}`, { managementQuestion: "scope_growth" }],
-    ["POST", `/api/sheets/${id}/review`, undefined],
+    ["POST", `/api/sheets/${id}/review`, readContent()],
     ["POST", `/api/sheets/${id}/publish`, undefined],
   ] as const) {
     assert.equal((await appeler(app, methode, url, faux, payload)).statut, 400, url);
@@ -448,7 +449,7 @@ test("only the author publishes a reviewed sheet (403 NOT_AUTHOR); a reviewer, e
   const { app, depot } = monter();
   const { corps } = await appeler(app, "POST", "/api/sheets", AUTEUR, COMPLETE);
   const id = String(corps.id);
-  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR);
+  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent());
   const refus = await appeler(app, "POST", `/api/sheets/${id}/publish`, RELECTEUR);
   assert.equal(refus.statut, 403);
   assert.deepEqual(refus.corps, { error: "NOT_AUTHOR" });
@@ -477,7 +478,7 @@ test("a sheet already frozen by another request at the moment of the freeze answ
   const { app } = monter(depot);
   const { corps } = await appeler(app, "POST", "/api/sheets", AUTEUR, COMPLETE);
   const id = String(corps.id);
-  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR);
+  await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent());
   // The other request wins the race: the sheet changes state between the read of the route and the freeze of the depot.
   const lire = depot.lire.bind(depot);
   depot.lire = async (i: string) => {
@@ -509,7 +510,7 @@ test("no real data reaches the sheet routes: a key, a title or a person held by 
   const { app, journal } = monter(new DepotMemoire(), corps);
   const cree = await appeler(app, "POST", "/api/sheets", AUTEUR, COMPLETE);
   const id = String(cree.corps.id);
-  const lectures = [await appeler(app, "GET", `/api/sheets/${id}`), await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR), await appeler(app, "POST", `/api/sheets/${id}/publish`, AUTEUR), await appeler(app, "GET", `/api/sheets/${id}`)];
+  const lectures = [await appeler(app, "GET", `/api/sheets/${id}`), await appeler(app, "POST", `/api/sheets/${id}/review`, RELECTEUR, readContent()), await appeler(app, "POST", `/api/sheets/${id}/publish`, AUTEUR), await appeler(app, "GET", `/api/sheets/${id}`)];
   for (const l of [cree, ...lectures]) {
     assert.ok(!l.brut.includes(SENTINELLE) && !l.brut.includes("SENT-1"), l.brut.slice(0, 80));
   }
@@ -522,6 +523,6 @@ test("every route of the sheets has a response schema (the registration would fa
   for (const route of ["POST /api/sheets", "GET /api/sheets/:id", "POST /api/sheets/:id/review", "POST /api/sheets/:id/publish", "GET /api/thresholds", "POST /api/thresholds"]) {
     assert.ok(avec.includes(route), route);
   }
-  const { routes } = construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false });
+  const { routes } = construireServeur({ contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, journal: false });
   assert.ok(!routes.some((r) => r.url.startsWith("/api/sheets")));
 });

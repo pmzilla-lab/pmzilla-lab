@@ -4,7 +4,7 @@
 // memory (Q158 (b), R-20261101-42). The parts bar, the sheet status, the competing explanations and the sheet page are lot 3b; the stability
 // table is lot 3c; the disabled choice is lot 3d.
 // Practice R-20261031-61: every answer of the dashboard that a test hands to the application is produced by `tableauLeadCycle` of the
-// contract on synthetic view rows (and by `reduceToStatistics` for the real form), never written by hand. The list of the convictions whose
+// contract on synthetic view rows, never written by hand. The list of the convictions whose
 // page is shipped (`CONVICTIONS_LIVREES`) is removed (R-20261103-24 Q4 (b)): the served kinds are the contract's list filtered by the dataset, and the tests that exercise the filters give their own list.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,15 +12,14 @@ import { test } from "node:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 
-import { reduceToStatistics, tableauLeadCycle } from "@mothra/contract";
-import type { ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import { tableauLeadCycle } from "@mothra/contract";
+import type { ReponseLeadCycle } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
+import type { SheetChart } from "@mothra/contract/listes-fiche";
 
 import { Application, convictionsServies, ecranDuHash, jeuDeDonnees } from "../src/Application.ts";
 import { convictionDuHash } from "../src/api/adresse.ts";
-import { CLE_DERNIERE_FICHE, ecrireDerniereFiche, lireDerniereFiche } from "../src/api/derniereFiche.ts";
 import type { StockageIdentifiant } from "../src/api/identifiant.ts";
 import { optionsLeadCycle } from "../src/api/leadCycle.ts";
 import { BadgeVerdict, ETATS_BADGE, PRESENTATION_BADGE } from "../src/composants/BadgeVerdict.ts";
@@ -39,15 +38,21 @@ import { sources } from "./statique.ts";
 
 const FRONT = new URL("..", import.meta.url).pathname;
 const LANGUES = ["en", "fr"] as const;
-const DEUX_CONVICTIONS: readonly GraphiqueDeFiche[] = ["lead_cycle_h1", "lead_cycle_h5"];
+const DEUX_CONVICTIONS: readonly SheetChart[] = ["lead_cycle_h1", "lead_cycle_h5"];
 // The order of the navigation and of the cards is the contract's (no order is written in a component, spec "side navigation"): the test reads it there.
-const ORDRE_DU_CONTRAT: readonly GraphiqueDeFiche[] = [...GRAPHIQUES_DE_FICHE];
+const ORDRE_DU_CONTRAT: readonly SheetChart[] = [...SHEET_CHARTS];
 // The two kinds the test hands over, in the contract's order (R-20261116-09, #695, task 4.1: the contract's list holds a third kind).
-const DEUX_DANS_L_ORDRE: readonly GraphiqueDeFiche[] = ORDRE_DU_CONTRAT.filter((g) => DEUX_CONVICTIONS.includes(g));
+const DEUX_DANS_L_ORDRE: readonly SheetChart[] = ORDRE_DU_CONTRAT.filter((g) => DEUX_CONVICTIONS.includes(g));
+// The kinds offered by a card and a menu entry: the contract's list without the one whose sheet body the server does not compute
+// (R-835, mothra-public-demo-rebondine, spec "A conviction without a calculation is not offered").
+const ORDRE_OFFERT: readonly SheetChart[] = ORDRE_DU_CONTRAT.filter((g) => g !== "epic_governance_wait");
 
 function propre(html: string): string {
   return html.replaceAll("&#x27;", "'");
 }
+
+// The key an earlier version of the front wrote (removed by mothra-conviction-published-sheets; only its erasure stays).
+const CLE_DERNIERE_FICHE = "mothra-derniere-fiche";
 
 // A browser storage of the tests: it holds the one value of the memory key and counts what the code asks of it.
 interface MemoireDeTest extends StockageIdentifiant {
@@ -104,24 +109,24 @@ test("only src/marque.ts names a logo file or the catalogue key of the displayed
 // ---- the texts of the convictions come from the catalogues (task 5.2) ------------------------------------------------------------
 
 test("every conviction kind of the contract list has its statement, navigation name and theme in both catalogues", () => {
-  for (const genre of GRAPHIQUES_DE_FICHE) {
+  for (const genre of SHEET_CHARTS) {
     for (const [langue, catalogue] of Object.entries(catalogues)) {
       for (const cle of Object.values(CLES_CONVICTION[genre])) {
         assert.ok(cle in catalogue, `conviction sans énoncé : ${genre} (${langue}, ${cle})`);
       }
     }
   }
-  assert.deepEqual(Object.keys(CLES_CONVICTION).sort(), [...GRAPHIQUES_DE_FICHE].sort());
+  assert.deepEqual(Object.keys(CLES_CONVICTION).sort(), [...SHEET_CHARTS].sort());
 });
 
 test("the French badges agree with the feminine conviction, and the banners are the labels of the design", () => {
   assert.equal(catalogues.en["conviction.badge.confirmed"], "Confirmed by the data");
   assert.equal(catalogues.fr["conviction.badge.confirmed"], "Confirmée par les données");
-  assert.equal(catalogues.fr["conviction.badge.masked"], "Masquée");
+  assert.equal(catalogues.fr["conviction.badge.masked"], "Impossible : chiffres masqués");
   assert.equal(catalogues.en["banner.synthetic"], "<b>Synthetic data.</b> These figures are not real.");
   assert.equal(catalogues.fr["banner.synthetic"], "<b>Données synthétiques.</b> Ces chiffres ne sont pas réels.");
-  assert.equal(catalogues.en["banner.realReduced"], "<b>Real data, reduced form.</b> Statistics only, no counts.");
-  assert.equal(catalogues.fr["banner.realReduced"], "<b>Données réelles, forme réduite.</b> Des statistiques seulement, aucun effectif.");
+  assert.equal(catalogues.en["banner.real"], "Real data.");
+  assert.equal(catalogues.fr["banner.real"], "Données réelles.");
   assert.equal("home.otherTeam" in catalogues.en, false, "no other-team sentence for the demonstration (Q158 (b))");
 });
 
@@ -154,14 +159,15 @@ test("refuted is drawn like confirmed, in its own violet class and with the cros
 });
 
 test("the banner is a note that carries the label of its dataset code, in both languages", () => {
-  assert.deepEqual(CLES_BANNIERE, { synthetic: "banner.synthetic", real: "banner.realReduced" });
+  assert.deepEqual(CLES_BANNIERE, { synthetic: "banner.synthetic", real: "banner.real" });
   for (const langue of LANGUES) {
     for (const jeu of ["synthetic", "real"] as const) {
       const html = rendre(h(Banniere, { jeu }), langue);
       assert.match(html, /role="note"/);
       assert.match(html, new RegExp(`data-jeu="${jeu}"`));
       assert.ok(texte(html).includes(texte(catalogues[langue][CLES_BANNIERE[jeu]])), `${jeu} ${langue}`);
-      assert.match(html, /<strong>/);
+      // banner.real is plain text (masking-optional D7); only the synthetic banner is emphasised.
+      if (jeu === "synthetic") assert.match(html, /<strong>/);
     }
   }
 });
@@ -174,7 +180,7 @@ test("the explained empty state holds its sentence and its action, or its senten
 });
 
 test("the conviction card holds the theme, the statement and the link, in both languages, and no verdict and no figure", () => {
-  for (const genre of GRAPHIQUES_DE_FICHE) {
+  for (const genre of SHEET_CHARTS) {
     for (const langue of LANGUES) {
       const html = propre(rendre(h(CarteConviction, { genre }), langue));
       assert.match(html, new RegExp(`href="#/conviction/${genre}"`));
@@ -236,61 +242,40 @@ test("the address gives the conviction screen for a served kind, with or without
   assert.equal(ecranDuHash("#/tableau"), "tableau");
 });
 
-test("the memory keeps one opaque identifier per kind, nothing else (no reference team, no kind opened last), and erases a malformed value", () => {
-  const m = memoire();
-  assert.equal(lireDerniereFiche("lead_cycle_h1", m), undefined);
-  assert.equal(ecrireDerniereFiche("lead_cycle_h1", "fiche-1", m), true);
-  assert.equal(ecrireDerniereFiche("lead_cycle_h5", "fiche-2", m), true);
-  assert.equal(lireDerniereFiche("lead_cycle_h1", m), "fiche-1");
-  assert.equal(lireDerniereFiche("lead_cycle_h5", m), "fiche-2");
-  assert.deepEqual(JSON.parse(m.valeur ?? "{}"), { fiches: { lead_cycle_h1: "fiche-1", lead_cycle_h5: "fiche-2" } });
-  assert.equal(ecrireDerniereFiche("lead_cycle_h1", "Pas un identifiant", m), false);
-  assert.equal(lireDerniereFiche("lead_cycle_h1", m), "fiche-1");
-  assert.deepEqual(JSON.parse(m.valeur ?? "{}"), { fiches: { lead_cycle_h1: "fiche-1", lead_cycle_h5: "fiche-2" } });
-  for (const mauvais of [
-    JSON.stringify({ fiches: { lead_cycle_h1: "a b" } }),
-    JSON.stringify({ fiches: { autre: "x" } }),
-    // The field of the abandoned design (the kind opened last) is no longer part of the shape: a value that holds it is erased.
-    JSON.stringify({ fiches: { lead_cycle_h1: "fiche-1" }, derniere: "lead_cycle_h1" }),
-    JSON.stringify({ fiches: {}, texte: "un texte libre" }),
-    JSON.stringify({ lead_cycle_h1: "fiche-1" }),
-    "pas du json",
-  ]) {
-    const stockage = memoire(mauvais);
-    assert.equal(lireDerniereFiche("lead_cycle_h1", stockage), undefined);
-    assert.equal(stockage.valeur, undefined, "the malformed value is erased");
+// The two tests below replace those of the browser memory (its shape, its writing at the creation of a draft): requirement REMOVED by
+// mothra-conviction-published-sheets, "The browser remembers the last sheet of each conviction until a list route exists" (a stored value is
+// erased and never read).
+test("a conviction page erases the value stored by an earlier version, well formed or not, writes nothing and opens no sheet from it", async () => {
+  for (const contenu of [JSON.stringify({ fiches: { lead_cycle_h1: "fiche-1" } }), "pas du json"]) {
+    const m = memoire(contenu);
+    const { resultat } = await avecFenetre(m, () =>
+      application({ convictionsLivrees: DEUX_CONVICTIONS, ecranInitial: "conviction", convictionInitiale: { genre: "lead_cycle_h1" } }, "synthetic"),
+    );
+    assert.equal(m.valeur, undefined, `erased: ${contenu}`);
+    assert.equal(m.ecritures, 0);
+    assert.doesNotMatch(resultat, /class="badge|data-etat-fiche/);
   }
-  assert.equal(ecrireDerniereFiche("lead_cycle_h1", "fiche-1", undefined), false);
 });
 
-// ---- the memory is written when a draft is created (task 5.3) ------------------------------------------------------------------------
-
-test("the dashboard writes the memory when a draft is created: the opaque identifier of the kind, and nothing when no draft is made", async () => {
+test("the dashboard creates a draft and keeps nothing in the browser", async () => {
   const m = memoire();
-  const etat = await ouvrirBrouillon(async () => ({ id: "fiche-9", state: "draft" as const }), "team-a", "2026-10-05", "lead_cycle_h1", {}, m);
-  assert.deepEqual(etat, { genre: "brouillon", id: "fiche-9" });
-  assert.deepEqual(JSON.parse(m.valeur ?? "{}"), { fiches: { lead_cycle_h1: "fiche-9" } });
-  assert.equal(lireDerniereFiche("lead_cycle_h1", m), "fiche-9");
-  // A second draft of another kind adds its identifier and keeps the first.
-  await ouvrirBrouillon(async () => ({ id: "fiche-10", state: "draft" as const }), "team-a", "2026-10-05", "lead_cycle_h5", {}, m);
-  assert.deepEqual(JSON.parse(m.valeur ?? "{}"), { fiches: { lead_cycle_h1: "fiche-9", lead_cycle_h5: "fiche-10" } });
-  // A refused request, a missing team and a missing date write nothing.
-  const vide = memoire();
-  const refuse = await ouvrirBrouillon(
-    async () => {
-      throw new Error("refus");
-    },
-    "team-a",
-    "2026-10-05",
-    "lead_cycle_h1",
-    {},
-    vide,
-  );
-  assert.equal(refuse.genre, "erreur");
-  assert.equal((await ouvrirBrouillon(async () => ({ id: "x", state: "draft" as const }), "", "2026-10-05", "lead_cycle_h1", {}, vide)).genre, "equipe_requise");
-  assert.equal((await ouvrirBrouillon(async () => ({ id: "x", state: "draft" as const }), "team-a", " ", "lead_cycle_h1", {}, vide)).genre, "erreur");
-  assert.equal(vide.ecritures, 0);
-  assert.equal(vide.valeur, undefined);
+  await avecFenetre(m, async () => {
+    const etat = await ouvrirBrouillon(async () => ({ id: "fiche-9", state: "draft" as const }), "team-a", "2026-10-05", "lead_cycle_h1", {});
+    assert.deepEqual(etat, { genre: "brouillon", id: "fiche-9" });
+    const refuse = await ouvrirBrouillon(
+      async () => {
+        throw new Error("refus");
+      },
+      "team-a",
+      "2026-10-05",
+      "lead_cycle_h1",
+    );
+    assert.equal(refuse.genre, "erreur");
+    assert.equal((await ouvrirBrouillon(async () => ({ id: "x", state: "draft" as const }), "", "2026-10-05", "lead_cycle_h1")).genre, "equipe_requise");
+    assert.equal((await ouvrirBrouillon(async () => ({ id: "x", state: "draft" as const }), "team-a", " ", "lead_cycle_h1")).genre, "erreur");
+  });
+  assert.equal(m.ecritures, 0);
+  assert.equal(m.valeur, undefined);
 });
 
 // ---- the shell: the banner once per screen, the navigation, the home (tasks 5.1, 5.2, 5.4, 5.7) -------------------------------------
@@ -315,10 +300,10 @@ function reponseSansCode(): ReponseLeadCycle {
   return tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
 }
 
-function reponseDe(jeu: "synthetic" | "real" | undefined): ReponseLeadCycle | ReponseLeadCycleReduite {
+function reponseDe(jeu: "synthetic" | "real" | undefined): ReponseLeadCycle {
   const base = reponseSansCode();
   if (jeu === undefined) return base;
-  return jeu === "synthetic" ? { ...base, dataset: "synthetic" } : reduceToStatistics({ ...base, dataset: "real" });
+  return { ...base, dataset: jeu };
 }
 
 type PropsApplication = Partial<Parameters<typeof Application>[0]>;
@@ -365,9 +350,9 @@ test("the answers of the tests come from the contract: every series carries the 
   assert.deepEqual(reponse.teams.map((e) => e.teamId), ["team-a", "team-b"].map((t) => identifiantEquipe(t)));
   assert.equal(reponse.dataset, "synthetic");
   assert.equal(reponseDe(undefined).dataset, undefined);
-  const reduite = reponseDe("real");
-  assert.equal(reduite.dataset, "real");
-  assert.equal(JSON.stringify(reduite).includes('"items"'), false);
+  const reelle = reponseDe("real");
+  assert.equal(reelle.dataset, "real");
+  assert.equal(JSON.stringify(reelle).includes('"items"'), true);
 });
 
 test("one banner per screen, by dataset code, and the dashboard keeps its own note until its redesign without a second banner", async () => {
@@ -379,7 +364,8 @@ test("one banner per screen, by dataset code, and the dashboard keeps its own no
   assert.equal((reel.match(/class="banniere"/g) ?? []).length, 1);
   assert.match(reel, /data-jeu="real"/);
   assert.doesNotMatch(reel, /data-jeu="synthetic"/);
-  assert.match(texte(reel), /Real data, reduced form\. Statistics only, no counts\./);
+  assert.match(texte(reel), /Real data\./);
+  assert.doesNotMatch(texte(reel), /reduced form|Statistics only/);
   // The dashboard of the synthetic dataset: one banner of the shell, and the note of the dashboard itself (`fiche.syntheticNotice`, kept by D1
   // until the dashboard is redesigned) which is not a banner.
   const tableau = await application({ ecranInitial: "tableau" }, "synthetic");
@@ -480,13 +466,26 @@ test("the entry of hypothesis 5 is visible in the navigation on the synthetic da
   // R-20261103-14 (Q1 (a)), new test of lot 3c: the shipped list (no list given) serves hypothesis 5 on the synthetic dataset only.
   const synthetique = await application({}, "synthetic");
   const navSynthetique = /<nav[\s\S]*?<\/nav>/.exec(synthetique)?.[0] ?? "";
-  assert.deepEqual(genresDe(navSynthetique, DANS_NAV), ORDRE_DU_CONTRAT);
+  assert.deepEqual(genresDe(navSynthetique, DANS_NAV), ORDRE_OFFERT);
   assert.ok(navSynthetique.includes(catalogues.en["conviction.nav.lead_cycle_h5"]));
   const reel = await application({}, "real");
   const navReel = /<nav[\s\S]*?<\/nav>/.exec(reel)?.[0] ?? "";
-  assert.deepEqual(genresDe(navReel, DANS_NAV), ["lead_cycle_h1"]);
+  assert.deepEqual(genresDe(navReel, DANS_NAV), ["lead_cycle_h1", "backlog_h2"]); // author's decision of 23/12: backlog_h2 is open on real data
   assert.doesNotMatch(reel, /href="#\/conviction\/lead_cycle_h5"/);
   assert.ok(!navReel.includes(catalogues.en["conviction.nav.lead_cycle_h5"]));
+});
+
+test("a conviction without a calculation is offered by no card and no menu entry, on the synthetic dataset then on the real one", async () => {
+  // R-835, task 4.1 (scenario "Conviction without a calculation"): `epic_governance_wait` has no sheet body computed by the server.
+  for (const jeu of ["synthetic", "real"] as const) {
+    const html = await application({}, jeu);
+    const nav = /<nav[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    assert.ok(genresDe(html, CARTES).length > 0, jeu + ": the home holds cards");
+    assert.ok(!genresDe(html, CARTES).includes("epic_governance_wait"), jeu + ": no card");
+    assert.ok(!genresDe(nav, DANS_NAV).includes("epic_governance_wait"), jeu + ": no menu entry");
+    assert.doesNotMatch(html, /href="#\/conviction\/epic_governance_wait/, jeu + ": no link to it at all");
+    assert.ok(!convictionsServies(jeu === "real", SHEET_CHARTS).includes("epic_governance_wait"), jeu + ": not in the offered list, whatever the list given");
+  }
 });
 
 // ---- the served convictions, with a list given by the test (the shipped list is empty in lot 3a) (tasks 5.2 and 5.4) ---------------------
@@ -504,10 +503,11 @@ test("the shipped list holds hypotheses 1 and 5 after lot 3c and the served kind
   // exact by dataset and as strict as before.
   // R-20261116-09: the closed list gains `epic_governance_wait` (#695, task 4.1); the assertions that gave the two kinds the test hands over now
   // compare with that list (`DEUX_CONVICTIONS`, in the contract's order), the intent is unchanged.
-  assert.deepEqual([...ORDRE_DU_CONTRAT].sort(), ["epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5"]);
-  assert.deepEqual([...convictionsServies(false)], [...ORDRE_DU_CONTRAT]);
-  assert.deepEqual(convictionsServies(false), ORDRE_DU_CONTRAT);
-  assert.deepEqual([...convictionsServies(true)], ["lead_cycle_h1"]);
+  // R-20261116-09 again (mothra-conviction-wip-age, task 7.2): the list gains `wip_age`, a product-level kind served on the synthetic dataset only.
+  assert.deepEqual([...ORDRE_DU_CONTRAT].sort(), ["backlog_h2", "epic_governance_wait", "lead_cycle_h1", "lead_cycle_h5", "wip_age", "wip_cycle_time"]);
+  assert.deepEqual([...convictionsServies(false)], [...ORDRE_OFFERT]);
+  assert.deepEqual(convictionsServies(false), ORDRE_OFFERT);
+  assert.deepEqual([...convictionsServies(true)], ["lead_cycle_h1", "backlog_h2"]); // author's decision of 23/12: backlog_h2 is open on real data
   assert.deepEqual(convictionsServies(false, []), []);
   assert.deepEqual(convictionsServies(false, DEUX_CONVICTIONS), DEUX_DANS_L_ORDRE);
   assert.deepEqual(convictionsServies(true, DEUX_CONVICTIONS), ["lead_cycle_h1"]);
@@ -518,7 +518,7 @@ test("the shipped list holds hypotheses 1 and 5 after lot 3c and the served kind
 });
 
 test("the navigation and the home hold one entry and one card per served kind, hypothesis 5 absent on real data, none for the kinds left out", async () => {
-  const cas: ReadonlyArray<readonly ["synthetic" | "real", readonly GraphiqueDeFiche[]]> = [
+  const cas: ReadonlyArray<readonly ["synthetic" | "real", readonly SheetChart[]]> = [
     ["synthetic", DEUX_DANS_L_ORDRE],
     ["real", ["lead_cycle_h1"]],
   ];
@@ -586,11 +586,13 @@ test("the home is the same with an empty memory and with two remembered sheets, 
   }
 });
 
-test("only the dashboard page touches the browser memory: the shell, the navigation, the home and the cards import nothing of it", () => {
+// Changed by mothra-conviction-published-sheets (same REMOVED requirement; scenario "Remembered sheet"): the dashboard no longer uses the memory,
+// the conviction page alone keeps the erasure.
+test("only the conviction page touches the browser memory, to erase it: the shell, the navigation, the home and the cards import nothing of it", () => {
   const importeurs = sources(FRONT, "src", [".ts", ".tsx"])
     .filter((s) => s.contenu.includes("derniereFiche"))
     .map((s) => s.nom);
-  assert.deepEqual(importeurs, ["src/pages/PageTableau.ts"]);
+  assert.deepEqual(importeurs, ["src/pages/PageConviction.ts"]);
 });
 
 test("before lot 3b no conviction page, entry or route exists: the address of hypothesis 1 gives the home under one banner", async () => {
@@ -604,7 +606,7 @@ test("before lot 3b no conviction page, entry or route exists: the address of hy
 
 // ---- the draft panel links to the conviction screen (task 5.3) ----------------------------------------------------------------------
 
-function panneauBrouillon(genreBrouillon: GraphiqueDeFiche, convictionsLivrees?: readonly GraphiqueDeFiche[]): string {
+function panneauBrouillon(genreBrouillon: SheetChart, convictionsLivrees?: readonly SheetChart[]): string {
   return rendre(
     h(ContenuTableau, {
       reponse: reponseDe("synthetic"),

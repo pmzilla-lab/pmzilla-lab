@@ -12,6 +12,14 @@ export interface StockageIdentifiant {
   removeItem(cle: string): void;
 }
 
+export const EN_TETE_UTILISATEUR = "x-mothra-user";
+
+// The header that declares the caller of a reading that can carry a team name (R-912); none declared: no header.
+export function callerHeader(caller: () => string | undefined): Record<string, string> {
+  const identifier = caller();
+  return identifier === undefined || identifier === "" ? {} : { [EN_TETE_UTILISATEUR]: identifier };
+}
+
 export function identifiantValide(valeur: string): boolean {
   return MOTIF_IDENTIFIANT.test(valeur);
 }

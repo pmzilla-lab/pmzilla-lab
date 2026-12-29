@@ -41,23 +41,24 @@ def arret(appel):
 class Lecture(unittest.TestCase):
     def test_lit_la_base_avec_les_reglages_et_nomme_la_source(self):
         for langue, nom in (("fr", "base"), ("en", "database")):
-            lecture = mock.Mock(return_value={"equipes": {}})
+            lecture = mock.Mock(return_value={"equipes": {}, "tickets": {}, "liens": []})       # ce que le lecteur rend : le second verrou lit tickets et liens
+            reglages = {"x": 1, "forbidden_projects": ["SUPX"]}                          # liste interdite exigée (verrou), clé fictive
             with mock.patch.dict(sys.modules, {"flow_store": types.SimpleNamespace(lire_dependances=lecture)}):
-                donnees = dj.lire_donnees(argparse.Namespace(), {"x": 1}, Messages(CATALOGS, langue))
-            lecture.assert_called_once_with({"x": 1})
+                donnees = dj.lire_donnees(argparse.Namespace(language=langue), reglages, Messages(CATALOGS, langue))
+            lecture.assert_called_once_with(reglages)
             self.assertEqual(donnees["fichiers"], [nom])
 
     def test_base_injoignable_message_clair(self):
         store = types.SimpleNamespace(lire_dependances=mock.Mock(side_effect=ErreurBase("refusée")))
         with mock.patch.dict(sys.modules, {"flow_store": store}):
-            self.assertEqual(arret(lambda: dj.lire_donnees(argparse.Namespace(), {}, Messages(CATALOGS))),
+            self.assertEqual(arret(lambda: dj.lire_donnees(argparse.Namespace(language="fr"), {"forbidden_projects": ["SUPX"]}, Messages(CATALOGS))),
                              "Base de données : lecture impossible. refusée")
 
     def test_autre_erreur_non_masquee(self):
         store = types.SimpleNamespace(lire_dependances=mock.Mock(side_effect=KeyError("x")))
         with mock.patch.dict(sys.modules, {"flow_store": store}):
             with self.assertRaises(KeyError):
-                dj.lire_donnees(argparse.Namespace(), {}, Messages(CATALOGS))
+                dj.lire_donnees(argparse.Namespace(language="fr"), {"forbidden_projects": ["SUPX"]}, Messages(CATALOGS))
 
     def test_aucun_conseil_de_troncature(self):
         """Q9 : un nombre rond de tickets ne déclenche plus l'avertissement d'export tronqué (la lecture de la base est complète)."""

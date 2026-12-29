@@ -141,7 +141,9 @@ class Nettoyage(unittest.TestCase):
                     propre, n = self.n.nettoyer(doc(paragraphe({"type": genre, "attrs": {"url": adresse}})))
                     self.assertEqual((propre, n), ("[person]", 1))
         propre, n = self.n.nettoyer(doc(paragraphe({"type": "inlineCard", "attrs": {"url": "https://exemple.zz/browse/ZZ-1"}})))
-        self.assertEqual((propre, n), ("https://exemple.zz/browse/ZZ-1", 0))
+        self.assertIn(propre, scrub.MARQUES)          # R-912 I-7 : toute adresse de carte est remplacée par un marqueur
+        self.assertNotIn("http", propre)
+        self.assertEqual(n, 1)
 
     # Revue 4.1, E2 : le texte visible d'un lien vers une page de profil est souvent un nom ; il devient la marque d'une personne.
     def test_texte_d_un_lien_vers_un_profil(self):

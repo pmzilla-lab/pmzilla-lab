@@ -81,7 +81,9 @@ phrase fixe, en entier (écriture interdite, hors de la liste des lectures permi
 `collect` n'écrit alors rien. Garde du périmètre : une recherche n'est admise que limitée aux projets de scope_projects ; les projets de
 forbidden_projects sont toujours refusés ; la réponse est filtrée (tickets hors des projets déclarés écartés et comptés, liens, parent et
 sous-tâches réduits à la clé et au type). Un refus de la garde, ou un de ces deux réglages absent, vide ou illisible (aucun client, aucun
-appel), arrête avec le code 6 et sa phrase fixe. Codes 5 et 6 : jamais un autre motif ; avec 0 (fait), 1 (erreur), 2 (usage) et 3
+appel), arrête avec le code 6 et sa phrase fixe. `collect` arrête aussi avec le code 6 quand une interdiction de projet de la base
+manque au réglage forbidden_projects (avant tout appel ; rien n'est écrit), et avec le code 1 quand la liste de la base est illisible.
+Codes 5 et 6 : jamais un autre motif ; avec 0 (fait), 1 (erreur), 2 (usage) et 3
 (prérequis refusé ou option stricte), ce sont les codes de sortie de `test` et `collect`.
 
 Réglages (Flux-Lab/flux.yaml) : jira_site (https://<site>.atlassian.net), jira_email, jira_cloud_id (identifiant du
@@ -144,12 +146,19 @@ _JETON: str | None = None           # seulement pour masquer le jeton dans toute
 
 
 _MESSAGES = Messages(CATALOGS, "fr")
+_LANGUE = "fr"
 
 
 def set_language(language: str) -> None:
     """Langue des messages et des sorties (français par défaut). export_jira_api.py l'appelle aussi : un seul accès à Jira."""
-    global _MESSAGES
+    global _MESSAGES, _LANGUE
     _MESSAGES = Messages(CATALOGS, language)
+    _LANGUE = "en" if language == "en" else "fr"
+
+
+def langue() -> str:
+    """Langue des sorties en cours (« fr » ou « en »), pour les lignes de décompte du verrou du projet interdit."""
+    return _LANGUE
 
 
 def t(key: str, **values) -> str:
@@ -765,6 +774,14 @@ def ecarter(tickets: list[dict], settings: dict) -> tuple[list[dict], int]:
     return gardes, len(tickets) - len(gardes)
 
 
+def ecarter_interdits(tickets: list[dict], settings: dict) -> tuple[list[dict], int]:
+    """(tickets gardés, nombre d'écartés) : un ticket d'un projet interdit (règle D1 de flux_config, sur la clé et le projet) n'est ni
+    interrogé ni modifié ; il est compté, sans clé. Sans liste lisible : code 6 par reglages_garde, avant."""
+    interdits = flux_config.forbidden_list(settings) or ()
+    gardes = [t for t in tickets if not (flux_config.is_forbidden(t.get("cle"), interdits) or flux_config.is_forbidden(t.get("projet"), interdits))]
+    return gardes, len(tickets) - len(gardes)
+
+
 def epics_interroges(tickets: list[dict], settings: dict) -> int | None:
     """Nombre d'épics retenus pour la collecte, ou None quand aucun type d'épic n'est de niveau portefeuille (aucune ligne alors)."""
     epics = types_epic_de_portefeuille(settings)
@@ -1067,11 +1084,16 @@ def cmd_collect(args: argparse.Namespace) -> None:
 
 def collecter(args: argparse.Namespace, settings: dict, jours: int, declarees: set[str], fuseau, magasin) -> None:
     reglages_garde(settings)          # les deux listes de la garde d'abord, même sans rien à interroger (revue 7.1) : code 6 sinon
+    refusal = flux_config.forbidden_list_refusal(flux_config.forbidden_list(settings), magasin.forbidden_bans, langue())
+    if refusal is not None:          # une interdiction de la base absente des réglages : avant le choix des tickets et tout appel
+        afficher(t("error_line", message=refusal[1]))
+        sys.exit(refusal[0])
     if not flow_delivery.configurer(flux_config.delivery_fields(settings)):          # table de flux.yaml, hors Git (R-20261114-108, même logique que A-92)
         afficher(t("collect_no_delivery_fields"))          # sans table : ni sprint ni version d'actif collectés, la collecte se poursuit (code inchangé)
     tous = magasin.tickets()
     if not tous:
         raise ErreurSimple(t("no_ticket_in_db"))
+    tous, interdits_ecartes = ecarter_interdits(tous, settings)          # verrou D6 : un ticket interdit n'atteint jamais le client
     derniere = magasin.derniere_collecte()
     tickets, lus, ecartes, hors_equipe = selectionner(args, tous, settings)
     tickets, hors_conservation = ecarter_hors_conservation(tickets, jours, fuseau)
@@ -1103,6 +1125,8 @@ def collecter(args: argparse.Namespace, settings: dict, jours: int, declarees: s
     if not args.rafraichir and any(ticket.get("maj") for ticket in tickets):
         afficher(t("collect_updated", count=reinterroges))
     afficher(t("past_retention", skipped=hors_conservation))
+    if interdits_ecartes:
+        afficher(flux_config.forbidden_line(interdits_ecartes, 0, langue()))
     if ignores_disparus:
         afficher(t("collect_gone_skipped", count=ignores_disparus))
     resultats: dict[str, dict] = {}

@@ -8,13 +8,13 @@
 import Type from "typebox";
 import type { Static } from "typebox";
 
-import { SchemaCellule, SchemaCelluleMesuree, cellule } from "./cellule.ts";
+import { SchemaCellule, SchemaCelluleMesuree } from "./cellule.ts";
 import type { Cellule } from "./cellule.ts";
 import { MOTIF_IDENTIFIANT_EQUIPE, scopeFiche } from "./equipe.ts";
 import type { ResultatFiltres } from "./filtres.ts";
 import { partDeDebitEnCorrection } from "./masquage-totaux-pur.ts";
 import { totalDePlage } from "./masquage-totaux.ts";
-import { PLANCHER } from "./plancher.ts";
+import { celluleAbsente } from "./lecture-vue.ts";
 
 // The panel codes, their hypotheses and their mentions live in `codes-panneaux.ts` (browser-safe, no import); re-exported here under the same
 // names. The truncated-quarter flag is removed (R-20261114-49, design D9): no `flags` field, no `premierTrimestreRetenu`.
@@ -46,7 +46,7 @@ const base = {
   scope: Portee,
   from: Type.String(),
   to: Type.String(),
-  threshold: Type.Integer({ minimum: PLANCHER }),
+  threshold: Type.Union([Type.Integer(), Type.Null()]),
   dataDate: Type.String(),
   dataset: Dataset,
 };
@@ -100,36 +100,10 @@ export const SchemaPanneauBlockedShare = Type.Object(
   { additionalProperties: false },
 );
 
-// The reduced form of any panel on real data (D34 point 7): the header and the reduced_form code, no point, no total, no count and
-// no share of a count. Chosen at the registration of the route; the explained empty state is the front's.
-export const SchemaPanneauReduit = Type.Object(
-  {
-    panel: Type.Union([
-      Type.Literal("stories-inout"),
-      Type.Literal("correction-share"),
-      Type.Literal("defects-inout"),
-      Type.Literal("blocked-share"),
-    ]),
-    scope: Portee,
-    from: Type.String(),
-    to: Type.String(),
-    threshold: Type.Integer({ minimum: PLANCHER }),
-    dataDate: Type.String(),
-    hypothesis: Type.Union([Type.Literal("h1_second_half"), Type.Literal("h3"), Type.Literal("dependencies_explanation")]),
-    mentions: Type.Array(
-      Type.Union([Type.Literal("indirect_indicator"), Type.Literal("product_level"), Type.Literal("blocked_share_current_links")]),
-    ),
-    limits: Type.Tuple([Type.Literal("reduced_form")]),
-    dataset: Dataset,
-  },
-  { additionalProperties: false },
-);
-
 export type PanneauStoriesInout = Static<typeof SchemaPanneauStoriesInout>;
 export type PanneauDefectsInout = Static<typeof SchemaPanneauDefectsInout>;
 export type PanneauCorrectionShare = Static<typeof SchemaPanneauCorrectionShare>;
 export type PanneauBlockedShare = Static<typeof SchemaPanneauBlockedShare>;
-export type PanneauReduit = Static<typeof SchemaPanneauReduit>;
 export type PanneauComplet = PanneauStoriesInout | PanneauDefectsInout | PanneauCorrectionShare | PanneauBlockedShare;
 
 // The refusal of the blocked share panel on the product scope (author's decision R-20261031-28, Q59): a typed error of the contract, which
@@ -150,8 +124,8 @@ type JeuDeDonnees = "synthetic" | "real";
 // The share of throughput in correction (`partDeDebitEnCorrection`) and the range total (`totalDePlage`) live in `masquage-totaux-pur.ts` and
 // `masquage-totaux.ts`, covered by the list of the masking paths (the guard of the automatic pass); this module imports them.
 
-// A quarter without a row is the masked cell of the threshold: nothing is estimated for an absent row.
-const absente = (seuil: number): Cellule => cellule(null, seuil);
+// A quarter without a row: nothing is estimated for an absent row.
+const absente = (seuil: number | null | null): Cellule => celluleAbsente(seuil);
 
 const MOTIF_ETIQUETTE = /^\d{4}-Q[1-4]$/;
 
@@ -168,7 +142,7 @@ function parTrimestre<T extends { quarter: string }>(lignes: readonly T[]): Map<
 }
 
 // The common fields of an answer, the panel-specific ones being literals of each builder.
-function commun(f: FiltresOk, portee: string, dataDate: string, seuil: number, dataset?: JeuDeDonnees) {
+function commun(f: FiltresOk, portee: string, dataDate: string, seuil: number | null, dataset?: JeuDeDonnees) {
   return {
     scope: portee,
     from: f.from,
@@ -179,7 +153,7 @@ function commun(f: FiltresOk, portee: string, dataDate: string, seuil: number, d
   };
 }
 
-function pointsFlux(lignes: readonly EntreeFlux[], groupe: GroupeType, f: FiltresOk, seuil: number) {
+function pointsFlux(lignes: readonly EntreeFlux[], groupe: GroupeType, f: FiltresOk, seuil: number | null) {
   for (const l of lignes) {
     if (!MOTIF_ETIQUETTE.test(l.quarter)) throw new TypeError("panneau : trimestre AAAA-Qn attendu");
   }
@@ -197,7 +171,7 @@ function pointsFlux(lignes: readonly EntreeFlux[], groupe: GroupeType, f: Filtre
 }
 
 // Stories created against done: the scope served is the requested one (one team or the product).
-export function panneauStoriesInout(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number, dataset?: JeuDeDonnees): PanneauStoriesInout {
+export function panneauStoriesInout(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number | null, dataset?: JeuDeDonnees): PanneauStoriesInout {
   return {
     ...commun(f, scopeFiche(f.scope), dataDate, seuil, dataset),
     panel: "stories-inout",
@@ -208,7 +182,7 @@ export function panneauStoriesInout(lignes: readonly EntreeFlux[], f: FiltresOk,
 }
 
 // Defects created against resolved: product level only while defects carry no team (D33): the scope served is always the product.
-export function panneauDefectsInout(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number, dataset?: JeuDeDonnees): PanneauDefectsInout {
+export function panneauDefectsInout(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number | null, dataset?: JeuDeDonnees): PanneauDefectsInout {
   return {
     ...commun(f, "product", dataDate, seuil, dataset),
     panel: "defects-inout",
@@ -219,7 +193,7 @@ export function panneauDefectsInout(lignes: readonly EntreeFlux[], f: FiltresOk,
 }
 
 // Share of throughput in correction, from the product row (done defects and done stories), product level only.
-export function panneauCorrectionShare(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number, dataset?: JeuDeDonnees): PanneauCorrectionShare {
+export function panneauCorrectionShare(lignes: readonly EntreeFlux[], f: FiltresOk, dataDate: string, seuil: number | null, dataset?: JeuDeDonnees): PanneauCorrectionShare {
   const defauts = pointsFlux(lignes, "defect", f, seuil).points;
   const histoires = pointsFlux(lignes, "story", f, seuil).points;
   const points = f.periods.map((q, i) => ({
@@ -238,7 +212,7 @@ export function panneauCorrectionShare(lignes: readonly EntreeFlux[], f: Filtres
 }
 
 // Share of done items blocked by another team (the "dependencies" explanation): rows of the slice 1 view for the scope served.
-export function panneauBlockedShare(lignes: readonly EntreeBloque[], f: FiltresOk, dataDate: string, seuil: number, dataset?: JeuDeDonnees): PanneauBlockedShare {
+export function panneauBlockedShare(lignes: readonly EntreeBloque[], f: FiltresOk, dataDate: string, seuil: number | null, dataset?: JeuDeDonnees): PanneauBlockedShare {
   // The view of slice 1 has no product row, and a sum of masked cells is not allowed: the product scope is refused (Q59); the route
   // answers 422 with `code`.
   if (f.scope.kind === "product") throw new PorteeProduitRefusee();
@@ -258,21 +232,5 @@ export function panneauBlockedShare(lignes: readonly EntreeBloque[], f: FiltresO
     hypothesis: "dependencies_explanation",
     mentions: ["indirect_indicator", "blocked_share_current_links"],
     points,
-  };
-}
-
-// D34 point 7: the reduced answer of a panel on real data (called by reduceToStatistics).
-export function reduirePanneau(p: PanneauComplet): PanneauReduit {
-  return {
-    panel: p.panel,
-    scope: p.scope,
-    from: p.from,
-    to: p.to,
-    threshold: p.threshold,
-    dataDate: p.dataDate,
-    hypothesis: p.hypothesis,
-    mentions: [...p.mentions],
-    limits: ["reduced_form"],
-    ...(p.dataset === undefined ? {} : { dataset: p.dataset }),
   };
 }

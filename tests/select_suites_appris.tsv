@@ -1,1 +1,10 @@
 # Table apprise des liens chemin -> suite (change test-strategy-escapes) : deux colonnes separees par une tabulation, triee, sans doublon.
+workshop.version	backlog
+workshop.version	build_edition
+workshop.version	correspondance_suites
+workshop.version	echappements
+workshop.version	garde_session
+workshop.version	portables_mac
+workshop.version	protections_conservees
+workshop.version	run_all
+workshop.version	sandbox_config

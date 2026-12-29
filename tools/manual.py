@@ -76,13 +76,13 @@ TABLE: dict[str, str] = {
     # Base
     "tools/db.py": "Base",
     "tools/mothra_accounts.py": "Base",
+    "tools/mothra_real_start.py": "Base",
     "tools/judged_names_feed.py": "Base",
     "tools/db_up.sh": "Base",
     "tools/flow_import.py": "Base",
     "tools/flow_definitions.py": "Base",
     "tools/flow_views.py": "Base",
     # Bibliothèque
-    "tools/convert_books.py": "Bibliothèque",
     "tools/pmzilla_lab_library.py": "Bibliothèque",
     "tools/sort_by_domain.py": "Bibliothèque",
     "tools/sorting_exclusions.py": "Bibliothèque",
@@ -110,6 +110,7 @@ TABLE: dict[str, str] = {
     "tools/gh_issue.py": "File de travail GitHub",
     "tools/roadmap.py": "File de travail GitHub",
     "tools/backlog.py": "File de travail GitHub",
+    "tools/backlog_gaps.py": "File de travail GitHub",
     "/next": "File de travail GitHub",
     "/start": "File de travail GitHub",
     "/batch": "File de travail GitHub",
@@ -136,13 +137,17 @@ TABLE: dict[str, str] = {
     "tools/dossier_revue.py": "Branches et worktrees",   # review-dossier (tâche 3.2) : le dossier de revue, trois objets
     "tools/registre.py": "Branches et worktrees",   # reduire-gestes-auteur-registre : le registre des décisions en deux fichiers et l'archive mensuelle
     "tools/relais_session.py": "Branches et worktrees",   # reduire-gestes-auteur-session (D3 à D5) : le relais de session
+    "tools/decoupe_consignes.py": "Branches et worktrees",   # guard-claude-md-split (D3) : la découpe de CLAUDE.md par fichier, sa vérification et le texte assemblé
     "tools/simulation_geste.py": "Branches et worktrees",   # reduire-gestes-auteur-session (D7) : la simulation des fichiers d'étape de l'auteur
     "tools/preuve_arbre.py": "Branches et worktrees",
     "tools/famille_outillage.py": "Branches et worktrees",   # train-proof-time-tooling-family (D1, D2) : les lectures d'une suite de l'outillage
     "tools/preuve_mecanique.py": "Branches et worktrees",
     "/pilot": "Branches et worktrees",
     "tools/npm_guard.py": "Branches et worktrees",
+    "tools/npm_ci_conditions.py": "Branches et worktrees",   # guard-delegation-colima-pinned-shape : comparaison de npm ci à origin/main (revue B1)
+    "tools/releve_forme.py": "Base",   # guard-delegation-colima-pinned-shape (D6) : relevé de forme de la base, lancé par gestes.sh (revue B1)
     "tools/garde_session.py": "Branches et worktrees",
+    "tools/python_projet.sh": "Branches et worktrees",   # guard-single-python (D1) : le résolveur de l'interpréteur des crochets et des gardes
     "tools/refus_gardes.py": "Branches et worktrees",
     "tools/refus_tronc.py": "Branches et worktrees",
     "tools/revues_entetes.py": "Branches et worktrees",
@@ -181,7 +186,6 @@ TABLE: dict[str, str] = {
     "tools/select_suites.py": "Tests et contrôles",
     "tools/revue_vers_json.py": "Tests et contrôles",
     "tools/sans_code.py": "Tests et contrôles",
-    "tools/spec_drift.py": "Tests et contrôles",
     "tools/npm_lock_check.py": "Tests et contrôles",
     "tools/npm_verrou_session.py": "Tests et contrôles",
     "tools/suite_order.py": "Tests et contrôles",
@@ -190,6 +194,7 @@ TABLE: dict[str, str] = {
     "tools/manual.py": "Tests et contrôles",
     "tools/dbtest.sh": "Tests et contrôles",
     "tools/e2e_steps.sh": "Tests et contrôles",
+    "tools/suite_engine.sh": "Tests et contrôles",
     "tools/mutation_masking.py": "Tests et contrôles",
     "/audit": "Tests et contrôles",
 }
@@ -207,11 +212,11 @@ DEROGATIONS: dict[tuple[str, str | None], str] = {
     ("history_jira.py", None): "vraie API Jira et historique des statuts, lancés par l'utilisateur seul",
     ("db.py", None): "scripts de base de données, réservés à l'utilisateur",
     ("mothra_accounts.py", None): "écrit l'administrateur de Mothra dans la base ; refusé en session sans base jetable (code 4)",
+    ("mothra_real_start.py", None): "la forme réelle lit la base et le Trousseau : lancée par l'utilisateur seul, refusée en session (code 3)",
     ("pmzilla_lab_library.py", None): "l'indexeur écrit dans la base et lit les livres ; réservé à l'utilisateur",
     ("copie_epinglee.sh", None): "create, update, verrouiller et deverrouiller déplacent la copie : refusés en session (code 3) ; seul status se lit partout",
     ("db_rehearsal.sh", None): "copie de répétition de la base, lancée par l'utilisateur seul (règle deny à poser, tâche 8.0)",
     ("offsite_backup.sh", None): "disque externe chiffré des sauvegardes, réservé à l'utilisateur",
-    ("convert_books.py", None): "conversion des livres, réservée à l'utilisateur",
     ("sort_by_domain.py", None): "tri des livres par domaine, réservé à l'utilisateur",
     ("caption_diagnostic.py", None): "lit le texte Markdown d'un livre (dossier de contenu)",
     ("watch_lab.py", None): "lit et écrit Watch-Lab, appelle le réseau",
@@ -219,8 +224,9 @@ DEROGATIONS: dict[tuple[str, str | None], str] = {
     ("watch.sh", None): "enchaîne la collecte, le pré-tri et l'indexation sur Watch-Lab, sous launchd",
     ("composants.py", "check"): "interroge le réseau (sources des versions) ; lancé par la veille ou par l'utilisateur (fiche C18 de R-41)",
     ("segment_sample.py", None): "lit les tickets et l'historique dans la base (schéma flow), réservée à l'utilisateur",
+    ("releve_forme.py", None): "lancé seulement par gestes.sh releve-forme depuis la copie épinglée ; refusé en session par la garde (base réelle, rôle en lecture seule)",
     ("secret_scan.py", None): "declare écrit la liste des exemples déclarés, réservée à l'auteur ; refusé en session (code 3)",
-    ("preuve_mecanique.py", None): "run crée des worktrees et écrit l'attestation des trains ; refusé en session (code 3)",
+    ("preuve_mecanique.py", None): "run crée des worktrees et lance des passages ; refusé en session (code 3)",
     ("essai_crochet_pretooluse.sh", None): "lance deux sessions Claude Code payantes (claude -p) ; refusé en session (code 3), à lancer dans le Terminal",
     ("commit_names_scan.py", None): "lit la vraie liste des noms sensibles ; le passage sur les commits non poussés est lancé par l'auteur "
                                     "(les crochets commit-msg et pre-push l'appellent d'eux-mêmes)",

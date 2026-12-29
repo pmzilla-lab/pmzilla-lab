@@ -48,7 +48,7 @@ lab_paths_init || exit 0
 CHANGED=$(git diff-tree --no-commit-id --name-only -r HEAD)
 # règles, postures, agents, commandes, cas d'essai, et le serveur de bibliothèque (la recherche
 # change ce que les postures trouvent)
-WATCHED=$(print -r -- "$CHANGED" | grep -E '^(CLAUDE\.md|\.claude/(skills/pmzilla-|agents/|commands/)|tests/postures/(cas\.yaml|vocabulaire\.yaml|memoire/)|tools/pmzilla_lab_library\.py)')
+WATCHED=$(print -r -- "$CHANGED" | grep -E '^(CLAUDE\.md|docs/pmzilla/postures/routage\.md|\.claude/(skills/pmzilla-|agents/|commands/)|tests/postures/(cas\.yaml|vocabulaire\.yaml|memoire/)|tools/pmzilla_lab_library\.py)')
 [[ -z "$WATCHED" ]] && exit 0
 
 nohup "$ROOT/tools/evals_auto.sh" "${OPTIONS[@]}" >> "$LOG" 2>&1 &!

@@ -22,7 +22,7 @@ import { rendre } from "./rendu.ts";
 const FRONT = new URL("..", import.meta.url).pathname;
 const en = catalogues.en;
 const fr = catalogues.fr;
-const NOMS = ["accueil", "convictions", "mesures", "fiches", "reglages", "big-room", "replier", "deplier"];
+const NOMS = ["accueil", "convictions", "mesures", "fiches", "reglages", "big-room", "replier", "deplier", "langue", "compte"];
 
 async function pictogramme(): Promise<{ Pictogramme: (p: { nom: string }) => import("react").ReactElement; NOMS_PICTOGRAMMES: readonly string[] }> {
   const m = (await import("../src/composants/Pictogramme.ts")) as Record<string, unknown>;
@@ -33,7 +33,7 @@ async function pictogramme(): Promise<{ Pictogramme: (p: { nom: string }) => imp
 const entrees = { accueilCourant: true, convictions: [{ genre: "lead_cycle_h1" as const, courante: false }, { genre: "epic_governance_wait" as const, courante: false }], tableau: { courant: false }, fiches: { courant: false } };
 const nav = (replie: boolean, admin = false) => h(NavigationLaterale, { ...entrees, ...(admin ? { reglages: { courant: false } } : {}), replie, surBascule: () => undefined } as never);
 
-test("the closed list of pictograms is exactly the eight names of the design, big-room included", async () => {
+test("the closed list of pictograms is exactly the ten names of the design, big-room, langue and compte included", async () => {
   const { NOMS_PICTOGRAMMES } = await pictogramme();
   assert.deepEqual([...NOMS_PICTOGRAMMES].sort(), [...NOMS].sort());
 });

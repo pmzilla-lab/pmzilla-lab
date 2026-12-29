@@ -8,7 +8,7 @@
           "type": "string"
         },
         "value": {
-          "minimum": 5,
+          "minimum": 0,
           "type": "integer"
         }
       },
@@ -26,13 +26,27 @@
           "type": "string"
         },
         "threshold": {
-          "minimum": 5,
+          "maximum": 20,
+          "minimum": 2,
           "type": "integer"
         }
       },
       "required": [
         "state",
         "threshold"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "no_data",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
       ],
       "type": "object"
     }

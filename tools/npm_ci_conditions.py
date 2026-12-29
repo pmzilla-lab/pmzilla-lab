@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""PMZilla Lab : conditions de `npm ci` pour une session (change npm-ci-session, décisions R-20261030-11 (a), R-20261031-53 et
-R-20261031-60). Module importé par tools/npm_guard.py pour une commande réduite à `npm ci` seulement, jamais lancé.
+"""PMZilla Lab : conditions de `npm ci` pour une session (change npm-ci-session).
+
+    uv run tools/npm_ci_conditions.py --comparer-main mothra      compare les paquets du dossier à origin/main (code 0 égaux, 1 différents, 2 impossible)
+
+Décisions R-20261030-11 (a), R-20261031-53 et R-20261031-60. Module importé par tools/npm_guard.py pour une commande réduite à `npm ci` seulement, jamais lancé.
 
 La garde npm refuse `npm ci` à une session. Elle fait une seule exception, décidée ici : `npm ci` sans option, lancé dans le dossier
 `mothra` d'un worktree de branche, quand les paquets installés seraient ceux que l'auteur a déjà installés et audités. Deux formes seulement
@@ -42,6 +45,7 @@ tools/npm_guard.py et leurs tests, et remet les deux règles de D8, dans la mêm
 import os
 import re
 import subprocess
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -94,16 +98,28 @@ def _mot_litteral(mot: str) -> bool:
     return bool(mot) and not any(c in INTERDITS_DANS_UN_MOT for c in mot)
 
 
+def _lecteur_de_shell():
+    """Le lecteur de shell (`decouper`) de la garde de npm, tel que le processus qui appelle ce module le porte déjà (la garde lancée comme script, ou importée) ;
+    None quand aucune garde n'est chargée : le chemin `--comparer-main` de la copie figée n'en a ni besoin ni import, et toute forme est alors refusée."""
+    for nom in ("npm_guard", "__main__"):
+        lecteur = getattr(sys.modules.get(nom), "decouper", None)
+        if callable(lecteur):
+            return lecteur
+    return None
+
+
 def forme_admise(commande, cwd):
     """Le dossier visé (chemin absolu résolu) quand la commande est exactement `npm ci` ou `cd <dossier> && npm ci`, sinon None.
     Fonction pure sur le lecteur de shell de la garde (decouper, segments) : aucune expression régulière sur le texte de la commande.
     `npm ci` nu demande le dossier courant du hook ; `cd` accepte un mot littéral, absolu ou relatif à ce dossier."""
-    import npm_guard
+    decouper = _lecteur_de_shell()
+    if decouper is None:
+        return None
     if not isinstance(commande, str) or "\n" in commande or "#" in commande:
         return None
     sous_commandes = []
     try:
-        jetons = npm_guard.decouper(commande, sous_commandes)
+        jetons = decouper(commande, sous_commandes)
     except Exception:   # Syntaxe comprise : illisible, refusé
         return None
     if sous_commandes:
@@ -164,7 +180,7 @@ def _sous(dossier: str, parent) -> bool:
     return parent is not None and dossier != parent and os.path.commonpath([dossier, parent]) == parent
 
 
-def _fichiers_du_disque(top: str, fin: float) -> dict:
+def _fichiers_du_disque(top: str, fin: float, noms=FICHIERS_PAQUET) -> dict:
     """{chemin relatif à la racine du worktree : contenu} des fichiers de paquet sous mothra/, hors node_modules."""
     trouves = {}
     for racine, dossiers, fichiers in os.walk(os.path.join(top, "mothra")):
@@ -172,16 +188,16 @@ def _fichiers_du_disque(top: str, fin: float) -> dict:
             raise Impossible
         dossiers[:] = [d for d in dossiers if d != "node_modules"]
         for nom in fichiers:
-            if _cle(nom) in FICHIERS_PAQUET:   # le disque du Mac ne distingue pas .NPMRC de .npmrc : npm lit l'un comme l'autre
+            if _cle(nom) in noms:   # le disque du Mac ne distingue pas .NPMRC de .npmrc : npm lit l'un comme l'autre
                 chemin = os.path.join(racine, nom)
                 with open(chemin, "rb") as f:
                     trouves[os.path.relpath(chemin, top)] = f.read()
     return trouves
 
 
-def _fichiers_de_origine(git: _Git) -> dict:
-    """{chemin : contenu} des mêmes fichiers dans origin/main."""
-    code, sortie, _ = git.lire("ls-tree", "-r", "-z", "--full-tree", "refs/remotes/origin/main", "--", "mothra")
+def _fichiers_de_origine(git: _Git, ref="refs/remotes/origin/main", noms=FICHIERS_PAQUET) -> dict:
+    """{chemin : contenu} des mêmes fichiers dans origin/main (ou dans <ref>)."""
+    code, sortie, _ = git.lire("ls-tree", "-r", "-z", "--full-tree", ref, "--", "mothra")
     if code != 0:
         raise Impossible
     trouves = {}
@@ -191,7 +207,7 @@ def _fichiers_de_origine(git: _Git) -> dict:
             continue
         texte = os.fsdecode(chemin)
         morceaux = texte.split("/")
-        if _cle(morceaux[-1]) not in FICHIERS_PAQUET or "node_modules" in morceaux[:-1]:
+        if _cle(morceaux[-1]) not in noms or "node_modules" in morceaux[:-1]:
             continue
         code, contenu, _ = git.lire("cat-file", "blob", meta.split()[2].decode("ascii"))
         if code != 0:
@@ -275,12 +291,14 @@ PAQUET_GLOBAL = "@fission-ai/openspec"   # la seule installation globale admise 
 
 def _mots_de_la_commande(commande):
     """Les mots d'une commande réduite à `[cd <dossier> &&] npm …` sans autre opérateur, et le mot du `cd` ; None si la commande a une autre forme."""
-    import npm_guard
+    decouper = _lecteur_de_shell()
+    if decouper is None:
+        return None
     if not isinstance(commande, str) or "\n" in commande or "#" in commande:
         return None
     sous_commandes = []
     try:
-        jetons = npm_guard.decouper(commande, sous_commandes)
+        jetons = decouper(commande, sous_commandes)
     except Exception:   # Syntaxe comprise : illisible, refusé
         return None
     if sous_commandes:
@@ -395,6 +413,45 @@ def echecs_installation(commande, cwd, worktrees=None) -> list:
         return [] if admis is not None and forme[2] in admis else [("espace", None)]
     except Exception:
         return [("impossible", None)]
+
+
+# --- La comparaison à main (npm ci délégué : gestes.sh npm-ci, design D9) -----------------------------------------------------------------
+
+ENSEMBLE_COMPARE = {**FICHIERS_PAQUET, "npm-shrinkwrap.json": "verrou"}   # l'ensemble de la comparaison à main : celui de la garde, plus le shrinkwrap que npm lit aussi
+REF_MAIN = "refs/heads/main"   # la branche locale du dépôt du worktree, jamais origin/main
+
+
+def comparer_main(racine) -> int:
+    """0 : les fichiers de paquet de mothra/ du worktree <racine> (disque compris) sont identiques à ceux de refs/heads/main du même dépôt ; 1 : une différence
+    (un fichier présent d'un seul côté en est une) ; 2 : main absent, Git ou disque illisible, dossier qui n'est pas un worktree. Lecture seule, rien n'est imprimé."""
+    try:
+        fin = time.monotonic() + DELAI_TOTAL
+        cible = os.path.realpath(str(racine))
+        if not os.path.isdir(cible):
+            return 2
+        git = _Git(cible, fin)
+        code, sortie, _ = git.lire("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
+        if code != 0:
+            return 2
+        lignes = sortie.decode("utf-8", "surrogateescape").split("\n")
+        if len(lignes) < 3 or not all(lignes[:3]):
+            return 2
+        top, gitdir, commun = (os.path.realpath(ligne) for ligne in lignes[:3])
+        if cible != top or gitdir == commun:
+            return 2
+        code, _, _ = git.lire("rev-parse", "--verify", "--quiet", REF_MAIN + "^{commit}")
+        if code != 0:
+            return 2
+        sur_disque = _fichiers_du_disque(top, fin, ENSEMBLE_COMPARE)
+        dans_main = _fichiers_de_origine(git, REF_MAIN, ENSEMBLE_COMPARE)
+        return 0 if sur_disque == dans_main else 1
+    except Exception:   # Impossible, TimeoutExpired, OSError : dans le doute, refusé
+        return 2
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(comparer_main(sys.argv[2]) if len(sys.argv) == 3 and sys.argv[1] == "--comparer-main" else 2)
 
 
 # --- Le message ---------------------------------------------------------------------------------------------------------------------------

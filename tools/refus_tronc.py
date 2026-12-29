@@ -12,8 +12,8 @@ prédiction de masquage changée, retirée ou créée avec des cellules publiée
 hors des tests, un test de la garde dont une ligne est retirée, le contenu de GARDE_JIRA qui change). Avec --json : `{"format": 1, "listes": [...], "garde_jira": [...], "raison": null}`. Code 0 : rien ; 1 : au moins un élément ou un calcul
 impossible (la `raison` est alors une phrase fixe et les deux listes peuvent être vides : le doute refuse, il n'ouvre jamais la voie) ; 2 : usage. Lecture seule : rien n'est écrit.
 
-Autonome : bibliothèque standard seulement, aucun import de finish_checks.py (absent de la copie figée, design D9). Les listes de noms reprennent celles de tools/finish_checks.py (LISTES_DE_DONNEES, ENSEMBLES_DONT_*) ; la garde de Jira
-(GARDE_JIRA, TESTS_GARDE_JIRA, MODULES_HTTP) est lue à la base, dans le texte de tools/finish_checks.py, par `ast` : jamais copiée ici. Le test de ce module (tests/refus_tronc/) compare les listes de noms à celles de finish_checks.py et
+Autonome : bibliothèque standard seulement, aucun import de finish_checks.py (absent de la copie figée, design D9). LISTES_DE_DONNEES est la liste propre de ce module, testée par tests/refus_tronc/test_refus_tronc.py ; seuls les ENSEMBLES_DONT_* suivent ceux de tools/finish_checks.py ; la garde de Jira
+(GARDE_JIRA, TESTS_GARDE_JIRA, MODULES_HTTP) est lue à la base, dans le texte de tools/finish_checks.py, par `ast` : jamais copiée ici. Le test de ce module (tests/refus_tronc/) compare les ensembles ENSEMBLES_DONT_* à ceux de finish_checks.py et
 les résultats à ceux de ses fonctions sur des dépôts jetables. Version volontairement prudente : un calcul qui diffère de celui de finish_checks.py refuse plus, jamais moins.
 Remplace : rien (le tronc ne lisait ni les listes desserrées ni la garde Jira). Retrait : quand tools/finish_checks.py importera ce module (une seule source).
 """
@@ -34,7 +34,7 @@ FORMAT = 1
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 
 LISTE_UNIQUE = "tools/voie_protegee_paths.txt"   # la liste unique des chemins sensibles (change test-strategy-simple-push, design D5 et D6) ; remplace tools/finish_protected.txt, qui n'est plus surveillée
-LISTES_DE_DONNEES = (LISTE_UNIQUE, "tools/finish_masking_paths.txt", "tools/finish_db_paths.txt", "tools/finish_e2e_paths.txt", "tests/suites_classe_a.txt")
+LISTES_DE_DONNEES = (LISTE_UNIQUE, "tools/finish_masking_paths.txt", "tools/finish_db_paths.txt", "tools/finish_e2e_paths.txt", "tests/suites_classe_a.txt", "tests/suites_protection.txt", "tests/suites_protectrices.txt")
 FICHIER_DES_ENSEMBLES = "tools/finish_checks.py"
 FICHIERS_DES_ENSEMBLES = (FICHIER_DES_ENSEMBLES, "tools/causes_r2.py")
 ENSEMBLES_DONT_L_AJOUT_DESSERRE = ("CHEMINS_ADMIS",)
@@ -266,7 +266,8 @@ def _predictions_a(repo, rev: str) -> dict[str, str]:
     return resultat
 
 
-def _change_de(chemin: str) -> str:
+def change_du_chemin(chemin: str) -> str:
+    """Le nom du change d'un chemin sous openspec/changes/ : le dossier d'archive perd son préfixe de date ; la règle unique, lue aussi par tools/porte_masquage.py."""
     morceaux = chemin[len(DOSSIER_DES_CHANGES):].split("/")
     nom = morceaux[1] if morceaux[0] == "archive" and len(morceaux) > 2 else morceaux[0]
     return _DATE_ARCHIVE.sub("", nom) if morceaux[0] == "archive" else nom
@@ -284,15 +285,15 @@ def _predictions_desserrees(repo, base: str, tip: str) -> set[str]:
     au_sommet = _predictions_a(repo, tip)
     a_la_base = _predictions_a(repo, base)
     for chemin, texte in a_la_base.items():
-        change = _change_de(chemin)
+        change = change_du_chemin(chemin)
         if chemin in au_sommet:
             if au_sommet[chemin] != texte:
                 noms.add(f"prediction-masquage:{change}")
-        elif not any(autre != chemin and _change_de(autre) == change and ligne == texte for autre, ligne in au_sommet.items() if autre.startswith(DOSSIER_DES_CHANGES + "archive/")):
+        elif not any(autre != chemin and change_du_chemin(autre) == change and ligne == texte for autre, ligne in au_sommet.items() if autre.startswith(DOSSIER_DES_CHANGES + "archive/")):
             noms.add(f"prediction-masquage:{change}")
     for chemin, texte in au_sommet.items():
-        if chemin not in a_la_base and not any(_change_de(chemin) == _change_de(c) for c in a_la_base) and _permet_des_cellules_publiees(texte):
-            noms.add(f"prediction-masquage:{_change_de(chemin)}")
+        if chemin not in a_la_base and not any(change_du_chemin(chemin) == change_du_chemin(c) for c in a_la_base) and _permet_des_cellules_publiees(texte):
+            noms.add(f"prediction-masquage:{change_du_chemin(chemin)}")
     return noms
 
 

@@ -12,6 +12,7 @@ import { motifsDeNoms } from "@mothra/contract";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { AccesFictif, contrat, journalCapture } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { TeamNumbersMemory } from "./team-numbers-double.ts";
 
 export const SENSIBLE = "Zorglub Martin";
 export const motifsNoms = motifsDeNoms([SENSIBLE]);
@@ -25,7 +26,14 @@ export class DepotOrganisationMemoire {
   equipesVues = new Set<string>(["team-a", "team-b", "team-c"]);
   ecritures: string[] = [];
   appels: string[] = [];
+  // The lasting team numbers (R-1114); shared with the storage of the sheets when a test needs the same ones on both pages.
+  numbers = new TeamNumbersMemory();
   private suivant = 1;
+
+  async numerosEquipes(teams: readonly string[]): Promise<Map<string, number>> {
+    this.appels.push("numerosEquipes");
+    return this.numbers.numerosEquipes(teams);
+  }
 
   async lireOrganisation(): Promise<{ produits: ProduitStocke[]; equipesVues: string[] }> {
     this.appels.push("lireOrganisation");
@@ -111,11 +119,11 @@ export async function monter({ administrateur = "admin-a", organisation, bigRoom
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
     administrateur,
     comptes: { depot: depotComptes, motifsIdentifiants: [] },
-    fiches: { depot: depotComptes, calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot: depotComptes, calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     organisation: org,
     ...(bigRoom === undefined ? {} : { bigRoom }),
   };

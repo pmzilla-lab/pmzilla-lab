@@ -1,19 +1,21 @@
 // Test double of the sheet storage (task 18.1) and a synthetic body of a sheet: invented figures, no real data, no name.
 import { FicheDejaPubliee, LIMITE_LISTE_FICHES } from "../src/fiches/depot.ts";
+import { TeamNumbersMemory } from "./team-numbers-double.ts";
 import type {
   CompteStocke,
   ContenuFige,
-  CorpsCalcule,
+  CorpsFicheCalcule,
   DepotComptes,
-  DepotFiches,
+  SheetStore,
   DepotSeuils,
   DepotUtilisateurs,
   FicheListee,
+  SheetListFilter,
   FicheStockee,
   SeuilStocke,
 } from "../src/fiches/depot.ts";
 
-export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs, DepotComptes {
+export class DepotMemoire implements SheetStore, DepotSeuils, DepotUtilisateurs, DepotComptes {
   fiches = new Map<string, FicheStockee>();
   // The users of the application: invented pseudonymous identifiers.
   utilisateurs = new Set<string>(["agile-lead-1", "agile-lead-2", "agile-lead-3"]);
@@ -23,6 +25,12 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
   // The creation day given to the sheets (invented date), for the first reading of a sheet (task 18.4).
   aujourdHui = "2026-10-30";
   creations = new Map<string, string>();
+  // The lasting team numbers (R-1114).
+  numbers = new TeamNumbersMemory();
+
+  async numerosEquipes(teams: readonly string[]): Promise<Map<string, number>> {
+    return this.numbers.numerosEquipes(teams);
+  }
 
   async creeeLe(id: string): Promise<string | null> {
     this.verifier();
@@ -34,7 +42,7 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
     if (this.echec !== null) throw this.echec;
   }
 
-  async creer(entree: Parameters<DepotFiches["creer"]>[0]): Promise<string> {
+  async creer(entree: Parameters<SheetStore["creer"]>[0]): Promise<string> {
     this.verifier();
     this.appels.push("creer");
     const id = String(this.suivant++);
@@ -53,13 +61,18 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
     return id;
   }
 
-  async lister(etat: Parameters<DepotFiches["lister"]>[0]): Promise<FicheListee[]> {
+  async lister(etat: Parameters<SheetStore["lister"]>[0], limit: number | null = LIMITE_LISTE_FICHES, filter: SheetListFilter = {}): Promise<FicheListee[]> {
     this.verifier();
     this.appels.push("lister");
     return [...this.fiches.values()]
-      .filter((f) => f.state === etat)
-      .sort((a, b) => Number(b.id) - Number(a.id))
-      .slice(0, LIMITE_LISTE_FICHES)
+      .filter((f) => f.state === etat && (filter.chart === undefined || f.chart === filter.chart) && (filter.openCharts?.includes(f.chart) ?? true))
+      // The published sheets of one kind: data date, then publication, newest first; every other list: by creation.
+      .sort((a, b) => {
+        const byDate = etat === "published" && filter.chart !== undefined;
+        const dates = byDate ? b.dataDate.localeCompare(a.dataDate) || (b.published?.publishedOn ?? "").localeCompare(a.published?.publishedOn ?? "") : 0;
+        return dates || Number(b.id) - Number(a.id);
+      })
+      .slice(0, limit ?? undefined)
       .map((f) => ({ id: f.id, chart: f.chart, scope: f.scope, dataDate: f.dataDate, state: f.state }));
   }
 
@@ -69,7 +82,7 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
     return f === undefined ? null : structuredClone(f);
   }
 
-  async modifier(id: string, changement: Parameters<DepotFiches["modifier"]>[1]): Promise<void> {
+  async modifier(id: string, changement: Parameters<SheetStore["modifier"]>[1]): Promise<void> {
     this.verifier();
     this.appels.push("modifier");
     const f = this.fiches.get(id);
@@ -179,7 +192,7 @@ export class DepotMemoire implements DepotFiches, DepotSeuils, DepotUtilisateurs
 }
 
 // A synthetic body: a verdict "not settled", the three explanations, an unraised signal, the method face with codes and parameters only.
-export function corpsSynthetique(extra: Record<string, unknown> = {}): CorpsCalcule {
+export function corpsSynthetique(extra: Record<string, unknown> = {}): CorpsFicheCalcule {
   return {
     verdict: "not_settled",
     verdictReasons: [{ explanation: "capacity", state: "not_measurable", reason: "ready_queue_not_measured" }],
@@ -211,5 +224,5 @@ export function corpsSynthetique(extra: Record<string, unknown> = {}): CorpsCalc
       hypothesis: "h5",
     },
     ...extra,
-  } as CorpsCalcule;
+  } as CorpsFicheCalcule;
 }

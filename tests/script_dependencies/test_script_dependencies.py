@@ -27,6 +27,8 @@ TOOLS = RACINE / "tools"
 SCRIPTS = ("flow_import", "flow_compare", "flow_views", "db", "flux_jira", "dependencies_jira", "export_jira_api", "journal_lab", "cases_calibration", "posture_evals", "build_edition", "publish_edition", "install_lab", "flow_monthly", "book_usage", "epic_statuses", "flow_retention", "doctor", "manual", "composants", "morning_summary", "story_quality", "context_lab", "version_photo", "flow_definitions", "suite_order")   # suite_order : run-all-faster-and-guarded (D1), bibliothèque standard seulement, comme install_lab : « dependencies = [] », donc aucun .lock (un lock serait orphelin)
 SCRIPTS = SCRIPTS + ("preuve_arbre",)   # ci-local-runner (D8) : bibliothèque standard seulement, bloc « dependencies = [] », lancé sous python3 -I par pre-push, donc pas de .lock
 SCRIPTS = SCRIPTS + ("garde_session",)   # session-guard-n1 (D2), R-20261108-01 question 14 : classé comme preuve_arbre, pas dans EXEMPTES, qui est la classe des scripts en bibliothèque standard seulement (R-75) et non celle des scripts d'entrée ; bloc « dependencies = [] », lancé sous python3 -I par chemin absolu, donc pas de .lock ; accepte --help (le test AideSansWith le lance)
+SCRIPTS = SCRIPTS + ("mothra_real_start",)   # mothra-real-start (R-857) : lancé sous « uv run », déclare « pyyaml », accepte --help, verrou tools/mothra_real_start.py.lock (ligne à part ; ajout au contrôle, aucune assertion changée)
+SCRIPTS = SCRIPTS + ("backlog_gaps",)   # R-1065: declares pyyaml, accepts --help (added to the check, no assertion changed)
 # nom du module importé -> nom du paquet à déclarer
 PAQUETS = {"yaml": "pyyaml", "numpy": "numpy", "psycopg": "psycopg", "requests": "requests", "httpx": "httpx", "mcp": "mcp", "jsonschema": "jsonschema",
            "feedparser": "feedparser", "bs4": "beautifulsoup4", "markdownify": "markdownify", "trafilatura": "trafilatura",
@@ -130,6 +132,7 @@ EXEMPTES = EXEMPTES | {"porte_masquage"}   # porte du masquage (trains-sans-aute
 EXEMPTES = EXEMPTES | {"dossier_nuit"}   # dossier de nuit (R-20261127-08 (10)) : bibliothèque standard seulement et outils du dépôt, sans en-tête de dépendances ; lancé sous python3 -I
 EXEMPTES = EXEMPTES | {"route_r2", "voie_protegee"}   # pousser-main : bibliothèque standard seulement, sans bloc de dépendances, lancés sous python3 -I (comme selection_juge et sans_code)
 EXEMPTES = EXEMPTES | {"nuit_trunk"}   # nuit du trunk (test-strategy-night-pass) : bibliothèque standard seulement, sans en-tête de dépendances ; lancé sous python3 -I par portables_mac.sh et importé par dossier_nuit
+EXEMPTES = EXEMPTES | {"night_settings"}   # workshop connection, group 3, step A: reader of the night settings, standard library only, imported by nuit_trunk under python3 -I
 EXEMPTES = EXEMPTES | {"echappements"}   # test-strategy-escapes (D1 à D6) : bibliothèque standard seulement, sans en-tête de dépendances ; lancé sous python3 -I par portables_mac.sh, run_all.sh et importé par dossier_nuit (ligne à part)
 EXEMPTES = EXEMPTES | {"posture_eval_fingerprint"}   # posture-evals-on-branch-tip : bibliothèque standard seulement (ligne à part pour ne pas heurter la ligne commune à la fusion)
 EXEMPTES = EXEMPTES | {"secret_scan"}   # pre-commit-secret-scan (D1) : bibliothèque standard seulement, importé par le crochet pre-commit sous python3 nu
@@ -163,8 +166,6 @@ EXEMPTES = EXEMPTES | {"mothra_accounts"}
 EXEMPTES = EXEMPTES | {"preuve_mecanique"}
 EXEMPTES = EXEMPTES | {"famille_outillage"}   # train-proof-time-tooling-family (D1, D2) : bibliothèque standard seulement, lancé sous python3 -I, sans bloc de dépendances (précédent preuve_mecanique) ; importé à la demande par tools/preuve_arbre.py
 EXEMPTES = EXEMPTES | {"backlog"}   # bmad-backlog (D7) : bibliothèque standard seulement, lancé sous python3 -I, sans bloc de dépendances : un bloc changerait la clé de l'image du conteneur (précédent preuve_mecanique) ; tickets.py tourne par uv run, jamais importé
-# contrôle de dérive des specs (design D1, tâche 1.1 ; ligne avancée depuis la tâche 1.5) : bibliothèque standard seulement, lancé sous python3 -I
-EXEMPTES = EXEMPTES | {"spec_drift"}
 # R-20261118-17 (2) : installation et audit d'un verrou npm modifié par la session, bibliothèque standard seulement, lancé sous python3 -I (sans bloc de dépendances)
 EXEMPTES = EXEMPTES | {"npm_verrou_session"}
 # reduire-gestes-auteur-mesure (D2) : les mesures du programme, bibliothèque standard seulement, lancées sous python3 -I (sans bloc de dépendances : un bloc changerait la clé de l'image du conteneur)
@@ -173,6 +174,9 @@ EXEMPTES = EXEMPTES | {"sans_code"}   # test-strategy-merge-judge (lot 1, R-2026
 EXEMPTES = EXEMPTES | {"clearance_masquage", "tri_gardes"}   # test-strategy-protected-merge (lot 2, D5) : bibliothèque standard, registre.py et lab_paths.py du dépôt seulement, sans bloc de dépendances, lancés sous python3 -I par la copie figée (ligne à part ; ajout au cliquet, aucune assertion changée)
 EXEMPTES = EXEMPTES | {"refus_tronc"}   # pousser-main encadré : bibliothèque standard seulement, sans bloc de dépendances, lancé sous python3 -I (ligne à part ; ajout au cliquet, aucune assertion changée)
 EXEMPTES = EXEMPTES | {"revue_vers_json"}   # convertisseur de revue en JSON : bibliothèque standard seulement, sans en-tête de dépendances, lancé sous python3 -I (ligne à part, comme selection_juge)
+EXEMPTES = EXEMPTES | {"npm_ci_conditions"}   # guard-delegation-colima-pinned-shape (revue B1) : bibliothèque standard seulement, sans bloc de dépendances, module importé par tools/npm_guard.py sous python3 -I (ligne à part)
+EXEMPTES = EXEMPTES | {"releve_forme"}   # guard-delegation-colima-pinned-shape (revue B1) : outil d'entrée qui déclare « pyyaml » et « psycopg[binary] » ; classé ici et non dans SCRIPTS parce qu'il n'accepte pas --help (il n'attend qu'un nom de relevé, le test AideSansWith l'exige) ; verrou tools/releve_forme.py.lock commité, comme mothra_accounts
+EXEMPTES = EXEMPTES | {"decoupe_consignes"}   # guard-claude-md-split (D1 à D3, D5) : bibliothèque standard seulement, sans bloc de dépendances, lancé sous python3 -I (ligne à part)
 
 
 class Decouverte(unittest.TestCase):
@@ -181,7 +185,9 @@ class Decouverte(unittest.TestCase):
         self.assertEqual(non_classes, [], f"script(s) de tools/ ni contrôlé(s) (SCRIPTS) ni exempté(s) (EXEMPTES) : {non_classes}")
 
     def test_les_exemptions_et_les_controles_existent(self):
-        for nom in (set(SCRIPTS) | EXEMPTES) - PRIVES:
+        arbre_public = not (RACINE / "edition" / "manifest.yaml").is_file()
+        non_livres = {"convert_books"} if arbre_public else set()   # converter not provided in the public edition; still required here
+        for nom in (set(SCRIPTS) | EXEMPTES) - PRIVES - non_livres:
             self.assertTrue((TOOLS / f"{nom}.py").exists(), f"{nom}.py n'existe plus : à retirer de la liste")
 
     def test_les_scripts_d_entree_exemptes_declarent_aussi_leurs_dependances(self):

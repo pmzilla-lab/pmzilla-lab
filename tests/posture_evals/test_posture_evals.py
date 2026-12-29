@@ -731,7 +731,7 @@ class Langue(Base):
     def test_les_cas_reels_ont_une_variante_en_complete(self):
         """Lot 6 : chaque cas de cas.yaml a son bloc `en:` (question, critères) ; la variante garde la forme du français."""
         cas_reels = essai.normalize_cases(yaml.safe_load(CAS_REEL.read_text(encoding="utf-8")))
-        self.assertEqual(len(cas_reels), 13)
+        self.assertEqual(len(cas_reels), 16)
         for cas in cas_reels:
             variante = essai.case_for_language(cas, "en")
             with self.subTest(cas=cas["id"]):
@@ -1016,14 +1016,14 @@ class CritereJugeNonBloquant(Base):
         self.assertEqual(len(regles), 3)
         self.assertTrue(all(not r.get("non_blocking") for r in regles))
 
-    def test_total_bloquant_des_cas_reels_est_39(self):
-        """32 d'avant, moins le critère de paragraphe de veille-goulot (indicateur), plus ses trois vérifications (34), plus un par cas du module de cas (3), plus un pour le second critère de experimentation-en-cours (38), plus l'absence de Critic sur discovery-cadrage (39)."""
+    def test_total_bloquant_des_cas_reels_est_54(self):
+        """Groupe 0 (aligne par decision de spec, taches 1.1 et 1.3 : 16 cas, 54 bloquantes, egalite stricte). Historique : 32 d'avant, moins le critère de paragraphe de veille-goulot (indicateur), plus ses trois vérifications (34), plus un par cas du module de cas (3), plus un pour le second critère de experimentation-en-cours (38), plus l'absence de Critic sur discovery-cadrage (39)."""
         total = 0
         for cas in yaml.safe_load(CAS_REEL.read_text(encoding="utf-8")):
             total += 1 if cas.get("posture") is not None else 0
             total += sum(1 for r in cas.get("verifications") or [] if not r.get("non_blocking"))
             total += sum(1 for j in cas.get("judgements") or [] if not (isinstance(j, dict) and j.get("non_blocking")))
-        self.assertEqual(total, 39)
+        self.assertEqual(total, 54)
 
 
 class IndicateursNonBloquants(Base):

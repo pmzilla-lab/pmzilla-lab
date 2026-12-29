@@ -44,13 +44,16 @@ SENTINELLES = ("SENTINELLE-PROJET", "SENTINELLE-RESOLUTION", "SENTINELLE-PARENT"
 
 # (équipe ou None, type, catégorie, statut, nombre de tickets). Catégorie et statut portent le même libellé : le jeu n'en a pas besoin de plus.
 GROUPES = (
-    ("équipe A", "Story", "In Progress", "In Progress", 12),
+    ("équipe A", "Story", "In Progress", "In Progress", 11),
+    ("équipe A", "Story", "To Do", "To Do", 1),            # rank 12, in OLD_BACKLOG_RANKS
     ("équipe A", "Story", "Done", "Done", 5),
     ("équipe A", "Story", "To Do", "To Do", 1),
     ("équipe B", "Story", "Done", "Done", 5),
-    ("équipe B", "Bug", "In Progress", "In Progress", 2),
+    ("équipe B", "Bug", "In Progress", "In Progress", 1),
+    ("équipe B", "Bug", "To Do", "To Do", 1),              # the older of the two: present in every quarter that holds the other one
     ("équipe B", "Story", "To Do", "To Do", 3),
-    ("équipe C", "Story", "In Progress", "In Progress", 4),
+    ("équipe C", "Story", "In Progress", "In Progress", 3),
+    ("équipe C", "Story", "To Do", "To Do", 1),            # rank 32, in OLD_BACKLOG_RANKS
     ("équipe C", "Bug", "To Do", "To Do", 1),
     ("équipe C", "Story", "Done", "Done", 9),
     ("équipe D", "Epic", "To Do", "To Do", 4),
@@ -59,6 +62,12 @@ GROUPES = (
     (None, "Bug", "Done", "Done", 2),
 )
 
+
+# R-1117: each row of flow.v_team_backlog_age (team, kind, closed quarter) keeps at least one item before the commitment point, whatever the load day, so that the masking
+# gate finds the same cells whether or not the view counts the committed items. These two "To Do" items (ranks in the dataset) are older than the start of the last closed
+# quarter (184 days before the load at most): a "Done" item open across that date would otherwise be alone in its row.
+OLD_BACKLOG_RANKS = frozenset({12, 32})
+OLD_BACKLOG_AGE = timedelta(days=200)
 
 DECALAGE_ANCRE = timedelta(days=100)   # réglé une fois (R-20261105-16) : équipes C et A publiées sous T3 (b), semaines témoins gardées
 
@@ -88,7 +97,7 @@ def construire(maintenant: datetime) -> list[dict]:
                 cree = resolu - duree
             else:
                 resolu = None
-                cree = maintenant - ecart
+                cree = maintenant - (OLD_BACKLOG_AGE if statut == "To Do" and rang in OLD_BACKLOG_RANKS else ecart)
             tickets.append({
                 "cle": f"{PREFIXE_CLE}{rang}",
                 "projet": SENTINELLES[0],

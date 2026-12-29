@@ -1,5 +1,5 @@
 #!/bin/bash
-# PMZilla Lab : sauvegarde de la base PostgreSQL, un pg_dump par schéma (knowledge, cases, flow, mothra), plus le dump partiel quality-sans-texte
+# PMZilla Lab : sauvegarde de la base PostgreSQL, un pg_dump par schéma (knowledge, cases, flow, flow_app, mothra), plus le dump partiel quality-sans-texte
 # (trois tables de quality, sans texte de story ni clé de ticket : voir plus bas). Mothra (fiches figées, historique des seuils, utilisateurs
 # pseudonymes) est sauvegardé en entier depuis R-20261118-28 (8) : il n'a aucune clé étrangère hors de son schéma (un test statique le garde).
 #
@@ -8,7 +8,7 @@
 # Lance pg_dump dans le conteneur (service db, socket locale : aucun mot de passe, ni dans l'environnement ni dans le compose) et écrit un fichier par schéma dans
 # ~/.pmzilla-lab/sauvegardes/db-AAAA-MM-JJ/ (hors du dépôt), au format personnalisé (-Fc, restaurable avec pg_restore).
 # Lancé par launchd (com.pmzilla.db-backup.plist) au chargement, toutes les heures et chaque jour à 7 h 45 (R-20261102-5, Q275) ; le dossier
-# daté du jour rend les passages suivants sans effet. Pendant une fin de branche, un passage planifié est sauté (voir plus bas, D8).
+# daté du jour rend les passages suivants sans effet sur la base. Un passage planifié lance d'abord tools/sauvegarde_sanctum.sh. Pendant une fin de branche, un passage planifié est sauté (voir plus bas, D8).
 # Journal : ~/Library/Logs/pmzilla-db-backup.log
 # Jamais d'écrasement : si le dossier du jour existe, le script le dit et se termine en succès (code 0, cas normal d'un
 # second passage), avant même de toucher à Docker. Garde ensuite les 14 dossiers db-* les plus récents et supprime les plus
@@ -51,7 +51,7 @@ cd "$RACINE" || exit 2
 DEST="$LAB_BACKUPS_FOLDER"   # DB_BACKUP_SAUVEGARDES, sinon <dossier de données du labo>/sauvegardes (tools/lab_paths.sh)
 DATE="${DB_BACKUP_DATE:-$(date +%Y-%m-%d)}"
 GARDER="${DB_BACKUP_GARDER:-14}"
-SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow mothra}"
+SCHEMAS="${DB_BACKUP_SCHEMAS:-knowledge cases flow flow_app mothra}"
 REPERE_DONNEES="${PMZILLA_LAB_DATA:-$HOME/.pmzilla-lab}"
 
 # --- Repère de passage (change run-worktree, D14) : dossier créé par mkdir dans le dossier de données du labo, avec le pid et le début.
@@ -127,6 +127,11 @@ fi
 if ! printf '%s' "$DATE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$'; then
   echec 2 "Date invalide : $DATE (attendu AAAA-MM-JJ, ou AAAA-MM-JJ-étiquette pour une deuxième sauvegarde le même jour)"
 fi
+# Passage planifié : le sanctum d'abord, avant la sortie « la sauvegarde du jour existe déjà », le contrôle du gel et tout appel à Docker
+# (change guard-sanctum-backup, D1). Son échec s'écrit au journal et ne change ni le code de sortie ni la notification de la base.
+if [ "${DB_BACKUP_NOTIFIER:-}" = "1" ]; then
+  bash "$RACINE/tools/sauvegarde_sanctum.sh" </dev/null || echo "Sauvegarde du sanctum en échec (code $?) : la sauvegarde de la base continue"
+fi
 CIBLE="$DEST/db-$DATE"
 if [ -e "$CIBLE" ]; then
   echo "La sauvegarde du jour existe déjà : $CIBLE (rien n'a été écrit ni supprimé)"; exit 0
@@ -168,7 +173,14 @@ chmod 700 "$DEST" "$CIBLE" 2>/dev/null || true
 echecs=0; faits=0
 for schema in $SCHEMAS; do
   existe="$(docker compose exec -T db psql -U postgres -d pmzilla -Atc "select 1 from pg_namespace where nspname = '$schema'" 2>/dev/null | tr -d '[:space:]')"
+  [ "$schema" != "flow_app" ] || rm -f "$CIBLE/flow_app.absent"
   if [ "$existe" != "1" ]; then
+    # flow_app seul (des vues, aucune donnée) : absent tant que sa migration n'est pas inscrite, ce n'est pas un échec ; flow_app.absent le dit à la
+    # restauration. Une requête sans réponse reste un échec.
+    if [ "$schema" = "flow_app" ] && [ "$(docker compose exec -T db psql -U postgres -d pmzilla -Atc "select count(*) from public.schema_migrations where nom ~ '_flow_app_views[.]sql$'" 2>/dev/null | tr -d '[:space:]')" = "0" ]; then
+      : > "$CIBLE/flow_app.absent"; chmod 600 "$CIBLE/flow_app.absent" 2>/dev/null || true
+      echo "Schéma pas encore créé, non sauvegardé : flow_app (noté dans flow_app.absent)"; continue
+    fi
     echo "Schéma absent, non sauvegardé : $schema"; echecs=$((echecs + 1)); continue
   fi
   fichier="$CIBLE/$schema.dump"

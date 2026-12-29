@@ -143,9 +143,9 @@ test("the page holds the sheet status and the competing explanations in each of 
 test("the page holds the sheet pages computed by the contract: every display state on the complete and the reduced answer, and the published reduced sheet", () => {
   assert.ok(PAGE.includes("Sheet pages computed by the contract (hypothesis 1)"));
   for (const cas of CAS_H1) {
-    for (const forme of ["synthetic dataset", "real data, reduced form"]) assert.ok(PAGE.includes(`<figcaption>sheet page ${cas}, ${forme}</figcaption>`), `page de fiche absente : ${cas}, ${forme}`);
+    for (const forme of ["synthetic dataset", "real data"]) assert.ok(PAGE.includes(`<figcaption>sheet page ${cas}, ${forme}</figcaption>`), `page de fiche absente : ${cas}, ${forme}`);
   }
-  for (const titre of ["sheet page confirmed, published, real data, reduced form (French)", "sheet page draft without effect nor cause", "sheet page confirmed, real data, method face open"]) {
+  for (const titre of ["sheet page confirmed, published, real data (French)", "sheet page draft without effect nor cause", "sheet page confirmed, real data, method face open"]) {
     assert.ok(PAGE.includes(`<figcaption>${titre}</figcaption>`), `spécimen absent : ${titre}`);
   }
   // The pages are the component's rendering of contract answers: the published statement, the ratios as text, the open method face.

@@ -19,4 +19,5 @@ backlog                # déclarée à la main : le test de l'arbre suivi lance 
 secret_scan            # la garde du dépôt réel cherche des secrets dans chaque fichier suivi, openspec/ compris (pre-commit-secret-scan, D6)
 
 # La suite db liste les fichiers suivis mais n'en garde que tools/, et le balayage ne la signale pas.
-!run_all : test_session_conteneur.py liste les fichiers suivis (git ls-files) pour vérifier qu'aucun ne lit plus les variables de la garde retirée, et écarte openspec/ sans le lire (T2 de R-182)
+!portables_mac : test_drift_line.py fabrique son propre openspec/ dans l'espace temporaire du laboratoire ; le balayage prend le texte de l'outil factice (__file__ et « openspec » dans une même chaîne) pour une lecture de l'arbre réel
+!run_all_balayages : test_balayages.py (ex-test_session_conteneur.py de run_all) liste les fichiers suivis (git ls-files) pour vérifier qu'aucun ne lit plus les variables de la garde retirée, et écarte openspec/ sans le lire (T2 de R-182)

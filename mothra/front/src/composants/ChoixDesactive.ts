@@ -3,7 +3,7 @@
 // reason sits outside the label, so the option's accessible name stays its own label and the reason is read as its description. Nothing is
 // sent for a disabled option: the input is disabled and carries no checked state.
 // Replaces: the hypothesis 5 choice hidden on real data. Removal: with the filter of `graphiquesOfferts`, by the author's decision on F-H5 on
-// real data (R-20261031-18).
+// real data (R-20261031-18) and by R-1123 for hypothesis 2.
 import { createElement as h, useId } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";

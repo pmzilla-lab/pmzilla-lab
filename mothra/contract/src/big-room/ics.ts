@@ -33,7 +33,7 @@ function verifierFuseau(fuseau: string): void {
 }
 
 const FIN_DE_LIGNE = "\r\n";
-const echapper = (t: string): string => t.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const echapper = (t: string): string => t.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
 
 // The offset of a zone from UTC at an instant, in milliseconds.
 function decalage(fuseau: string, instant: number): number {

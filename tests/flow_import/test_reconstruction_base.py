@@ -11,12 +11,17 @@ par flow_import.main sur la base jetable. Données inventées (PROJ-n, équipes 
 import contextlib
 import datetime as dt
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from test_derivation_base import aide, db, flow_raw, instantane
 import flow_import
 
+_REGLAGES_SYNTHETIQUES = tempfile.TemporaryDirectory()          # la liste des projets interdits est exigée avant toute connexion (verrou) : réglages fictifs, clé fictive
+REGLAGES_FICTIFS = Path(_REGLAGES_SYNTHETIQUES.name) / "flux.yaml"
+REGLAGES_FICTIFS.write_text("forbidden_projects: [SUPX]\n", encoding="utf-8")
 UTC = dt.timezone.utc
 CONNECT_REEL = db.connect
 
@@ -96,7 +101,8 @@ class AvecCoucheBrute(aide.AvecBase):
             c.execute("SET ROLE pmzilla_flow")
             return c
         with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur), \
-                mock.patch.object(db, "connect", side_effect=connexion):
+                mock.patch.object(db, "connect", side_effect=connexion), \
+                mock.patch.object(flow_import, "CONFIG_FILE", REGLAGES_FICTIFS):
             try:
                 flow_import.main(["--rebuild", *options, "--language", langue])
             except SystemExit as arret:

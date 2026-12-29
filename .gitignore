@@ -2,7 +2,7 @@
 # Contenus sous droits d'auteur : seuls les dossiers sont suivis (fichier .gitkeep), jamais leur contenu
 /Bibliotheque-MD/*
 !/Bibliotheque-MD/.gitkeep
-# images extraites des livres (convert_books.py) : hors Git, illisibles par Claude Code
+# images extraites des livres : hors Git, illisibles par Claude Code
 /Bibliotheque-Images/
 /Bibliotheque-Lab/*
 !/Bibliotheque-Lab/.gitkeep

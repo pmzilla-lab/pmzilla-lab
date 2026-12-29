@@ -146,6 +146,66 @@ class ConfigurationEffective(Depot):
         self.assertIsNone(self.cle("git commit -m x", controle_configuration=False))
 
 
+class TagParSesOptions(Depot):
+    """Change guard-git-tag-list-read : `git tag` est une lecture seulement si chaque mot est une forme de listage (liste blanche de D2.2)."""
+
+    LECTURES = ("git tag", "git tag --list", "git tag -l 'v*'", "git tag --list 'v*'", "git tag -n", "git tag -n5", "git tag --contains HEAD",
+                "git tag --contains=HEAD", "git tag --color=always", "git tag -l -- 'v*'", "git tag --lis", "git tag --sort -v:refname -l",
+                "git tag --format x -l", "git tag -l -- -d", "git tag -i -l", "git tag --column=always")
+    ECRITURES = ("git tag v1", "git tag -a v1", "git tag -s v1", "git tag -u cle v1", "git tag -d v1", "git tag -f v1", "git tag -m x v1", "git tag -F f v1",
+                 "git tag -e v1", "git tag -v v1", "git tag --annotate v1", "git tag --sign v1", "git tag --no-sign v1", "git tag --local-user=k v1",
+                 "git tag --delete v1", "git tag --message=x v1", "git tag --file=f v1", "git tag --edit v1",
+                 "git tag --verify v1", "git tag --create-reflog v1", "git tag --cleanup=strip v1", "git tag --trailer a=b v1",
+                 "git tag -ld v1", "git tag -ln5 v1", "git tag -mmsg v1", "git tag -am msg v1", "git tag -l -d v1", 'git tag "$X"', 'git tag -l "$X"',
+                 "git tag --sort -l v1", "git tag --format -l v1", "git tag --color v1", "git tag --column v1", "git tag v1 -- -l",
+                 "git tag --sort -- v1", "git tag --contains -d v1", "git tag --nonexistent v1", "git tag --", "git tag -- v1")
+
+    def test_listage_avec_un_lien_manquant(self):
+        os.unlink(self.lien("pre-commit"))
+        for commande in self.LECTURES:
+            with self.subTest(commande=commande):
+                self.assertIsNone(self.cle(commande))
+
+    def test_listage_avec_un_hookspath(self):
+        self.git("config", "core.hooksPath", "/ailleurs")
+        for commande in self.LECTURES:
+            with self.subTest(commande=commande):
+                self.assertIsNone(self.cle(commande))
+
+    def test_listage_depuis_un_worktree(self):
+        self.git("worktree", "add", "-q", os.path.join(self.tmp, "wt"), "-b", "autre")
+        os.unlink(self.lien("pre-commit"))
+        wt = os.path.join(self.tmp, "wt")
+        for commande in self.LECTURES:
+            with self.subTest(commande=commande):
+                v = g.decider(commande, g.Contexte(cwd=wt, espace=os.path.join(self.tmp, "espace"), run=os.path.join(self.tmp, "run"), home=self.home))
+                self.assertIsNone(v)
+
+    def test_ecritures_refusees_avec_un_lien_manquant(self):
+        os.unlink(self.lien("pre-commit"))
+        for commande in self.ECRITURES:
+            with self.subTest(commande=commande):
+                self.assertEqual(self.cle(commande), "A6-liens")
+
+    def test_ecritures_refusees_avec_un_hookspath(self):
+        self.git("config", "core.hooksPath", "/ailleurs")
+        for commande in self.ECRITURES:
+            with self.subTest(commande=commande):
+                self.assertEqual(self.cle(commande), "A6-hookspath")
+
+    def test_force_reste_refuse_par_sa_regle(self):
+        self.assertEqual(self.cle("git tag --force v1"), "A6-force")
+
+    def test_path_devant_un_listage_reste_refuse(self):
+        """D5 : la regle PATH lit la sous-commande seule ; `PATH=... git tag -l` reste refuse."""
+        self.assertIsNotNone(self.cle("PATH=/x git tag -l"))
+
+    def test_depot_conforme_la_creation_passe_toujours(self):
+        for commande in ("git tag v1", "git tag -a v1 -m x", "git tag -d v1"):
+            with self.subTest(commande=commande):
+                self.assertIsNone(self.cle(commande))
+
+
 class LectureEnEchec(Depot):
     """Un échec de lecture de la configuration refuse (fermé par défaut), avec un doublon de test pour la lecture de Git."""
 

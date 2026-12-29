@@ -8,7 +8,7 @@ Ce que ce fichier fige :
   - clearance_masquage.py masking-range lit les listes de masquage du DÉPÔT à origin/main, à main et au sommet (masking_paths, couvert() de finish_checks.py), jamais le fichier finish_masking_paths.txt posé à côté du module ;
   - mêmes réponses que finish_checks.py avant l'extraction (code et JSON) pour masking-range et pour gardes, sur les mêmes dépôts jetables ;
   - la parité « route_r2 contre chemin_r2 et causes_de_retour » (arbitrage d'Ulysse du 10/12, à la place d'une parité d'identité de decision avec finish_checks, fausse par construction) : sur des dépôts jetables, le champ chemins_r2 de
-    route_r2.py est les chemins de chemin_r2 (causes_r2.py) et les fichiers évalués du contrôle 6 ; ses causes contiennent celles de causes_de_retour (sans leur préfixe) et rien d'autre que des causes de chemins.
+    route_r2.py est les chemins de chemin_r2 (causes_r2.py) seuls (guard-r2-postures-out, D2 : les fichiers évalués du contrôle 6 n'y sont plus) ; ses causes contiennent celles de causes_de_retour (sans leur préfixe) et rien d'autre que des causes de chemins.
 decision_r2.py est abandonné (tree et decision passent par route_r2.py et son champ chemins_r2). Les DEUX NOMS de modules sont posés par Pénélope (le design D5 les laisse à l'agent du code) : la constante MODULES, ici, et MODULES_EXTRAITS de test_enveloppe_fusion_protegee.py, sont les seuls endroits à renommer.
 Dépôts jetables, aucune lecture du dépôt réel, aucune donnée réelle.
 
@@ -310,15 +310,15 @@ class RouteR2ContreChemin(Banc):
 
     def attendu(self, sommet):
         chemins = [c for c in self.git("diff", "--name-only", "--no-renames", f"main...{sommet}").split("\n") if c]
-        evalues = [c for c in chemins if c.startswith("docs/pmzilla/postures/") or c == "tests/postures/fichiers-evalues.txt"]
-        r2 = sorted({c for c in chemins if self.causes_r2.chemin_r2(c)} | set(evalues))
+        r2 = sorted({c for c in chemins if self.causes_r2.chemin_r2(c)})   # guard-r2-postures-out, D2 : plus les fichiers évalués (avant : union avec eux)
         base_ = self.git("rev-parse", "main")
         prefixe = self.causes_r2.PREFIXE_RETOUR
         retour = sorted({c[len(prefixe):] for c in self.causes_r2.causes_de_retour(self.depot, [base_], sommet, chemins)})
         return r2, retour
 
     CAS = {
-        "chemins de la route R2": {"CLAUDE.md": "# T\n## Confidentiality\nligne a\n", "mothra/CLAUDE.md": "x\n", ".claude/deny/01-x.txt": "\n", ".claude/skills/pmzilla-x/SKILL.md": "s\n"},
+        "chemins de la route R2": {"CLAUDE.md": "# T\n## Confidentiality\nligne a\n", "mothra/CLAUDE.md": "x\n", ".claude/deny/01-x.txt": "\n", "tools/journal_lab.py": "a = 2\n"},
+        "fichiers de postures, hors route R2": {".claude/skills/pmzilla-x/SKILL.md": "s\n", ".claude/agents/pmzilla-critic.md": "c\n", "tests/postures/fichiers-evalues.txt": "docs/pmzilla/postures/\nautre\n"},
         "fichier évalué du contrôle 6": {"docs/pmzilla/postures/p.md": "modifié\n"},
         "cause sans chemin de la route R2": {".claude/commands/c.md": "lancer security find-generic-password\n"},
         "mélange": {"CLAUDE.md": "# T\n## Confidentiality\nligne a\n", ".claude/commands/c.md": "security find-generic-password\n", "tools/a.py": "a = 2\n"},
@@ -335,8 +335,14 @@ class RouteR2ContreChemin(Banc):
                 self.assertEqual(sorted(lu["chemins_r2"]), chemins_r2, "chemins_r2 : une seule source, chemin_r2 de causes_r2.py, plus le contrôle 6")
                 self.assertLessEqual(set(retour), set(lu["causes"]), "chaque cause de causes_de_retour est une cause de route_r2.py (sans son préfixe)")
                 autres = set(lu["causes"]) - set(retour)
-                self.assertTrue(all(c.startswith(("chemin de la route R2 : ", "fichier évalué des postures", "garantie du masquage touchée : ", "garde des routes touchée : ")) for c in autres), autres)
+                self.assertTrue(all(c.startswith(("chemin de la route R2 : ", "garantie du masquage touchée : ", "garde des routes touchée : ")) for c in autres), autres)
                 self.assertEqual(code, 1 if lu["causes"] or lu["chemins_r2"] else 0)
+
+    def test_les_fichiers_de_postures_ne_sont_ni_un_chemin_ni_une_cause(self):
+        # guard-r2-postures-out, D1 et D2 : une valeur absolue, pas une parité avec chemin_r2 (que le code change aussi)
+        sommet = self.branche("p-postures", self.CAS["fichiers de postures, hors route R2"] | self.CAS["fichier évalué du contrôle 6"])
+        code, lu = self.route(sommet)
+        self.assertEqual((code, lu["causes"], lu["chemins_r2"]), (0, [], []))
 
     def test_chemins_r2_est_toujours_rempli_meme_quand_une_cause_calculee_dit_deja_pourquoi(self):
         """Le chemin de la route R2 seul n'ajoute pas de cause quand une cause calculée existe (route_r2.py) : le champ structuré, lui, nomme toujours les chemins."""

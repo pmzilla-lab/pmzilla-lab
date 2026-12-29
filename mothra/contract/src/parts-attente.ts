@@ -1,7 +1,7 @@
 // The bars of the share of waiting of hypothesis 1, served by the server (mothra-demo-habillage D3b; author's decisions R-20261101-05,
 // R-20261101-20, R-20261101-22, R-20261101-32, R-20261101-43). One pure function of the sheet answer, no I/O: the server's service layer calls
-// it on a hypothesis 1 answer, full or reduced, and serves its result as `waitShares`; the front reads that field and computes nothing.
-// It reads only fields the reduced form keeps (the pooled-year ratios, the thresholds, the verdict), so it stays valid on real data (D34).
+// it on a hypothesis 1 answer and serves its result as `waitShares`; the front reads that field and computes nothing.
+// It reads the pooled-year ratios, the thresholds and the verdict.
 //
 // Rules: a bar is the share of waiting `100 x (1 - 1/ratio)` of a ratio lead time over cycle time. A ratio under 1 is `not_comparable`, never
 // a corrected number; a masked ratio keeps its threshold and has no number; an insufficient ratio has none either; on the verdict
@@ -19,6 +19,7 @@ export type BarreAttente =
   | { state: "value"; ratio: number; waitShare: number; workShare: number }
   | { state: "masked"; threshold: number }
   | { state: "insufficient_sample" }
+  | { state: "no_data" }
   | { state: "not_comparable" };
 
 // A threshold turned into a ratio and a share of waiting. Out of scale (threshold of 1 or under): no share, shown as text only.
@@ -43,6 +44,9 @@ function barre(rapport: Mesure | undefined, verdictInsuffisant: boolean): BarreA
   }
   if (rapport.state === "masked") {
     return { state: "masked", threshold: rapport.threshold };
+  }
+  if (rapport.state === "no_data") {
+    return { state: "no_data" };
   }
   if (verdictInsuffisant || rapport.state === "insufficient_sample") {
     return { state: "insufficient_sample" };
@@ -74,7 +78,8 @@ export function partsDAttente(corps: EntreePartsDAttente): PartsDAttente | undef
   if (corps.method.hypothesis !== "h1_first_half" || corps.ratios === undefined) {
     return undefined;
   }
-  const insuffisant = corps.verdict === "insufficient_sample";
+  // A verdict made impossible by masking shows no share either (masking-optional D16); a masked ratio keeps its masked state.
+  const insuffisant = corps.verdict === "insufficient_sample" || corps.verdict === "masked";
   const annee = corps.ratios.pooledYear;
   return {
     median: barre(annee?.median, insuffisant),

@@ -13,7 +13,7 @@ test("creating the server emits no Fastify deprecation warning", async () => {
   };
   process.on("warning", ecouteur);
   try {
-    const { app } = construireServeur({ contrat, acces: new AccesFictif([]), reglageSeuil: null, journal: false });
+    const { app } = construireServeur({ contrat, acces: new AccesFictif([]), lireSeuil: async () => 5, journal: false });
     await app.ready();
     // process.emitWarning delivers on a later tick: wait for it before looking.
     await new Promise((resolu) => setTimeout(resolu, 50));

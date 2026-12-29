@@ -74,8 +74,18 @@ test("SERVER_UNREACHABLE is shown with a Retry button in each language, and the 
   }
 });
 
-test("other codes get no Retry button: a refusal of the service is not cured by trying again", () => {
-  const html = rendre(h(ErreurAvecReessai, { code: "INTERNAL", reessayer: () => undefined }), "en");
-  assert.ok(html.includes(catalogues.en["error.INTERNAL"]));
-  assert.ok(!html.includes("<button"));
+test("a refusal of a right or of an input gets no Retry button: it is not cured by trying again", () => {
+  const retryable = ["SERVER_UNREACHABLE", "DATABASE_UNAVAILABLE", "INTERNAL"];
+  for (const code of CODES_ERREUR.filter((c) => !retryable.includes(c))) {
+    const html = rendre(h(ErreurAvecReessai, { code, reessayer: () => undefined }), "en");
+    assert.match(html, /role="alert"/, code);
+    assert.ok(!html.includes("<button"), code);
+  }
+});
+
+test("a failed database and a failed service get the Retry button (R-1108)", () => {
+  for (const code of ["DATABASE_UNAVAILABLE", "INTERNAL"]) {
+    const html = rendre(h(ErreurAvecReessai, { code, reessayer: () => undefined }), "en");
+    assert.ok(html.includes(`>${catalogues.en["page.retry"]}</button>`), code);
+  }
 });

@@ -19,7 +19,7 @@ Sources (chacune lue en lecture seule, jamais le réseau) :
   - les bilans dus : la règle commune de tools/cases_store.py (`due_reviews`), sous le rôle de lecture seule, délai de connexion court ;
     sans auteur configuré, la ligne est omise et aucune connexion n'est ouverte ; si le mot de passe ne se lit pas (Trousseau fermé),
     la ligne dit « indisponible » ; si la base ne répond pas, « base injoignable » ;
-  - la file : l'instantané du lecteur (tools/roadmap.py), compté comme le rappel de début de séance (Status Ready) ;
+  - la file : l'instantané du lecteur (tools/roadmap.py), compté comme le rappel de début de séance (Status To do) ;
   - le doctor : `doctor-etat.json` (date du contrôle et nombre de problèmes) ;
   - les copies figées : la note `outils-figes-en-retard` (écrite par la fin d'un train quand les copies ne sont pas rafraîchies), signalée
     avec la commande exacte de rafraîchissement qu'elle contient dans la sortie texte et dans --json, seule exception à « jamais un chemin »
@@ -30,6 +30,12 @@ Sources (chacune lue en lecture seule, jamais le réseau) :
   - les rappels de cadence (retrait du tableau de bord, R-147, D4) : synthèse de veille, suivi des flux, miroir de Critic, une ligne chacun, seulement
     quand elle est due, après la ligne du doctor et avant celle des copies figées ; lus dans les NOMS et les dates de modification des fichiers
     seulement, jamais un contenu ni la série d'un rapport ; la clé JSON `reminders` n'existe que si un rappel est dû ;
+  - l'audit des dépendances (R-901) : la dernière ligne de `portables-mac/audit-npm.tsv` du dossier du lab (écrit par tools/portables_mac.sh), après la
+    ligne du doctor ; une date et un état, les décomptes seulement quand il est vulnérable, jamais le sommet ni un autre texte du fichier ; ne change jamais
+    le code de sortie ; la clé JSON `dependency_audit` n'existe que si le fichier existe ;
+  - l'écart des specifications (décision de l'auteur du 27/12) : la ligne que la passe de la nuit du jour a écrite juste au-dessus de son verdict
+    dans `~/Library/Logs/pmzilla-portables-mac.log`, relue et jamais recalculée, seulement si le dossier de contenu porte openspec/ ou workshop.version ; première ligne après le titre, « écarts : N » ou « NON CALCULÉ : raison » ; ne change
+    jamais le code de sortie ; la clé JSON `spec_drift` n'existe que dans ce cas ;
   - les sources de veille en erreur (D5) : le compte `veille-sources-en-erreur.json` écrit par la collecte, lu seulement s'il porte la date du jour
     et un compte d'au moins un ; clé JSON `source_errors`. Aucun nom de source.
     Remplace : les blocs « À faire : cadence » et « sources en erreur » de la page retirée. Retrait : avec le résumé du matin.
@@ -184,7 +190,7 @@ def partie_file(jour: dt.date) -> dict:
         if cache is None:
             return {"state": "no_cache"}
         fonctionnalites = roadmap.analyse_github(cache[0])[0]
-        pretes = sum(1 for f in fonctionnalites if f["open"] and f["status"] == "Ready")
+        pretes = roadmap.count_ready(fonctionnalites)
         date = str(cache[1])
     except Exception:
         return {"state": "no_cache"}
@@ -215,6 +221,77 @@ def partie_doctor() -> dict:
     except (TypeError, KeyError, ValueError):
         return {"state": "unreadable"}
     return {"state": "problems" if problemes else "ok", "date": date, "problems": problemes}
+
+
+# --- l'audit des dépendances (R-901) : lecture seule, jamais bloquant ----------------------------------------------------------
+
+AUDIT_VERDICTS = {"sain": "healthy", "vulnérable": "vulnerable", "injoignable": "unreachable", "non-lancé": "not_run"}
+AUDIT_LEVELS = ("critical", "high", "moderate", "low", "info")
+AUDIT_COUNTS = " ".join(f"{level}=([0-9]+)" for level in AUDIT_LEVELS)
+
+
+def dependency_audit_part() -> dict:
+    """La dernière ligne de audit-npm.tsv (colonnes debut, sommet, verdict, detail), écrit par tools/portables_mac.sh dans le dossier du lab.
+    Aucun texte du fichier n'est rendu : une date relue, un état d'une liste fermée, des entiers. Fichier absent ou dossier de contenu introuvable : `absent`.
+    Remplace : rien. Retrait : avec la passe programmée."""
+    content = dossier_contenu()
+    if content is None:
+        return {"state": "absent"}
+    path = lab_paths.lab_folder(content) / "portables-mac" / "audit-npm.tsv"
+    try:
+        rows = path.read_text(encoding="utf-8").splitlines()
+        start, _, verdict, detail = rows[-1].split("\t")
+        date = dt.date.fromisoformat(start[:10]).isoformat()
+        state = AUDIT_VERDICTS[verdict]
+    except FileNotFoundError:
+        return {"state": "absent"}
+    except (OSError, ValueError, KeyError, IndexError):
+        return {"state": "unreadable"}
+    part = {"state": state, "date": date}
+    if state == "vulnerable":
+        found = re.fullmatch(AUDIT_COUNTS, detail)
+        if found is None:
+            return {"state": "unreadable"}
+        part["counts"] = {level: int(value) for level, value in zip(AUDIT_LEVELS, found.groups())}
+    return part
+
+
+# --- l'écart des specifications (décision de l'auteur du 27/12, 05:13) : affiché, jamais bloquant --------------------------------
+
+PASS_JOURNAL = Path("Library/Logs/pmzilla-portables-mac.log")     # sous HOME : StandardOutPath de tools/com.pmzilla.portables-mac.plist
+PASS_REASONS = ("version", "tool", "timeout", "result")     # les raisons que dit pm_drift_line ; leurs phrases sont celles du catalogue français
+
+
+def spec_drift_part(day: dt.date) -> dict:
+    """La ligne d'écart que la passe de la nuit de `day` a écrite juste au-dessus de son verdict (pm_drift_line de tools/portables_mac.sh) : relue, jamais recalculée.
+    États : `absent` (ni openspec/ ni workshop.version), `computed` (count) ou `not_computed` (reason, code). Aucun texte du journal n'est rendu : un entier, ou une
+    raison d'une liste fermée. Remplace : rien. Retrait : avec workshop.version."""
+    content = dossier_contenu()
+    if content is None:
+        return {"state": "absent"}
+    version_file = content / "workshop.version"
+    if not ((content / "openspec").is_dir() or version_file.exists() or version_file.is_symlink()):
+        return {"state": "absent"}
+    try:
+        rows = (Path.home() / PASS_JOURNAL).read_text(encoding="utf-8", errors="replace").split("\n")
+    except (OSError, RuntimeError):
+        return {"state": "not_computed", "reason": "journal"}
+    # La passe de la nuit rend son verdict avant midi ; celle de 18:00 du même jour n'est pas la sienne.
+    night = re.compile(re.escape(day.isoformat()) + r"T(?:0[0-9]|1[01]):[0-9]{2}:[0-9]{2} portables_mac : preuve lourde (?:vert|rouge|impossible|inchangé) : ")
+    found = [i for i, row in enumerate(rows) if night.match(row)]
+    if not found:
+        return {"state": "not_computed", "reason": "verdict"}
+    line = re.fullmatch(re.escape(day.isoformat()) + r"T[0-9:]{8} portables_mac : (.*)", rows[found[-1] - 1]) if found[-1] else None
+    said = line.group(1) if line else ""
+    count = re.fullmatch(r"écarts : (0|[1-9][0-9]*)", said)
+    if count:
+        return {"state": "computed", "count": int(count.group(1))}
+    for reason in PASS_REASONS:
+        phrase = "NON CALCULÉ : " + CATALOGS_RESUME["fr"]["drift_reason_" + reason]
+        known = re.fullmatch(re.escape(phrase).replace(re.escape("{code}"), "([0-9]+)"), said)
+        if known:
+            return {"state": "not_computed", "reason": reason, **({"code": int(known.group(1))} if known.groups() else {})}
+    return {"state": "not_computed", "reason": "line"}
 
 
 # --- les rappels de cadence et le compte des sources en erreur (retrait du tableau de bord, R-147, design D4 et D5) -------------
@@ -319,6 +396,11 @@ def lignes(parties: dict, t: Messages, notification: bool = False) -> list[str]:
     """Les lignes du résumé. `notification` (R-20261110-04) : la ligne des copies figées en retard porte alors une phrase sans chemin (la commande exacte reste
     dans la sortie texte et dans --json). Remplace : rien. Retrait : avec le bac à sable."""
     sortie = []
+    drift = parties.get("spec_drift", {"state": "absent"})       # décision du 27/12 : en tête
+    if drift["state"] == "computed":
+        sortie.append(t("drift_count", n=drift["count"]))
+    elif drift["state"] == "not_computed":
+        sortie.append(t("drift_not_computed", reason=t("drift_reason_" + drift["reason"], code=drift.get("code", ""))))
     v = parties["watch"]
     if v["state"] == "done":
         base = t("watch_done", n=v["retained"]) if v["retained"] is not None else t("watch_done_no_triage")
@@ -356,6 +438,12 @@ def lignes(parties: dict, t: Messages, notification: bool = False) -> list[str]:
         sortie.append(t("doctor_unreadable"))
     else:
         sortie.append(t("doctor_absent"))
+    audit = parties.get("dependency_audit", {"state": "absent"})       # R-901 : après le doctor
+    if audit["state"] == "unreadable":
+        sortie.append(t("audit_unreadable"))
+    elif audit["state"] != "absent":
+        counts = " ".join(f"{level}={value}" for level, value in audit.get("counts", {}).items())
+        sortie.append(t("audit_" + audit["state"], date=audit["date"], counts=counts))
     if "merges" in parties:       # reduire-gestes-auteur-mesure (D4) : les trois parties de mesure, après le doctor et avant les sources en erreur
         sortie += mesures_auteur.lignes_bilan(parties, t, notification=notification)
     e = parties.get("source_errors", {"state": "none"})       # retrait de la page (R-147) : après le doctor, avant les rappels
@@ -414,11 +502,15 @@ def main(argv=None, reviews=None, mesures=None) -> int:
     etapes = [e.strip() for e in args.failed_steps.split(",") if e.strip()]
     parties = {"watch": partie_veille(jour, etapes), "reviews": partie_bilans(jour, reviews or bilans_de_la_base),
                "queue": partie_file(jour), "doctor": partie_doctor(), "frozen": partie_figees(),
-               "reminders": partie_rappels(jour), "source_errors": partie_sources_en_erreur(jour), **parties_mesures(jour, mesures)}
+               "spec_drift": spec_drift_part(jour), "dependency_audit": dependency_audit_part(), "reminders": partie_rappels(jour), "source_errors": partie_sources_en_erreur(jour), **parties_mesures(jour, mesures)}
     texte = lignes(parties, t)
     if args.json:
         if parties["frozen"]["state"] == "absent":   # R-20261110-04 : la clé n'existe que tant que la note existe
             parties = {k: v for k, v in parties.items() if k != "frozen"}
+        if parties["spec_drift"]["state"] == "absent":   # la clé n'existe que si l'arbre est à contrôler
+            parties = {k: v for k, v in parties.items() if k != "spec_drift"}
+        if parties["dependency_audit"]["state"] == "absent":   # R-901 : la clé n'existe que si le fichier existe
+            parties = {k: v for k, v in parties.items() if k != "dependency_audit"}
         if not parties["reminders"]:   # retrait de la page (R-147) : la clé n'existe que si un rappel est dû
             parties = {k: v for k, v in parties.items() if k != "reminders"}
         if parties["source_errors"]["state"] != "errors":   # idem : seulement avec un compte d'au moins un

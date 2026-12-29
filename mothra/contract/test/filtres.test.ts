@@ -119,7 +119,7 @@ test("a refusal carries a code only, never a text", () => {
 // ---- 31.2: the range total
 
 const v = (n: number): Cellule => cellule(n, 5);
-const m = (seuil = 5): Cellule => cellule(null, seuil);
+const m = (seuil = 5): Cellule => ({ state: "masked", threshold: seuil });
 
 test("the range total is the sum of the counts when no period of the range is masked", () => {
   const donnees = [

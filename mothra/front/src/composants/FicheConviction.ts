@@ -1,14 +1,13 @@
 // The reading face of a hypothesis 1 sheet (mothra-demo-habillage D4, D6, D17): the statement, the verdict badge, the status of the sheet, the
 // context line, the evidence card, the three insets of the real fields, the competing explanations, the footer. It shows what the sheet answer
-// holds, complete or reduced: it computes no verdict, no ratio, no share and no sum (the display state comes from `compositionConviction`).
+// holds: it computes no verdict, no ratio, no share and no sum (the display state comes from `compositionConviction`).
 // The existing `Fiche` component (the workflow screen) is not changed; both read the same contract answer.
 // Lot 3b, phase A: the fallback of D4 without lot 1b. No bar and no composition chart are drawn; the page shows the verdict, the median and
 // P85 ratios of the pooled year as text, and the key figures in days that do not depend on lot 1b.
 // Replaces: nothing (the fallback). Removal: falls once lot 1b is on main (the bars of `BarreParts` take its place).
 // Lot 3b, phase B: when the answer carries `waitShares` (lot 1b), the evidence draws the median bar and the P85 bar with their ratios under them
-// and the two thresholds as markers (`BarreParts`); on the complete form it also draws the composition of the median lead time by quarter in days
-// on the common axis (`CompositionTrimestres`, from `axisShare`). The reduced form keeps its two bars and draws no composition (D4, R-20261101-33).
-// On an insufficient sample or a masked sheet the bars are drawn faded or masked, with no number (D5).
+// and the two thresholds as markers (`BarreParts`); it also draws the composition of the median lead time by quarter in days
+// on the common axis (`CompositionTrimestres`, from `axisShare`).// On an insufficient sample or a masked sheet the bars are drawn faded or masked, with no number (D5).
 // Lot 3c: the same face reads a hypothesis 5 sheet (`method.hypothesis`): the evidence is `PreuveH5` (cycle time and throughput by quarter, the
 // stability table, the band and the floors), never a bar or a waiting (D4); the reasons of the verdict come under the badge, the thresholds are
 // on the method face only (A-16 (a)). Of `compositionConviction` it reads `state` and `measured.quarter` only.
@@ -19,14 +18,19 @@ import type { IntlShape } from "react-intl";
 
 import { compositionConviction, ETATS_AFFICHAGE } from "@mothra/contract/composition";
 import type { EtatAffichage } from "@mothra/contract/composition";
+import { CRITERION_KINDS, CRITERION_RULES, VERDICT_RULE } from "@mothra/contract/listes-fiche";
 import type { CodeConstatDeVerdict, MotifDeFiche } from "@mothra/contract/listes-fiche";
 
+import type { Droits } from "../api/comptes.ts";
 import type { MethodeFiche, ReponseFiche, TexteLibre } from "../api/fiche.ts";
+import { cycleLinkKey } from "../api/cycleFiche.ts";
 import { adresseTableauDeFiche } from "../api/filtres.ts";
 import { CLES_CONVICTION } from "../convictions.ts";
 import { GabaritFiche } from "../gabarits/GabaritFiche.ts";
+import { longDate } from "../i18n/dates.ts";
 import { BadgeVerdict } from "./BadgeVerdict.ts";
 import { libelleEquipe } from "./libelleEquipe.ts";
+import { isHeldBackByMasking, MaskedSettingNote } from "./MaskedVerdictNote.ts";
 import { TitreSection } from "./TitreSection.ts";
 import type { TableauEnMemoire } from "./libelleEquipe.ts";
 import { BarreParts, CompositionTrimestres, HorsEchelle } from "./BarreParts.ts";
@@ -39,6 +43,7 @@ import { Mentions, MENTIONS_CYCLE_TIME } from "./FicheMentions.ts";
 import { CLES_PERIMETRE, FicheMethode } from "./FicheMethode.ts";
 import { PreuveH5 } from "./PreuveH5.ts";
 import { StatutFiche } from "./StatutFiche.ts";
+import { valeurSeuil } from "./valeurSeuil.ts";
 
 // The name of the team on the context line: decided by `libelleEquipe` alone (libelleEquipe.ts; R-20261104-62 Q1 (a), R-20261104-33, N2 (a)).
 // The sheet's scope carries the opaque identifier; the name comes from the dashboard answer in memory, looked up by that identifier, when the
@@ -73,17 +78,14 @@ export function trimestre(intl: IntlShape, t: MethodeFiche["period"]["quarters"]
   return intl.formatMessage({ id: "fiche.quarter" }, { quarter: String(t.quarter), year: String(t.year) });
 }
 
-export function dateCourte(intl: IntlShape, iso: string): string {
-  return intl.formatDate(iso, { dateStyle: "medium", timeZone: "UTC" });
-}
-
 // The masking threshold of the footer: the one the answer holds (a masked cell of the method, the masked coverage), else the one of the
 // dashboard answer, given by the caller. None known: the sentence is left out rather than invented.
-function seuilDeMasquage(methode: MethodeFiche, repli: number | undefined): number | undefined {
+function seuilDeMasquage(methode: MethodeFiche, repli: number | null | undefined): number | undefined {
   const masquee = methode.maskedCells[0];
   if (masquee !== undefined) return masquee.cell.threshold;
   if (methode.coverage !== undefined && methode.coverage.state === "masked") return methode.coverage.threshold;
-  return repli;
+  // `null` while masking is off: no sentence about it.
+  return repli ?? undefined;
 }
 
 // A written text with its own language: marked with `lang` when it is not the language of the screen, never translated.
@@ -101,29 +103,10 @@ function estEtatAffichage(verdict: string): verdict is EtatAffichage {
   return (ETATS_AFFICHAGE as readonly string[]).includes(verdict);
 }
 
-// The key figures: on the reduced form the median lead time and the median cycle time of the pooled year (two kept medians); on the full form
-// the waiting and the work of the pooled year, as `compositionConviction` gives them.
-function ChiffresCles({ fiche, reduite, mesuree, libelleAnnee }: { fiche: ReponseFiche; reduite: boolean; mesuree: ReturnType<typeof compositionConviction>["measured"]; libelleAnnee: string }): ReactElement {
+// The key figures: the waiting and the work of the pooled year, as `compositionConviction` gives them.
+function ChiffresCles({ mesuree, libelleAnnee }: { mesuree: ReturnType<typeof compositionConviction>["measured"]; libelleAnnee: string }): ReactElement {
   const intl = useIntl();
   const enJours = jours(intl);
-  const annee = fiche.chart?.pooledYear;
-  if (reduite) {
-    if (annee === undefined) return h(Fragment, null);
-    return h(
-      "div",
-      { className: "chiffres" },
-      h(Chiffre, {
-        code: "lead_median",
-        valeur: h(ValeurMesure, { mesure: annee.lead, format: enJours }),
-        libelle: intl.formatMessage({ id: "fiche.measure.lead_median_days" }),
-      }),
-      h(Chiffre, {
-        code: "cycle_median",
-        valeur: h(ValeurMesure, { mesure: annee.cycle, format: enJours }),
-        libelle: intl.formatMessage({ id: "fiche.measure.cycle_median_days" }),
-      }),
-    );
-  }
   return h(
     "div",
     { className: "chiffres" },
@@ -200,36 +183,121 @@ function Barres({ attente, fiche, avecChiffres }: { attente: NonNullable<Reponse
   );
 }
 
+// The block "Hypothesis tested" (mothra-conviction-hypothesis-criterion D5): the counter-hypothesis, then the three rules of the criterion with the adopted
+// values and the criterion date, the rule met by the verdict marked as text. It shows thresholds and dates only: no measure, no count, no team, no rank.
+// Nothing is compared here: the rule met is the one `VERDICT_RULE` gives for the verdict of the answer. A version frozen before the criterion shows a sentence.
+// The catalogue keys of the block, one entry per kind of `CRITERION_KINDS`. catalogues.test.ts reads the string literals of the front sources: each literal
+// with a catalogue prefix must exist in en.json, and each key of en.json must appear as such a literal (or as a state label of tokens.json). So the keys are
+// written in full here (as CLES_CONSTAT): a key built at run time, or declared in the contract alone, would be reported as never used.
+export const CLES_CRITERE: Record<(typeof CRITERION_KINDS)[number], { contre: string; holds: string; fails: string; sample: string }> = {
+  lead_cycle_h1: {
+    contre: "conviction.counterHypothesis.lead_cycle_h1",
+    holds: "conviction.criterion.lead_cycle_h1.holds",
+    fails: "conviction.criterion.lead_cycle_h1.fails",
+    sample: "conviction.criterion.lead_cycle_h1.sample",
+  },
+  lead_cycle_h5: {
+    contre: "conviction.counterHypothesis.lead_cycle_h5",
+    holds: "conviction.criterion.lead_cycle_h5.holds",
+    fails: "conviction.criterion.lead_cycle_h5.fails",
+    sample: "conviction.criterion.lead_cycle_h5.sample",
+  },
+  epic_governance_wait: {
+    contre: "conviction.counterHypothesis.epic_governance_wait",
+    holds: "conviction.criterion.epic_governance_wait.holds",
+    fails: "conviction.criterion.epic_governance_wait.fails",
+    sample: "conviction.criterion.epic_governance_wait.sample",
+  },
+  wip_cycle_time: {
+    contre: "conviction.counterHypothesis.wip_cycle_time",
+    holds: "conviction.criterion.wip_cycle_time.holds",
+    fails: "conviction.criterion.wip_cycle_time.fails",
+    sample: "conviction.criterion.wip_cycle_time.sample",
+  },
+};
+
+// The written conclusion at the head of a product sheet: the effect its author wrote, in its language, as plain text (an address in it is never a
+// link); nothing when none is written. The verdict does not depend on it.
+export function WrittenConclusion({ effect }: { effect: TexteLibre | undefined }): ReactElement | null {
+  if (effect === undefined || effect.text.trim() === "") return null;
+  return h("p", { className: "encart-texte", "data-block": "conclusion" }, h(TexteLangue, { texte: effect }));
+}
+
+export function BlocHypothese({ fiche, genre }: { fiche: ReponseFiche; genre: (typeof CRITERION_KINDS)[number] }): ReactElement | null {
+  const intl = useIntl();
+  const cles = CLES_CRITERE[genre];
+  const critere = fiche.criterion;
+  const atteinte = Object.hasOwn(VERDICT_RULE, fiche.verdict) ? VERDICT_RULE[fiche.verdict] : null;
+  return h(
+    "section",
+    { className: "carte encart bloc-hypothese", "data-encart": "hypothese" },
+    h(TitreSection, { classe: "encart-titre" }, intl.formatMessage({ id: "conviction.hypothesis.title" })),
+    // Label and counter-hypothesis are two paragraphs, so that they stay apart in the text read aloud, not only on screen.
+    h("p", { className: "encart-texte hypothese-contre-libelle" }, intl.formatMessage({ id: "conviction.counterHypothesis.label" })),
+    h("p", { className: "encart-texte hypothese-contre" }, intl.formatMessage({ id: cles.contre })),
+    critere === undefined
+      ? h("p", { className: "encart-texte critere-absent" }, intl.formatMessage({ id: "conviction.criterion.notRecorded" }))
+      : critere.state === "not_set" || critere.setOn === null
+        ? h("p", { className: "encart-texte critere-non-fixe" }, intl.formatMessage({ id: "conviction.criterion.notSet" }))
+        : h(
+            Fragment,
+            null,
+            h("p", { className: "critere-titre" }, intl.formatMessage({ id: "conviction.criterion.title" }, { date: longDate(intl, critere.setOn) })),
+            critere.setAfterReading ? h("p", { className: "fiche-note", "data-note": "critere-apres-lecture" }, intl.formatMessage({ id: "conviction.criterion.setAfterReading" })) : null,
+            h(
+              "ul",
+              { className: "critere-regles" },
+              CRITERION_RULES.map((regle) => {
+                const valeurs = Object.fromEntries(Object.entries(critere.rules[regle].values).map(([code, valeur]) => [code, valeurSeuil(intl, code, valeur)]));
+                return h(
+                  "li",
+                  { key: regle, "data-regle": regle, "data-atteinte": atteinte === regle ? "oui" : undefined },
+                  intl.formatMessage({ id: cles[regle] }, valeurs),
+                  // A written blank, so that the mark is not glued to the rule in the copied or read-aloud text.
+                  atteinte === regle ? " " : null,
+                  atteinte === regle ? h("strong", { className: "critere-atteinte" }, intl.formatMessage({ id: "conviction.criterion.met" })) : null,
+                );
+              }),
+            ),
+          ),
+  );
+}
+
 export interface PropsFicheConviction {
   fiche: ReponseFiche;
   // The masking threshold of the dashboard answer, used by the footer when the sheet holds none.
-  seuilMasquage?: number;
+  seuilMasquage?: number | null;
   // Whether the link to the dashboard is drawn (the dashboard source is given).
   avecTableau?: boolean;
   // The method face starts closed; the argument is for tests and for a screen that opens it directly.
   methodeOuverte?: boolean;
   // The dashboard answer held in memory, if any: the name of the team comes from it when the server's setting is on (N2 (a)).
   tableau?: TableauEnMemoire;
-  // The address of the life cycle screen of this sheet, given by the page for a sheet in progress when the screens are offered (A-04); absent: no link.
+  // The address of the life cycle screen of this sheet, given by the page for a sheet in progress or contested when the screens are offered (A-04); absent: no link.
   adresseCycle?: string;
+  // The right function of the caller: it decides the link to the masking setting.
+  droits?: Droits;
 }
 
-export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, methodeOuverte = false, tableau, adresseCycle }: PropsFicheConviction): ReactElement {
+// The scope of the context line of a sheet: the team (name or opaque identifier, `libelleEquipe`), else the level alone.
+export function scopeLabel(intl: IntlShape, methode: ReponseFiche["method"], tableau?: TableauEnMemoire): string | ReactElement {
+  const team = libelleEquipe(methode, tableau);
+  if (team === undefined) return intl.formatMessage({ id: Object.hasOwn(CLES_PERIMETRE, methode.scope.level) ? CLES_PERIMETRE[methode.scope.level] : "fiche.scope.unknown" });
+  // In its own element, so that the team scope can be read apart from the rest of the context line.
+  return h("span", null, message(intl, "conviction.scope.team", { team: h("data", { value: team }, team) }));
+}
+
+export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, methodeOuverte = false, tableau, adresseCycle, droits }: PropsFicheConviction): ReactElement {
   const intl = useIntl();
   const idMethode = useId();
   const [ouverte, setOuverte] = useState(methodeOuverte);
   const methode = fiche.method;
-  const reduite = methode.limits.includes("reduced_form");
   // A verdict the front does not know is drawn by the fallback badge and shows no figure (D5).
   const connu = estEtatAffichage(fiche.verdict);
   const composition = connu ? compositionConviction(fiche) : undefined;
   const etat = composition?.state;
   const avecChiffres = etat === "confirmed" || etat === "refuted" || etat === "not_settled";
-  const equipe = libelleEquipe(methode, tableau);
-  const perimetre =
-    equipe === undefined
-      ? intl.formatMessage({ id: Object.hasOwn(CLES_PERIMETRE, methode.scope.level) ? CLES_PERIMETRE[methode.scope.level] : "fiche.scope.unknown" })
-      : message(intl, "conviction.scope.team", { team: h("data", { value: equipe }, equipe) });
+  const perimetre = scopeLabel(intl, methode, tableau);
   const debut = methode.period.quarters[0];
   const fin = methode.period.quarters[methode.period.quarters.length - 1];
   const masquage = seuilDeMasquage(methode, seuilMasquage);
@@ -243,7 +311,7 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
   // ---- hypothesis 5 end
   // The findings of the verdict (A-01): shown on both hypotheses, for a verdict the front knows (an unknown verdict shows none).
   const constats: readonly string[] = connu ? (fiche.verdictFindings ?? []) : [];
-  const montreAttente = avecChiffres && !reduite && !h5;
+  const montreAttente = avecChiffres && !h5;
   // The bars of lot 1b: absent from an answer built without the service layer (the fallback of D4).
   // Hypothesis 5 never reads `waitShares` (D4): the guard is checked by the static test of lot 3c.
   const attente = h5 ? undefined : fiche.waitShares;
@@ -264,7 +332,7 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
       : composition === undefined || etat === undefined
       ? (noteAnneeGroupee ?? undefined)
       : h5
-        ? h(PreuveH5, { fiche, etat, trimestreJuge })
+        ? h(Fragment, null, h(PreuveH5, { fiche, etat, trimestreJuge }), etat === "masked" ? h(MaskedSettingNote, { droits }) : null)
         : h(
           Fragment,
           null,
@@ -274,16 +342,17 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
                 null,
                 h("p", { className: "preuve-periode" }, intl.formatMessage({ id: (cles ?? CLES_ANNEE_FIGEE).libelle })),
                 noteAnneeGroupee,
-                h(ChiffresCles, { fiche, reduite, mesuree: composition.measured, libelleAnnee: (cles ?? CLES_ANNEE_FIGEE).libelle }),
+                h(ChiffresCles, { mesuree: composition.measured, libelleAnnee: (cles ?? CLES_ANNEE_FIGEE).libelle }),
                 attente === undefined ? h(Rapports, { fiche }) : h(Barres, { attente, fiche, avecChiffres: true }),
-                // The chart in days is a difference of two medians: the complete form only (D4), and only with the bars (fallback of D4).
-                attente !== undefined && !reduite ? h(CompositionTrimestres, { quarters: composition.quarters }) : null,
+                // The chart in days is a difference of two medians: only with the bars (fallback of D4).
+                attente !== undefined ? h(CompositionTrimestres, { quarters: composition.quarters }) : null,
                 h("p", { className: "fiche-note" }, h(Mentions, { codes: MENTIONS_CYCLE_TIME })),
               )
             : h(
                 Fragment,
                 null,
                 h("p", { className: "preuve-constat" }, intl.formatMessage({ id: etat === "masked" ? "conviction.finding.masked" : "conviction.finding.insufficient_sample" })),
+                etat === "masked" ? h(MaskedSettingNote, { droits }) : null,
                 noteAnneeGroupee,
                 attente === undefined ? null : h(Barres, { attente, fiche, avecChiffres: false }),
               ),
@@ -316,12 +385,13 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
   const explications = h(
     Fragment,
     null,
-    h(ExplicationsConcurrentes, { explications: fiche.explanations, signalMontre: fiche.attachmentSignalShown, motifsSignal: fiche.attachmentSignalReasons }),
-    // The detail by quarter is in days: it is offered on the complete form only (R-20261101-126, Q7 (a)).
-    // A-04: a sheet in progress links to its life cycle screen, where a reviewer reviews it and its author publishes it.
-    adresseCycle === undefined ? null : h("a", { className: "lien", href: adresseCycle }, intl.formatMessage({ id: "fiche.cycle.open" })),
+    h(ExplicationsConcurrentes, { explications: fiche.explanations, signalMontre: fiche.attachmentSignalShown, motifsSignal: fiche.attachmentSignalReasons, avecSignal: h5 }),
+    // A-04: a sheet in progress links to its life cycle screen, where a reviewer reviews it and its author publishes it; a contested one,
+    // to the screen of its contest and correction.
+    adresseCycle === undefined ? null : h("a", { className: "lien", href: adresseCycle }, intl.formatMessage({ id: cycleLinkKey(fiche.state) })),
     // A-03: the link keeps the team and the period of the sheet, so the dashboard opens on them.
-    avecTableau && !reduite ? h("a", { className: "lien", href: adresseTableauDeFiche(methode) }, intl.formatMessage({ id: "conviction.detail" })) : null,
+    // A team scope that is not an opaque identifier gives no link: its text would end up in the address (libelleEquipe.ts).
+    avecTableau && (methode.scope.level !== "team" || libelleEquipe(methode, tableau) !== undefined) ? h("a", { className: "lien", href: adresseTableauDeFiche(methode) }, intl.formatMessage({ id: "conviction.detail" })) : null,
     h(
       "button",
       { type: "button", className: "fiche-bouton", "aria-expanded": ouverte, "aria-controls": ouverte ? idMethode : undefined, onClick: () => setOuverte(!ouverte) },
@@ -336,11 +406,14 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
     masquage === undefined ? null : h("p", null, intl.formatMessage({ id: "conviction.footer.masking" }, { threshold: intl.formatNumber(masquage) })),
     montreAttente ? h("p", null, intl.formatMessage({ id: "conviction.footer.waitDefinition" })) : null,
     montreAttente ? h("p", null, intl.formatMessage({ id: "conviction.footer.cycleScope" })) : null,
+    fiche.fingerprintKept === true ? h("p", null, intl.formatMessage({ id: "fiche.fingerprintKept" })) : null,
     // R-20261109-08 Q2 (a): the footer holds no "hypothesis served" line; the number of the hypothesis stays on the method face.
     // A-16 (a): the thresholds are on the method face only; the footer repeats none of them.
   );
 
   // The slots of the template: the order of the page is its own (statement, badge and status, evidence, insets, explanations, footer).
+  const genreCritere = h5 ? "lead_cycle_h5" : "lead_cycle_h1";
+  const hypothese = h(BlocHypothese, { fiche, genre: genreCritere });
   return h(GabaritFiche, {
     enonce: CLES_CONVICTION[h5 ? "lead_cycle_h5" : "lead_cycle_h1"].enonce,
     // The badge and, beside it, the reminder that the verdict is computed, never typed (Q6 (a), `fiche.verdict.computed`). On hypothesis 5 the
@@ -362,9 +435,12 @@ export function FicheConviction({ fiche, seuilMasquage, avecTableau = true, meth
       motifsH5.map((motif) =>
         h("p", { key: motif, className: "fiche-raison", "data-raison": motif }, intl.formatMessage({ id: Object.hasOwn(CLES_MOTIF, motif) ? CLES_MOTIF[motif as MotifDeFiche] : "fiche.reason.unknown" })),
       ),
+      // A given verdict that masking holds back (a masked verdict says it under its finding).
+      etat !== "masked" && isHeldBackByMasking(motifsH5) ? h(MaskedSettingNote, { droits }) : null,
     ),
     statut: h(StatutFiche, { etat: fiche.state, publieLe: fiche.publishedOn, version: methode.version }),
-    contexte: message(intl, "conviction.context", { scope: perimetre, from: trimestre(intl, debut), to: trimestre(intl, fin), date: dateCourte(intl, methode.dataDate) }),
+    contexte: message(intl, "conviction.context", { scope: perimetre, from: trimestre(intl, debut), to: trimestre(intl, fin), date: longDate(intl, methode.dataDate) }),
+    hypothese,
     etat,
     preuve,
     encarts,

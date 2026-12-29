@@ -8,8 +8,8 @@ import { corpsGouvernance, verdictGouvernance } from "../src/corps-gouvernance.t
 import type { EntreeGouvernance, EntreeVerdictGouvernance } from "../src/corps-gouvernance.ts";
 import { GraphiqueInconnu, PorteeNonServie, SeuilsNonFixes, corpsDepuisVues, verifierCreation } from "../src/corps-fiche.ts";
 import type { EntreeHistorique } from "../src/corps-fiche.ts";
-import { CODES_LIMITES, CODES_SEUILS, GRAPHIQUES_DE_FICHE, METHODES, codesRequis, estGraphiqueDeFiche } from "../src/listes-fiche.ts";
-import { reduceToStatistics, servirCorps } from "../src/reduction.ts";
+import { CODES_LIMITES, CODES_SEUILS, SHEET_CHARTS, METHODES, codesRequis, isSheetChart } from "../src/listes-fiche.ts";
+import { servirCorps } from "../src/servir.ts";
 import type { LigneReponse, ReponseVue } from "../src/reponse.ts";
 import { DEPART_C2, DEPART_ECHANTILLON } from "./depart.ts";
 
@@ -312,8 +312,8 @@ test("the share is a masked cell with its reason when a count it needs is masked
 test("the statistics of the pooled year carry their states: masked, insufficient sample, value", () => {
   const b = corps({ n: 12, md: 45, pd: 80 });
   const annee = b.governance?.pooledYear;
-  assert.deepEqual(annee?.medianDays, { state: "value", value: 45 });
-  assert.deepEqual(annee?.p85Days, { state: "insufficient_sample" });
+  assert.deepEqual(annee?.medianDays, { state: "value", value: 45, items: 12 });
+  assert.deepEqual(annee?.p85Days, { state: "insufficient_sample", items: 12 });
   assert.deepEqual(corps({ n: "m", md: "m", pd: "m", ms: "m", ps: "m" }).governance?.pooledYear?.medianDays, { state: "masked", threshold: 5 });
 });
 
@@ -367,6 +367,8 @@ test("a team scope or another kind is refused by the body of conviction 2", () =
   assert.throws(() => corps({}, { scope: "a team name" }), PorteeNonServie);
   assert.throws(() => corps({}, { chart: "lead_cycle_h1" }), GraphiqueInconnu);
   assert.throws(() => corps({}, { chart: "nope" }), GraphiqueInconnu);
+  // mothra-conviction-wip-age, task 7.2: the new kind of the closed list has its own body function, conviction 2 never builds it.
+  assert.throws(() => corps({}, { chart: "wip_age" }), GraphiqueInconnu);
 });
 
 test("no status name, no status column, no team and no person anywhere in the body, whatever the view carries", () => {
@@ -392,8 +394,8 @@ test("no status name, no status column, no team and no person anywhere in the bo
 });
 
 test("the kind is in the closed list of the sheet kinds, and its codes are those of the history", () => {
-  assert.ok((GRAPHIQUES_DE_FICHE as readonly string[]).includes(KIND));
-  assert.ok(estGraphiqueDeFiche(KIND));
+  assert.ok((SHEET_CHARTS as readonly string[]).includes(KIND));
+  assert.ok(isSheetChart(KIND));
   assert.deepEqual([...CODES_SEUILS.c2], ["c2_governance_days_max", "c2_governance_share_max"]);
   assert.deepEqual(codesRequis(KIND), [...CODES_SEUILS.c2, ...CODES_SEUILS.sample]);
 });
@@ -404,6 +406,9 @@ test("the creation check: product scope only, the thresholds required, the kind 
   assert.throws(() => verifierCreation(KIND, historique(["c2_governance_share_max"]), "product"), SeuilsNonFixes);
   // The sheets of the lead time dashboard stay team sheets.
   assert.throws(() => verifierCreation("lead_cycle_h1", historique(), "product"), PorteeNonServie);
+  // The kind added to the closed list at task 7.2 borrows none of the codes of conviction 2: its own seven codes are required.
+  assert.ok(!codesRequis("wip_age").some((code) => (CODES_SEUILS.c2 as readonly string[]).includes(code)));
+  assert.equal(codesRequis("wip_age").length, 7);
 });
 
 test("the body of the lead time dashboard refuses the kind of conviction 2: it has its own body function", () => {
@@ -423,56 +428,19 @@ test("the body of the lead time dashboard refuses the kind of conviction 2: it h
   );
 });
 
-// ---- the reduced form (design D9, D11) ---------------------------------------------------------------------------------------------------
+// ---- the point of service (masking-optional D3): the body complete on both datasets --------------------------------------------------------
 const S1 = 7919;
 const S2 = 6007;
 const S3 = 9973;
-const reelSansCompte = { jeu: "real" as const, comptesAutorises: false };
 
-test("the reduced form removes the counts and the share of the truncated histories, keeps the limit, the verdict and the statistics", () => {
-  const plein = corps({ n: S1, skipped: S2, trunc: S3, md: 45, pd: 80 });
-  assert.ok(JSON.stringify(plein).includes(String(S1)));
-  assert.equal(plein.governance?.truncatedShare?.state, "value");
-  const reduit = reduceToStatistics(plein);
-  const json = JSON.stringify(reduit);
-  for (const s of [S1, S2, S3]) assert.ok(!new RegExp(`(?<![0-9.])${String(s)}(?![0-9])`).test(json), String(s));
-  assert.equal(reduit.governance?.truncatedShare, undefined);
-  assert.equal(reduit.governance?.pooledYear?.epics, undefined);
-  assert.equal(reduit.governance?.pooledYear?.skipped, undefined);
-  assert.equal(reduit.governance?.pooledYear?.truncated, undefined);
-  assert.equal(reduit.method.coverage, undefined);
-  assert.equal(reduit.method.coverageState, "coverage_sufficient");
-  assert.ok(reduit.method.limits.includes("truncated_history_left_out"));
-  assert.ok(reduit.method.limits.includes("reduced_form"));
-  assert.equal(reduit.verdict, plein.verdict);
-  assert.deepEqual(reduit.verdictReasons, plein.verdictReasons);
-  assert.deepEqual(reduit.explanations.map((e) => [e.name, e.state, e.reason]), plein.explanations.map((e) => [e.name, e.state, e.reason]));
-  assert.deepEqual(reduit.governance?.pooledYear?.medianDays, plein.governance?.pooledYear?.medianDays);
-  assert.deepEqual(reduit.governance?.pooledYear?.p85Days, plein.governance?.pooledYear?.p85Days);
-  assert.deepEqual(reduit.governance?.reasons, plein.governance?.reasons);
-});
-
-test("the reduced form keeps a masked share as no share at all: no cell and no reason either", () => {
-  const reduit = reduceToStatistics(corps({ trunc: "m" }));
-  assert.equal(reduit.governance?.truncatedShare, undefined);
-  assert.ok(reduit.method.limits.includes("truncated_history_left_out"));
-});
-
-test("the switch of the service: real data without counts allowed is reduced, synthetic data and allowed counts are complete", () => {
+test("the point of service sets the dataset code and keeps the counts and the share of the truncated histories, real data included", () => {
   const plein = corps({ n: S1, skipped: S2, trunc: S3 });
-  const reduit = servirCorps(plein, reelSansCompte);
-  assert.equal(reduit.governance?.truncatedShare, undefined);
-  assert.ok(reduit.method.limits.includes("reduced_form"));
-  assert.equal(reduit.dataset, "real");
-  for (const mode of [{ jeu: "synthetic" as const, comptesAutorises: false }, { jeu: "real" as const, comptesAutorises: true }]) {
-    const complet = servirCorps(plein, mode);
-    assert.equal(complet.governance?.truncatedShare?.state, "value");
-    assert.ok(!complet.method.limits.includes("reduced_form"));
+  for (const jeu of ["synthetic", "real"] as const) {
+    const servi = servirCorps(plein, { jeu });
+    assert.equal(servi.dataset, jeu);
+    assert.equal(servi.governance?.truncatedShare?.state, "value");
+    assert.ok(JSON.stringify(servi).includes(String(S1)));
+    assert.ok(!servi.method.limits.includes("reduced_form"));
+    assert.equal(servi.verdict, plein.verdict);
   }
-});
-
-test("a full body the reduction is applied twice to is unchanged the second time", () => {
-  const une = reduceToStatistics(corps({ n: S1, skipped: S2, trunc: S3 }));
-  const deux = reduceToStatistics(une);
-  assert.deepEqual(deux, une);
 });

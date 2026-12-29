@@ -5,14 +5,17 @@ import pg from "pg";
 
 import { BaseIndisponible } from "./acces.ts";
 import type { Configuration } from "../config/index.ts";
-import type { TexteLibre } from "@mothra/contract";
-import { FicheDejaPubliee, LIMITE_LISTE_FICHES } from "../fiches/depot.ts";
+import type { Contest, ContestClosingCause, TexteLibre } from "@mothra/contract";
+import { FicheDejaPubliee, LIMITE_LISTE_FICHES, SheetNoLongerPublished } from "../fiches/depot.ts";
 import { reglagesDeRelease } from "@mothra/contract/big-room";
 import type { Iteration } from "@mothra/contract/big-room";
+import type { DeclarationStockee, DepotReach } from "../reach/depot.ts";
+import type { SmallNumbersStorage } from "../small-numbers/storage.ts";
 import type { CalendrierAEnregistrer, DepotBigRoom, EvenementStocke, ReleaseStockee } from "../big-room/depot.ts";
 import { NomDejaUtilise } from "../organisation/depot.ts";
+import { drawTeamNumbers } from "../organisation/drawTeamNumbers.ts";
 import type { DepotOrganisation, OrganisationStockee, ProduitStocke } from "../organisation/depot.ts";
-import type { CompteStocke, ContenuFige, DepotComptes, DepotFiches, DepotSeuils, DepotUtilisateurs, FicheListee, FicheStockee, SeuilStocke } from "../fiches/depot.ts";
+import type { CompteStocke, ContenuFige, DepotComptes, DepotContests, SheetStore, SheetListFilter, DepotSeuils, DepotUtilisateurs, FicheListee, FicheStockee, SeuilStocke } from "../fiches/depot.ts";
 
 // Thrown by the storage when an entry of the threshold history is given without the role of its author (R-20261116-52): a code, no detail.
 export class RoleRequis extends Error {
@@ -28,7 +31,7 @@ export const DELAI_REQUETE_STOCKAGE_MS = 5000;
 
 // The access the start-up holds (the test doubles of the start-up give only these two methods); the thresholds and the sheets come with
 // `AccesStockageComplet`.
-export interface AccesStockageComplet extends AccesStockage, DepotSeuils, DepotFiches, DepotUtilisateurs, DepotComptes, DepotBigRoom, DepotOrganisation {}
+export interface AccesStockageComplet extends AccesStockage, DepotContests, DepotSeuils, SheetStore, DepotUtilisateurs, DepotComptes, DepotBigRoom, DepotOrganisation {}
 
 // The releases of the big room planning read at once, newest first (task 3.6): a safe bound, the list is the organiser's own.
 const LIMITE_RELEASES = 200;
@@ -174,7 +177,7 @@ export function parametresStockage(config: Configuration): pg.PoolConfig {
 // The pool opens its connections lazily, on the first query: creating the access object is not a connection.
 // `equipesVues`: the teams seen in the import (opaque identifiers), given by the caller: the storage reads no view and names no flow object (invariant 1); without
 // it the list is empty. The server gives it the list read at the start from the views it already serves (`avecEquipes`, demarrage.ts).
-export function creerAccesStockage(config: Configuration, equipesVues: () => Promise<string[]> = async () => []): AccesStockageComplet {
+export function creerAccesStockage(config: Configuration, equipesVues: () => Promise<string[]> = async () => []): AccesStockageComplet & DepotReach & SmallNumbersStorage {
   const pool = new pg.Pool(parametresStockage(config));
   // An idle client failing must never crash the process nor print the driver's message.
   pool.on("error", () => {});
@@ -218,11 +221,11 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
     },
     // The sheets (task 18.1, migrations 0024 and 0027). Parameters only. Any failure of the database, a refused value included, gives
     // BaseIndisponible without detail: the request forms are checked before (request schema), so a refusal here is a fault.
-    async creer(entree: Parameters<DepotFiches["creer"]>[0]): Promise<string> {
+    async creer(entree: Parameters<SheetStore["creer"]>[0]): Promise<string> {
       try {
         const resultat = await pool.query(
-          "INSERT INTO sheets (kind, scope, data_date, management_question, effect_text, effect_lang, cause_text, cause_lang, created_by) " +
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text AS id",
+          "INSERT INTO sheets (kind, scope, data_date, management_question, effect_text, effect_lang, cause_text, cause_lang, created_by, replaces) " +
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::bigint) RETURNING id::text AS id",
           [
             entree.chart,
             entree.scope,
@@ -233,6 +236,7 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
             entree.cause?.text ?? null,
             entree.cause?.lang ?? null,
             entree.createdBy,
+            entree.replaces ?? null,
           ],
         );
         return String((resultat.rows[0] as { id: string }).id);
@@ -240,14 +244,18 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
         throw new BaseIndisponible();
       }
     },
-    // The sheets of one state (A-04): identifier, kind, scope, data date, state; the newest first, bounded. Parameters only; the state is one of
+    // The sheets of one state (A-04): identifier, kind, scope, data date, state; the newest first, bounded unless `limit` is null (`LIMIT NULL`). Parameters only; the state is one of
     // the three of the table (the route checks it before). No written text and no published content is read. The order names the column
     // (`sheets.id`): a bare `id` would sort on the text alias of the output, "9" after "10" (tests/db/test_mothra_liste_fiches.py).
-    async lister(etat: Parameters<DepotFiches["lister"]>[0]): Promise<FicheListee[]> {
+    async lister(etat: Parameters<SheetStore["lister"]>[0], limit: number | null = LIMITE_LISTE_FICHES, filter: SheetListFilter = {}): Promise<FicheListee[]> {
+      // The published sheets of one kind: by data date, then by publication (R-1112); every other list: by creation.
+      const byDate = etat === "published" && filter.chart !== undefined;
+      const order = byDate ? "sheets.data_date DESC, (SELECT max(p.published_at) FROM published_versions p WHERE p.sheet_id = sheets.id) DESC NULLS LAST, sheets.id DESC" : "sheets.id DESC";
       try {
         const resultat = await pool.query(
-          "SELECT id::text AS id, kind, scope, to_char(data_date, 'YYYY-MM-DD') AS data_date, state FROM sheets WHERE state = $1 ORDER BY sheets.id DESC LIMIT $2",
-          [etat, LIMITE_LISTE_FICHES],
+          "SELECT id::text AS id, kind, scope, to_char(data_date, 'YYYY-MM-DD') AS data_date, state FROM sheets " +
+            `WHERE state = $1 AND ($3::text IS NULL OR kind::text = $3) AND ($4::text[] IS NULL OR kind::text = ANY($4)) ORDER BY ${order} LIMIT $2`,
+          [etat, limit, filter.chart ?? null, filter.openCharts ?? null],
         );
         return (resultat.rows as Array<Record<string, unknown>>).map((ligne) => ({
           id: String(ligne.id),
@@ -266,7 +274,7 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
       try {
         const resultat = await pool.query(
           "SELECT s.id::text AS id, s.kind, s.scope, to_char(s.data_date, 'YYYY-MM-DD') AS data_date, s.state, s.management_question, " +
-            "s.effect_text, s.effect_lang, s.cause_text, s.cause_lang, s.created_by, s.reviewed_by, " +
+            "s.effect_text, s.effect_lang, s.cause_text, s.cause_lang, s.created_by, s.reviewed_by, s.replaces::text AS replaces, " +
             "v.version, v.content, v.fingerprint, v.published_by, to_char(v.published_at, 'YYYY-MM-DD') AS published_on " +
             "FROM sheets s LEFT JOIN LATERAL (SELECT * FROM published_versions p WHERE p.sheet_id = s.id ORDER BY p.version DESC LIMIT 1) v ON true " +
             "WHERE s.id = $1",
@@ -290,7 +298,7 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
       }
     },
     // Only the fields given change (COALESCE keeps the others); a draft only. A text and its language move together (the table checks it).
-    async modifier(id: string, changement: Parameters<DepotFiches["modifier"]>[1]): Promise<void> {
+    async modifier(id: string, changement: Parameters<SheetStore["modifier"]>[1]): Promise<void> {
       try {
         await pool.query(
           "UPDATE sheets SET management_question = COALESCE($2, management_question), " +
@@ -446,15 +454,21 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
       }
     },
     // --- comptes : fin ---
-    async relire(id: string, reviewer: string): Promise<void> {
+    async relire(id: string, reviewer: string, read?: Parameters<SheetStore["relire"]>[2]): Promise<boolean> {
       try {
-        await pool.query("UPDATE sheets SET state = 'reviewed', reviewed_by = $2, updated_at = now() WHERE id = $1 AND state = 'draft'", [id, reviewer]);
+        // The content read is compared by the UPDATE itself, so a change made between the reading and this write is not reviewed.
+        const written = await pool.query(
+          "UPDATE sheets SET state = 'reviewed', reviewed_by = $2, updated_at = now() WHERE id = $1 AND state = 'draft' " +
+            "AND ($3::text IS NULL OR (management_question::text = $3 AND effect_text = $4 AND effect_lang::text = $5 AND cause_text = $6 AND cause_lang::text = $7))",
+          [id, reviewer, read?.managementQuestion ?? null, read?.effect.text ?? null, read?.effect.lang ?? null, read?.cause.text ?? null, read?.cause.lang ?? null],
+        );
+        return written.rowCount !== 0;
       } catch {
         throw new BaseIndisponible();
       }
     },
     // The freeze: the next version of the sheet is inserted (insert only, never changed) and the state becomes `published`, in one transaction.
-    async publier(id: string, entree: Parameters<DepotFiches["publier"]>[1]): Promise<{ version: number; publishedOn: string }> {
+    async publier(id: string, entree: Parameters<SheetStore["publier"]>[1]): Promise<{ version: number; publishedOn: string }> {
       let client: pg.PoolClient;
       try {
         client = await pool.connect();
@@ -472,19 +486,72 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
         }
         const inseree = await client.query(
           "INSERT INTO published_versions (sheet_id, version, content, fingerprint, published_by) " +
-            "SELECT $1::bigint, COALESCE(MAX(version), 0) + 1, $2::jsonb, $3::text, $4::text FROM published_versions WHERE sheet_id = $1::bigint " +
+            "SELECT $1::bigint, COALESCE($5::integer, COALESCE(MAX(version), 0) + 1), $2::jsonb, $3::text, $4::text FROM published_versions WHERE sheet_id = $1::bigint " +
             "RETURNING version, to_char(published_at, 'YYYY-MM-DD') AS published_on",
-          [id, JSON.stringify(entree.content), entree.fingerprint, entree.publishedBy],
+          [id, JSON.stringify(entree.content), entree.fingerprint, entree.publishedBy, entree.version ?? null],
         );
+        // A correction, in the same transaction: the former sheet becomes `replaced` and its open contests are closed by it. No row: another
+        // correction was published first.
+        if (entree.replaces !== undefined) {
+          const former = await client.query("UPDATE sheets SET state = 'replaced', updated_at = now() WHERE id = $1 AND state = 'published' RETURNING id", [entree.replaces]);
+          if (former.rows.length === 0) {
+            await client.query("ROLLBACK");
+            throw new SheetNoLongerPublished();
+          }
+          await client.query(
+            "INSERT INTO contest_closings (contest_id, cause) SELECT c.id, 'corrected' FROM contests c " +
+              "WHERE c.sheet_id = $1 AND NOT EXISTS (SELECT 1 FROM contest_closings x WHERE x.contest_id = c.id)",
+            [entree.replaces],
+          );
+        }
         await client.query("COMMIT");
         const ligne = inseree.rows[0] as { version: number; published_on: string };
         return { version: Number(ligne.version), publishedOn: ligne.published_on };
       } catch (erreur) {
-        if (erreur instanceof FicheDejaPubliee) throw erreur;
+        if (erreur instanceof FicheDejaPubliee || erreur instanceof SheetNoLongerPublished) throw erreur;
         await client.query("ROLLBACK").catch(() => {});
         throw new BaseIndisponible();
       } finally {
         client.release();
+      }
+    },
+    // The contests (mothra-slice-2, migration 0061): insert only, a closing being a row of its own. Parameters only.
+    async addContest(entry: Parameters<DepotContests["addContest"]>[0]): Promise<Contest> {
+      let row: { id: string; date: string } | undefined;
+      try {
+        // One statement: the sheet is still the published one, checked under a share lock that the publication of a correction waits for.
+        const result = await pool.query(
+          "INSERT INTO contests (sheet_id, version, contester, contester_role, reason, body) " +
+            "SELECT id, $2::integer, $3::text, $4::text, $5::text, $6::text FROM sheets WHERE id = $1::bigint AND state = 'published' FOR SHARE " +
+            "RETURNING id::text AS id, to_char(created_at, 'YYYY-MM-DD') AS date",
+          [entry.sheet, entry.version, entry.contester, entry.role, entry.reason, entry.text],
+        );
+        row = result.rows[0] as { id: string; date: string } | undefined;
+      } catch {
+        throw new BaseIndisponible();
+      }
+      if (row === undefined) throw new SheetNoLongerPublished();
+      return { id: row.id, date: row.date, contester: entry.contester, role: entry.role, reason: entry.reason, text: entry.text };
+    },
+    async listContests(sheet: string): Promise<Contest[]> {
+      if (!/^[0-9]{1,18}$/.test(sheet)) return [];
+      try {
+        const result = await pool.query(
+          "SELECT c.id::text AS id, c.contester, c.contester_role AS role, c.reason, c.body AS text, to_char(c.created_at, 'YYYY-MM-DD') AS date, x.cause " +
+            "FROM contests c LEFT JOIN contest_closings x ON x.contest_id = c.id WHERE c.sheet_id = $1 ORDER BY c.id",
+          [sheet],
+        );
+        return (result.rows as Array<Contest & { cause: Contest["closedCause"] | null }>).map(({ cause, ...contest }) => (cause ? { ...contest, closedCause: cause } : contest));
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async closeContest(id: string, cause: ContestClosingCause): Promise<boolean> {
+      try {
+        const result = await pool.query("INSERT INTO contest_closings (contest_id, cause) VALUES ($1, $2) ON CONFLICT (contest_id) DO NOTHING RETURNING contest_id", [id, cause]);
+        return result.rows.length > 0;
+      } catch {
+        throw new BaseIndisponible();
       }
     },
     // --- big room : début ---
@@ -632,6 +699,58 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
       }
     },
     // --- big room : fin ---
+    // The small numbers setting (masking-optional D6): one row at most, updated in place. Any failure gives BaseIndisponible without detail.
+    async readSmallNumbers() {
+      try {
+        const result = await pool.query("SELECT enabled, threshold FROM small_numbers");
+        const row = result.rows[0] as { enabled: boolean; threshold: number } | undefined;
+        return row === undefined ? null : { enabled: row.enabled, threshold: row.threshold };
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async writeSmallNumbers({ enabled, threshold }) {
+      try {
+        await pool.query(
+          "WITH updated AS (UPDATE small_numbers SET enabled = $1, threshold = $2, changed_on = current_date RETURNING 1) " +
+            "INSERT INTO small_numbers (enabled, threshold, changed_on) SELECT $1::boolean, $2::integer, current_date WHERE NOT EXISTS (SELECT 1 FROM updated)",
+          [enabled, threshold],
+        );
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    // The reach declarations (mothra-reach-by-release, D2): insert only. A release identifier that is not a number never reaches a query.
+    async insererDeclaration(release, counts): Promise<{ declaredAt: string }> {
+      if (!MOTIF_RELEASE.test(release)) throw new BaseIndisponible();
+      try {
+        const resultat = await pool.query(
+          "INSERT INTO reach_declarations (release_id, solution, need, outcome) VALUES ($1::bigint, $2, $3, $4) RETURNING to_char(declared_at, 'YYYY-MM-DD') AS declared_at",
+          [release, counts.solution, counts.need, counts.outcome],
+        );
+        return { declaredAt: String((resultat.rows[0] as { declared_at: string }).declared_at) };
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
+    async lireDernieresDeclarations(releases): Promise<DeclarationStockee[]> {
+      try {
+        const resultat = await pool.query(
+          "SELECT DISTINCT ON (release_id) release_id::text AS release, solution, need, outcome, to_char(declared_at, 'YYYY-MM-DD') AS declared_on " +
+            "FROM reach_declarations WHERE release_id = ANY($1::bigint[]) ORDER BY release_id, declared_at DESC",
+          [releases.filter((r) => MOTIF_RELEASE.test(r))],
+        );
+        return (resultat.rows as Array<Record<string, unknown>>).map((l) => ({
+          release: String(l.release),
+          solution: Number(l.solution),
+          need: Number(l.need),
+          outcome: Number(l.outcome),
+          declaredAt: String(l.declared_on),
+        }));
+      } catch {
+        throw new BaseIndisponible();
+      }
+    },
     // --- organisation : début ---
     // The organisation page of need 1b (task 3.17): the products, value streams and attachments of the teams, as current state (updated in place, nothing
     // deleted). The teams seen in the import: see `creerAccesStockage`. Parameters only; any failure gives BaseIndisponible without detail.
@@ -713,6 +832,34 @@ export function creerAccesStockage(config: Configuration, equipesVues: () => Pro
         throw new BaseIndisponible();
       }
     },
+    // The lasting team numbers (mothra-bigroom-team-labels, D2, D3): read, then, only when one is missing, one transaction under one lock that reads again
+    // before it draws. The lock is on team_attachments because the role holds no UPDATE right on team_numbers (D1), which a self-conflicting mode needs;
+    // this mode blocks neither the reads nor the writes of the attachments.
+    async numerosEquipes(teams: readonly string[]): Promise<Map<string, number>> {
+      const wanted = [...new Set(teams)];
+      type Row = { team_id: string; number: number };
+      const sql = "SELECT team_id, number FROM team_numbers";
+      const pick = (stored: ReadonlyMap<string, number>) => new Map(wanted.map((team) => [team, stored.get(team)!]));
+      const byTeam = (result: pg.QueryResult) => new Map((result.rows as Row[]).map((row) => [row.team_id, row.number]));
+      let client: pg.PoolClient | undefined;
+      try {
+        const before = byTeam(await pool.query(sql));
+        if (wanted.every((team) => before.has(team))) return pick(before);
+        client = await pool.connect();
+        await client.query("BEGIN");
+        await client.query("LOCK TABLE team_attachments IN SHARE UPDATE EXCLUSIVE MODE");
+        const stored = byTeam(await client.query(sql));
+        const drawn = drawTeamNumbers(wanted.filter((team) => !stored.has(team)), Math.max(0, ...stored.values()));
+        await client.query("INSERT INTO team_numbers (team_id, number) SELECT * FROM unnest($1::text[], $2::int[])", [[...drawn.keys()], [...drawn.values()]]);
+        await client.query("COMMIT");
+        return pick(new Map([...stored, ...drawn]));
+      } catch {
+        await client?.query("ROLLBACK").catch(() => {});
+        throw new BaseIndisponible();
+      } finally {
+        client?.release();
+      }
+    },
     // --- organisation : fin ---
     async fermer(): Promise<void> {
       await pool.end();
@@ -735,6 +882,7 @@ function ficheDeLigne(l: Record<string, unknown>): FicheStockee {
     cause: texte(l.cause_text, l.cause_lang),
     createdBy: String(l.created_by),
     reviewedBy: typeof l.reviewed_by === "string" ? l.reviewed_by : undefined,
+    ...(typeof l.replaces === "string" ? { replaces: l.replaces } : {}),
   };
   if (l.version !== null && l.version !== undefined) {
     fiche.published = {

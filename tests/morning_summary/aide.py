@@ -40,7 +40,7 @@ MOT_DE_PASSE = "SENTINELLE-MOT-DE-PASSE-12345"
 AUTEUR = "auteur-de-test"
 
 
-def noeud_feature(n, status="Ready", state="OPEN"):
+def noeud_feature(n, status="To do", state="OPEN"):
     """Instantané normalisé d'une feature (format de roadmap.normalise), titre et corps sentinelles."""
     bloc = {"id": f"R-{n}", "theme": "outillage", "estimate": "1h", "method": "direct-prompt", "model": "sonnet", "conditions": "",
             "rank": n * 10}
@@ -135,7 +135,7 @@ class Labo(unittest.TestCase):
         self.json("veille-retenus.json", {"date": date, "retained": n})
 
     def cache(self, prets=4, en_cours=1, jour=JOUR):
-        issues = [noeud_feature(i + 1) for i in range(prets)] + [noeud_feature(50 + i, "In progress") for i in range(en_cours)]
+        issues = [noeud_feature(i + 1) for i in range(prets)] + [noeud_feature(50 + i, "Code") for i in range(en_cours)]
         roadmap.ecrit_cache(issues, __import__("datetime").date.fromisoformat(jour))
 
     def doctor(self, problemes=0, date=HIER):

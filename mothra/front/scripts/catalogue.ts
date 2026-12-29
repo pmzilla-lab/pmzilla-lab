@@ -7,7 +7,7 @@
 // is self-contained: no network, no external resource, no font file (the two font variables are set to the system stacks, as the swatch page
 // does) and the logo is embedded. It also shows the colour swatches of the former page `pastilles`.
 // Lot 3a holds the components of the shell, the home and the empty state; lot 3b adds the sheet status, the competing explanations, the sheet
-// pages of hypothesis 1 computed by the contract (the reduced published sheet among them) and, with lot 1b on main (phase B), the parts bar with
+// pages of hypothesis 1 computed by the contract (the published sheet on real data among them) and, with lot 1b on main (phase B), the parts bar with
 // its markers in every state and the composition by quarter; lot 3c adds the stability table in each of its states and the sheet pages of
 // hypothesis 5 computed by the contract; the disabled choice (with its reason, D18) is lot 3d's.
 // Replaces: nothing yet (the swatch page `pastilles` stays until the author validates this catalogue). Removal: with the page served in
@@ -24,12 +24,12 @@ import { Banniere } from "../src/composants/Banniere.ts";
 import { BandeauMarque } from "../src/composants/BandeauMarque.ts";
 import { BoutonRepli } from "../src/composants/BoutonRepli.ts";
 import { LienEvitement } from "../src/composants/LienEvitement.ts";
-import { MotifBarres } from "../src/composants/MotifBarres.ts";
+import { MonCompte } from "../src/composants/MonCompte.ts";
+import type { IssueEnregistrement } from "../src/api/identifiant.ts";import { MotifBarres } from "../src/composants/MotifBarres.ts";
 import { NOMS_PICTOGRAMMES, Pictogramme } from "../src/composants/Pictogramme.ts";
 import { Mascotte } from "../src/composants/Mascotte.ts";
 import { Silhouette } from "../src/composants/Silhouette.ts";
-import { BarreParts, CompositionTrimestres } from "../src/composants/BarreParts.ts";
-import type { MarqueursBarre, PropsBarreParts } from "../src/composants/BarreParts.ts";
+import { BarreParts, CompositionTrimestres } from "../src/composants/BarreParts.ts";import type { MarqueursBarre, PropsBarreParts } from "../src/composants/BarreParts.ts";
 import { CelluleInsuffisante, CelluleMasquee } from "../src/composants/Cellule.ts";
 import { ChoixDesactive } from "../src/composants/ChoixDesactive.ts";
 import { CarteConviction } from "../src/composants/CarteConviction.ts";
@@ -46,7 +46,7 @@ import { Coquille } from "../src/gabarits/Coquille.ts";
 import { GabaritFiche } from "../src/gabarits/GabaritFiche.ts";
 import { GabaritIndicateurs } from "../src/gabarits/GabaritIndicateurs.ts";
 import { compositionConviction } from "@mothra/contract/composition";
-import { GRAPHIQUES_DE_FICHE } from "@mothra/contract/listes-fiche";
+import { SHEET_CHARTS } from "@mothra/contract/listes-fiche";
 
 import { catalogues } from "../src/i18n/langue.ts";
 import type { Langue } from "../src/i18n/langue.ts";
@@ -57,6 +57,9 @@ import { CAS_H5, ficheH5 } from "../test/fiches-h5.ts";
 import { valeurJeton } from "./generer-jetons.ts";
 import type { Jetons } from "./generer-jetons.ts";
 import { dansLe, racineGit } from "./sortie.ts";
+
+// Write stub of the "My account" specimens: always saved, typed on the closed list of outcomes.
+const ecrireEnregistre = (): IssueEnregistrement => "saved";
 
 // The logo of the mark is embedded in the page (a `data:` address built from the file of public/logos/): the page is self-contained, and the
 // image it shows is the shipped file, byte for byte (the test decodes it and compares).
@@ -95,7 +98,7 @@ function section(titre: string, specimens: string[]): string {
 
 // The cards of the home: the statement and the link of each conviction of the contract's list. No sheet is read (Q158 (b), R-20261101-42).
 function cartesDeLaPage(): ReactElement[] {
-  return GRAPHIQUES_DE_FICHE.map((genre) => h(CarteConviction, { key: genre, genre }));
+  return SHEET_CHARTS.map((genre) => h(CarteConviction, { key: genre, genre }));
 }
 
 // The competing explanations in each state of D17: the three states with and without a reason, an unknown name, reason and state (fallbacks),
@@ -180,7 +183,7 @@ function sections(): string[] {
   const navigation = (etat: "accueil" | "conviction" | "tableau" | "sans-tableau" | "sans-conviction" | "fiches") =>
     h(NavigationLaterale, {
       accueilCourant: etat === "accueil" || etat === "sans-tableau" || etat === "sans-conviction",
-      convictions: etat === "sans-conviction" ? [] : GRAPHIQUES_DE_FICHE.map((genre, rang) => ({ genre, courante: etat === "conviction" && rang === 0 })),
+      convictions: etat === "sans-conviction" ? [] : SHEET_CHARTS.map((genre, rang) => ({ genre, courante: etat === "conviction" && rang === 0 })),
       tableau: etat === "sans-tableau" ? undefined : { courant: etat === "tableau" },
       fiches: etat === "fiches" ? { courant: true } : undefined,
       id: idUnique("navigation-laterale"),
@@ -192,8 +195,8 @@ function sections(): string[] {
     section("Banner", [
       specimen("synthetic dataset", rendre(h(Banniere, { jeu: "synthetic" }))),
       specimen("synthetic dataset (French)", rendre(h(Banniere, { jeu: "synthetic" }), "fr")),
-      specimen("real data, reduced form", rendre(h(Banniere, { jeu: "real" }))),
-      specimen("real data, reduced form (French)", rendre(h(Banniere, { jeu: "real" }), "fr")),
+      specimen("real data", rendre(h(Banniere, { jeu: "real" }))),
+      specimen("real data (French)", rendre(h(Banniere, { jeu: "real" }), "fr")),
       specimen("answer without a dataset code or not known yet: no banner (the shell draws none)", rendre(h(Coquille, { navigation: navigation("accueil"), idPrincipal: idUnique("contenu-principal") }, h("p", null, "-")))),
     ]),
     // The components of the identity (mothra-pmzilla-identity I5, I6), in the catalogue before any screen uses them.
@@ -207,6 +210,12 @@ function sections(): string[] {
     section("Skip link", [
       specimen("at rest (out of sight until it takes the focus)", rendre(h(LienEvitement, { cible: "contenu-principal" }))),
       specimen("focused (shown on the screen)", rendre(h("div", { className: "lien-evitement-montre" }, h(LienEvitement, { cible: "contenu-principal" })))),
+    ]),
+    section("My account", [
+      specimen("my account without role", rendre(h(MonCompte, { lire: () => "caller", ecrire: ecrireEnregistre, moi: { id: "caller", roles: [], admin: false } }))),
+      specimen("my account with roles", rendre(h(MonCompte, { lire: () => "caller", ecrire: ecrireEnregistre, moi: { id: "caller", roles: ["agile_lead", "reviewer"], admin: false } }))),
+      specimen("my account with roles (French)", rendre(h(MonCompte, { lire: () => "caller", ecrire: ecrireEnregistre, moi: { id: "caller", roles: ["agile_lead", "reviewer"], admin: false } }), "fr")),
+      specimen("my account refusal", rendre(h(MonCompte, { lire: () => "caller", ecrire: ecrireEnregistre, refus: "UNKNOWN_USER" }))),
     ]),
     section("Side navigation, collapsed", [specimen("collapsed column: pictograms only, labels in the accessible tree", rendre(h(NavigationLaterale, { accueilCourant: true, convictions: [], tableau: { courant: false }, fiches: { courant: false }, replie: true, id: idUnique("navigation-laterale"), surBascule: () => undefined })))]),
     section("Section motif", [specimen("five bars before a section title", rendre(h("h2", { className: "section-titre" }, h(MotifBarres), "Section title")))]),
@@ -288,17 +297,17 @@ function sections(): string[] {
       specimen("composition by quarter, with a masked, an insufficient and a not comparable quarter", rendre(compositionDuCatalogue(true))),
     ]),
     // The sheet pages are computed by the contract (R-20261101-07): one per display state and the case where the two medians cannot be compared,
-    // on the complete answer (synthetic dataset) and on the reduced one (real data); lot 3b, with the bars of lot 1b, and one without `waitShares`.
+    // on the synthetic dataset and on real data (the same complete answer); lot 3b, with the bars of lot 1b, and one without `waitShares`.
     section("Sheet pages computed by the contract (hypothesis 1)", [
       // The label of Q259 (a), R-20261101-125: these states come from invented rows, not from the real screen; the state "confirmed" in
       // particular is set on rows the contract would cap to "not settled" for a team sheet (D20, D33).
       `<p class="catalogue-etiquette"><strong>${echapper("synthetic data, verdict catalogue")} / ${echapper("données synthétiques, catalogue des verdicts")}</strong></p>`,
       ...CAS_H1.flatMap((cas) =>
         (["synthetic", "real"] as const).map((jeu) =>
-          specimen(`sheet page ${cas}, ${jeu === "real" ? "real data, reduced form" : "synthetic dataset"}`, rendre(h(FicheConviction, { fiche: ficheH1(cas, { jeu }), seuilMasquage: 5 }))),
+          specimen(`sheet page ${cas}, ${jeu === "real" ? "real data" : "synthetic dataset"}`, rendre(h(FicheConviction, { fiche: ficheH1(cas, { jeu }), seuilMasquage: 5 }))),
         ),
       ),
-      specimen("sheet page confirmed, published, real data, reduced form (French)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { jeu: "real" }), seuilMasquage: 5 }), "fr")),
+      specimen("sheet page confirmed, published, real data (French)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { jeu: "real" }), seuilMasquage: 5 }), "fr")),
       // The answer built without the service layer carries no `waitShares`: no bar and no chart, the ratios as text (the fallback of D4).
       specimen("sheet page confirmed, real data, without waitShares (fallback of D4)", rendre(h(FicheConviction, { fiche: (({ waitShares: _, ...sans }) => sans as ReponseFiche)(ficheH1("confirmed", { jeu: "real" })), seuilMasquage: 5 }))),
       specimen("sheet page draft without effect nor cause", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { etat: "draft", texte: false }) }))),
@@ -313,23 +322,23 @@ function sections(): string[] {
       // label « Pooled year » and its former note, `data-note="pooled-year"`); a new sheet carries `views_last_three_closed_quarters` (« Last three quarters »,
       // `data-note="last-three-quarters"`); a sheet with neither code, or both, is a caller error: the mention `tableau.panel.mentionMissing`, no grouped row.
       specimen("sheet page confirmed, a new sheet: « Last three quarters » and its note (data-note last-three-quarters)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { limite: "neuve" }), seuilMasquage: 5 }))),
-      specimen("sheet page confirmed, a new sheet, real data, reduced form (French)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { jeu: "real", limite: "neuve" }), seuilMasquage: 5 }), "fr")),
+      specimen("sheet page confirmed, a new sheet, real data (French)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { jeu: "real", limite: "neuve" }), seuilMasquage: 5 }), "fr")),
       specimen("sheet page confirmed, a sheet frozen before the change: « Pooled year » and its former note (data-note pooled-year)", rendre(h(FicheConviction, { fiche: ficheH1("confirmed", { limite: "figee" }), seuilMasquage: 5 }))),
       specimen("sheet page confirmed, neither window limit code: the mention tableau.panel.mentionMissing, no grouped row", rendre(h(FicheConviction, { fiche: sansCodeDeFenetre(ficheH1("confirmed")), seuilMasquage: 5 }))),
       specimen("sheet page confirmed, both window limit codes: the same mention", rendre(h(FicheConviction, { fiche: sansCodeDeFenetre(ficheH1("confirmed"), true), seuilMasquage: 5 }))),
       specimen("sheet page confirmed, neither window limit code (French)", rendre(h(FicheConviction, { fiche: sansCodeDeFenetre(ficheH1("confirmed")), seuilMasquage: 5 }), "fr")),
     ]),
     // The sheet pages of conviction 2, the governance wait (the convictions Jira of Mothra, slice 0, task 5.1): computed by the contract from invented
-    // rows of the view, one per display state, on the complete answer and on the reduced one, then the cases the page tells apart.
+    // rows of the view, one per display state, on the synthetic dataset and on real data, then the cases the page tells apart.
     section("Sheet pages computed by the contract (conviction 2, governance wait)", [
       `<p class="catalogue-etiquette"><strong>${echapper("synthetic data, verdict catalogue")} / ${echapper("données synthétiques, catalogue des verdicts")}</strong></p>`,
       ...CAS_GOUVERNANCE.flatMap((cas) =>
         (["synthetic", "real"] as const).map((jeu) =>
-          specimen(`conviction 2 ${cas}, ${jeu === "real" ? "real data, reduced form" : "synthetic dataset"}`, rendre(h(FicheGouvernance, { fiche: ficheGouvernance(cas, { jeu }) }))),
+          specimen(`conviction 2 ${cas}, ${jeu === "real" ? "real data" : "synthetic dataset"}`, rendre(h(FicheGouvernance, { fiche: ficheGouvernance(cas, { jeu }) }))),
         ),
       ),
       specimen("conviction 2 not settled (French)", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled") }), "fr")),
-      specimen("conviction 2 not settled, real data, reduced form (French)", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled", { jeu: "real" }) }), "fr")),
+      specimen("conviction 2 not settled, real data (French)", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled", { jeu: "real" }) }), "fr")),
       specimen("conviction 2 refuted, the share of the truncated histories masked", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("refuted", { comptes: { tronques: { state: "masked", threshold: 5 } } }) }))),
       specimen("conviction 2, the mapping validated inside the window: not comparable", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("not_settled", { mappingValidatedOn: "2026-02-10" }) }))),
       specimen("conviction 2 refuted, method face open", rendre(h(FicheGouvernance, { fiche: ficheGouvernance("refuted"), methodeOuverte: true }))),
@@ -350,17 +359,17 @@ function sections(): string[] {
       specimen("stability table, under the floor (French)", stabilite(ficheH5("not_settled"), {}, "fr")),
     ]),
     // The sheet pages of hypothesis 5 are computed by the contract (R-20261101-07): one per display state and the cases the page tells apart, on the
-    // complete answer (synthetic dataset) and on the reduced one (real data). The page holds no bar and no waiting (D4).
+    // complete answer (synthetic dataset) and on the same answer on real data. The page holds no bar and no waiting (D4).
     section("Sheet pages computed by the contract (hypothesis 5)", [
       `<p class="catalogue-etiquette"><strong>${echapper("synthetic data, verdict catalogue")} / ${echapper("données synthétiques, catalogue des verdicts")}</strong></p>`,
-      // The pages "real data, reduced form" below are specimens of the component only: the application never serves hypothesis 5 on real data (R-20261103-14, Q1 (a)).
-      `<p class="catalogue-etiquette"><strong>${echapper("real data, reduced form: specimens of the component only, the application never serves this page on real data")} / ${echapper("données réelles, forme réduite : spécimens du composant seulement, l'application ne sert jamais cette page sur données réelles")}</strong></p>`,
+      // The pages "real data" below are specimens of the component only: the application never serves hypothesis 5 on real data (R-20261103-14, Q1 (a)).
+      `<p class="catalogue-etiquette"><strong>${echapper("real data: specimens of the component only, the application never serves this page on real data")} / ${echapper("données réelles : spécimens du composant seulement, l'application ne sert jamais cette page sur données réelles")}</strong></p>`,
       ...CAS_H5.flatMap((cas) =>
         (["synthetic", "real"] as const).map((jeu) =>
-          specimen(`sheet page h5 ${cas}, ${jeu === "real" ? "real data, reduced form" : "synthetic dataset"}`, rendre(h(FicheConviction, { fiche: cas === "throughput_masked" ? ({ ...ficheH5("not_settled", { jeu }), h5Reasons: ["throughput_masked"] } as ReponseFiche) : ficheH5(cas, { jeu }), seuilMasquage: 5 }))),
+          specimen(`sheet page h5 ${cas}, ${jeu === "real" ? "real data" : "synthetic dataset"}`, rendre(h(FicheConviction, { fiche: cas === "throughput_masked" ? ({ ...ficheH5("not_settled", { jeu }), h5Reasons: ["throughput_masked"] } as ReponseFiche) : ficheH5(cas, { jeu }), seuilMasquage: 5 }))),
         ),
       ),
-      specimen("sheet page h5 confirmed, published, real data, reduced form (French)", rendre(h(FicheConviction, { fiche: ficheH5("confirmed", { jeu: "real" }), seuilMasquage: 5 }), "fr")),
+      specimen("sheet page h5 confirmed, published, real data (French)", rendre(h(FicheConviction, { fiche: ficheH5("confirmed", { jeu: "real" }), seuilMasquage: 5 }), "fr")),
       // R-20261114-83: with three closed quarters a masked judged throughput gives "insufficient sample" and no reason; the reason `throughput_masked` is shown
       // here on a "not settled" answer that carries it (the only hand-set field), so that the page still shows how a reason is told under the badge.
       specimen("sheet page h5 throughput_masked, synthetic dataset (French)", rendre(h(FicheConviction, { fiche: { ...ficheH5("not_settled"), h5Reasons: ["throughput_masked"] } as ReponseFiche, seuilMasquage: 5 }), "fr")),

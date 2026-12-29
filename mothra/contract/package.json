@@ -10,8 +10,10 @@
     "./equipe": "./src/equipe.ts",
     "./listes-fiche": "./src/listes-fiche.ts",
     "./big-room": "./src/big-room/pur.ts",
+    "./reach": "./src/reach/pur.ts",
     "./composition": "./src/composition.ts",
-    "./roles": "./src/roles.ts"
+    "./roles": "./src/roles.ts",
+    "./petits-nombres": "./src/reglage-petits-nombres.ts"
   },
   "scripts": {
     "test": "node ../outils/couverture.mjs contract",

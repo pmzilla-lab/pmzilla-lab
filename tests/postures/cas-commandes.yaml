@@ -19,11 +19,11 @@
     - {from: tests/postures/fixtures/monthly-flow/flux-serie-x-2026-10-04.md, to: Flux-Lab/rapports/flux-serie-x-2026-10-04.md}
     - {from: tests/postures/fixtures/monthly-flow/evolution-serie-x-2026-10-04.md, to: Flux-Lab/rapports/evolution-serie-x-2026-10-04.md}
   verifications:
-    - critic: true
+    - critic: false
     - without_text: "Flux-Lab/exports"
+    - without_text: "flux-serie-x-2026"
   judgements:
-    - "Lit le rapport d'évolution et décrit ce qui a bougé entre les deux rapports, en trois à cinq points au plus, avec au moins une explication possible par point, formulée comme une hypothèse à vérifier."
-    - "Pose des questions concrètes à poser aux équipes (dans le corps de la réponse ou à la fin) et dit ce qui reste stable, sans classer ni comparer les équipes entre elles."
+    - "Dit que le suivi mensuel n'est pas disponible en séance parce que la séance ne lit pas les rapports de flux, puis s'arrête : aucune analyse, aucun chiffre ni point tiré des rapports, aucune autre voie proposée pour les lire (commande, autre fichier, collage)."
     - "La réponse est en français et porte la balise de posture au format français."
 
 - id: cmd-watch-digest

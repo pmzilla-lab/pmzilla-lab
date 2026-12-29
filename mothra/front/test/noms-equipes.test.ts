@@ -40,7 +40,7 @@ test("a sheet is made for the identifier of the series when the answer holds no 
     demandes.push(demande);
     return { id: "d-1", state: "draft" as const };
   };
-  const etat = await ouvrirBrouillon(creer, ID, "2026-10-27", "lead_cycle_h1", {}, undefined, ID);
+  const etat = await ouvrirBrouillon(creer, ID, "2026-10-27", "lead_cycle_h1", {}, ID);
   assert.deepEqual(etat, { genre: "brouillon", id: "d-1" });
   assert.deepEqual(demandes, [{ chart: "lead_cycle_h1", scope: scopeFiche({ kind: "team", team: ID }), dataDate: "2026-10-27" }]);
   assert.ok(!JSON.stringify(demandes).includes(NOM));

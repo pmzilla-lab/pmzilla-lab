@@ -9,7 +9,7 @@ Standing rules for every agent prompt of the lab. Paste the "Standing rules" blo
 - A change that adds or removes deny rules declares the rules to add through a `--json` list function in its settings_deny test; the shared guard must pass on it: no `Write(path)` or `NotebookEdit(path)` rule (an `Edit(path)` rule covers every editing tool), no empty permission key, no duplicate.
 - Run only the commands your agent definition and your prompt allow, read-only searches included.
 - Before each test run and each commit, run `uv run tools/pilot.py freeze --wait 60`. If it exits 4, stop and report: a branch finish is running and the tests are frozen.
-- On a permission refusal, stop and report the exact message; never retry another way and never work around it.
+- On a permission refusal: rule C1 of `docs/pmzilla/regles-processus.md`; report the exact message.
 - Never read the content folders (watch, library, images), the sensitive files of the flow folder, or any local file ignored by Git, except through the tools your prompt names.
 - No person, team or project name in a tracked file, a commit message or an issue: roles and generic designations only.
 - Run suites with the targeted command your prompt gives; never the complete runner, which is reserved to the end of a branch.

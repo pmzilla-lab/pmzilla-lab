@@ -23,7 +23,8 @@ racine_lance="$tmp/racine-lance"; mkdir -p "$racine_lance/tools"
 cp "$racine/tools/dbtest.sh" "$racine_lance/tools/"; cp "$racine/docker-compose.yml" "$racine_lance/"
 cp "$racine/tools/e2e_steps.sh" "$racine_lance/tools/"   # R-20261101-113 : dbtest.sh source tools/e2e_steps.sh de son arbre (donnée d'entrée, aucune assertion changée)
 cp "$racine/tools/lab_paths.sh" "$racine_lance/tools/"   # R-20261124-71 (donnée d'entrée, aucune assertion changée)
-for s in db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts simulation_geste flow_compare; do
+mkdir -p "$racine_lance/tests/mothra_donnees"; cp "$racine/tests/mothra_donnees/reglages_fictifs.yaml" "$racine_lance/tests/mothra_donnees/"   # R-20261209 : e2e_migrer lit tests/mothra_donnees/reglages_fictifs.yaml de l'arbre (donnée d'entrée, aucune assertion changée)
+for s in db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts simulation_geste flow_compare outils_figes; do
   mkdir -p "$racine_lance/tests/$s"
 done
 # La suite npm « mothra » (mothra-slices, groupe 3) : déclarée par la ligne SUITES_NPM de tests/run_all.sh, SANS dossier tests/mothra.
@@ -140,11 +141,11 @@ verifie "dbtest : conteneur déjà présent, refus (code 2), ni démarré, ni su
 # --- passage nominal
 remise; lance
 verifie "dbtest : passage nominal, code 0" "$([ $code -eq 0 ]; echo $?)"
-verifie "dbtest : suites par défaut, dans l'ordre" "$([ "$(sed -n 's/^suite=\([^ ]*\) .*/\1/p' "$FX/suites" | tr '\n' ' ')" = "db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste " ]; echo $?)"
+verifie "dbtest : suites par défaut, dans l'ordre" "$([ "$(sed -n 's/^suite=\([^ ]*\) .*/\1/p' "$FX/suites" | tr '\n' ' ')" = "db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste outils_figes " ]; echo $?)"
 verifie "dbtest : conteneur publié sur 127.0.0.1:55432 seulement, nom fixe, image de docker-compose.yml" "$(grep '^docker run' "$FAUX_LOG" | grep -q -- '--name pmzilla-lab-test-db' && grep '^docker run' "$FAUX_LOG" | grep -q -- '-p 127.0.0.1:55432:5432' && grep '^docker run' "$FAUX_LOG" | grep -q "$(grep -E '^[[:space:]]+image:' "$racine/docker-compose.yml" | head -1 | sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/["[:space:]]//g')"; echo $?)"
 verifie "dbtest : chaque suite reçoit le port jetable, un mot de passe de 32 caractères, ni URL ni PMZILLA_NO_EVALS" "$(! grep -v 'port=55432 pw_longueur=32 url=absente noevals=absente' "$FX/suites" | grep -q .; echo $?)"
 verifie "dbtest : conteneur supprimé avec ses volumes à la fin" "$(grep -q 'docker rm -f -v pmzilla-lab-test-db' "$FAUX_LOG"; [ $? -eq 0 ] && [ ! -s "$FX/conteneurs" ]; echo $?)"
-verifie "dbtest : résumé vert, aucune suite en échec" "$(grep -qx 'Suites vertes : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste' "$tmp/s" && grep -q 'Suites en échec : aucune' "$tmp/s"; echo $?)"
+verifie "dbtest : résumé vert, aucune suite en échec" "$(grep -qx 'Suites vertes : db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts mothra simulation_geste outils_figes' "$tmp/s" && grep -q 'Suites en échec : aucune' "$tmp/s"; echo $?)"
 mdp="$(sed 's/^PW=//' "$FX/pw-recu" | head -1)"
 verifie "dbtest : le mot de passe donné au conteneur est celui des suites (32 caractères hexadécimaux)" "$(printf '%s' "$mdp" | grep -Eq '^[0-9a-f]{32}$' && grep -qx "PW=$mdp" "$FX/pw-vu-par-les-suites"; echo $?)"
 verifie "dbtest : le mot de passe n'apparaît ni à l'affichage ni dans les arguments de docker" "$(! grep -q -- "$mdp" "$tmp/s" && ! grep -q -- "$mdp" "$FAUX_LOG"; echo $?)"
@@ -182,7 +183,7 @@ verifie "dbtest : Ctrl+C pendant une suite : code 130, conteneur supprimé, suit
 
 # --- empreinte d'un passage vert (test-speed-2, D5) : copie du script dans un dépôt temporaire, faux Docker, faux lanceur de suites.
 # DBTEST_RECORD désigne le fichier des empreintes ; le vrai dossier Git du dépôt n'est jamais touché par ces cas.
-SUITES_14="db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts simulation_geste"   # R-20261116-09 : donnée d'entrée alignée sur la liste par défaut de tools/dbtest.sh (aucune assertion changée) ; retrait du tableau de bord (R-147) : la suite dashboard en sort
+SUITES_14="db flow_import flow_store flow_views hybrid_search pmzilla_lab_library library_backend cases_store watch_store book_usage flow_retention posture_evals export_jira_api history_jira story_quality mothra_donnees mothra_accounts simulation_geste outils_figes"   # R-20261116-09 : donnée d'entrée alignée sur la liste par défaut de tools/dbtest.sh (aucune assertion changée) ; retrait du tableau de bord (R-147) : la suite dashboard en sort
 depot="$tmp/depot"; REC="$tmp/empreintes"; export DEPOT="$depot"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null   # aucun réglage ni hook de l'utilisateur dans les dépôts temporaires
 GIT_T="git -c user.email=t@example.org -c user.name=test"
@@ -192,6 +193,7 @@ depot_neuf() { # dépôt Git temporaire : copie du script, du compose, un dossie
   cp "$racine/tools/e2e_steps.sh" "$depot/tools/"   # R-20261101-113 (donnée d'entrée, aucune assertion changée)
   cp "$racine/tools/lab_paths.sh" "$depot/tools/"   # R-20261124-71 : e2e_mothra_python lit tools/lab_paths.sh de l'arbre (donnée d'entrée, aucune assertion changée)
   for s in $SUITES_14; do mkdir -p "$depot/tests/$s"; : > "$depot/tests/$s/.gitkeep"; done
+  cp "$racine/tests/mothra_donnees/reglages_fictifs.yaml" "$depot/tests/mothra_donnees/"   # R-20261209 : e2e_migrer lit tests/mothra_donnees/reglages_fictifs.yaml de l'arbre (donnée d'entrée, aucune assertion changée)
   printf '#!/bin/bash\nSUITES_NPM=(mothra:mothra)\nexit 0\n' > "$depot/tests/run_all.sh"
   ( cd "$depot" && git init -q && git add -A && $GIT_T commit -q -m initial )
   arbre=$(git -C "$depot" rev-parse 'HEAD^{tree}')
@@ -318,6 +320,7 @@ git -C "$depot" worktree remove --force "$tmp/depot-wt" 2>/dev/null
 rm -rf "$tmp/horsgit"; mkdir -p "$tmp/horsgit/tools" "$tmp/horsgit/tests"; cp "$racine/tools/dbtest.sh" "$tmp/horsgit/tools/"; cp "$racine/docker-compose.yml" "$tmp/horsgit/"
 cp "$racine/tools/e2e_steps.sh" "$tmp/horsgit/tools/"   # R-20261101-113 (donnée d'entrée, aucune assertion changée)
 for s in $SUITES_14; do mkdir -p "$tmp/horsgit/tests/$s"; done
+cp "$racine/tests/mothra_donnees/reglages_fictifs.yaml" "$tmp/horsgit/tests/mothra_donnees/"   # R-20261209 : e2e_migrer lit tests/mothra_donnees/reglages_fictifs.yaml de l'arbre (donnée d'entrée, aucune assertion changée)
 printf '#!/bin/bash\nSUITES_NPM=(mothra:mothra)\n' > "$tmp/horsgit/tests/run_all.sh"
 remise; python3 -I -B -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("/bin/bash", ["/bin/bash"] + sys.argv[1:])' "$tmp/horsgit/tools/dbtest.sh" > "$tmp/s" 2>&1; code=$?
 [ $code -eq 0 ] && [ ! -e "$REC" ] && grep -qxF "Empreinte dbtest non écrite (hors dépôt Git)" "$tmp/s"; rc=$?
@@ -366,10 +369,16 @@ cat > "$tmp/e2e_serveur.sh" <<'SCRIPT'
 #!/bin/bash
 echo serveur >> "$FX/ordre"
 echo "pid=$$ jeu=${MOTHRA_DATASET-absent} liste_sensibles=${MOTHRA_SENSITIVE_NAMES_FILE-absent} liste_equipes=${MOTHRA_TEAM_NAMES_FILE-absent} fichier_stockage=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_FILE-absent} stockage_longueur=${#PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA} port=${MOTHRA_PORT:-} base=${DBTEST_PORT:-} vues_longueur=${#PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS} superutilisateur=${PMZILLA_LAB_DB_PASSWORD-absent} nom=${MOTHRA_DB_NAME:-} python=${MOTHRA_PYTHON-absent} hote=${MOTHRA_HOST-absent} hote_base=${MOTHRA_DB_HOST-absent} seuil=${MOTHRA_THRESHOLD-absent} mothra=$(compgen -v MOTHRA_ | sort | tr '\n' ',')" > "$FX/serveur-env"
+# une ligne par lancement (le fichier ci-dessus garde le dernier) : chaque passe du serveur est vérifiée
+cat "$FX/serveur-env" >> "$FX/serveur-lancements"
 echo "VUES=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS:-}" > "$FX/serveur-secret"
 echo "STOCKAGE=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA:-}" > "$FX/serveur-secret-stockage"
+echo "VUES=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS:-} STOCKAGE=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA:-}" >> "$FX/serveur-secrets-lancements"
 [ "${FAUX_SERVEUR_SORT:-0}" = "1" ] && exit 0
-exec sleep 120
+# À l'arrêt (TERM), le faux serveur le note dans $FX/arrets : la sonde ne répond plus pour un serveur arrêté (sans délai fixe dans le script testé).
+sleep 120 & s=$!
+trap 'echo arret >> "$FX/arrets"; kill "$s" 2>/dev/null; exit 0' TERM
+wait
 SCRIPT
 cat > "$tmp/e2e_sonde.sh" <<'SCRIPT'
 #!/bin/bash
@@ -380,6 +389,9 @@ echo "sonde $1" >> "$FX/ordre"
 # premier appel du passage : le contrôle du port libre de dbtest.sh, avant tout lancement du serveur ; rien n'écoute, réponse immédiate (attendre
 # ici l'environnement du serveur, qui ne peut pas venir, coûtait la borne de 120 s à chaque passe --e2e et faisait dépasser le délai de la suite)
 [ "$(grep -c '^sonde ' "$FX/ordre")" -gt 1 ] || exit 1
+# tous les serveurs lancés sont arrêtés : rien n'écoute (port libre après l'arrêt, avant le second lancement), réponse immédiate
+lances=$(grep -c '^serveur$' "$FX/ordre"); arretes=$(wc -l < "$FX/arrets" 2>/dev/null | tr -d ' ')
+[ "${arretes:-0}" -lt "$lances" ] || exit 1
 # le faux serveur écoute quand il a écrit son environnement (il démarre en arrière-plan)
 i=0
 while [ "$i" -lt 2400 ]; do
@@ -402,6 +414,7 @@ SCRIPT
 cat > "$tmp/e2e_passe.sh" <<'SCRIPT'
 #!/bin/bash
 echo passe >> "$FX/ordre"
+echo "projet=${MOTHRA_E2E_PROJET-absent} url=${MOTHRA_E2E_URL:-absente}" >> "$FX/passe-projets"
 echo "port=${DBTEST_PORT:-absente} url=${MOTHRA_E2E_URL:-absente} superutilisateur=${PMZILLA_LAB_DB_PASSWORD-absent}" > "$FX/passe-env"
 # passe qui voit mourir le serveur pendant qu'elle tourne, puis réussit quand même
 if [ "${FAUX_PASSE_TUE_SERVEUR:-0}" = "1" ]; then
@@ -419,7 +432,7 @@ unset FAUX_MIGRER_CODE FAUX_BUILD_CODE FAUX_SONDE_KO FAUX_PASSE_CODE FAUX_SONDE_
 export DBTEST_E2E_MIGRER="$tmp/e2e_migrer.sh" DBTEST_E2E_CHARGEUR="$tmp/e2e_chargeur.sh" DBTEST_E2E_BUILD="$tmp/e2e_build.sh" \
        DBTEST_E2E_SERVEUR="$tmp/e2e_serveur.sh" DBTEST_E2E_SONDE_SERVEUR="$tmp/e2e_sonde.sh" DBTEST_E2E_PASSE="$tmp/e2e_passe.sh"
 export DBTEST_RECORD="$REC"
-remise_e2e() { remise; rm -f "$FX/ordre" "$FX/serveur-env" "$FX/serveur-secret" "$FX/serveur-secret-stockage" "$FX/passe-env" "$FX/build-env"; }
+remise_e2e() { remise; rm -f "$FX/ordre" "$FX/serveur-env" "$FX/serveur-secret" "$FX/serveur-secret-stockage" "$FX/passe-env" "$FX/build-env" "$FX/serveur-lancements" "$FX/serveur-secrets-lancements" "$FX/arrets" "$FX/passe-projets"; }
 ordre() { tr '\n' ' ' < "$FX/ordre" 2>/dev/null | sed 's/sonde [0-9]* //g'; }
 
 remise_e2e; lance --help
@@ -434,8 +447,10 @@ verifie "dbtest e2e : une E2E_SORTIE_PASSE héritée n'écrit aucun fichier, et 
 # passe verte, arbre propre : l'ordre des étapes, l'empreinte, les variables reçues
 depot_neuf; remise_e2e; lance_dep --e2e
 verifie "dbtest e2e : passe verte, code 0, aucune suite lancée" "$([ $code -eq 0 ] && [ ! -e "$FX/suites" ] && ! grep -q 'Suites vertes' "$tmp/s"; echo $?)"
-verifie "dbtest e2e : ordre des étapes : migrations, jeu synthétique, construction du bundle, serveur, passe (la construction avant le serveur et la passe)" "$([ "$(ordre)" = "migrer chargeur port=55432 build serveur passe " ]; echo $?)"
-verifie "dbtest e2e : la construction est lancée sur l'arbre avant le serveur (le journal de la construction précède celui du serveur)" "$([ "$(grep -n '^build$' "$FX/ordre" | cut -d: -f1)" -lt "$(grep -n '^serveur$' "$FX/ordre" | cut -d: -f1)" ]; echo $?)"
+# Assertion modifiée (change mothra-conviction-page-published-sheet-fingerprint-e2e, D3, D4 : deux passes, serveur relancé sans MOTHRA_SHOW_TEAM_NAMES) : avant : migrer chargeur build serveur passe ; après : migrer chargeur build serveur passe serveur passe (construction une seule fois, deux serveurs, deux passes). Rien n'est affaibli : chaque passe est vérifiée.
+verifie "dbtest e2e : ordre des étapes : migrations, jeu synthétique, construction du bundle (une fois), serveur, passe, serveur relancé, seconde passe" "$([ "$(ordre)" = "migrer chargeur port=55432 build serveur passe serveur passe " ]; echo $?)"
+verifie "dbtest e2e : deux passes : chaque passe a son serveur : le premier projet est chromium, le second empreinte, tous deux sur l'adresse du serveur Mothra" "$([ "$(cat "$FX/passe-projets" | tr '\n' '|')" = "projet=chromium url=http://127.0.0.1:3210|projet=empreinte url=http://127.0.0.1:3210|" ]; echo $?)"
+verifie "dbtest e2e : la construction est lancée sur l'arbre avant le serveur (le journal de la construction précède celui du serveur)" "$([ "$(grep -c '^build$' "$FX/ordre")" -eq 1 ] && [ "$(grep -n '^build$' "$FX/ordre" | cut -d: -f1)" -lt "$(grep -n '^serveur$' "$FX/ordre" | head -1 | cut -d: -f1)" ]; echo $?)"
 verifie "dbtest e2e : le rôle des vues reçoit son mot de passe par l'entrée standard de docker exec (jamais par un argument)" "$(grep -q '^docker exec -i pmzilla-lab-test-db psql' "$FAUX_LOG" && ! grep -q -- "$(sed 's/^VUES=//' "$FX/serveur-secret")" "$FAUX_LOG"; echo $?)"
 verifie "dbtest e2e : la sonde reçoit le port du serveur, qui reçoit le port de la base jetable, le nom de la base et deux secrets, vues et stockage (32 caractères pour chacun), jamais celui du superutilisateur" "$(grep -q 'port=3210 base=55432 vues_longueur=32 superutilisateur=absent nom=pmzilla' "$FX/serveur-env" && grep -q ' stockage_longueur=32 ' "$FX/serveur-env" && grep -q '^sonde 3210' "$FX/ordre"; echo $?)"
 verifie "dbtest e2e : la passe reçoit DBTEST_PORT et l'adresse du serveur Mothra, sans mot de passe de superutilisateur" "$(grep -qx 'port=55432 url=http://127.0.0.1:3210 superutilisateur=absent' "$FX/passe-env"; echo $?)"
@@ -474,11 +489,30 @@ verifie "dbtest e2e : le serveur meurt pendant la passe, qui réussit quand mêm
 valeur_auteur=secret-de-l-auteur; fichier_auteur=/etc/chemin-de-l-auteur   # valeurs factices, passées par référence de shell
 depot_neuf; remise_e2e; MOTHRA_HOST=0.0.0.0 MOTHRA_DB_HOST=base.exemple MOTHRA_THRESHOLD=99 MOTHRA_AUTRE=x MOTHRA_E2E_URL=http://127.0.0.1:9 MOTHRA_DATASET=real MOTHRA_PYTHON=/usr/bin/true \
   PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS="$valeur_auteur" PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS_FILE="$fichier_auteur" lance_dep --e2e
-verifie "dbtest e2e : le serveur ne reçoit aucune variable MOTHRA_* exportée par l'appelant (hôte, hôte de base, seuil, autre) : seulement MOTHRA_ADMIN_USER (admin-a, posé par le script), MOTHRA_DATASET, MOTHRA_PORT, MOTHRA_DB_NAME, MOTHRA_PYTHON, MOTHRA_SHOW_TEAM_NAMES, le modèle de big room et les fériés de l'arbre, et les deux listes de noms factices (tâche 18.3 ; R-20261124-44)" "$([ $code -eq 0 ] && grep -q ' hote=absent hote_base=absent seuil=absent mothra=MOTHRA_ADMIN_USER,MOTHRA_BIG_ROOM_MODEL_FILE,MOTHRA_DATASET,MOTHRA_DB_NAME,MOTHRA_HOLIDAY_CALENDARS_FILE,MOTHRA_PORT,MOTHRA_PYTHON,MOTHRA_SENSITIVE_NAMES_FILE,MOTHRA_SHOW_TEAM_NAMES,MOTHRA_TEAM_NAMES_FILE,$' "$FX/serveur-env"; echo $?)"
+# Assertion modifiée (change mothra-conviction-page-published-sheet-fingerprint-e2e, D3, D4 : deux passes, serveur relancé sans MOTHRA_SHOW_TEAM_NAMES) : avant : une seule ligne d'environnement du serveur, avec MOTHRA_SHOW_TEAM_NAMES ; après : deux lancements : le premier avec MOTHRA_SHOW_TEAM_NAMES, le second sans (défaut du produit), et aucune variable MOTHRA_* de l'appelant dans aucun des deux. Rien n'est affaibli : chaque passe est vérifiée.
+verifie "dbtest e2e : le serveur ne reçoit aucune variable MOTHRA_* exportée par l'appelant (hôte, hôte de base, seuil, autre), à chacun de ses deux lancements : le premier reçoit seulement MOTHRA_ADMIN_USER (admin-a, posé par le script), MOTHRA_DATASET, MOTHRA_PORT, MOTHRA_DB_NAME, MOTHRA_PYTHON, MOTHRA_SHOW_TEAM_NAMES, le modèle de big room et les fériés de l'arbre, et les deux listes de noms factices ; le second, relancé, les mêmes sans MOTHRA_SHOW_TEAM_NAMES (tâche 18.3 ; R-20261124-44)" "$([ $code -eq 0 ] && [ "$(wc -l < "$FX/serveur-lancements" | tr -d ' ')" = 2 ] && sed -n 1p "$FX/serveur-lancements" | grep -q ' hote=absent hote_base=absent seuil=absent mothra=MOTHRA_ADMIN_USER,MOTHRA_BIG_ROOM_MODEL_FILE,MOTHRA_DATASET,MOTHRA_DB_NAME,MOTHRA_HOLIDAY_CALENDARS_FILE,MOTHRA_PORT,MOTHRA_PYTHON,MOTHRA_SENSITIVE_NAMES_FILE,MOTHRA_SHOW_TEAM_NAMES,MOTHRA_TEAM_NAMES_FILE,$' && sed -n 2p "$FX/serveur-lancements" | grep -q ' hote=absent hote_base=absent seuil=absent mothra=MOTHRA_ADMIN_USER,MOTHRA_BIG_ROOM_MODEL_FILE,MOTHRA_DATASET,MOTHRA_DB_NAME,MOTHRA_HOLIDAY_CALENDARS_FILE,MOTHRA_PORT,MOTHRA_PYTHON,MOTHRA_SENSITIVE_NAMES_FILE,MOTHRA_TEAM_NAMES_FILE,$'; echo $?)"
 verifie "dbtest e2e : le serveur reçoit MOTHRA_PYTHON calculé par le script (chemin absolu d'un fichier exécutable), jamais la valeur factice de l'appelant (R-20261124-44)" "$(valeur=$(sed -n 's/.* python=\([^ ]*\) hote=.*/\1/p' "$FX/serveur-env"); [ "${valeur#/}" != "$valeur" ] && [ "$valeur" != /usr/bin/true ] && [ -f "$valeur" ] && [ -x "$valeur" ]; echo $?)"
 verifie "dbtest e2e : le serveur reçoit MOTHRA_SENSITIVE_NAMES_FILE et MOTHRA_TEAM_NAMES_FILE, qui pointent vers les listes factices de mothra/server/test/listes/ du dépôt du script (jamais celles de l'appelant)" "$(grep -q "liste_sensibles=$depot/mothra/server/test/listes/noms-sensibles.txt liste_equipes=$depot/mothra/server/test/listes/equipes-lisibles.yaml " "$FX/serveur-env"; echo $?)"
 verifie "dbtest e2e : un appelant qui pose MOTHRA_DATASET=real : le serveur reçoit synthetic" "$(grep -q '^pid=[0-9]* jeu=synthetic ' "$FX/serveur-env"; echo $?)"
 verifie "dbtest e2e : la construction du bundle tourne sous le même environnement nettoyé (aucune variable MOTHRA_* ni PMZILLA_LAB_DB_*)" "$(grep -qx 'hote=absent hote_base=absent seuil=absent mothra= base=' "$FX/build-env"; echo $?)"
+# Une ligne de serveur-lancements : les gardes du lancement (données réelles : jamais autre chose que synthetic).
+ligne_lancement_ok() {
+  local ligne="$1" py
+  case "$ligne" in
+    *' jeu=synthetic '*' fichier_stockage=absent stockage_longueur=32 port=3210 base=55432 vues_longueur=32 superutilisateur=absent '*) ;;
+    *) return 1 ;;
+  esac
+  case "$ligne" in *"liste_sensibles=$depot/mothra/server/test/listes/noms-sensibles.txt liste_equipes=$depot/mothra/server/test/listes/equipes-lisibles.yaml "*) ;; *) return 1 ;; esac
+  py=$(printf '%s' "$ligne" | sed -n 's/.* python=\([^ ]*\) hote=.*/\1/p')
+  [ "${py#/}" != "$py" ] && [ "$py" != /usr/bin/true ] && [ -x "$py" ]
+}
+lancements_ok() {
+  [ "$(wc -l < "$FX/serveur-lancements" | tr -d ' ')" = 2 ] || return 1
+  ligne_lancement_ok "$(sed -n 1p "$FX/serveur-lancements")" && ligne_lancement_ok "$(sed -n 2p "$FX/serveur-lancements")"
+}
+# Les deux lancements du serveur (passe principale, puis passe empreinte) reçoivent les mêmes gardes : chaque ligne de serveur-lancements est vérifiée, pas seulement le dernier fichier écrit.
+verifie "dbtest e2e : à chacun des deux lancements du serveur, un appelant qui pose MOTHRA_DATASET=real reçoit synthetic (jeu=synthetic), sans superutilisateur, avec deux secrets de 32 caractères, le port et la base jetables, MOTHRA_PYTHON calculé, les listes factices du dépôt du script, aucun fichier de stockage de l'appelant" "$(lancements_ok; echo $?)"
+verifie "dbtest e2e : à chacun des deux lancements, les deux secrets sont de 32 caractères hexadécimaux, distincts, jamais celui de l'appelant" "$(ok=0; [ "$(wc -l < "$FX/serveur-secrets-lancements" | tr -d ' ')" = 2 ] || ok=1; grep -q 'secret-de-l-auteur' "$FX/serveur-secrets-lancements" && ok=1; while read -r a b; do v=${a#VUES=}; s=${b#STOCKAGE=}; printf '%s' "$v" | grep -Eq '^[0-9a-f]{32}$' && printf '%s' "$s" | grep -Eq '^[0-9a-f]{32}$' && [ "$v" != "$s" ] || ok=1; done < "$FX/serveur-secrets-lancements"; echo $ok)"
 verifie "dbtest e2e : le serveur reçoit ses deux secrets, vues et stockage (celui des vues : 32 caractères, aléatoire), pas celui de l'appelant ni son fichier ; la passe reçoit l'adresse du script, pas celle de l'appelant" "$(grep -q 'vues_longueur=32 ' "$FX/serveur-env" && ! grep -q 'secret-de-l-auteur' "$FX/serveur-secret" && grep -qx 'port=55432 url=http://127.0.0.1:3210 superutilisateur=absent' "$FX/passe-env"; echo $?)"
 verifie "dbtest e2e : le mot de passe du rôle des vues n'est jamais un argument de env (préfixe d'affectation devant exec, lecture du script)" "$(! grep -Eq '^[^#]*env [^|]*PMZILLA_LAB_DB_PASSWORD_PMZILLA_MOTHRA_VIEWS=' "$racine/tools/dbtest.sh"; echo $?)"
 
@@ -533,7 +567,8 @@ verifie "dbtest e2e : le fichier de preuve par défaut est pmzilla-e2e-ok, pas c
 depot_neuf; pose_verrou $$ jeton-d-un-autre; remise_e2e; lance_dep --e2e
 verifie "dbtest e2e gel : verrou vivant d'un autre jeton : code 3 avec la phrase, aucun appel à Docker, aucune étape, aucune empreinte" "$([ $code -eq 3 ] && grep -qxF 'dbtest : fin de branche en cours (feat/autre), lancement refusé' "$tmp/s" && [ ! -s "$FAUX_LOG" ] && [ ! -e "$FX/ordre" ] && [ ! -e "$REC" ]; echo $?)"
 remise_e2e; FINISH_LOCK_TOKEN=jeton-d-un-autre lance_dep --e2e
-verifie "dbtest e2e gel : jeton égal, la passe va jusqu'au bout (code 0)" "$([ $code -eq 0 ] && [ "$(ordre)" = "migrer chargeur port=55432 build serveur passe " ]; echo $?)"
+# Assertion modifiée (change mothra-conviction-page-published-sheet-fingerprint-e2e, D3, D4 : deux passes, serveur relancé sans MOTHRA_SHOW_TEAM_NAMES) : avant : migrer chargeur build serveur passe ; après : ... serveur passe (deux passes). Rien n'est affaibli : chaque passe est vérifiée.
+verifie "dbtest e2e gel : jeton égal, les deux passes vont jusqu'au bout (code 0)" "$([ $code -eq 0 ] && [ "$(ordre)" = "migrer chargeur port=55432 build serveur passe serveur passe " ]; echo $?)"
 rm -rf "$depot/.git/pmzilla-fin-en-cours"
 unset DBTEST_E2E_MIGRER DBTEST_E2E_CHARGEUR DBTEST_E2E_BUILD DBTEST_E2E_SERVEUR DBTEST_E2E_SONDE_SERVEUR DBTEST_E2E_PASSE DBTEST_RECORD
 
@@ -568,7 +603,11 @@ lance_e2e DBTEST_PORT=55432 MOTHRA_E2E_URL=http://127.0.0.1:3210
 verifie "run_e2e : sans lanceur de test ni Playwright installé : code 1 et « Playwright introuvable » (rien n'est téléchargé)" "$([ $code -eq 1 ] && grep -q 'run_e2e : Playwright introuvable' "$tmp/s"; echo $?)"
 verifie "run_e2e : le script ne télécharge ni n'installe rien (aucun npm install, ci, npx, playwright install) et ne vise pas Vite (lecture du script)" "$(grep -Eq '^[^#]*(npm (install|ci|i)|npx|playwright install|vite)' "$racine/tests/run_e2e.sh"; [ $? -ne 0 ]; echo $?)"
 verifie "run_e2e : la spec Playwright ouvre la page à l'adresse du serveur Mothra (MOTHRA_E2E_URL) et jamais à un autre (lecture de tests/e2e)" "$(grep -q 'MOTHRA_E2E_URL' "$racine/tests/e2e/squelette.spec.ts" && grep -q 'MOTHRA_E2E_URL' "$racine/tests/e2e/playwright.config.ts" && ! grep -Eq '5173|localhost|https?://[a-z]' "$racine/tests/e2e/squelette.spec.ts"; echo $?)"
-verifie "run_e2e : la spec attend au moins une cellule masquée au libellé « masked », et des routes sans extension (lecture de tests/e2e)" "$(grep -q 'data-state="masked"' "$racine/tests/e2e/squelette.spec.ts" && grep -q 'toHaveText("masked")' "$racine/tests/e2e/squelette.spec.ts" && grep -q '/sheets/12' "$racine/tests/e2e/squelette.spec.ts"; echo $?)"
+# masking-optional (D3) : masquage désactivé par défaut, la passe de bout en bout prouve des petits effectifs en nombres et aucune cellule masquée
+# (le squelette : les comptes de l'équipe C, sous 5, valent 0 ; la marche de démo : le témoin de 2 à 4 éléments, compte non nul, en nombre) ;
+# le libellé du masquage activé (« masked » / « masqué ») reste prouvé par le test du composant (lecture de mothra/front/test).
+verifie "run_e2e : la spec attend zéro cellule masquée, des effectifs sous 5 en nombres (dont un non nul dans la marche de démo), et des routes sans extension (lecture de tests/e2e)" "$(grep -qF "locator('td[data-state=\"masked\"]')).toHaveCount(0)" "$racine/tests/e2e/squelette.spec.ts" && grep -qF 'toEqual(["0", "0"])' "$racine/tests/e2e/squelette.spec.ts" && grep -qF 'toBeGreaterThanOrEqual(2)' "$racine/tests/e2e/demo-parcours.spec.ts" && grep -qF 'toHaveText([String(attendu), ' "$racine/tests/e2e/demo-parcours.spec.ts" && grep -q '/sheets/12' "$racine/tests/e2e/squelette.spec.ts"; echo $?)"
+verifie "masquage activé : le composant garde la cellule masquée aux libellés « masked » et « masqué » (lecture de mothra/front/test)" "$(grep -qF 'data-state="masked">masked<\/td>' "$racine/mothra/front/test/composants.test.ts" && grep -qF 'data-state="masked">masqué<\/td>' "$racine/mothra/front/test/composants.test.ts"; echo $?)"
 
 # --- tools/e2e_steps.sh (change ci-local-runner, tranche 2, tâches 9.1 et 9.2 ; R-20261101-113) : les étapes de la passe de bout en bout, sourcées par
 # dbtest.sh (de son propre arbre) et, concaténées devant ci/passage.sh par tools/ci_local.sh, dans le conteneur de la CI. Les cas de --e2e plus haut
@@ -594,6 +633,18 @@ verifie "dbtest e2e : sans tools/e2e_steps.sh dans son arbre : code 2, phrase, D
 
 # --- isolation sous charge (R-135) : aucun cas « lance » ne dépend du dossier Git du vrai dépôt (verrou d'une autre session)
 verifie "dbtest isolation : la racine des cas « lance » est hors de tout dépôt Git, et lance() ne vise pas le script du vrai dépôt" "$(! git -C "$racine_lance" rev-parse --git-dir >/dev/null 2>&1 && grep -q 'racine_lance/tools/dbtest.sh" "\$@"' "$0" && ! grep -Eq "^lance\(\).*\"\\\$racine/tools/dbtest.sh\"" "$0"; echo $?)"
+
+# --- one test file of a suite (change test-strategy-run-db-suites, design D4): <suite>--<file>
+mkdir -p "$racine_lance/tests/db" "$racine_lance/mothra/server/test/db"
+: > "$racine_lance/tests/db/test_a.py"; : > "$racine_lance/tests/db/test_b.py"; : > "$racine_lance/mothra/server/test/db/roles.test.ts"
+remise; DBTEST_RECORD="$tmp/record-one-file" lance db--test_a
+verifie "dbtest: one Python file is accepted, the launcher gets db--test_a with the container port, no record" "$([ $code -eq 0 ] && [ "$(sed -n 's/^suite=\([^ ]*\) .*/\1/p' "$FX/suites" | tr '\n' ' ')" = 'db--test_a ' ] && grep -q 'port=55432 pw_longueur=32 .* marque=55432 ' "$FX/suites" && [ ! -s "$tmp/record-one-file" ]; echo $?)"
+remise; lance mothra--roles
+verifie "dbtest: one file of the npm suite is accepted, the launcher gets mothra--roles" "$([ $code -eq 0 ] && [ "$(sed -n 's/^suite=\([^ ]*\) .*/\1/p' "$FX/suites" | tr '\n' ' ')" = 'mothra--roles ' ]; echo $?)"
+for unknown in db--test_absent mothra--absent; do
+  remise; lance "$unknown"
+  verifie "dbtest: unknown file $unknown refused (code 2) with its name, no container" "$([ $code -eq 2 ] && grep -qF "Suite inconnue : « $unknown »" "$tmp/s" && [ "$(n_appels 'docker run')" -eq 0 ]; echo $?)"
+done
 
 # --- hygiène du script
 verifie "dbtest : pas de set -x, pas de docker compose, pas de Trousseau, pas d'export du mot de passe, pas de tube vers les suites" "$(grep -Eq '^[^#]*(set -[a-z]*x|docker compose|security find|export PMZILLA_LAB_DB_PASSWORD|run_all.*\|)' "$racine/tools/dbtest.sh"; [ $? -ne 0 ]; echo $?)"

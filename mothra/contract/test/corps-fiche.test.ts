@@ -8,7 +8,7 @@ import type { EntreeCorps, EntreeHistorique } from "../src/corps-fiche.ts";
 import { identifiantEquipe, porteeDeScope, scopeFiche } from "../src/equipe.ts";
 import { CODES_LIMITES, codeMesure, lireCodeMesure } from "../src/listes-fiche.ts";
 import { tableauLeadCycle } from "../src/lead-cycle.ts";
-import { servirTableau } from "../src/reduction.ts";
+import { servirTableau } from "../src/servir.ts";
 import type { LigneReponse, ReponseVue } from "../src/reponse.ts";
 import { DEPART_ECHANTILLON, DEPART_H1, DEPART_H5, DEPART_RATTACHEMENT } from "./depart.ts";
 
@@ -72,9 +72,10 @@ function leadCycle(trimestres: Array<OptsTrimestre | null>, annee: OptsTrimestre
 }
 
 function parts(valeurs: Array<Entier | null>, vue: string, colonneNombre = "tasks_done"): ReponseVue {
+  const headcountColumn = colonneNombre === "unplanned_n" ? "unplanned" : "tasks_without_team";
   return reponse(
     vue,
-    valeurs.flatMap((v, i) => (v === null ? [] : [{ quarter_start: DEBUTS[i], [colonneNombre]: c(30), share_percent: c(v) }])),
+    valeurs.flatMap((v, i) => (v === null ? [] : [{ quarter_start: DEBUTS[i], [colonneNombre]: c(30), [headcountColumn]: c(v === "m" ? "m" : 3), share_percent: c(v) }])),
   );
 }
 
@@ -83,8 +84,9 @@ function vuesDe(over: Partial<EntreeCorps["vues"]> = {}, trimestres: Array<OptsT
     leadCycle: leadCycle(trimestres),
     sansEquipe: parts([10, 10, 10], "v_task_without_team_share"),
     nonPlanifie: parts([12, 12, 12], "v_unplanned_share", "unplanned_n"),
-    fileEnAttente: reponse("v_team_ready_queue", [{ team: EQUIPE, quarter_start: JUGE, ready: c(12) }]),
-    bloque: reponse("v_team_blocked_share", [{ team: EQUIPE, quarter_start: JUGE, blocked_n: c(30), blocked: c(9), share_percent: c(30) }]),
+    // R-1109: hypothesis 5 reads the ready queue and the blocked share at the three quarter ends.
+    fileEnAttente: reponse("v_team_ready_queue", DEBUTS.map((quarter_start) => ({ team: EQUIPE, quarter_start, ready: c(12) }))),
+    bloque: reponse("v_team_blocked_share", DEBUTS.map((quarter_start) => ({ team: EQUIPE, quarter_start, blocked_n: c(30), blocked: c(9), share_percent: c(30) }))),
     ...over,
   };
 }
@@ -121,7 +123,7 @@ function entree(over: Partial<EntreeCorps> = {}): EntreeCorps {
 }
 
 const RAISONS_STABLES = [
-  { explanation: "unplanned_work", state: "not_measurable", reason: "defects_without_team" },
+  { explanation: "unplanned_work", state: "not_measurable", reason: "defects_team_coverage_insufficient" },
   { explanation: "capacity", state: "not_ruled_out", reason: "no_adopted_threshold" },
   { explanation: "dependencies", state: "not_ruled_out", reason: "no_adopted_threshold" },
 ];
@@ -196,7 +198,7 @@ test("signal: a gap of the judged share above 10 points raises it, shown with th
   assert.equal(haut.attachmentSignal, "raised");
   assert.equal(haut.attachmentSignalShown, true);
   assert.ok(haut.verdictReasons.some((r) => r.reason === "tasks_attachment_signal"));
-  assert.deepEqual(haut.tasksWithoutTeamShare, { state: "value", value: 25 });
+  assert.deepEqual(haut.tasksWithoutTeamShare, { state: "value", value: 25, items: 30, part: 3 });
   const egal = corpsDepuisVues(entree({ vues: vuesDe({ sansEquipe: parts([10, 14, 22], "v_task_without_team_share") }) }));
   assert.equal(egal.attachmentSignal, "not_raised");
   assert.equal(egal.attachmentSignalShown, false);
@@ -226,8 +228,8 @@ test("signal: a masked judged share raises nothing, carries its reason, stays th
 test("a team sheet: unplanned work is not measurable (defects without team), the product share is context only", () => {
   const corps = corpsDepuisVues(entree());
   const nonPlanifie = corps.explanations.find((e) => e.name === "unplanned_work");
-  assert.deepEqual(nonPlanifie, { name: "unplanned_work", state: "not_measurable", reason: "defects_without_team" });
-  assert.deepEqual(corps.unplannedProductShare, { state: "value", value: 12 });
+  assert.deepEqual(nonPlanifie, { name: "unplanned_work", state: "not_measurable", reason: "defects_team_coverage_insufficient" });
+  assert.deepEqual(corps.unplannedProductShare, { state: "value", value: 12, items: 30, part: 3 });
   assert.ok(corps.method.limits.includes("no_per_team_unplanned_measure"));
 });
 
@@ -245,7 +247,7 @@ test("capacity and dependencies: measured is not ruled out without an adopted th
   assert.deepEqual(capacite, { name: "capacity", state: "not_measurable", reason: "masked", measure: { state: "masked", threshold: 5 } });
   assert.deepEqual(dependances, { name: "dependencies", state: "not_measurable", reason: "no_data" });
   const mesuree = corpsDepuisVues(entree()).explanations.find((e) => e.name === "capacity");
-  assert.deepEqual(mesuree, { name: "capacity", state: "not_ruled_out", reason: "no_adopted_threshold", measure: { state: "value", value: 12 } });
+  assert.deepEqual(mesuree, { name: "capacity", state: "not_ruled_out", reason: "no_adopted_threshold", measure: { state: "value", value: (12 * 92) / 7 / 30, items: 12, part: 30 }, smallestPeriodCount: 12 });
 });
 
 test("F-H1: reads the pooled year only; the throughput of the quarters changes nothing", () => {
@@ -341,8 +343,8 @@ test("dashboard: a median is a value, a masked cell or an insufficient sample; e
   assert.equal(tableau.teams[0].teamId, "id-team-a");
   const [q1, q2, q3, , annee] = [...tableau.teams[0].points, undefined, undefined];
   assert.deepEqual(q1?.cycle, { state: "masked", threshold: 5 });
-  assert.deepEqual(q2?.cycle, { state: "insufficient_sample" });
-  assert.deepEqual(q3?.cycle, { state: "value", value: 10 });
+  assert.deepEqual(q2?.cycle, { state: "insufficient_sample", items: 7 });
+  assert.deepEqual(q3?.cycle, { state: "value", value: 10, items: 30 });
   assert.equal(annee, undefined);
   assert.equal(tableau.teams[0].points.at(-1)?.quarter, "pooled_year");
   assert.deepEqual(tableau.product, []);
@@ -433,8 +435,8 @@ test("H-01 : les rapports poolés de H1 lisent les statistiques sans les anciens
   annee.lead_p85_days_excl_old = c(40);
   annee.cycle_p85_days_excl_old = c(20);
   const corps = corpsDepuisVues(entree({ chart: "lead_cycle_h1", vues }));
-  assert.deepEqual(corps.ratios?.pooledYear?.median, { state: "value", value: 2 });
-  assert.deepEqual(corps.ratios?.pooledYear?.p85, { state: "value", value: 2 });
+  assert.deepEqual(corps.ratios?.pooledYear?.median, { state: "value", value: 2, items: 25 });
+  assert.deepEqual(corps.ratios?.pooledYear?.p85, { state: "value", value: 2, items: 25 });
 });
 
 test("H-01 : une cellule déclarée masquée par la fiche n'est pas montrée par son graphique", () => {
@@ -455,11 +457,11 @@ test("L3-08 : l'ordre des équipes de la réponse ne suit pas l'ordre alphabéti
   const idDe = (nom: string): string => (nom === "alpha-team" ? "id-z" : "id-a");
   const tableau = tableauLeadCycle(vue, { medianMinItems: 10, p85MinItems: 20 }, DATE, idDe);
   // Q238 (R-20261107-30): the order is decided where the answer goes out, `servirTableau`, not in the computation.
-  const servie = servirTableau(tableau, { jeu: "synthetic", comptesAutorises: true, afficherNoms: false });
+  const servie = servirTableau(tableau, { jeu: "synthetic", afficherNoms: false });
   const ids = servie.teams.map((s) => s.teamId);
   assert.deepEqual(ids, [...ids].sort(), "ordre des identifiants, pas des noms");
   assert.deepEqual(ids, ["id-a", "id-z"]);
   // Names on: the order of the names.
-  const avecNoms = servirTableau(tableau, { jeu: "synthetic", comptesAutorises: true, afficherNoms: true });
+  const avecNoms = servirTableau(tableau, { jeu: "synthetic", afficherNoms: true });
   assert.deepEqual(avecNoms.teams.map((s) => s.teamId), ["id-z", "id-a"]);
 });

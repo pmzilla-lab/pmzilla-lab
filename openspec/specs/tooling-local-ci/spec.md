@@ -224,11 +224,19 @@ The system SHALL start the suites container of a run in the network namespace of
 - **THEN** the suites container has `--network container:` followed by the base's name, and no `docker network create` is recorded
 
 ### Requirement: A run has three phases and one verdict
-The system SHALL run in the container, through `ci/passage.sh`, the portable phase, then the database phase on the default list of `tools/dbtest.sh` minus the Mac-bound suites, then the end-to-end phase, each after the previous one ends green, with the key phrases of design D2, and SHALL give a green verdict only when every phase of the run is green. It SHALL NOT start a phase after a red one, nor keep a second copy of the default list.
+The system SHALL run through `ci/passage.sh` in the container the portable phase, the database phase (default list of `tools/dbtest.sh` minus the Mac-bound suites), then the end-to-end phase, with the key phrases of design D2. It SHALL start each phase even after a red one, print one line per red phase, exit with the code of the first red phase and give a green verdict only when every phase is green. It SHALL NOT mark a phase `sautée` after a red one, nor keep a second copy of the default list.
 
 #### Scenario: Red base phase
 - **WHEN** the base answers no connection within 120 s
-- **THEN** the run prints `ci_passage : base du conteneur injoignable au bout de 120 s`, marks the end-to-end phase `sautée` and its verdict is red
+- **THEN** the run prints `ci_passage : base du conteneur injoignable au bout de 120 s`, runs no suite of the database phase, still starts the end-to-end phase and its verdict is red
+
+#### Scenario: Red portable phase
+- **WHEN** the portable phase is red and the database and end-to-end phases are green
+- **THEN** the output holds the red line of the portable phase and the green lines of the two others, and passage exits 1
+
+#### Scenario: Three red phases
+- **WHEN** the portable phase, a suite of the database phase and the end-to-end pass all fail
+- **THEN** the output holds one red line per phase, no `sautée`, and passage exits 1
 
 #### Scenario: Mac-bound database suite
 - **WHEN** a suite of the default list is in `tests/suites_mac.txt`

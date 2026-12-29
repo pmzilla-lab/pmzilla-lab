@@ -249,6 +249,40 @@ Source: untested until implemented
 - **WHEN** the import runs with a distinctive version name and a distinctive release date in a snapshot
 - **THEN** neither appears in any output line
 
+### Requirement: The import derives nothing from a forbidden project
+The system SHALL, in the derivation and in `--rebuild` with or without `--apply`, ignore every snapshot whose key or project is forbidden (design D1), and SHALL NOT copy into the derived tables a parent, a link source or a link target that is forbidden, from any raw snapshot, written before or after the export lock (design D11), and SHALL print the signal line of design D2 if any is set aside. It SHALL NOT delete or update a row already stored (design D8).
+
+#### Scenario: Forbidden snapshot in the raw layer
+- **WHEN** the raw layer holds a SUPX snapshot and a declared snapshot whose parent is SUPX-2, and the import runs then `--rebuild --apply` runs
+- **THEN** no SUPX ticket, parent or link is derived, the declared ticket is derived without that parent, and the signal line of design D2 is printed
+
+#### Scenario: Forbidden link ends in a raw snapshot
+- **WHEN** the raw layer holds a declared snapshot that links to SUPX-4 and another declared snapshot whose link source is SUPX-5, both written before the lock, and the import runs
+- **THEN** no link with a SUPX end is derived, both raw snapshots are unchanged, and the signal line of design D2 is printed
+
+#### Scenario: Existing forbidden row kept
+- **WHEN** the derived tables already hold a SUPX row and the import runs
+- **THEN** that row is neither deleted nor updated by the import
+
+### Requirement: The import refuses a ban missing from the setting
+The system SHALL, in the import, compare the `flow` list of the database with the setting after the connection and before any computation, with `--dry-run`, `--rebuild` and `--seed` too. On a refusal, it SHALL write nothing. An unreadable list of the database SHALL stop it with exit code 1 and the phrase of the export. An accepted import that writes SHALL add to the list the bans of the setting that it lacks, in its own transaction, and SHALL NOT delete any.
+
+#### Scenario: Import refused
+- **WHEN** the `flow` list holds `SUPX` and `SUPY`, the setting holds `SUPX`, the raw layer holds a new snapshot of `PRJA-1`, and the import runs
+- **THEN** the exit code is 6, the output holds the refusal phrase with 1, 2 and 1, `PRJA-1` is not derived, and the list still holds `SUPX` and `SUPY`
+
+#### Scenario: Dry run and rebuild refused
+- **WHEN** the lists are the same and the import runs with `--dry-run`, then `--rebuild`, then `--rebuild --seed --apply`
+- **THEN** each run exits with code 6 and the refusal phrase, and writes nothing, seed snapshots included
+
+#### Scenario: Import completes the list
+- **WHEN** the `flow` list holds `SUPX`, the setting holds `SUPX` and `SUPY`, and the import runs
+- **THEN** the exit code is 0, the list holds `SUPX` and `SUPY`, and no deletion is sent to the database
+
+#### Scenario: Database list unreadable in the import
+- **WHEN** reading the `flow` list raises a database error and the import runs in English
+- **THEN** the exit code is 1, the output holds "list of project bans unreadable in the database: nothing written" and no detail of the error, and nothing is written
+
 ## Open questions
 
 1. The write role used by the import and the rule that only the user runs it are access-control facts documented in code comments; confirm whether to specify them here.

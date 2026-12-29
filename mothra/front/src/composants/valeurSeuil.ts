@@ -26,6 +26,22 @@ export const FORMES_SEUILS: Record<CodeSeuil, FormeSeuil> = {
   sample_p85_min_items: "number",
   c2_governance_days_max: "number",
   c2_governance_share_max: "number",
+  // The codes of mothra-slice-2 are stored in units (a percent is 0 to 100), never fractions.
+  h2_size: "number",
+  h2_size_lower: "number",
+  h2_age: "number",
+  h2_age_lower: "number",
+  defects_team_coverage_min: "number",
+  freshness_days: "number",
+  capacity_ready_weeks_max: "number",
+  dependencies_blocked_share_max: "number",
+  unplanned_share_max: "number",
+  // The WIP-cycle-time conviction: ranks, a spread and a coverage in percent units, a whole number of pairs.
+  wip_cycle_rank_min: "number",
+  wip_cycle_rank_null_max: "number",
+  wip_level_spread_min: "number",
+  wip_cycle_pairs_min: "number",
+  wip_start_coverage_min: "number",
 };
 
 export function valeurSeuil(intl: IntlShape, code: string, valeur: number): string {

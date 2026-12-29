@@ -14,9 +14,9 @@ function monter() {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-12" },
   });
   return { app, depot };
 }
@@ -131,9 +131,9 @@ test("L3-04 : la date du jour est injectable (options.aujourdhui) : la borne fut
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-01" },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-01" },
   });
   assert.equal(await ecrireSeuil(app, { ...SEUIL_VALIDE, setOn: "2026-11-01" }), 200);
   assert.ok(refuse(await ecrireSeuil(app, { ...SEUIL_VALIDE, setOn: "2026-11-02" })));

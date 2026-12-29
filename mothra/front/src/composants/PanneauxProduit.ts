@@ -16,11 +16,13 @@ import type { Cellule, CodePanneau, PanneauBlockedShare, PanneauComplet, Panneau
 import { CODES_PANNEAUX, MENTIONS_PANNEAUX } from "@mothra/contract/listes-fiche";
 
 import type { FiltresEcran } from "../api/filtres.ts";
-import { estRefusFiltres, estReduit, optionsPanneau, porteeDemandee, porteeServieDiffere } from "../api/panneaux.ts";
+import { estRefusFiltres, optionsPanneau, porteeDemandee, porteeServieDiffere } from "../api/panneaux.ts";
 import type { CodeRefusFiltres, LecteurPanneau, ReponsePanneau } from "../api/panneaux.ts";
 import { cleErreur } from "../api/vue.ts";
-import { CelluleDeTableau, CelluleMasquee } from "./Cellule.ts";
+import { CelluleDeTableau, CelluleMasquee, CelluleSansDonnees } from "./Cellule.ts";
+import { ErreurAvecReessai } from "./ErreurAvecReessai.ts";
 import { Mentions } from "./FicheMentions.ts";
+import { TableRegion } from "./TableRegion.ts";
 import { libelleTrimestre } from "./trimestre.ts";
 
 // The catalogue keys, by literal (the catalogue test finds every key used in the sources).
@@ -46,6 +48,7 @@ export function panneauxAffiches(filtres: FiltresEcran): readonly CodePanneau[] 
 function CelluleMesure({ cellule }: { cellule: Cellule }): ReactElement {
   const intl = useIntl();
   if (cellule.state === "masked") return h(CelluleMasquee);
+  if (cellule.state === "no_data") return h(CelluleSansDonnees);
   const part = intl.formatNumber(cellule.value, { maximumFractionDigits: 1 });
   return h("td", { className: "cellule cellule-valeur", "data-state": "value" }, intl.formatMessage({ id: "tableau.panel.shareFormat" }, { share: part }));
 }
@@ -164,15 +167,12 @@ export function VuePanneau({ reponse, demandee }: { reponse: ReponsePanneau; dem
     porteeServieDiffere(demandee, reponse.scope)
       ? h("p", { className: "tableau-date", "data-signal": "served_scope_differs" }, intl.formatMessage({ id: "tableau.signal.served_scope_differs" }))
       : null,
-    estReduit(reponse)
-      ? h("p", { className: "tableau-date" }, intl.formatMessage({ id: "fiche.limit.reduced_form" }))
-      : h(
-          "div",
-          // The scrolling container is reached by the keyboard (A-85).
-          { className: "tableau-conteneur", tabIndex: 0, role: "region", "aria-label": intl.formatMessage({ id: "table.region" }) },
-          h("p", { className: "tableau-seuil" }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: reponse.threshold })),
-          h(Corps, { reponse }),
-        ),
+    h(
+      TableRegion,
+      { label: intl.formatMessage({ id: "table.region" }) },
+      reponse.threshold === null ? null : h("p", { className: "tableau-seuil" }, intl.formatMessage({ id: "tableau.threshold" }, { threshold: reponse.threshold })),
+      h(Corps, { reponse }),
+    ),
   );
 }
 
@@ -187,7 +187,7 @@ function PanneauLu({ code, filtres, lire }: { code: CodePanneau; filtres: Filtre
     const refus = typeof brut === "object" && brut !== null && "code" in brut && typeof brut.code === "string" ? brut.code : "INTERNAL";
     // One code DATA_DATE_STALE, two texts (R-20261112-34): on a panel the quarter changed under the page, so the text asks for a reload.
     const cle = estRefusFiltres(refus) ? CLES_REFUS_FILTRES[refus] : refus === "DATA_DATE_STALE" ? "error.DATA_DATE_STALE_PANEL" : cleErreur(refus);
-    return h("section", { className: "panneau", "data-panel": code }, titre, h("p", { role: "alert", className: "page-erreur" }, intl.formatMessage({ id: cle })));
+    return h("section", { className: "panneau", "data-panel": code }, titre, h(ErreurAvecReessai, { code: refus, message: intl.formatMessage({ id: cle }), reessayer: () => void requete.refetch() }));
   }
   return h("section", { className: "panneau", "data-panel": code }, titre, h("p", { role: "status" }, intl.formatMessage({ id: "page.loading" })));
 }

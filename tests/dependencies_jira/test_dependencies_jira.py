@@ -107,9 +107,10 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.ws = Path(self.tmp.name)
         (self.ws / "Flux-Lab").mkdir()
+        self.reglages("")                  # la liste des projets interdits est exigée (verrou) : fichier synthétique, clé fictive
 
     def reglages(self, texte: str) -> None:
-        (self.ws / "Flux-Lab" / "flux.yaml").write_text(texte, encoding="utf-8")
+        (self.ws / "Flux-Lab" / "flux.yaml").write_text(texte + "\nforbidden_projects: [SUPX]\n", encoding="utf-8")
 
     def lancer(self, *args: str, attendu: int = 0) -> str:
         env = {**os.environ, "PMZILLA_LAB_WORKSPACE": str(self.ws)}

@@ -20,6 +20,9 @@ import yaml
 
 RACINE = Path(__file__).resolve().parents[2]
 
+sys.path.insert(0, str(RACINE / "tools"))
+from decoupe_consignes import texte_assemble  # noqa: E402  (groupe 0 de guard-claude-md-split : le texte des consignes se lit imports dépliés)
+
 
 def env_de_reveil(uv: str) -> dict:
     """Environnement réduit de la commande de réveil : PATH et HOME minimaux, hors ligne, et les variables UV_* de l'appelant,
@@ -63,7 +66,7 @@ class RenvoisVersClaudeMd(unittest.TestCase):
     CITE = re.compile(r"« (.+?) »(?: \([^)]*\))? (?:of|de) (?:the )?CLAUDE\.md")
 
     def titres_claude_md(self):
-        claude = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+        claude = texte_assemble(RACINE / "CLAUDE.md")
         sections = set(re.findall(r"(?m)^#+ (.+)$", claude))
         gras = {t.rstrip(".") for t in re.findall(r"\*\*(.+?)\*\*", claude)}
         return sections, gras

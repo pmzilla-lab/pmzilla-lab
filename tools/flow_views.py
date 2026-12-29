@@ -10,10 +10,13 @@ PMZilla Lab : lecture des vues agrégées du schéma flow (lot 6 de la base de d
     uv run tools/flow_views.py version-share [--floor N]  homogénéité de la part de fix version (vue v_team_fix_version_share, plancher 80 %)
     uv run tools/flow_views.py masked-cells [--min-cell N]  nombre de cellules masquées par vue et par colonne, sans aucune valeur
     uv run tools/flow_views.py masked-cell-keys           une ligne par cellule comptée (vue, colonne, empreinte, masquée ou publiée), base de test seulement (code 9 ailleurs)
+    uv run tools/flow_views.py show v_team_backlog_age   refusée hors de la base jetable marquée (code 9) ; l'application la ferme sur données réelles jusqu'à R-1123, la démo la montre
+    uv run tools/flow_views.py show v_team_unplanned_share   (et v_unplanned_share) même refus hors de la base jetable marquée
+    uv run tools/flow_views.py masked-cells --measure     (et masked-cell-keys) mesure du masquage : v_team_open_age et v_team_blocked_share comptées aussi, base jetable marquée seulement (code 9 ailleurs)
     uv run tools/flow_views.py team-ids-check             noms d'équipe à plusieurs identifiants Jira (nombre seulement)
 
 C'est la seule porte de Claude Code vers les données Jira de la base : le script se connecte avec le rôle pmzilla_flow_views, qui n'a
-de droit que sur les quatre vues de flow et les deux vues des noms d'équipe v_teams et v_team_jira_ids (aucun sur les tables qui portent les clés de tickets). Les trois vues de qualité des stories
+de droit que sur les vues de flow et les deux vues des noms d'équipe v_teams et v_team_jira_ids (aucun sur les tables qui portent les clés de tickets). Les trois vues de qualité des stories
 (quality_by_team, quality_coverage_by_team, quality_by_product, change story-quality-audit) se lisent de la même façon sous leur propre rôle,
 pmzilla_quality_views (service Trousseau pmzilla-lab-db-pmzilla_quality_views), qui ne lit aucune table du schéma quality. Une cellule de moins de 5 tickets est déjà
 masquée dans la vue même. Ici, le seuil peut être relevé (réglage flow_views_min_cell de Flux-Lab/flux.yaml, ou --min-cell), jamais abaissé
@@ -36,7 +39,7 @@ import os
 import re
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -47,29 +50,31 @@ from flow_views_messages import CATALOGS  # noqa: E402
 ROLE = "pmzilla_flow_views"
 ROLE_QUALITE = "pmzilla_quality_views"          # change story-quality-audit : les trois vues du schéma quality, sous leur propre rôle
 PLANCHER = 5
-VUES_FLOW = ("v_team_status", "v_team_weekly_resolved", "v_team_open_age", "v_team_dependencies")
+VUES_FLOW = ("v_team_status", "v_team_open_age", "v_team_dependencies")
 VUES_QUALITE = ("quality_by_team", "quality_coverage_by_team", "quality_by_product")
 VUES_EQUIPES = ("v_teams", "v_team_jira_ids")  # change team-names-readable (D2, D3) : noms d'équipe, type et identifiants Jira, migration 0014
 VUE_PART = "v_team_fix_version_share"           # change flow-version-share : part des items terminés avec une fix version, migration 0018
 VUE_PHOTO = "v_version_quality_photo"           # change version-quality-photo : photo de qualité par version, migration 0020
 VUE_RETARD = "v_team_fix_version_lag"           # change version-quality-photo : délai de la première fix version, migration 0020
-VUES_TRANCHE_1 = ("v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share",
-                  "v_unplanned_share")           # change mothra-slices, tâche 15.2 : les cinq vues agrégées de la tranche 1, migration 0026
-VUE_FLUX = "v_team_flow_inout"                   # change mothra-slices, tâche 36.1 (exception F12, D35) : créés et finis par équipe et trimestre clos, migration 0031
+VUES_TRANCHE_1 = ("v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share",
+                  "v_unplanned_share")           # change mothra-slices, tâche 15.2 : les vues agrégées de la tranche 1, migration 0026
 VUE_COUVERTURE = "v_team_delivery_fields_coverage"   # change jira-delivery-fields, D9 : couverture des champs de livraison, migration 0033
 # colonnes de couverture (une par champ de livraison : items où le champ est rempli) ; la vue les nomme with_<champ>
 COLONNES_COUVERTURE = ("with_sprint", "with_target_version", "with_resolution_version", "with_epic_version_a", "with_epic_version_b",
                        "with_category_nature", "with_workflow_option", "with_release_target", "with_verification_required",
                        "with_product_safety", "with_isp", "with_code_review_status", "with_portfolio_rank",
                        "with_customer_commitment", "with_source_commitment", "with_strategic_objective")
-# Conviction 2 de la tranche 0 (tâche 3.1, D6 et D19) : l'attente de gouvernance des epics, une somme par epic, jamais un statut. Refusée dès sa création (contrats/vues-refusees.json)
-# jusqu'à la levée, qui demande l'oracle exhaustif sous la règle a1n. Élément ajouté à la liste fermée (R-20261116-09). Retrait : jamais, tant que la conviction 2 est servie.
-VUE_GOUVERNANCE = "v_epic_governance_wait"
-VUES = VUES_FLOW + VUES_EQUIPES + (VUE_PART, VUE_PHOTO, VUE_RETARD) + VUES_QUALITE + VUES_TRANCHE_1 + (VUE_FLUX, VUE_COUVERTURE, VUE_GOUVERNANCE)  # liste fermée : vingt vues, aucune table
+# Change mothra-slice-2 (tâches 26.1 et 65.1) : âge et taille du backlog par équipe, part non planifiée par équipe avec la couverture, migration 0060.
+VUE_AGE_BACKLOG = "v_team_backlog_age"
+VUE_NON_PLANIFIE = "v_team_unplanned_share"
+VUES_TRANCHE_2 = (VUE_AGE_BACKLOG, VUE_NON_PLANIFIE)
+# Closed to `show` outside the marked throwaway database (author's decisions of 23/12 and 26/12); the application still shows them.
+SHOW_REFUSED_ON_REAL_DATA = (VUE_AGE_BACKLOG, VUE_NON_PLANIFIE, "v_unplanned_share")
+VUES = VUES_FLOW + VUES_EQUIPES + (VUE_PART, VUE_PHOTO, VUE_RETARD) + VUES_QUALITE + VUES_TRANCHE_1 + (VUE_COUVERTURE,) + VUES_TRANCHE_2  # liste fermée : dix-huit vues, aucune table
 # Les neuf vues qui lisent une fenêtre de trois trimestres clos (flow.closed_quarter_starts) : `list` leur ajoute la limite déclarée de D3 (R-20261114-51).
 # Remplace : rien. Retrait : quand la recherche d'export et la durée de conservation couvrent 366 jours (la limite tombe, voir la conception D3).
-VUES_TRIMESTRIELLES = (VUE_PART, VUE_RETARD, "v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share",
-                       VUE_FLUX, VUE_COUVERTURE)
+VUES_TRIMESTRIELLES = (VUE_PART, VUE_RETARD, "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share",
+                       VUE_COUVERTURE) + VUES_TRANCHE_2
 # comptes de la vue de la photo (D6) et paires dont la partie est masquée avec le tout (D11) ; parts calculées dans la vue (D14)
 COMPTES_PHOTO = ("found", "found_open", "corrected_at_week", "corrected_now", "reopened", "defects_created", "defects_without_affects",
                  "resolved_week", "resolved_week_defects")
@@ -99,15 +104,15 @@ class ReglagesIllisibles(RuntimeError):
 CODE_REGLAGES_ILLISIBLES = 78                              # EX_CONFIG, comme le refus de la racine de contenu (lab_paths)
 CODE_MASQUAGE_INSTABLE = 4                                 # les codes déjà pris sont 0, 1, 3 et 78 (2 : l'analyseur d'arguments)
 CODE_MASQUAGE_NON_GARANTI = 5                              # refus fermé des vues de VUES_MASQUAGE_NON_GARANTI (R-20261116-35, -40, -41)
-# Remplace : rien (le code 5 était libre). Retrait : avec VUES_MASQUAGE_NON_GARANTI, quand la liste est vide (corrections de D2 et de T3).
+# Remplace : rien (le code 5 était libre). Retrait : avec VUES_MASQUAGE_NON_GARANTI, quand la liste est vide (correction de D2).
 CODE_CLES_HORS_BASE_DE_TEST = 9                            # masked-cell-keys : la base visée n'est pas la base de test (garde des données réelles, masking-cross-measure D2)
 
 # Vues refusées par masquer_vue : leur masquage n'est pas garanti, aucune cellule n'en est servie à aucun seuil. Une seule liste, en un seul endroit : le fichier
 # `contrats/vues-refusees.json` (tâche 15.4a du refus des vues fermées, conception V1), lu aussi par Mothra. Retirer une vue = retirer son entrée du fichier, rien d'autre.
 # Les quatre noms ci-dessous gardent leur nom et leur forme (les appelants et les tests existants ne changent pas) ; ils sont remplis depuis le fichier à l'import.
-#   VUES_MASQUAGE_NON_GARANTI : les vues refusées, dans l'ordre du fichier. Six vues dont D2 fuit (cause `d2` ; Q8, R-20261116-35 et -40 ; verdicts :
-#     brouillons/plan-hydra-2026-11-15/diag-q8/verdicts.md ; retrait à la correction de D2, R-20261116-36) et deux vues dont T3 fuit sur deux trimestres voisins (cause `t3`,
-#     autre que D2 ; R-20261116-41 ; retrait à la correction de T3, change séparé).
+#   VUES_MASQUAGE_NON_GARANTI : les vues refusées, dans l'ordre du fichier. Vues dont D2 fuit (cause `d2` ; Q8, R-20261116-35 et -40 ; verdicts :
+#     brouillons/plan-hydra-2026-11-15/diag-q8/verdicts.md ; retrait à la correction de D2, R-20261116-36) et, depuis masking-optional (R-20261222-147),
+#     v_team_blocked_share et v_team_open_age, fermées aux sessions alors que l'application les montre (retrait : sur décision de l'auteur).
 #   SIGNATURES_REFUSEES : les colonnes distinctives de chaque vue refusée : la vue est toujours déduite des colonnes aussi, jamais du seul nom reçu (R-20261116-43 : le
 #     contournement `masquer_vue(None, …)` avec les colonnes d'une vue refusée est fermé). Une vue dont les colonnes contiennent toutes celles d'une ligne est cette vue.
 #   EXCLUSIONS_SIGNATURE : les colonnes qui écartent une signature : la vue du produit de la qualité n'a pas de colonne d'équipe, et les colonnes de la vue des équipes contiennent
@@ -120,7 +125,7 @@ CODE_CLES_HORS_BASE_DE_TEST = 9                            # masked-cell-keys : 
 # liste vide. Le fichier se cherche depuis le dossier du lecteur (`<dossier du lecteur>/../contrats/vues-refusees.json`), jamais depuis le dossier courant : dans la copie figée
 # du bac à sable, c'est `copie/contrats/vues-refusees.json` (la liste fermée de tools/outils_figes le recopie avec le lecteur).
 FICHIER_VUES_REFUSEES = Path(__file__).resolve().parent.parent / "contrats" / "vues-refusees.json"
-CAUSES_DE_REFUS = ("d2", "t3", "t13")             # t13 : la fuite T13 de v_team_flow_inout (R-20261126-118) ; levée au groupe 7
+CAUSES_DE_REFUS = ("d2",)
 SCHEMAS_DE_GARDE = ("flow", "quality")
 _IDENTIFIANT = re.compile(r"^[a-z][a-z0-9_]*$")
 _DECISION = re.compile(r"^R-[0-9]{8}-[0-9]+$")
@@ -188,7 +193,7 @@ appliquer_liste_refusee()
 class MasquageNonGaranti(RuntimeError):
     """La vue est dans VUES_MASQUAGE_NON_GARANTI : rien n'en est publié. Levée par `refuser_si_non_garanti`, la couche qui sert les cellules, au-dessus de
     masquer_vue (R-20261116-43 : masquer_vue et ses tests ne changent pas) ; `show` et `masked-cells` la traduisent en code 5 et en phrase.
-    Jumelle de MasquageInstable : échec fermé, aucune cellule. Remplace : rien. Retrait : avec la liste (D2, R-20261116-36 ; T3, R-20261116-41)."""
+    Jumelle de MasquageInstable : échec fermé, aucune cellule. Remplace : rien. Retrait : avec la liste (D2, R-20261116-36)."""
 
     def __init__(self, vue: str):
         super().__init__(vue)
@@ -218,7 +223,6 @@ def vue_refusee(vue, noms=None) -> str | None:
 # Les vues de la garde (`VUES_GARDE_D2`, avec leur schéma) sont dans le fichier des vues refusées, clé `migrationGuard` (plus haut) : elles tombent avec la garde.
 EMPREINTES_D2_A1N = {"flow": "a696efdf07ce8bb9714d6f4c527b4846", "quality": "a696efdf07ce8bb9714d6f4c527b4846"}      # md5 du corps de d2_a1n de 0044 (flow) et de 0045 (quality) : le même corps
 _NON_LUE = object()            # « aucune lecture du catalogue » : la décision de la garde ne s'applique pas
-
 
 def requete_empreinte_d2_a1n(schema: str) -> str:
     """La lecture du catalogue de la garde : le md5 du corps de la fonction d2_a1n du schéma (aucun droit de plus : pg_proc se lit sans EXECUTE)."""
@@ -277,32 +281,29 @@ class LignesMasquees(list):
         return CODE_MASQUAGE_NON_GARANTI if self.refus else 0
 
 
+# Measure-only mode (`--measure`, author's decision of 23/12): the masking gate counts these two views, refused to sessions, on a throwaway database only. The option only selects
+# the mode; the mark of the database alone allows it (base_de_test_seulement). Only counts and fingerprints come out. Replaces: nothing. Removal: when the two views leave the refusal list.
+MEASURED_VIEWS = ("v_team_open_age", "v_team_blocked_share")
+
+
 # colonnes de comptage : seules soumises au masquage (le drapeau single_po d'une équipe n'en est pas une)
 COLONNES_COMPTE = ("tickets", "links", "collected", "audited", "empty_acceptance_criteria", "met", "not_met", "not_applicable",
                    "undetermined", "items", "with_fix_version") + COMPTES_PHOTO + SEAUX_RETARD + (
-                   "throughput", "items_lt", "items_ct", "items_old", "items_without_commitment",      # tranche 1 (0026) : colonnes passées par mask_*
                    "tasks_done", "ready", "blocked_n", "unplanned_n",
                    "tasks_without_team", "blocked", "unplanned",      # comptes en CASE WHEN >= 5 dans 0026 : masqués aussi au seuil relevé
-                   "created", "done") + COLONNES_COUVERTURE          # v_team_flow_inout (0031) : créés et finis du trimestre ; couverture (0033)
-# Statistiques de la tranche 1 masquées avec leur colonne d'effectif (une médiane ou un P85 d'un effectif masqué ne se montre jamais), et parts
-# masquées avec leur partie, leur tout et le reste (tout - partie) : (partie, tout), à la manière de PARTS_PHOTO. Change mothra-slices, tâche 15.2.
+                   "items_over_year",                                  # tranche 2 (0060)
+                   "done") + COLONNES_COUVERTURE   # terminés de la part non planifiée ; couverture (0033)
+# Statistiques masquées avec leur colonne d'effectif (une médiane d'un effectif masqué ne se montre jamais).
 STATS_TRANCHE_1 = {
-    "v_team_lead_time_throughput": {"lead_median_days": "items_lt", "lead_p85_days": "items_lt",
-                                    "cycle_median_days": "items_ct", "cycle_p85_days": "items_ct",
-                                    # D16, « Grouped year without the old items » (22.1, R-20261105-30) : quatre colonnes ajoutées en fin de vue (migration 0038),
-                                    # lues par le seul rapport de H1 ; masquées avec leur effectif, et par STATS_SANS_ANCIENS ci-dessous
-                                    "lead_median_days_excl_old": "items_lt", "lead_p85_days_excl_old": "items_lt",
-                                    "cycle_median_days_excl_old": "items_ct", "cycle_p85_days_excl_old": "items_ct"},
+    VUE_AGE_BACKLOG: {"age_mean_days": "items", "age_median_days": "items"},
 }
-# Les statistiques « sans les anciens » : masquées aussi sauf si items_old de la ligne est montré et que leur effectif moins items_old atteint le seuil (le lecteur
-# ne lit pas m - o autrement : il se ferme). Au plancher comme au seuil relevé. Même règle dans mothra/contract/src/masquage.ts.
-# Remplace : rien (colonnes nouvelles ; la règle de la première 0038, sans condition sur items_old, fuyait : R-20261106-59). Retrait : permanent tant que la vue
-# publie ces colonnes (elles tombent avec la bascule de H1 sur d'autres colonnes ou avec la fin du rapport de H1).
-STATS_SANS_ANCIENS = ("lead_median_days_excl_old", "lead_p85_days_excl_old", "cycle_median_days_excl_old", "cycle_p85_days_excl_old")
+# Parts de la tranche 1 masquées avec leur partie, leur tout et le reste (tout - partie) : (partie, tout), à la manière de PARTS_PHOTO. Change mothra-slices, tâche 15.2.
 PARTS_TRANCHE_1 = {
     "v_task_without_team_share": {"share_percent": ("tasks_without_team", "tasks_done")},
     "v_team_blocked_share": {"share_percent": ("blocked", "blocked_n")},
     "v_unplanned_share": {"share_percent": ("unplanned", "unplanned_n")},
+    VUE_AGE_BACKLOG: {"share_percent": ("items_over_year", "items")},
+    VUE_NON_PLANIFIE: {"share_percent": ("unplanned", "done")},
 }
 SANS_EQUIPE = "(sans équipe)"                    # libellé de la vue pour les items sans équipe : hors du verdict, montré à part
 PLANCHER_PART = 80                               # part minimale (en %) du verdict d'homogénéité, option --floor
@@ -310,14 +311,10 @@ PLANCHER_PART = 80                               # part minimale (en %) du verdi
 # du produit n'a pas d'équipe, la couverture n'a pas de code. Jamais l'ordre d'un compte ; Mothra garde cet ordre.
 CLES_DE_TRI_QUALITE = ("team", "item_kind", "criterion_code")
 # Vues lues avec la vue demandée pour les règles entre vues (D5-a, D5-b, D5-c)
-VUE_HEBDO = "v_team_weekly_resolved"
-VUE_DEBIT = "v_team_lead_time_throughput"
 VUES_LIEES = {"v_teams": ("v_team_status", "v_team_jira_ids"), "v_team_jira_ids": ("v_teams", "v_team_status"), VUE_RETARD: (VUE_PART,),
-              VUE_HEBDO: (VUE_DEBIT,), VUE_DEBIT: (VUE_HEBDO,),      # les deux dernières : relation T3 de masking-sums D17 (tâche 13.3)
               "quality_by_product": ("quality_by_team",)}            # A1q (D19, relation R9 de D10) : la ligne du produit lit les cellules d'équipe de sa colonne
 # Remplace : rien (la règle secondaire de la ligne du produit n'était que dans la vue SQL de 0016). Retrait : avec A1q.
-
-LO_ANCIENS_SI_CT_MONTRE = 1      # borne basse d'un items_old masqué dont items_ct est montré (R-20261106-39, conception D2 et D16)
+VUES_LIEES[VUE_NON_PLANIFIE] = ("v_team_blocked_share",)      # minimums lisibles des équipes cachées (mothra-slice-2)
 
 # Bornes d'une cellule masquée (conception, « Attacker model ») : (lo, complément). lo vaut 1 quand la ligne n'existe que pour un compte d'au moins
 # 1 (ligne de GROUP BY : lignes d'équipe, noms, items), 0 pour les tranches, les comptes filtrés, les verdicts et les paires. Le complément dit
@@ -325,7 +322,6 @@ LO_ANCIENS_SI_CT_MONTRE = 1      # borne basse d'un items_old masqué dont items
 # visible. La vue en SQL reprend la même table (un test les compare).
 BORNES = {
     "v_team_status": {"tickets": (1, False)},
-    "v_team_weekly_resolved": {"tickets": (1, False)},
     "v_team_open_age": {"tickets": (1, False)},
     "v_team_dependencies": {"links": (1, False)},
     "v_teams": {"tickets": (1, False)},
@@ -336,26 +332,16 @@ BORNES = {
     "quality_by_team": {"audited": (0, False), "met": (0, True), "not_met": (0, True), "not_applicable": (0, True), "undetermined": (0, True)},
     "quality_coverage_by_team": {"collected": (1, False), "audited": (0, False), "empty_acceptance_criteria": (0, False)},
     "quality_by_product": {"audited": (0, False), "met": (0, True), "not_met": (0, True), "not_applicable": (0, True), "undetermined": (0, True)},
-    # tranche 1 (migration 0026) : le débit, la file prête, les bloqués et les non planifiés sont des lignes de GROUP BY (au moins 1) ; les effectifs
-    # liés au débit (lead time, cycle time, anciens, sans engagement) sont des comptes filtrés (0). Pas de drapeau de complément déclaré ici : les
-    # paires (n, m), (n, c, g), (m, c), (c, o) et la règle de série entre l'année groupée et les trimestres sont appliquées par _masque_debit, au
-    # seuil relevé comme au plancher (revue 15.2, constats 1 et 2) ; la relation T3 est portée par D17 (lignes_publiees, _t3_retires) ; les autres relations T1 à T13 de masking-sums D15 et D16 (groupe 7) restent à porter.
-    # items_without_commitment : le zéro que la base montre (mask_count_zero) est masqué ici, plus strict que la base.
-    "v_team_lead_time_throughput": {"throughput": (1, False), "items_lt": (0, False), "items_ct": (0, False), "items_old": (0, False),
-                                    "items_without_commitment": (0, False)},
-    # items_old : (0, False) quand items_ct est masqué ; LO_ANCIENS_SI_CT_MONTRE (1) quand items_ct est montré, puisque le zéro est alors montré
-    # (R-20261106-39 ; remplace le masquage du zéro, retrait permanent tant que la vue publie items_old).
+    # tranche 1 (migration 0026) : la file prête, les bloqués et les non planifiés sont des lignes de GROUP BY (au moins 1).
     "v_task_without_team_share": {"tasks_done": (1, False), "tasks_without_team": (0, True)},
     "v_team_ready_queue": {"ready": (1, False)},
     "v_team_blocked_share": {"blocked_n": (1, False), "blocked": (0, True)},
     "v_unplanned_share": {"unplanned_n": (1, False), "unplanned": (0, True)},
-    # v_team_flow_inout (0031, tâche 36.1) : une ligne existe dès qu'un des deux comptes vaut au moins 1, l'autre peut valoir 0 ; aucun total publié à
-    # compléter dans la vue (D2) : seule la règle D3 de la ligne du produit s'applique. Les relations avec d'autres vues (T13 et les trois de D35) sont
-    # à déclarer dans masking-sums D16 (groupe 7), pas ici.
-    "v_team_flow_inout": {"created": (0, False), "done": (0, False)},
     # v_team_delivery_fields_coverage (0033, jira-delivery-fields D9) : une ligne existe dès qu'un item terminé existe (au moins 1) ; un compte de
     # champs remplis peut valoir 0. Aucun total publié à compléter, aucune ligne du produit : le remplissage est masqué avec son reste.
     VUE_COUVERTURE: {"items": (1, False), **{c: (0, False) for c in COLONNES_COUVERTURE}},
+    VUE_AGE_BACKLOG: {"items": (1, False), "items_over_year": (0, True)},
+    VUE_NON_PLANIFIE: {"done": (1, False), "unplanned": (0, True)},
 }
 
 
@@ -512,14 +498,8 @@ def est_vue_part(noms: list[str]) -> bool:
     return all(n in noms for n in ("items", "with_fix_version", "share_percent"))
 
 
-def est_vue_flux(noms: list[str]) -> bool:
-    return all(n in noms for n in ("type_group", "created", "done"))
-
-
 def est_vue_couverture(noms: list[str]) -> bool:
     return "item_kind" in noms and "items" in noms and "with_sprint" in noms
-
-
 # ---------------------------------------------------------------------------------------------------------------------------------------
 # Masquage : une seule fonction de service pure (change masking-sums, R-144 ; conception D2, D3, D4, D5, D11)
 # ---------------------------------------------------------------------------------------------------------------------------------------
@@ -546,15 +526,9 @@ def _compte_photo_visible(ligne: dict, col: str, seuil: int) -> bool:
     return reste is not None and reste - valeur >= seuil
 
 
-def _borne(vue: str, colonne: str, items_ct_visible: bool = False) -> tuple[int, bool]:
-    """(lo, complément) de BORNES pour une colonne d'une vue (revue R-144, M3) : aucune règle ne code seuil - 1 ni le drapeau en dur.
-    `items_ct_visible` (R-20261106-39, revue 21.2, constat 8) : pour items_old de v_team_lead_time_throughput, la borne basse vaut LO_ANCIENS_SI_CT_MONTRE (1) quand
-    items_ct de la même ligne est montré (le zéro est alors montré), BORNES (0) sinon. Même borne en SQL (0037, commentaire de tête) et en TypeScript
-    (masquage.ts, LO_ANCIENS_SI_CT_MONTRE) : un test statique compare les trois."""
-    lo, complement = BORNES[vue][colonne]
-    if items_ct_visible and vue == VUE_DEBIT and colonne == "items_old":
-        return LO_ANCIENS_SI_CT_MONTRE, complement
-    return lo, complement
+def _borne(vue: str, colonne: str) -> tuple[int, bool]:
+    """(lo, complément) de BORNES pour une colonne d'une vue (revue R-144, M3) : aucune règle ne code seuil - 1 ni le drapeau en dur."""
+    return BORNES[vue][colonne]
 
 
 def _haut(vue: str, colonne: str, seuil: int, visibles) -> int:
@@ -629,27 +603,6 @@ def _masque_part(noms, rangees, seuil, applic, vis) -> None:
     for p in produits:                                   # D3 : toutes les cellules d'équipe de la colonne, ou aucune
         for col in colonnes:
             if not all(vis[t][col] for t in equipes[rangees[p].get("quarter_start")]):
-                vis[p][col] = False
-
-
-def _masque_flux(rangees, seuil, applic, vis) -> None:
-    """Vue des créés et des finis par équipe et trimestre clos (tâche 36.1) : primaire (un nul de la vue est une cellule cachée), puis D3 sur la ligne du
-    produit : sa cellule d'une colonne n'est montrée que si toutes les cellules d'équipe de cette colonne (même trimestre, même groupe de types, ligne
-    « sans équipe » comprise) sont visibles. Un produit sans aucune ligne d'équipe publiée est masqué (échec fermé). Aucune relation avec une autre
-    vue ici (T13 et les trois de D35 : groupe 7 de masking-sums)."""
-    colonnes = ("created", "done")
-    produits, equipes = [], defaultdict(list)
-    for i, r in enumerate(rangees):
-        applic[i] = set(colonnes)
-        vis[i] = {c: _visible(r.get(c), seuil) for c in colonnes}
-        if r.get("team") == PRODUIT:
-            produits.append(i)
-        else:
-            equipes[(r.get("quarter_start"), r.get("type_group"))].append(i)
-    for p in produits:
-        groupe = equipes.get((rangees[p].get("quarter_start"), rangees[p].get("type_group")), [])
-        for col in colonnes:
-            if not groupe or not all(vis[t][col] for t in groupe):
                 vis[p][col] = False
 
 
@@ -1310,234 +1263,88 @@ def _genre(vue, noms) -> str:
         return "retard"
     if vue == VUE_PART or (vue is None and est_vue_part(noms)):
         return "part"
-    if vue == VUE_FLUX or (vue is None and est_vue_flux(noms)):
-        return "flux"
     if vue == VUE_COUVERTURE or (vue is None and est_vue_couverture(noms)):
         return "couverture"
     return "simple"
 
 
-SERIE_DEBIT = ("throughput", "items_lt", "items_ct", "items_without_commitment", "items_old")      # n, m, c, g (= n - c), o
-
-
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# Relation T3 (change masking-sums, D17, R-20261031-07) : débit trimestriel = somme des cellules hebdomadaires Story et Task des semaines du trimestre.
-# Règle (a) : débit masqué, aucune ligne Story ni Task de l'équipe sur une semaine qui touche le trimestre. Règle (b) : débit visible, les lignes
-# masquées ne sont publiées que si le reste ne fixe rien ; sinon le débit est masqué, puis la règle (a) s'applique.
-# Même règle en SQL (migration de flow.v_t3_withheld) et en TypeScript (mothra/contract/src/masquage.ts) : les deux lignes T3 ci-dessous sont
-# identiques dans les trois fichiers (un test les compare). Tombe avec la propagation de D15 quand le groupe 7 déclare T3 (tâche 7.6).
-# ---------------------------------------------------------------------------------------------------------------------------------------
-# T3-READINGS: the two weeks straddling a quarter limit are each counted in the quarter or not (four readings); a reading whose S is outside [k * lo, k * hi] is dropped as inconsistent; the rows are published only when every reading left passes.
-# T3-CONDITIONS: publish only when k >= 2 and S >= T and S != k * lo and S != k * hi, with S = n - the visible weekly cells, k the masked rows, lo and hi from BORNES.
-TYPES_DEBIT = ("story", "task")        # ST de D16 : les types dont les lignes hebdomadaires font le débit
-
-
-def _jour(valeur) -> date:
-    """Une date de vue (objet date) ou son texte ISO."""
-    if isinstance(valeur, datetime):
-        return valeur.date()
-    if isinstance(valeur, date):
-        return valeur
-    return date.fromisoformat(str(valeur)[:10])
-
-
-def _jour_ou_none(valeur) -> date | None:
-    """_jour, ou None quand la date manque ou n'est pas lisible."""
-    if valeur is None:
-        return None
-    try:
-        return _jour(valeur)
-    except (ValueError, TypeError):
-        return None
-
-
-def _debut_suivant(debut: date) -> date:
-    """Début du trimestre civil qui suit celui qui commence à `debut`."""
-    mois = debut.month + 3
-    return date(debut.year + (mois - 1) // 12, (mois - 1) % 12 + 1, 1)
-
-
-def _semaine_touche(semaine: date, debut: date) -> bool:
-    """Vrai si la semaine (lundi `semaine`) touche le trimestre qui commence à `debut`."""
-    return semaine + timedelta(days=7) > debut and semaine < _debut_suivant(debut)
-
-
-def _t3_lectures_passent(n: int, rangs: list, seuil: int) -> bool:
-    """Règle (b) pour un débit visible `n` : `rangs` = [(position, valeur publiée ou None)] des lignes Story et Task de l'équipe dont la semaine
-    touche le trimestre, la position étant « in » (semaine dans le trimestre), « start » ou « end » (semaine qui chevauche une limite). Quatre
-    lectures des deux semaines qui chevauchent ; une lecture sans ligne masquée n'a rien à cacher ; une lecture dont S sort de [k x lo, k x hi]
-    est écartée. Vrai si toute lecture restante passe les quatre conditions."""
-    lo, _ = _borne(VUE_HEBDO, "tickets")
-    hi = _haut(VUE_HEBDO, "tickets", seuil, [])
-    for avec_debut in (False, True):
-        for avec_fin in (False, True):
-            retenues = [v for position, v in rangs if position == "in" or (position == "start" and avec_debut) or (position == "end" and avec_fin)]
-            visibles = [v for v in retenues if _visible(v, seuil)]
-            k = len(retenues) - len(visibles)
-            s = n - sum(visibles)
-            if k == 0 or not k * lo <= s <= k * hi:
-                continue
-            if not (k >= 2 and s >= seuil and s != k * lo and s != k * hi):
-                return False
-    return True
-
-
-def _t3_retires(debit: tuple, hebdo: tuple, seuil: int) -> set:
-    """Les (équipe, début de trimestre) dont les lignes Story et Task sont retirées (règle (a)) : le débit du trimestre est masqué (nul de la vue,
-    sous le seuil) ou la règle (b) échoue. `debit` et `hebdo` : (noms, lignes) de v_team_lead_time_throughput et de v_team_weekly_resolved,
-    telles que la vue les publie (un nul est une cellule masquée). Sans colonne period, rien n'est lu (les cellules du débit sont alors toutes masquées)."""
-    noms_d, lignes_d = debit
-    noms_h, lignes_h = hebdo
-    if "period" not in noms_d:
-        return set()
-    lisible = all(c in noms_h for c in ("team", "type", "week_start", "tickets"))      # revue de T3, 1 : sans la vue hebdomadaire lisible, le débit est masqué
-    semaines = defaultdict(list)                       # équipe -> [(lundi de la semaine, valeur publiée)]
-    illisibles = set()                                 # équipes dont une ligne Story ou Task n'a pas de date lisible : leurs débits sont masqués
-    for ligne in lignes_h if lisible else []:
-        r = dict(zip(noms_h, ligne))
-        if str(r.get("type")).lower() in TYPES_DEBIT:
-            semaine = _jour_ou_none(r.get("week_start"))
-            if semaine is None:
-                illisibles.add(r.get("team"))
-            else:
-                semaines[r.get("team")].append((semaine, r.get("tickets")))
-    retires = set()
-    for ligne in lignes_d:
-        r = dict(zip(noms_d, ligne))
-        if r.get("period") == "pooled_year":
-            continue
-        equipe, debut, n = r.get("team"), _jour_ou_none(r.get("quarter_start")), r.get("throughput")
-        if debut is None or not _visible(n, seuil) or not lisible or equipe in illisibles:
-            retires.add((equipe, debut))                # date du trimestre illisible : la clé (équipe, None) masque la ligne
-            continue
-        fin = _debut_suivant(debut)
-        rangs = []
-        for semaine, valeur in semaines.get(equipe, []):
-            if not _semaine_touche(semaine, debut):
-                continue
-            position = "start" if semaine < debut else "end" if semaine + timedelta(days=7) > fin else "in"
-            rangs.append((position, valeur))
-        if not _t3_lectures_passent(n, rangs, seuil):
-            retires.add((equipe, debut))
-    return retires
-
-
-def _t3_retires_monotone(debit: tuple, hebdo: tuple, seuil: int) -> set:
-    """Monotonie de la relation T3 en le seuil (audit #629, A-78 / L3-07 ; R-20261107-29, point 8) : la règle (b) seule n'est pas monotone (au plancher
-    le reste fixe un compte et le débit est retiré, à un seuil plus haut le même reste ne fixe rien). Un trimestre retiré à un seuil quelconque entre le
-    plancher et le seuil effectif reste retiré au seuil effectif. Au-delà du plus grand débit aucun trimestre n'est jugé : la boucle s'y arrête.
-    Copie de `retiresT3Monotone` du masquage du contrat de Mothra (masquage.ts). La vue flow.v_t3_withheld (0030) est la première évaluation de cette union, celle
-    du plancher : les seuils plus hauts ne sont appliqués qu'ici et dans Mothra, jamais dans la base, donc aucune migration.
-    Remplace : l'évaluation unique de `_t3_retires` au seuil effectif. Retrait : avec la règle (b) rendue monotone d'elle-même."""
-    noms_d, lignes_d = debit
-    plus_grand = PLANCHER
-    if "throughput" in noms_d:
-        for ligne in lignes_d:
-            n = dict(zip(noms_d, ligne)).get("throughput")
-            if isinstance(n, int) and not isinstance(n, bool) and n > plus_grand:
-                plus_grand = n
-    retires = set()
-    for s in range(PLANCHER, min(seuil, plus_grand) + 1):
-        retires |= _t3_retires(debit, hebdo, s)
-    if seuil > plus_grand:
-        retires |= _t3_retires(debit, hebdo, seuil)
-    return retires
-
-
-def _lignes_retirees(vue, noms, lignes, seuil, liees) -> set:
-    """Rangs des lignes de v_team_weekly_resolved que la règle (a) retire. Sans la vue du débit parmi les vues liées, rien n'est retiré."""
-    if vue != VUE_HEBDO or VUE_DEBIT not in (liees or {}) or any(c not in noms for c in ("team", "type", "week_start")):
-        return set()
-    retires = _t3_retires_monotone(liees[VUE_DEBIT], (noms, lignes), seuil)
-    if not retires:
-        return set()
-    sortie = set()
-    for i, ligne in enumerate(lignes):
-        r = dict(zip(noms, ligne))
-        if str(r.get("type")).lower() not in TYPES_DEBIT:
-            continue
-        semaine = _jour_ou_none(r.get("week_start"))
-        if any(equipe == r.get("team") and (semaine is None or debut is None or _semaine_touche(semaine, debut)) for equipe, debut in retires):
-            sortie.add(i)       # une date illisible, de la ligne ou du trimestre, ne permet pas de dire que la ligne est hors du trimestre : retirée
-    return sortie
-
-
-def lignes_publiees(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: dict | None = None) -> list[tuple]:
-    """Les lignes d'une vue que la relation T3 laisse publier (masking-sums D17, règle (a)), dans l'ordre : pour v_team_weekly_resolved, sans les
-    lignes Story et Task d'une équipe et d'un trimestre dont le débit est masqué ; toute autre vue, ou sans la vue du débit parmi `liees`, est rendue
-    telle quelle. À appeler avant masquer_vue (qui masque de toute façon les cellules de ces lignes si l'appelant l'oublie)."""
-    retirees = _lignes_retirees(vue, noms, lignes, seuil, liees)
-    return [ligne for i, ligne in enumerate(lignes) if i not in retirees]
-
-
-def _masque_debit(noms, rangees, seuil, vis, retires=frozenset()) -> None:
-    """Règle des paires et règle de série de v_team_lead_time_throughput appliquées au seuil (revue 15.2, constats 1 et 2) : la migration 0026 ne
-    les tient qu'à 5. Valeurs publiées seulement : un nul de la vue est une valeur inconnue (cellule masquée). Jamais moins strict que le masquage
-    de chaque compte seul.
-      * m (items_lt) : visible si n l'est et que n - m vaut 0 ou au moins le seuil ;
-      * c (items_ct) : visible si n l'est, que g = n - c vaut 0 ou au moins le seuil et que |m - c| vaut 0 ou au moins le seuil quand m est visible ;
-      * g (items_without_commitment) : visible s'il atteint le seuil, que n l'est et que c l'est ; quand c est nul dans la vue (c valait 0, que la base
-        masque), g n'est visible que s'il égale n. Son zéro reste masqué : plus strict que la base (mask_count_zero), qui le montre ;
-      * o (items_old) : visible si c l'est et que o vaut 0 (R-20261106-39 : le zéro est montré) ou que c - o vaut 0 ou au moins le seuil et o atteint
-        le seuil ; la borne basse d'un o masqué dont c est visible est 1 (LO_ANCIENS_SI_CT_MONTRE) ;
-      * ligne « pooled_year » : les mêmes règles, et un compte de l'année n'est visible que si aucune cellule de sa série n'est masquée sur les
-        trimestres de la même équipe (un trimestre masqué se lirait par différence ; fuite_serie de la migration, appliquée plus largement)."""
-    def atteint(v):
-        return v is not None and v >= seuil
-
-    def ecart_ok(d):
-        return d == 0 or d >= seuil
-
-    def retiree(r) -> bool:             # relation T3 (D17) : le débit de ce trimestre est masqué par la règle (b), ou par la règle (a) qui le suit
-        return bool(retires) and r.get("period") != "pooled_year" and (r.get("team"), _jour_ou_none(r.get("quarter_start"))) in retires
-
-    def drapeaux(r, f):
-        n, m, c, g, o = (r.get(k) for k in SERIE_DEBIT)
-        dn = atteint(n) and not f["n"] and not retiree(r)
-        dm = atteint(m) and dn and not f["m"] and ecart_ok(abs(n - m))
-        dc = atteint(c) and dn and not f["c"] and not f["g"] and ecart_ok(abs(n - c)) and (not dm or ecart_ok(abs(m - c)))
-        dg = atteint(g) and dn and not f["g"] and (dc or (c is None and g == n))
-        # R-20261106-39 : un zéro d'items_old est montré quand items_ct l'est (l'année à 0 seulement si aucun trimestre de sa série n'est masqué : f["o"]) ;
-        # le reste est la règle d'avant, série comprise. Remplace le masquage du zéro de items_old ; retrait permanent tant que la vue publie items_old.
-        do = dc and not f["o"] and (o == 0 or (atteint(o) and ecart_ok(abs(c - o))))
-        return {"n": dn, "m": dm, "c": dc, "g": dg, "o": do}
-
-    aucun = {k: False for k in "nmcgo"}                          # sert de drapeaux de série vides ET de résultat « tout masqué »
-    if "period" not in noms:          # fail-closed : sans colonne period, une année ne se distingue pas d'un trimestre
-        for i in range(len(rangees)):
-            for colonne in SERIE_DEBIT:
-                if colonne in noms:
-                    vis[i][colonne] = False
-        return
-    serie_masquee = defaultdict(lambda: dict(aucun))             # équipe -> série -> une cellule trimestrielle est masquée
-    resultats = []
-    equipes_avec_trimestres = {r.get("team") for r in rangees if r.get("period") != "pooled_year"}
-    for r in rangees:
-        if r.get("period") == "pooled_year":
-            resultats.append(None)
-            continue
-        d = drapeaux(r, aucun)
-        resultats.append(d)
-        zero_deductible = r.get("items_without_commitment") == 0 and d["c"]          # g = 0 se lit sur n et c visibles : pas une fuite
-        for k, visible in d.items():
-            if not visible and not (k == "g" and zero_deductible):
-                serie_masquee[r.get("team")][k] = True
+def _masque_non_planifie(rangees, seuil, vis, forcees, blocked=None) -> None:
+    """Part non planifiée par équipe (mothra-slice-2, D2) : les lignes d'équipe d'un trimestre sont complétées contre la ligne du produit (team nulle), colonne
+    par colonne (terminés, non planifiés, planifiés) : une cellule d'équipe cachée en demande au moins deux et un reste du total d'au moins le seuil, sinon toutes
+    le sont. Terminés : une équipe cachée en a au moins 1, le reste doit aussi différer du nombre d'équipes cachées. Sans total du produit : caché. La couverture n'est montrée qu'au plancher (ses deux parts ne sont pas publiées) ; sur la ligne du produit, nulle,
+    elle est masquée. Le reste doit aussi différer de la somme des minimums lisibles des équipes cachées : terminés, les stories et tâches terminées si elles atteignent le
+    plancher, sinon 1 ; non planifiés, 1 pour une équipe sans aucune story ni tâche terminée, sinon 0. Planifiés : une équipe qui n'en a aucun se lit, elle ne compte pas parmi les deux équipes cachées. Ces planifiés viennent de la ligne (terminés moins non
+    planifiés) ou de `blocked` (noms, lignes de v_team_blocked_share). Au seuil relevé sans `blocked`, une équipe cachée masque toutes les équipes du
+    trimestre. Même règle que maskUnplannedRelations (mothra/contract/src/masquage.ts)."""
+    published = None
+    if blocked is not None:
+        published = {(row["team"], str(row["quarter_start"])): row["blocked_n"] for row in (dict(zip(blocked[0], line)) for line in blocked[1])}
+    trimestres = defaultdict(list)
     for i, r in enumerate(rangees):
-        if resultats[i] is None and r.get("team") not in equipes_avec_trimestres:      # année sans les trimestres de sa série : tout masqué
-            d = aucun
-        else:
-            d = resultats[i] or drapeaux(r, serie_masquee[r.get("team")])
-        for k, colonne in zip("nmcgo", SERIE_DEBIT):
-            if colonne in noms:
-                vis[i][colonne] = d[k]
+        trimestres[r.get("quarter_start")].append(i)
+        if r.get("team") is None and (r.get("coverage_percent") is None or seuil > PLANCHER):
+            forcees[i].add("coverage_percent")
+
+    def planifies(r):
+        return None if r.get("done") is None or r.get("unplanned") is None else r["done"] - r["unplanned"]
+
+    def planned_count(r):
+        count = planifies(r)
+        if count is None and published is not None:      # aucune ligne dans la vue bloquée : aucune story ni tâche terminée
+            count = published.get((r.get("team"), str(r.get("quarter_start"))), 0)
+        return count
+
+    def low_done(i):
+        count = planned_count(rangees[i])
+        return count if count is not None and count >= PLANCHER else _borne(VUE_NON_PLANIFIE, "done")[0]
+
+    def low_unplanned(i):
+        return 1 if planned_count(rangees[i]) == 0 else 0
+
+    for lignes in trimestres.values():
+        equipes = [i for i in lignes if rangees[i].get("team") is not None]
+        produit = next((i for i in lignes if rangees[i].get("team") is None), None)
+        for i in equipes:                    # les terminés d'une équipe tombent avec ses non planifiés : cachés dès le calcul des restes, comme dans 0060
+            if not vis[i].get("unplanned", False):
+                vis[i]["done"] = False
+
+        def tient(lecture, colonne, borne_basse=0, readable_low=None, is_term=None):
+            cachees = [i for i in equipes if not vis[i].get(colonne, False)]
+            total = None if produit is None else lecture(rangees[produit])
+            if not cachees:                  # toutes montrées : le reste du total est le terme sans équipe, lisible par différence
+                if total is None:
+                    return True
+                sans = total - sum(lecture(rangees[i]) or 0 for i in equipes)
+                return sans == 0 or sans >= seuil
+            if len(cachees) < 2 or total is None:
+                return False
+            if is_term is not None and sum(1 for i in cachees if is_term(i)) < 2:
+                return False
+            reste = total - sum(lecture(rangees[i]) or 0 for i in equipes if i not in cachees)
+            if readable_low is not None and reste == sum(readable_low(i) for i in cachees):
+                return False
+            return reste >= seuil and reste != borne_basse * len(cachees)      # reste égal à la somme des bornes basses : chaque cellule cachée se lit
+
+        if not tient(lambda r: r.get("done"), "done", _borne(VUE_NON_PLANIFIE, "done")[0], low_done):
+            for i in equipes:
+                vis[i]["done"] = vis[i]["unplanned"] = False
+        elif not (tient(lambda r: r.get("unplanned"), "unplanned", readable_low=low_unplanned) and tient(planifies, "unplanned", is_term=lambda i: planned_count(rangees[i]) != 0)):
+            for i in equipes:
+                vis[i]["unplanned"] = False
+        if seuil > PLANCHER and published is None and any(not (vis[i].get("done", False) and vis[i].get("unplanned", False)) for i in equipes):
+            for i in equipes:
+                vis[i]["done"] = vis[i]["unplanned"] = False
+        for i in lignes:                         # équipes et produit
+            if not vis[i].get("unplanned", False):
+                vis[i]["done"] = False           # terminés moins stories et tâches terminées (vue bloquée) rendrait le compte masqué
+                forcees[i].add("share_percent")
 
 
 def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: dict | None = None) -> list[dict]:
     """Cellules structurées d'une vue au seuil (change masking-sums, D4 ; fonction pure des données publiées, jamais d'une cellule brute).
     Une cellule : {"value": v}, ou, pour un compte ou une part masqué, {"value": None, "masked": "under_threshold", "threshold": seuil} : une
     seule raison, jamais la règle (D11). Une cellule sans objet pour la sorte de ligne (photo) est {"value": None} sans masque. Un nul de la vue
-    est une cellule cachée. Appliquée aux comptes bruts au plancher, elle redonne la vue (à une exception, plus stricte : le zéro de
-    items_without_commitment, que la base montre par mask_count_zero, reste masqué ici) ; appliquée à une vue à un seuil relevé, elle ne montre
+    est une cellule cachée. Appliquée aux comptes bruts au plancher, elle redonne la vue ; appliquée à une vue à un seuil relevé, elle ne montre
     jamais une cellule que la vue masque. `liees` : nom de vue -> (noms, lignes), les autres vues que lisent les règles entre vues D5-a et D5-b
     (v_teams : v_team_status et v_team_jira_ids ; v_team_jira_ids : v_teams) et D5-c (le retard : la part). `vue` peut être None : la sorte de
     vue est alors déduite des colonnes."""
@@ -1548,15 +1355,13 @@ def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: di
     genre = _genre(vue, noms)
     applic = [set() for _ in rangees]
     vis = [{} for _ in rangees]
-    forcees = [set() for _ in rangees]                      # statistiques et parts de la tranche 1 masquées avec leur effectif
+    forcees = [set() for _ in rangees]                      # parts de la tranche 1 masquées avec leur partie
     if genre == "photo":
         _masque_photo(noms, rangees, seuil, applic, vis)
     elif genre == "retard":
         _masque_retard(noms, rangees, seuil, applic, vis, liees)
     elif genre == "part":
         _masque_part(noms, rangees, seuil, applic, vis)
-    elif genre == "flux":
-        _masque_flux(rangees, seuil, applic, vis)
     elif genre == "couverture":
         _masque_couverture(rangees, seuil, applic, vis)
     else:
@@ -1567,20 +1372,7 @@ def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: di
             _masque_equipes(vue, noms, rangees, seuil, vis, liees)
         if _vue_de_qualite(vue, noms) is not None:          # D19 : A1 sur les verdicts, A1q sur la ligne du produit
             _masque_qualite(_vue_de_qualite(vue, noms), noms, rangees, seuil, vis, liees)
-        if vue == VUE_HEBDO:                                # T3, règle (a) : les cellules des lignes retirées sont masquées (sans effet si l'appelant les a retirées)
-            for i in _lignes_retirees(vue, noms, lignes, seuil, liees):
-                vis[i] = {c: False for c in applic[i]}
-        if vue == VUE_DEBIT:
-            retires = _t3_retires_monotone((noms, lignes), liees[VUE_HEBDO], seuil) if VUE_HEBDO in liees else set()
-            _masque_debit(noms, rangees, seuil, vis, retires)
         for i, r in enumerate(rangees):
-            for stat, effectif in STATS_TRANCHE_1.get(vue, {}).items():
-                if stat in noms and not vis[i].get(effectif, False):
-                    forcees[i].add(stat)
-                elif stat in noms and stat in STATS_SANS_ANCIENS:
-                    reste = None if r.get(effectif) is None or r.get("items_old") is None else r[effectif] - r["items_old"]
-                    if not vis[i].get("items_old", False) or reste is None or reste < seuil:
-                        forcees[i].add(stat)
             for part, (partie, tout) in PARTS_TRANCHE_1.get(vue, {}).items():
                 if part not in noms:
                     continue
@@ -1588,15 +1380,18 @@ def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: di
                 if p is None or t is None or p < seuil or t - p < seuil or t < seuil:    # partie, reste ou tout sous le seuil : la part se lirait
                     vis[i][partie] = False
                     forcees[i].add(part)
+        if vue == VUE_AGE_BACKLOG:       # les âges diraient de quel côté d'un an est la part cachée : masqués avec elle
+            for i in range(len(rangees)):
+                if "share_percent" in forcees[i]:
+                    forcees[i].update(stat for stat in STATS_TRANCHE_1[vue] if stat in noms)
+        if vue == VUE_NON_PLANIFIE:
+            _masque_non_planifie(rangees, seuil, vis, forcees, liees.get("v_team_blocked_share"))
     sorties = []
     for i, r in enumerate(rangees):
         cellules = {}
         for col in noms:
             if genre == "simple":                           # vues sans structure propre : la cellule primaire, puis les règles entre vues
                 primaire = cellule(col, r[col], seuil)
-                if vue == VUE_DEBIT and col == "items_old" and r[col] == 0 and vis[i].get(col, False):
-                    cellules[col] = {"value": 0}            # R-20261106-39 : le zéro d'items_old est montré, la cellule primaire le masquerait
-                    continue
                 cellules[col] = _masquee(seuil) if (col in applic[i] and not vis[i].get(col, False)) or col in forcees[i] else primaire
             elif col in applic[i]:
                 cellules[col] = {"value": r[col]} if vis[i].get(col, False) else _masquee(seuil)
@@ -1606,22 +1401,6 @@ def masquer_vue(vue, noms: list[str], lignes: list[tuple], seuil: int, liees: di
                 cellules[col] = {"value": r[col]}
         sorties.append(cellules)
     return sorties
-
-
-def taille_echantillon_h1(cellules: dict, genre: str) -> int | None:
-    """Taille d'échantillon de H1 d'une ligne de v_team_lead_time_throughput, calculée des seules cellules montrées (change masking-sums, D16, « Sample size of
-    H1 », R-20261106-18) : items_lt moins items_old pour le lead time (`genre` « lead »), items_ct moins items_old pour le cycle time (« cycle »). Aucune taille (None,
-    le verdict « échantillon insuffisant ») quand l'effectif ou items_old est masqué, quelle que soit la règle qui l'a masqué : aucune borne basse n'est prise. Jamais
-    publiée, ni dans la fiche ni dans un tableau. `cellules` : la sortie de masquer_vue pour la ligne. Même fonction en TypeScript (tailleEchantillonH1).
-    Remplace : la borne basse `items_lt` - (T - 1) de R-20261105-30 (fausse, R-20261106-18). Retrait : permanent tant qu'un items_old masqué peut cacher une valeur
-    du seuil ou plus et qu'aucune vue ne publie l'échantillon sans les anciens."""
-    colonne = {"lead": "items_lt", "cycle": "items_ct"}.get(genre)
-    if colonne is None:
-        raise ValueError(genre)
-    effectif, anciens = cellules.get(colonne), cellules.get("items_old")
-    if effectif is None or anciens is None or "masked" in effectif or "masked" in anciens or effectif.get("value") is None or anciens.get("value") is None:
-        return None
-    return effectif["value"] - anciens["value"]
 
 
 def _largeurs_photo(noms, rangees, seuil) -> dict:
@@ -1660,8 +1439,6 @@ def _largeurs(vue, noms, rangees, cellules, seuil) -> dict:
         for col in noms:
             if col in COLONNES_COMPTE and "masked" in c[col]:
                 lo = BORNES.get(vue, {}).get(col, (0, False))[0]
-                if vue == VUE_DEBIT and col == "items_old":
-                    lo = _borne(vue, col, "masked" not in c["items_ct"])[0]      # R-20261106-39 : un zéro d'items_old est montré, un o masqué avec items_ct visible vaut au moins 1
                 largeurs[(i, col)] = max(0, seuil - 1 - lo)
         if vue == VUE_RETARD and "items" in noms and "masked" not in c["items"]:
             cachees = [col for col in SEAUX_RETARD if "masked" in c[col]]
@@ -1766,11 +1543,12 @@ def lire_avec_liees(vue: str) -> tuple[list[str], list[tuple], dict]:
     return noms, lignes, {autre: lire(autre) for autre in VUES_LIEES.get(vue, ())}
 
 
-def cellules_masquees(seuil: int, t: Messages, cles: bool = False) -> list[str]:
+def cellules_masquees(seuil: int, t: Messages, cles: bool = False, measure: bool = False) -> list[str]:
     """Avec `cles` (masked-cell-keys, masking-cross-measure D2) : à la place des comptes, une ligne `cle <vue> <colonne> <empreinte> masquee|publiee` par cellule comptée (forme
     fixe, quelle que soit la langue), la lecture, la garde et masquer_vue étant les mêmes ; une vue refusée donne sa ligne de refus et aucune clé. L'empreinte est celle de `empreinte_groupement`.
     Lignes de masked-cells (D6) : par vue et par colonne de comptage, le nombre de cellules masquées sur le nombre de cellules ; par vue, le
     total et le nombre de cellules d'au plus une unité de large. Chaque vue est lue une fois. Jamais un nom, un identifiant ni une valeur."""
+    measured = MEASURED_VIEWS if measure and not LISTE_ILLISIBLE else ()     # the caller checked the database mark
     lues, refusees_par_la_garde = {}, set()
     for vue in VUES:
         try:
@@ -1785,10 +1563,10 @@ def cellules_masquees(seuil: int, t: Messages, cles: bool = False) -> list[str]:
             continue
         noms, lignes = lues[vue]
         liees = {autre: lues[autre] for autre in VUES_LIEES.get(vue, ()) if autre in lues}
-        # T3 (D17, Q31) : les lignes que la règle (a) retirerait ne sont pas filtrées ici ; masquer_vue masque leurs cellules, qui comptent donc comme masquées
         rangees = [dict(zip(noms, ligne)) for ligne in lignes]
         try:
-            refuser_si_non_garanti(vue, noms)               # R-20261116-43 : la couche décide, masquer_vue reste pure
+            if vue not in measured:
+                refuser_si_non_garanti(vue, noms)           # R-20261116-43 : la couche décide, masquer_vue reste pure
             cellules = masquer_vue(vue, noms, lignes, seuil, liees)
         except MasquageNonGaranti:
             sortie.append(t("masked_cells_not_guaranteed", view=vue))
@@ -1821,7 +1599,6 @@ def cellules_masquees(seuil: int, t: Messages, cles: bool = False) -> list[str]:
 # ni une statistique. Pour une vue de contrats/vues.json, le tuple égale ses `plainColumns` (un test le vérifie) ; pour les autres, les colonnes qui identifient la ligne.
 COLONNES_GROUPEMENT = {
     "v_team_status": ("team", "type", "status_category", "status"),
-    "v_team_weekly_resolved": ("team", "type", "week_start"),
     "v_team_open_age": ("team", "status_category", "age_bucket"),
     "v_team_dependencies": ("source_team", "target_team", "link_type"),
     "v_teams": ("team", "team_type"),
@@ -1832,14 +1609,13 @@ COLONNES_GROUPEMENT = {
     "quality_by_team": ("team", "item_kind", "criterion_code", "origin", "link"),
     "quality_coverage_by_team": ("team", "item_kind"),
     "quality_by_product": ("item_kind", "criterion_code", "origin", "link"),
-    "v_team_lead_time_throughput": ("team", "period", "quarter_start"),
     "v_task_without_team_share": ("quarter_start",),
     "v_team_ready_queue": ("team", "quarter_start"),
     "v_team_blocked_share": ("team", "quarter_start"),
     "v_unplanned_share": ("quarter_start",),
-    "v_team_flow_inout": ("team", "quarter_start", "type_group"),
     "v_team_delivery_fields_coverage": ("team", "quarter_start", "item_kind"),
-    "v_epic_governance_wait": ("period",),
+    "v_team_backlog_age": ("team", "kind", "quarter_start"),
+    "v_team_unplanned_share": ("team", "quarter_start"),
 }
 
 
@@ -1869,11 +1645,17 @@ def main(argv: list[str] | None = None) -> int:
     comptees.add_argument("--min-cell", type=int, help=f"seuil de masquage (relève le réglage, jamais sous {PLANCHER})")
     cles = sous.add_parser("masked-cell-keys", help="une ligne par cellule comptée : vue, colonne, empreinte, masquée ou publiée (base de test seulement, code 9 ailleurs)")
     cles.add_argument("--min-cell", type=int, help=f"seuil de masquage (relève le réglage, jamais sous {PLANCHER})")
+    for counting in (comptees, cles):
+        counting.add_argument("--measure", action="store_true", help="masking measure of v_team_open_age and v_team_blocked_share, on a marked throwaway database only (code 9 elsewhere)")
     sous.add_parser("team-ids-check", help="nombre de noms d'équipe à plusieurs identifiants Jira (aucun nom)")
     args = parser.parse_args(argv)
     t = Messages(CATALOGS, args.language)
     if args.commande == "masked-cell-keys" and not base_de_test_seulement():      # port et adresse refusés avant toute connexion ; marque lue par une connexion en lecture seule, avant toute lecture de vue (D2)
         print(t("cell_keys_refused"), file=sys.stderr)
+        return CODE_CLES_HORS_BASE_DE_TEST
+    measure = getattr(args, "measure", False)
+    if measure and not base_de_test_seulement():      # before any view read: the option never authorises, the mark of the database does
+        print(t("measure_refused"), file=sys.stderr)
         return CODE_CLES_HORS_BASE_DE_TEST
     if args.commande == "version-share" and not 1 <= args.floor <= 100:
         print(t("share_floor_range", floor=args.floor), file=sys.stderr)
@@ -1905,13 +1687,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.commande == "masked-cells":
             seuil = seuil_effectif(configure, args.min_cell)
-            lignes = cellules_masquees(seuil, t)               # toutes les lectures avant la première ligne imprimée
+            lignes = cellules_masquees(seuil, t, measure=measure)               # toutes les lectures avant la première ligne imprimée
             if LISTE_ILLISIBLE:                                # échec fermé (V1) : la liste est dite illisible une fois, puis la ligne de refus de chaque vue
                 print(t("refusal_list_unreadable"), file=sys.stderr)
             print("\n".join(lignes))
-            return lignes.code()      # une vue refusée : sa ligne de refus, puis le code 5 (CP11 : il l'emporte) ou 6 après les autres vues
+            return lignes.code()      # une vue refusée : sa ligne de refus, puis le code 5 (CP11 : il l'emporte)
         if args.commande == "masked-cell-keys":
-            lignes = cellules_masquees(seuil_effectif(configure, args.min_cell), t, cles=True)
+            lignes = cellules_masquees(seuil_effectif(configure, args.min_cell), t, cles=True, measure=measure)
             if LISTE_ILLISIBLE:
                 print(t("refusal_list_unreadable"), file=sys.stderr)
             print("\n".join(lignes))
@@ -1932,6 +1714,9 @@ def main(argv: list[str] | None = None) -> int:
             print(t("unknown_view", name=args.vue, views=", ".join(VUES)), file=sys.stderr)
             return 1
         refuser_si_non_garanti(args.vue)                       # R-20261116-43 : avant toute lecture, par le nom ; après la lecture, par les colonnes
+        if args.vue in SHOW_REFUSED_ON_REAL_DATA and not base_de_test_seulement():      # closed to sessions on real data, the application shows them
+            print(t("show_refused_on_real_data", view=args.vue), file=sys.stderr)
+            return CODE_CLES_HORS_BASE_DE_TEST
         seuil = seuil_effectif(configure, args.min_cell)
         if args.min_cell is not None and args.min_cell < PLANCHER:
             print(t("min_cell_floor", min_cell=seuil, floor=PLANCHER), file=sys.stderr)
@@ -1939,7 +1724,6 @@ def main(argv: list[str] | None = None) -> int:
             print(t("min_cell_raised", min_cell=seuil, masked=t("masked")), file=sys.stderr)
         noms, lignes, liees = lire_avec_liees(args.vue)
         refuser_si_non_garanti(args.vue, noms)
-        lignes = lignes_publiees(args.vue, noms, lignes, seuil, liees)      # T3, règle (a) : les lignes retirées ne s'impriment pas (D17)
         print(rendre(noms, lignes, seuil, t, vue=args.vue, liees=liees))
         return 0
     except db.ErreurBase as erreur:

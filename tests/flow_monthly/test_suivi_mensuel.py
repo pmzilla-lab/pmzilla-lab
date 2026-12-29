@@ -266,6 +266,27 @@ class Reprise(Decor):
         self.assertIn("- final status: complete", texte)
 
 
+class RetentionNonConcluante(Decor):
+    """R-912, review 2 of the pass 1 fixes, blocker 1: with no recent off-site state, flow_retention.py prints "not conclusive"
+    instead of a count. The step passes and both the screen and the summary say so, never a count of 0."""
+
+    def verifie(self, langue: str, ligne: str, mention: str, compte_nul: str):
+        self.sortie_retention(ligne + "\ndry run: nothing deleted\n")
+        r = self.lancer("--language", langue)
+        self.assertEqual(r.code, 0, r.sortie)
+        for texte in (r.sortie, self.resume()):
+            self.assertIn(mention, texte)
+            self.assertNotRegex(texte, compte_nul)
+
+    def test_not_conclusive_line_in_english(self):
+        self.verifie("en", "retention check: not conclusive, off-site copy state absent or old", "not conclusive",
+                     r"(?<!\d)0 items? out of rule|nothing out of rule")
+
+    def test_not_conclusive_line_in_french(self):
+        self.verifie("fr", "contrôle de conservation : non concluant, état de la copie hors site absent ou ancien", "non concluant",
+                     r"(?<!\d)0 éléments? hors règle|rien hors règle")
+
+
 class PassageABlanc(Decor):
     def test_dry_run_plan_avec_marques_sans_outil_ni_resume(self):
         r = self.lancer_en("--dry-run")

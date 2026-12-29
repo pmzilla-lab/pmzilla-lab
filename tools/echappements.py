@@ -437,7 +437,7 @@ def choisies_par_le_selecteur(racine, avant, apres):
     except OSError:
         return None, set()
     suites = set()
-    if p.returncode == 0:
+    if p.returncode in (0, 3):   # code 3 : le sélecteur liste les suites touchées (change test-strategy-code3-touched-first) ; une suite coupée au lancement qui devient rouge s'apprend
         for l in p.stdout.splitlines():
             m = re.match(r"select_suites : ([A-Za-z0-9_.-]+) : ", l)
             if m:
@@ -476,9 +476,7 @@ def apprendre(donnees, jour, racine, lourde, suites, connues, instables):
         raisons.append("échappements : aucune poussée dans la fenêtre, rien appris")
     for avant, apres, court in poussees if nouvelles else []:
         code, choisies = choisies_par_le_selecteur(racine, avant, apres)
-        if code == 3:
-            continue
-        if code != 0:
+        if code not in (0, 3):
             if "échappements : sélection illisible, rien appris" not in raisons:
                 raisons.append("échappements : sélection illisible, rien appris")
             continue

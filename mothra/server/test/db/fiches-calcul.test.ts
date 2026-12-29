@@ -14,7 +14,7 @@ import { creerAccesPostgres } from "../../src/db/base.ts";
 import { creerAccesStockage } from "../../src/db/stockage.ts";
 import { VUES_DE_LA_FICHE, creerCalculCorps } from "../../src/fiches/corps.ts";
 import { lireVueMasquee } from "../../src/service.ts";
-import { contrat, refusSynthetique, sautBaseJetable } from "../aide.ts";
+import { contrat, sautBaseJetable } from "../aide.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
 import type { BaseJetable } from "./base-jetable.ts";
 
@@ -52,7 +52,8 @@ const SEUILS: Array<[string, number]> = [
 // The median sample size is read from the thresholds above, not written a second time.
 const TAILLE_MEDIANE = SEUILS.find(([code]) => code === "sample_median_min_items")?.[1] ?? Number.NaN;
 
-const VERDICTS = ["refuted", "not_settled", "confirmed", "insufficient_sample"];
+// "masked": masking alone keeps a verdict from being given (masking-optional D16); its codes are then masking reasons only.
+const VERDICTS = ["refuted", "not_settled", "confirmed", "insufficient_sample", "masked"];
 
 // First of the file: the history of the throwaway database is still empty (the next test inserts the thresholds).
 test("without a threshold in the history, no body is computed", { skip: saut }, async () => {
@@ -62,7 +63,7 @@ test("without a threshold in the history, no body is computed", { skip: saut }, 
   const stockage = creerAccesStockage(config);
   try {
     assert.deepEqual(await stockage.seuils(), []);
-    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
+    const calcul = creerCalculCorps({ acces, contrat, lireSeuil: async () => 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic" } });
     await assert.rejects(calcul.verifierCreation({ chart: "lead_cycle_h5", scope: "team.0123456789abcdef" }), (e: unknown) => e instanceof Error && e.name === "SeuilsNonFixes");
   } finally {
     await stockage.fermer();
@@ -77,11 +78,11 @@ test("the body of both kinds, for every team of the dataset: allowed verdicts, m
   const stockage = creerAccesStockage(config);
   try {
     for (const [code, value] of SEUILS) await stockage.ajouterSeuil({ code, value, setOn: "2026-10-27", setBy: "author-1", setByRole: "author" });
-    const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
+    const calcul = creerCalculCorps({ acces, contrat, lireSeuil: async () => 5, depot: stockage, identifiantEquipe: identifiant, mode: { jeu: "synthetic" } });
     const dataDate = new Date().toISOString().slice(0, 10);
     const vueLead = contrat.views.find((v) => v.name === VUES_DE_LA_FICHE.leadCycle);
     assert.ok(vueLead !== undefined);
-    const reponse = await lireVueMasquee(acces, vueLead, 5, refusSynthetique());
+    const reponse = await lireVueMasquee(acces, vueLead, 5);
     const equipes = [...new Set(reponse.rows.map((r) => r.team).filter((t): t is string => typeof t === "string"))];
     assert.ok(equipes.length > 0, "the dataset of slice 1 holds teams in the lead time view");
     const tableau = tableauLeadCycle(reponse, { medianMinItems: TAILLE_MEDIANE, p85MinItems: 20 }, dataDate, identifiant);
@@ -92,7 +93,13 @@ test("the body of both kinds, for every team of the dataset: allowed verdicts, m
         const id = await stockage.creer({ chart, scope, dataDate, createdBy: "agile-lead-1" });
         const corps = await calcul.calculerCorps({ id, chart, scope, dataDate });
         assert.ok(VERDICTS.includes(corps.verdict), `${chart}: ${corps.verdict}`);
-        assert.equal(corps.explanations.find((e) => e.name === "unplanned_work")?.reason, "defects_without_team");
+        if (corps.verdict === "masked") {
+          const codes = corps as unknown as { reasons?: string[]; h1Reasons?: string[]; h5Reasons?: string[] };
+          for (const code of [...(codes.reasons ?? []), ...(codes.h1Reasons ?? []), ...(codes.h5Reasons ?? [])]) {
+            assert.match(code, /(^|_)masked(_totals)?$/, `${chart}: a masked verdict gives no reason of insufficiency`);
+          }
+        }
+        assert.equal(corps.explanations.find((e) => e.name === "unplanned_work")?.reason, "defects_team_coverage_insufficient");      // mothra-slice-2 D6 : no coverage threshold set here
         for (const m of corps.method.maskedCells) assert.deepEqual(m.cell, { state: "masked", threshold: 5 });
         const serie = tableau.teams.find((s) => s.team === equipe);
         for (const point of corps.chart?.quarters ?? []) assert.deepEqual(point, serie?.points.find((p) => p.quarter === point.quarter));
@@ -104,9 +111,15 @@ test("the body of both kinds, for every team of the dataset: allowed verdicts, m
         if (chart === "lead_cycle_h1" && ligneAnnee !== undefined && pointAnnee !== undefined) {
           const sansAnciens = (colonne: string, genre: "lead" | "cycle", taille: number) => {
             const effectif = tailleEchantillonH1(genre, { items_lt: celluleDe(ligneAnnee, "items_lt"), items_ct: celluleDe(ligneAnnee, "items_ct"), items_old: celluleDe(ligneAnnee, "items_old") });
-            return mesureDeStatistique(celluleDe(ligneAnnee, colonne), effectif === null ? null : { state: "value", value: effectif }, taille, 5);
+            const statistique = celluleDe(ligneAnnee, colonne);
+            // D15: next to masked old items, a statistic without them reads masked, shown or not.
+            // R-1131, D6: an empty statistic without the old items says that every item is old, so it reads masked whatever the counts.
+            const cachee = statistique !== null && (statistique.state === "no_data" || celluleDe(ligneAnnee, "items_old")?.state === "masked");
+            return mesureDeStatistique(cachee ? { state: "masked", threshold: 5 } : statistique, effectif === null ? null : { state: "value", value: effectif }, taille, 5);
           };
           const attendu = { ...pointAnnee, lead: sansAnciens("lead_median_days_excl_old", "lead", TAILLE_MEDIANE), cycle: sansAnciens("cycle_median_days_excl_old", "cycle", TAILLE_MEDIANE) };
+          // D15: a masked cycle time side masks the lead time side of the same point.
+          if (attendu.cycle.state === "masked" && attendu.lead.state !== "no_data") attendu.lead = { state: "masked", threshold: 5 };
           assert.deepStrictEqual(corps.chart?.pooledYear, attendu);
         } else if (corps.chart?.pooledYear !== undefined) {
           assert.deepEqual(corps.chart.pooledYear, pointAnnee);

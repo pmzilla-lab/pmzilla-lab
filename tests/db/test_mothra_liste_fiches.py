@@ -21,22 +21,32 @@ STOCKAGE = Path(__file__).resolve().parents[2] / "mothra" / "server" / "src" / "
 LIMITE = 100
 
 
-def requete_lister():
-    """La requête de `lister` du serveur, avec les paramètres numérotés ($1, $2) du pilote pg écrits à la manière de psycopg (%s)."""
+def requete_lister(par_date=False):
+    """La requête de `lister` du serveur : les chaînes concaténées du premier argument de `pool.query`, `${order}` remplacé par la branche
+    demandée de `order` (par date de données pour les fiches publiées d'un genre, sinon par identifiant), et les paramètres numérotés
+    ($1 à $4) du pilote pg écrits à la manière de psycopg (%(1)s à %(4)s : ils n'apparaissent pas dans l'ordre de leurs numéros)."""
     texte = STOCKAGE.read_text(encoding="utf-8")
     corps = re.search(r"async lister\(.*?\{(.*?)\n    \},", texte, re.S)
     assert corps is not None, "méthode lister introuvable dans le stockage du serveur"
-    trouvees = re.findall(r'"(SELECT [^"]*FROM sheets[^"]*)"', corps.group(1))
-    assert len(trouvees) == 1, "une seule requête SELECT attendue dans lister"
-    return re.sub(r"\$\d", "%s", trouvees[0])
+    appels = re.findall(r'pool\.query\(\s*((?:(?:"[^"]*"|`[^`]*`)\s*\+?\s*)+),', corps.group(1))
+    assert len(appels) == 1, "une seule requête attendue dans lister"
+    sql = "".join(a or b for a, b in re.findall(r'"([^"]*)"|`([^`]*)`', appels[0]))
+    assert sql.startswith("SELECT ") and "FROM sheets" in sql, "une seule requête SELECT sur sheets attendue dans lister"
+    ordres = re.search(r'const order = byDate \? "([^"]*)" : "([^"]*)";', corps.group(1))
+    assert ordres is not None, "les deux ordres de lister introuvables"
+    sql = sql.replace("${order}", ordres.group(1 if par_date else 2))
+    assert "${" not in sql, "partie de la requête non lue"
+    return re.sub(r"\$(\d)", r"%(\1)s", sql)
 
 
 class SansBase(unittest.TestCase):
-    def test_la_requete_est_lue_dans_le_serveur_avec_deux_parametres(self):
+    def test_la_requete_est_lue_dans_le_serveur_avec_ses_quatre_parametres(self):
+        # R-1112 (mothra-conviction-published-sheets, « On real data no list of sheets holds a closed kind » et « The list of a kind is ordered
+        # by date and bounded per kind ») : le genre demandé ($3) et les genres ouverts ($4) s'ajoutent à l'état ($1) et à la limite ($2).
         sql = requete_lister()
-        self.assertEqual(sql.count("%s"), 2)
-        self.assertRegex(sql, r"WHERE state = %s")
-        self.assertRegex(sql, r"LIMIT %s$")
+        self.assertEqual(sorted(set(re.findall(r"%\((\d)\)s", sql))), ["1", "2", "3", "4"])
+        self.assertRegex(sql, r"WHERE state = %\(1\)s")
+        self.assertRegex(sql, r"LIMIT %\(2\)s$")
 
     def test_l_ordre_vise_la_colonne_et_non_l_alias_texte(self):
         # `id::text AS id` : un `ORDER BY id` seul trierait sur l'alias texte ("9" après "10"), pas sur le nombre.
@@ -56,7 +66,8 @@ class AvecBase(BaseJetable):
         with c.transaction():
             c.execute(f"SET LOCAL ROLE {ROLE}")
             c.execute("SET LOCAL search_path TO mothra")
-            return c.execute(requete_lister(), (etat, limite)).fetchall()
+            # Sans genre demandé ni liste de genres ouverts : la liste d'un état, comme sur les données synthétiques.
+            return c.execute(requete_lister(), {"1": etat, "2": limite, "3": None, "4": None}).fetchall()
 
     def test_une_ligne_a_cinq_colonnes_et_aucun_texte_ecrit(self):
         c = self.conn()

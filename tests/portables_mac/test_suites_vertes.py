@@ -22,7 +22,7 @@ MAC_ROUGE_REJEU = "TOTAL : 3 tests dans 1 suites · 1 suite(s) en échec : hooks
 class SuitesVertes(AvecLourde):
     def colonne(self):
         ligne = self.lab.lignes_lourde()[-1]
-        self.assertEqual(len(ligne), 11, ligne)
+        self.assertEqual(len(ligne), 12, ligne)
         return ligne[10]
 
     def nuit(self, **supplement):
@@ -64,6 +64,11 @@ class NuitVerte(SuitesVertes):
 
 
 class NuitRouge(SuitesVertes):
+    def setUp(self):
+        super().setUp()
+        # R-901: the Mac step runs after a red container, so its list counts too (red and unstable names stay excluded)
+        self.lab.doublure("mac", [{"code": 0, "lignes": MAC_VERT + ["suites vertes : m1 alpha beta"]}])
+
     def rouge_conteneur(self, premiere, rejeu):
         self.lab.doublure("conteneur", [{"code": 1, "lignes": premiere}, {"code": 1, "lignes": rejeu}])
 
@@ -73,20 +78,27 @@ class NuitRouge(SuitesVertes):
         self.nuit()
         ligne = self.lab.lignes_lourde()[-1]
         self.assertEqual((ligne[5], ligne[7], ligne[8]), ("rouge", "alpha", "beta"))
-        self.assertEqual(self.colonne(), "s1,s2", "beta est verte au rejeu : instable, donc exclue")
+        self.assertEqual(self.colonne(), "s1,s2,m1", "beta est verte au rejeu : instable, donc exclue")
 
     def test_une_suite_rouge_ou_instable_nommee_dans_la_liste_est_exclue(self):
         self.rouge_conteneur(["ci_passage : phase portable : rouge · 12 s : alpha beta", "suites vertes : s1 alpha beta"],
                              ["ci_passage : phase portable : rouge · 12 s : alpha"])
         self.nuit()
-        self.assertEqual(self.colonne(), "s1")
+        self.assertEqual(self.colonne(), "s1,m1")
 
     def test_un_rejeu_entierement_vert_toutes_les_rouges_sont_instables_aucune_n_est_verte(self):
         self.lab.doublure("conteneur", [{"code": 1, "lignes": ["ci_passage : phase portable : rouge · 12 s : alpha", "suites vertes : s1"]}, {"code": 0, "lignes": VERT + ["suites vertes : alpha"]}])
         self.nuit()
         ligne = self.lab.lignes_lourde()[-1]
         self.assertEqual((ligne[7], ligne[8]), ("", "alpha"))
-        self.assertEqual(self.colonne(), "s1")
+        self.assertEqual(self.colonne(), "s1,m1,beta", "beta is neither red nor unstable here: green from the Mac list")
+
+    def test_mac_list_missing_after_a_red_container_leaves_the_column_empty(self):
+        self.lab.doublure("mac", [{"code": 0, "lignes": MAC_VERT}])
+        self.rouge_conteneur(["ci_passage : phase portable : rouge · 12 s : alpha", "suites vertes : s1"], ["ci_passage : phase portable : rouge · 12 s : alpha"])
+        self.nuit()
+        self.assertEqual(self.lab.appels("mac"), 1)
+        self.assertEqual(self.colonne(), "")
 
     def test_sans_la_liste_de_la_passe_la_colonne_est_vide_meme_si_le_rejeu_en_donne_une(self):
         self.rouge_conteneur(["ci_passage : phase portable : rouge · 12 s : alpha beta"], ["ci_passage : phase portable : rouge · 12 s : alpha", "suites vertes : beta"])
@@ -108,6 +120,30 @@ class NuitRouge(SuitesVertes):
         self.assertEqual(self.colonne(), "")
 
 
+    def test_phases_base_et_bout_en_bout_rouges_colonne_vide(self):
+        self.lab.doublure("conteneur", [{"code": 1, "lignes": ["ci_passage : phase base : rouge · 3 s", "ci_passage : phase e2e : rouge · 4 s : passe Playwright", "suites vertes : s1"]}])
+        self.nuit()
+        ligne = self.lab.lignes_lourde()[-1]
+        self.assertEqual((ligne[5], ligne[7]), ("rouge", "base,e2e"))
+        self.assertEqual(self.colonne(), "")
+
+    def alpha_et_base(self, code_rejeu, rejeu):
+        premiere = ["ci_passage : phase portable : rouge · 12 s : alpha", "ci_passage : phase base : rouge · 3 s", "suites vertes : s1"]
+        self.lab.doublure("conteneur", [{"code": 1, "lignes": premiere}, {"code": code_rejeu, "lignes": rejeu}])
+        self.nuit()
+        return self.lab.lignes_lourde()[-1]
+
+    def test_alpha_et_base_rouges_rejeu_vert_colonne_vide(self):
+        ligne = self.alpha_et_base(0, VERT + ["suites vertes : alpha"])
+        self.assertEqual((ligne[5], ligne[7], ligne[8]), ("rouge", "base", "alpha"))
+        self.assertEqual(self.colonne(), "")
+
+    def test_alpha_et_base_rouges_rejeu_rouge_colonne_vide(self):
+        ligne = self.alpha_et_base(1, ["ci_passage : phase portable : rouge · 12 s : alpha"])
+        self.assertEqual((ligne[5], ligne[7], ligne[8]), ("rouge", "base,alpha", ""))
+        self.assertEqual(self.colonne(), "")
+
+
 class AutresVerdicts(SuitesVertes):
     def test_une_ligne_inchange_porte_la_colonne_vide(self):
         self.lab.ecrire_lourde([vieille_ligne(self.lab.sommet())])
@@ -125,7 +161,7 @@ class AutresVerdicts(SuitesVertes):
     def test_l_en_tete_porte_la_onzieme_colonne_une_seule_fois(self):
         self.nuit()
         entete = (self.lab.job / "preuve-lourde.tsv").read_text(encoding="utf-8").splitlines()[0].split("\t")
-        self.assertEqual((len(entete), entete[-1]), (11, "suites_vertes"))
+        self.assertEqual((len(entete), entete[10], entete[-1]), (12, "suites_vertes", "phases"))
 
 
 if __name__ == "__main__":

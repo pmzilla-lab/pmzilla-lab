@@ -322,6 +322,13 @@ Source: tests/dependencies_jira/test_lecteur_base.py (Refus: test_session_claude
 - **WHEN** `diagnose` starts with the variable present
 - **THEN** the output holds "Refused inside a Claude Code session", nothing is read and no report is written
 
+### Requirement: Dependency outputs hold no key or prefix of a forbidden project
+The system SHALL leave out of `dependencies_jira.py compute` (every aggregation and output, `--by project` and `--keys` included) and of `diagnose` every link with an end of a forbidden project (design D1, D12), before any project label is computed, so that no report, file or Terminal line holds a key or the prefix of a forbidden project.
+
+#### Scenario: Waits by project
+- **WHEN** the throwaway database holds a declared ticket blocked by SUPX-4 and `compute --by project --keys` then `diagnose` run
+- **THEN** the dependency reports, the Terminal and the unknown waits hold no SUPX string, and every count equals the count of the same base without that link
+
 ## Open questions
 
 1. Exact names of the report files and the graph/diagram output (Mermaid in the Markdown) are not asserted by tests.

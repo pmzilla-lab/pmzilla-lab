@@ -58,6 +58,7 @@ export MDP_REEL_FAUX="$MDP_REEL"
 cat > "$bin/uv" <<'SCRIPT'
 #!/bin/bash
 echo "uv $* | URL=${PMZILLA_LAB_DB_URL:-} PW=${PMZILLA_LAB_DB_PASSWORD:-} PWF=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW:-} PWV=${PMZILLA_LAB_DB_PASSWORD_PMZILLA_FLOW_VIEWS:-} SEC=${PMZILLA_LAB_DB_SECURITY_BIN:-}" >> "$FAUX_LOG"
+case "$*" in *verifier-liste-interdite*) exit "${FAUX_UV_LISTE:-0}" ;; esac
 [ "${FAUX_UV_ECHEC:-0}" = "1" ] && { echo "$ERREUR_FAUX"; echo "$ERREUR_FAUX" >&2; exit 1; }
 echo "Appliquée : 0001_schemas_roles_extensions.sql"; exit 0
 SCRIPT
@@ -398,6 +399,28 @@ sed -i.bak 's/^flow.issues|0$/flow.issues|3/' "$FX/comptes-copie"; rm -f "$FX/co
 lance up
 verifie "table non vide : code 1 et phrase nommant la table" "$([ $code -eq 1 ] && grep -qx 'ÉCHEC : table non vide dans la copie : flow.issues' "$tmp/s"; echo $?)"
 verifie "table non vide : copie supprimée avec son volume" "$([ "$(rehearsal_restants)" = 0 ] && arguments | grep -Eq '^docker rm .*(-v|--volumes|-fv|-vf)' && grep -Eq "^copie de répétition supprimée après échec : " "$tmp/s"; echo $?)"
+# La 0055 remplit flow.forbidden_projects et quality.forbidden_projects depuis le réglage : la répétition n'accepte qu'un contenu IDENTIQUE au
+# réglage, dans les deux (décision de l'auteur, 23/12). Contrat posé ici : après les migrations, up lance une fois
+# « uv run tools/db.py verifier-liste-interdite » sur l'adresse de la copie (Trousseau neutralisé) ; code 0 = les deux tables sont identiques au
+# réglage, autre code = échec (ligne en plus, en moins ou différente ; comptes seulement, jamais un nom). La comparaison elle-même est testée sur
+# une fausse connexion, sans base : tests/db/test_db_check_forbidden_lists.py.
+controles() { grep -c '^uv run tools/db.py verifier-liste-interdite' "$FAUX_LOG"; }
+etat_nominal
+echo "flow.forbidden_projects|2" >> "$FX/comptes-copie"
+lance up
+verifie "listes identiques au réglage : up réussit (code 0), la copie reste en place" "$([ $code -eq 0 ] && grep -q '^copie de répétition prête : ' "$tmp/s" && [ "$(rehearsal_restants)" = 1 ]; echo $?)"
+verifie "listes : contrôlées une fois, après les migrations, sur l'adresse de la copie, Trousseau neutralisé" "$([ "$(controles)" = 1 ] && [ "$(grep '^uv ' "$FAUX_LOG" | tail -1 | grep -c 'verifier-liste-interdite.*URL=postgresql://postgres@127.0.0.1:49153/pmzilla .*SEC=[^ ]*false')" = 1 ]; echo $?)"
+etat_nominal
+FAUX_UV_LISTE=1 lance up
+verifie "listes différentes du réglage : code 1, ligne ÉCHEC, copie supprimée, jamais « prête »" "$([ $code -eq 1 ] && grep -q '^ÉCHEC : ' "$tmp/s" && ! grep -q '^copie de répétition prête' "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+# Toute autre table de flow non vide échoue encore, même avec des listes identiques.
+for t in teams issues issue_teams transitions links issue_label_periods issue_version_periods raw_runs raw_run_sightings raw_issue_snapshots; do
+  etat_nominal
+  sed -i.bak "s/^flow\\.$t|0\$/flow.$t|3/" "$FX/comptes-copie"; rm -f "$FX/comptes-copie.bak"
+  echo "flow.forbidden_projects|2" >> "$FX/comptes-copie"
+  lance up
+  verifie "listes identiques et flow.$t non vide : code 1, table nommée, copie supprimée" "$([ $code -eq 1 ] && grep -qx "ÉCHEC : table non vide dans la copie : flow.$t" "$tmp/s" && [ "$(rehearsal_restants)" = 0 ]; echo $?)"
+done
 etat_nominal
 FAUX_PRET=1 lance up
 verifie "copie pas prête à temps : code 1, copie supprimée avec son volume, aucune migration lancée" "$([ $code -eq 1 ] && [ "$(rehearsal_restants)" = 0 ] && ! grep -q '^uv ' "$FAUX_LOG" && arguments | grep -Eq '^docker rm .*(-v|--volumes|-fv|-vf)' && grep -Eq "^copie de répétition supprimée après échec : " "$tmp/s"; echo $?)"

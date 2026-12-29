@@ -2,7 +2,8 @@
 # PMZilla Lab : jeu d'essai des postures, puis, sur demande, mise à jour du README et de l'installation.
 # À la demande :
 #     tools/evals_auto.sh             rejoue les cas du jeu d'essai sur l'état commité
-#     tools/evals_auto.sh --readme    en plus, lance /update-readme en mode non interactif (commit local, jamais poussé)
+#     tools/evals_auto.sh --readme    en plus, lance /update-readme en mode non interactif (commit local, jamais poussé) 
+#                                     (refusé tant que l'évaluation des postures reste suspendue, R-20261213-39)
 # Le hook post-commit ne le lance plus de lui-même : il faut le demander au commit
 # (PMZILLA_AFTER_COMMIT=evals ou =all, voir tools/hooks/post-commit). Journal du hook :
 # ~/Library/Logs/pmzilla-essai.log
@@ -22,7 +23,7 @@ AVEC_README=0
 for argument in "$@"; do
   case "$argument" in
     --readme) AVEC_README=1 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Option inconnue : $argument (evals_auto.sh [--readme])" >&2; exit 2 ;;
   esac
 done

@@ -120,7 +120,7 @@ class SansBase(unittest.TestCase):
         self.assertEqual(fv.rendre(["team", "tickets"], [], 5, T), "(aucune ligne)")
 
     def test_vue_inconnue_refusee_avant_toute_connexion(self):
-        for nom in ("flow.issues", "v_team_status; DROP TABLE x", "issues", ""):
+        for nom in ("flow.issues", "v_team_status; DROP TABLE x", "issues", "", "flow.v_team_status", "V_TEAM_STATUS"):
             with self.assertRaises(ValueError):
                 fv.lire(nom)
         with mock.patch.object(db, "connect", side_effect=AssertionError("pas de connexion")):
@@ -144,9 +144,9 @@ class SansBase(unittest.TestCase):
         for vue in fv.VUES:
             self.assertIn(vue, sortie.getvalue())
 
-    def test_les_quatre_vues_sont_celles_de_la_migration(self):
+    def test_les_trois_vues_sont_celles_de_la_migration(self):
         texte = (RACINE / "db" / "migrations" / "0002_flow_schema.sql").read_text(encoding="utf-8")
-        self.assertEqual(len(fv.VUES_FLOW), 4)
+        self.assertEqual(len(fv.VUES_FLOW), 3)      # masking-optional, tâche 5.3 : v_team_weekly_resolved retirée
         for vue in fv.VUES_FLOW:
             self.assertIn(f"CREATE VIEW flow.{vue} ", texte)
 
@@ -164,11 +164,12 @@ class VuesDeQualite(unittest.TestCase):
         self.assertEqual(fv.VUES_EQUIPES, EQUIPES)
         self.assertEqual(set(fv.VUES), set(fv.VUES_FLOW) | set(EQUIPES) | {"v_team_fix_version_share"} | set(QUALITE)
                          | {"v_version_quality_photo", "v_team_fix_version_lag"} | set(fv.VUES_TRANCHE_1)
-                         | {"v_team_flow_inout", "v_team_delivery_fields_coverage"}        # douze vues depuis version-quality-photo, plus cinq (mothra-slices 15.2), plus la vue de 36.1, plus la couverture (jira-delivery-fields, R-20261102-16 à -36)
-                         | {fv.VUE_GOUVERNANCE})                                       # plus l'attente de gouvernance des epics (conviction 2, tâche 3.1)
-        self.assertEqual(len(fv.VUES_TRANCHE_1), 5)
-        self.assertEqual(len(fv.VUES), 20)          # jira-delivery-fields, R-20261102-16 à -36 : 18 -> 19 ; conviction 2 : 19 -> 20 ; les trois vues du cycle retirées (R-20261205-02)
-        self.assertEqual(len(set(fv.VUES)), 20)
+                         | {"v_team_delivery_fields_coverage"}
+                         | set(fv.VUES_TRANCHE_2))
+        self.assertEqual(fv.VUES_TRANCHE_2, ("v_team_backlog_age", "v_team_unplanned_share"))
+        self.assertEqual(len(fv.VUES_TRANCHE_1), 4)
+        self.assertEqual(len(fv.VUES), 18)
+        self.assertEqual(len(set(fv.VUES)), 18)
 
     def test_les_trois_vues_sont_celles_de_la_migration(self):
         texte = (RACINE / "db" / "migrations" / "0010_quality_schema.sql").read_text(encoding="utf-8")
@@ -226,7 +227,7 @@ class VuesDeQualite(unittest.TestCase):
                 fv.lire(vue)
             for vue in QUALITE:
                 fv.lire(vue)
-        self.assertEqual(roles, ["pmzilla_flow_views"] * 4 + ["pmzilla_quality_views"] * 3)
+        self.assertEqual(roles, ["pmzilla_flow_views"] * 3 + ["pmzilla_quality_views"] * 3)
         # levée de quality_by_team (tâche 26.7, R-20261124-48) : la lecture du catalogue de la garde passe juste avant son SELECT, sur la même connexion ; quality_by_product, encore
         # listée, n'en a pas (refusée par son nom, sans cette lecture), pas plus que la vue de couverture (hors de migrationGuard)
         self.assertEqual(requetes, [f"SELECT * FROM flow.{v}" for v in fv.VUES_FLOW]
@@ -289,13 +290,12 @@ class VuesDeQualite(unittest.TestCase):
         self.assertEqual(set(fv.COLONNES_COMPTE), {"tickets", "links", "collected", "audited", "empty_acceptance_criteria", "met", "not_met",
                                                     "not_applicable", "undetermined", "items", "with_fix_version"}   # + flow-version-share
                          | set(fv.COMPTES_PHOTO) | set(fv.SEAUX_RETARD)                                        # + version-quality-photo
-                         | {"throughput", "items_lt", "items_ct", "items_old", "items_without_commitment", "tasks_done", "ready",
-                            "blocked_n", "unplanned_n", "tasks_without_team", "blocked", "unplanned"}  # + mothra-slices 15.2 (R-20261030-05, -08, -27)
-                         | {"created", "done"}                                                                 # + mothra-slices 36.1 (v_team_flow_inout)
+                         | {"tasks_done", "ready", "blocked_n", "unplanned_n", "tasks_without_team", "blocked", "unplanned"}  # + mothra-slices 15.2 (R-20261030-05, -08, -27)
                          | {"with_sprint", "with_target_version", "with_resolution_version", "with_epic_version_a", "with_epic_version_b",
                             "with_category_nature", "with_workflow_option", "with_release_target", "with_verification_required",
                             "with_product_safety", "with_isp", "with_code_review_status", "with_portfolio_rank",
-                            "with_customer_commitment", "with_source_commitment", "with_strategic_objective"})   # + jira-delivery-fields, R-20261102-16 à -36 (0033)
+                            "with_customer_commitment", "with_source_commitment", "with_strategic_objective",
+                            "items_over_year", "done"})   # "done" : v_team_unplanned_share ; + mothra-slice-2 (0060) ; + jira-delivery-fields, R-20261102-16 à -36 (0033)
         sql = (RACINE / "db" / "migrations" / "0010_quality_schema.sql").read_text(encoding="utf-8")
         for colonne in ("collected", "audited", "empty_acceptance_criteria", "met", "not_met", "not_applicable", "undetermined"):
             self.assertRegex(sql, rf"mask_count\([^;]*?\) AS {colonne}\b")
@@ -411,7 +411,12 @@ class AvecBase(unittest.TestCase):
         self.admin.execute(f'CREATE DATABASE "{self.nom}"')
         self.url = base.url_vers(self.nom)
         self.conn = db.connect(self.url, password=base.MOT_DE_PASSE)
-        db.migrer(self.conn, db.lister_migrations(db.DOSSIER_MIGRATIONS))
+        reglages = tempfile.TemporaryDirectory()                 # la liste des projets interdits remplit les vues (verrou) : réglages synthétiques, clé fictive
+        self.addCleanup(reglages.cleanup)
+        fichier = Path(reglages.name) / "flux.yaml"
+        fichier.write_text("forbidden_projects: [SUPX]\n", encoding="utf-8")
+        with mock.patch.dict("os.environ", {"PMZILLA_LAB_FLOW_CONFIG": str(fichier)}):
+            db.migrer(self.conn, db.lister_migrations(db.DOSSIER_MIGRATIONS))
         self.conn.commit()
         self.conn.execute("SET ROLE pmzilla_flow")
         self.conn.execute("INSERT INTO flow.teams (name) VALUES ('Alpha'), ('Beta')")

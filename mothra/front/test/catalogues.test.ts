@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { REACH_COMPETING_EXPLANATIONS, REACH_LEVELS, REACH_LIMITS } from "@mothra/contract/reach";
 import { genererCatalogue } from "../scripts/catalogue.ts";
 import type { Jetons } from "../scripts/generer-jetons.ts";
 import { CODES_ERREUR } from "../src/api/vue.ts";
@@ -89,11 +90,18 @@ test("the default language is English and the only place that sets it is the lan
 });
 
 test("every catalogue key used in the sources exists, and every catalogue key is used", () => {
-  const prefixes = /^(app|logo|language|page|column|cellState|table|error|tableau|fiche|banner|nav|conviction|home|role|account|accounts|admin|bigRoom)\./;
+  const prefixes = /^(app|logo|language|page|column|cellState|table|error|tableau|fiche|banner|nav|conviction|home|role|account|accounts|admin|bigRoom|reach|access|sheets|team)\./;
   const utilisees = new Set<string>();
   for (const s of sources(FRONT, "src", [".ts", ".tsx"])) {
     for (const l of analyser(s.contenu).litteraux) if (prefixes.test(l.texte)) utilisees.add(l.texte);
   }
+  // The reach page composes some keys (mothra-reach): each composed form, only while the sources hold it, stands for the keys of the closed list of the contract.
+  const composees: Record<string, string[]> = {
+    "reach.limit.": REACH_LIMITS.map((c) => "reach.limit." + c),
+    "reach.explanation.": REACH_COMPETING_EXPLANATIONS.map((x) => "reach.explanation." + x),
+  };
+  for (const champ of ["label", "definition", "example"]) composees["reach.level.${level}." + champ] = REACH_LEVELS.map((n) => `reach.level.${n}.${champ}`);
+  for (const [forme, cles] of Object.entries(composees)) if (utilisees.delete(forme)) for (const cle of cles) utilisees.add(cle);
   // The label keys of the states and verdicts are held by the token source (task 24.2), not by a component yet.
   const jetons = JSON.parse(readFileSync(`${FRONT}src/styles/tokens.json`, "utf8")) as { states: Record<string, { label: string }> };
   for (const etat of Object.values(jetons.states)) utilisees.add(etat.label);

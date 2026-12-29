@@ -8,6 +8,10 @@ de sortie. Attendu pour une commande refusable : code 2 (refus), jamais 0.
 
     bash tests/run_all.sh npm_guard
 
+Retiré (guard-radical-removal, design D5 ; table « Tests removed or cut », ligne « the hook-side cases of tests/npm_guard/test_echec_ferme_systemexit.py ... : the hook no longer decides », pour Argus, T4) :
+la classe Mutants (sept mutants de journal_refus.py et deux de lab_paths.py appelés seulement par l'écriture au journal) : la garde npm n'importe plus journal_refus.py et aucun crochet ne la lance ;
+les neuf cas passaient quoi que fasse le code. Restent le témoin et les trois mutants de npm_ci_conditions.py (module que la garde importe encore pour `npm ci`).
+
 Chaque lancement a PMZILLA_LAB_DATA sur un dossier jetable : aucun test n'écrit dans le vrai dossier de données. Aucun npm, aucun node, aucun réseau.
 """
 import json
@@ -24,18 +28,12 @@ from aide_npm_ci import Depot  # noqa: E402
 
 RACINE = Path(__file__).resolve().parents[2]
 OUTILS = RACINE / "tools"
-MODULES = ("npm_guard.py", "npm_ci_conditions.py", "lab_paths.py", "journal_refus.py")
+MODULES = ("npm_guard.py", "npm_ci_conditions.py", "lab_paths.py")
 REFUSEE = "npm install x"
 LIGNE_REFUS = "garde npm : "
 
 LEVE_SORTIE = "raise SystemExit(0)\n"
-LEVE_SORTIE_VIDE = "import sys\nsys.exit()\n"
 LEVE_INTERRUPTION = "raise KeyboardInterrupt\n"
-JOURNAL_ENTREE_SORT = "def entree_de_session(texte):\n    raise SystemExit(0)\n"
-JOURNAL_ENTREE_SORT_VIDE = "def entree_de_session(texte):\n    import sys\n    sys.exit()\n"
-JOURNAL_CONSIGNER_SORT = "def entree_de_session(texte):\n    return True\n\n\ndef consigner(*a, **k):\n    raise SystemExit(0)\n"
-JOURNAL_CONSIGNER_INTERROMPT = "def entree_de_session(texte):\n    return True\n\n\ndef consigner(*a, **k):\n    raise KeyboardInterrupt\n"
-LAB_PATHS_DATA_FOLDER = "def data_folder(*a, **k):\n    raise SystemExit(0)\n"
 CONDITIONS_ECHECS_SORT = "def echecs(*a, **k):\n    raise SystemExit(0)\n"
 
 
@@ -73,45 +71,6 @@ class Temoin(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn(LIGNE_REFUS, erreur)
         self.assertEqual(c.lancer(entree("ls", c.racine), c.racine)[0], 0)
-
-
-class Mutants(unittest.TestCase):
-    """Un module importé par la garde npm sort ou s'interrompt : `npm install x` reste refusé (code 2, ligne de refus)."""
-
-    CAS = {
-        "journal_refus : SystemExit(0) en fin de module": {"journal_refus.py": LEVE_SORTIE},
-        "journal_refus : sys.exit() en fin de module": {"journal_refus.py": LEVE_SORTIE_VIDE},
-        "journal_refus : entree_de_session lève SystemExit(0)": {"journal_refus.py": JOURNAL_ENTREE_SORT},
-        "journal_refus : entree_de_session fait sys.exit()": {"journal_refus.py": JOURNAL_ENTREE_SORT_VIDE},
-        "journal_refus : consigner lève SystemExit(0)": {"journal_refus.py": JOURNAL_CONSIGNER_SORT},
-        "journal_refus : KeyboardInterrupt en fin de module": {"journal_refus.py": LEVE_INTERRUPTION},
-        "journal_refus : consigner lève KeyboardInterrupt": {"journal_refus.py": JOURNAL_CONSIGNER_INTERROMPT},
-        "lab_paths : SystemExit(0) en fin de module (importé par journal_refus)": {"lab_paths.py": LEVE_SORTIE},
-        "lab_paths : data_folder lève SystemExit(0) (appelé par consigner)": {"lab_paths.py": LAB_PATHS_DATA_FOLDER},
-    }
-
-    def test_la_commande_refusable_reste_refusee(self):
-        for nom, mutants in self.CAS.items():
-            with self.subTest(mutant=nom):
-                c = Copie(self, mutants)
-                code, _, erreur = c.lancer(entree(REFUSEE, c.racine), c.racine)
-                self.assertEqual(code, 2, f"code {code} ; sortie d'erreur : {erreur[-300:]}")
-                self.assertIn(LIGNE_REFUS, erreur)
-
-
-class OrdreDuJournal(unittest.TestCase):
-    """« L'import de journal_refus a lieu après le verdict » : un journal_refus qui signale son import est importé après la ligne de refus."""
-
-    SIGNAL = "SIGNAL-IMPORT-JOURNAL"
-    TEXTE = f"import sys\nprint('{SIGNAL}', file=sys.stderr)\n"
-
-    def test_import_apres_la_ligne_de_refus(self):
-        c = Copie(self, {"journal_refus.py": self.TEXTE})
-        code, _, erreur = c.lancer(entree(REFUSEE, c.racine), c.racine)
-        self.assertEqual(code, 2)
-        self.assertIn(LIGNE_REFUS, erreur)
-        self.assertIn(self.SIGNAL, erreur, "journal_refus n'est plus importé après un refus de session")
-        self.assertLess(erreur.index(LIGNE_REFUS), erreur.index(self.SIGNAL), "journal_refus est importé avant le verdict")
 
 
 class NpmCi(unittest.TestCase):

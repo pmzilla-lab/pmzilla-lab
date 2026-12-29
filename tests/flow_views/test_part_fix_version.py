@@ -68,8 +68,8 @@ class ListeFermee(unittest.TestCase):
     def test_la_vue_est_dans_la_liste_fermee(self):
         self.assertIn(VUE, fv.VUES)
         self.assertEqual(fv.VUE_PART, VUE)
-        self.assertEqual(len(fv.VUES), 20)                       # douze depuis version-quality-photo, dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36), vingt-deux avec la page « préparation d'un cycle » (R-20261116-09), vingt-trois avec l'attente de gouvernance des epics (tâche 3.1), vingt après le retrait des trois vues du cycle (R-20261205-02)
-        self.assertEqual(len(set(fv.VUES)), 20)
+        self.assertEqual(len(fv.VUES), 18)                       # masking-optional D9 : cinq vues sans lecteur retirées ; avant : mothra-slice-2 : +2 ; vingt et une avec la vue de la conviction C (mothra-conviction-wip-age, tâche 5.1 ; liste fermée alignée, R-20261116-09) ; douze depuis version-quality-photo, dix-sept avec les cinq vues de mothra-slices 15.2, dix-huit avec 36.1, dix-neuf avec la couverture (jira-delivery-fields, R-20261102-16 à -36), vingt-deux avec la page « préparation d'un cycle » (R-20261116-09), vingt-trois avec l'attente de gouvernance des epics (tâche 3.1), vingt après le retrait des trois vues du cycle (R-20261205-02)
+        self.assertEqual(len(set(fv.VUES)), 18)      # mothra-slice-2 ; + la vue de la conviction C (liste fermée alignée, R-20261116-09)
         self.assertNotIn(VUE, fv.VUES_FLOW + fv.VUES_EQUIPES + fv.VUES_QUALITE)
         texte = (RACINE / "db" / "migrations" / "0018_flow_fix_version_share.sql").read_text(encoding="utf-8")
         self.assertIn(f"CREATE VIEW flow.{VUE} AS", texte)

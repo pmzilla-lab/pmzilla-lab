@@ -669,7 +669,7 @@ The system SHALL have the orchestrating session set a feature's Status through t
 
 #### Scenario: First implementation commit
 - **WHEN** the first implementation commit is made on the branch of a `Ready` feature
-- **THEN** the session runs `status R-<n> "In progress"`, which moves the feature and its sub-issues into the current release
+- **THEN** the session runs `status R-<n> "In progress"`, which moves the feature and its sub-issues into the current release only when the feature has no milestone
 
 #### Scenario: Job without a planned spec
 - **WHEN** the first commit is made on the branch of a `Todo` feature whose method is `direct-prompt`

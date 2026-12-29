@@ -6,7 +6,7 @@ import { createElement as h, Fragment } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 
-import { ADRESSE_COMPTES, ADRESSE_ORGANISATION } from "../api/adresse.ts";
+import { ADRESSE_COMPTES, ADRESSE_ORGANISATION, ADRESSE_SMALL_NUMBERS } from "../api/adresse.ts";
 import { BandeauMarque } from "../composants/BandeauMarque.ts";
 
 export interface LienReglages {
@@ -14,10 +14,11 @@ export interface LienReglages {
   cle: string;
 }
 
-// The pages the Settings entry holds, in order: the organisation page (task 3.17) and the accounts page, unchanged.
+// The pages the Settings entry holds, in order: the organisation page (task 3.17), the accounts page, the page "Small numbers".
 export const LIENS_REGLAGES: readonly LienReglages[] = Object.freeze([
   { adresse: ADRESSE_ORGANISATION, cle: "admin.settings.organisation" },
   { adresse: ADRESSE_COMPTES, cle: "accounts.title" },
+  { adresse: ADRESSE_SMALL_NUMBERS, cle: "admin.smallNumbers.title" },
 ]);
 
 export function PageReglages({ liens = LIENS_REGLAGES }: { liens?: readonly LienReglages[] }): ReactElement {

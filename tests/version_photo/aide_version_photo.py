@@ -29,7 +29,7 @@ import version_photo as vp          # noqa: E402
 UTC = dt.timezone.utc
 AUJOURDHUI = dt.datetime(2026, 10, 23, 14, 0, tzinfo=UTC)          # un vendredi ; la semaine en cours commence le lundi 2026-10-19
 MARQUES = ("zzequipe", "zzversion", "zzdefaut", "zzcle", "ZZ")
-REGLAGES = "defect_types: [zzdefaut]\nportfolio_types: [zzepic]\n"
+REGLAGES = "defect_types: [zzdefaut]\nportfolio_types: [zzepic]\nforbidden_projects: [SUPX]\n"          # clé fictive : le verrou lit la liste dans le même fichier que les règles (change jira-flow-forbidden-project-lock, P3)
 
 
 def jour(texte: str, heure: int = 12) -> dt.datetime:

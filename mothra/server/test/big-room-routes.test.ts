@@ -58,9 +58,9 @@ async function monter() {
   const options = {
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot: utilisateurs(), calculerCorps: async () => corpsSynthetique(), motifsNoms, reduite: false, aujourdhui: () => "2026-12-14" },
+    fiches: { depot: utilisateurs(), calculerCorps: async () => corpsSynthetique(), motifsNoms, aujourdhui: () => "2026-12-14" },
     bigRoom: { depot },
   };
   const { app, routes } = construireServeur(options as unknown as Parameters<typeof construireServeur>[0]);

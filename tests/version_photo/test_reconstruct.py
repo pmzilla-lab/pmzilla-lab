@@ -47,7 +47,7 @@ class Reconstruction(Espace):
         self.assertEqual((version["found"], version["corrected_at_week"], version["corrected_now"]), (1, 1, 1))
 
     def test_semaines_partielles_avant_la_limite_de_conservation(self):
-        self.ecrire_reglages("defect_types: [zzdefaut]\nretention:\n  period_days: 60\n")             # limite : 2026-08-24
+        self.ecrire_reglages("defect_types: [zzdefaut]\nretention:\n  period_days: 60\nforbidden_projects: [SUPX]\n")             # limite : 2026-08-24
         magasin = MagasinMemoire([un_defaut()])
         code, sortie, _, _, _ = self.lancer("reconstruct", "--language", "en", magasin=magasin)
         self.assertEqual(code, 0)

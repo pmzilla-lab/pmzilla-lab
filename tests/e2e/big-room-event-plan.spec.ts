@@ -32,6 +32,9 @@ const EVENEMENT = "2028-02-07";
 // D-28, D-21, D-14, D-14, D-7, D-7 of the example model, event on a Monday, no holiday, no leave period.
 const JALONS_ATTENDUS = ["2028-01-10", "2028-01-17", "2028-01-24", "2028-01-24", "2028-01-31", "2028-01-31"];
 
+// The two written forms of a date on screen (R-1108), in the language of the page (English here).
+const longDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
+const shortDate = (iso: string) => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
 function libelle(langue: "en" | "fr", cle: string): string {
   const catalogue = JSON.parse(readFileSync(resolve(process.cwd(), "mothra/front/src/i18n/" + langue + ".json"), "utf8")) as Record<string, string>;
   return catalogue[cle] ?? "";
@@ -62,7 +65,7 @@ async function ouvrirLePlan(page: Page): Promise<void> {
   await declarer(page, ORGANISATEUR);
   await page.getByRole("link", { name: libelle("en", "bigRoom.title") }).click();
   await expect(page.getByRole("heading", { name: libelle("en", "bigRoom.title") })).toBeVisible();
-  const ligne = page.locator("li, tr, article, section").filter({ hasText: DEBUT }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
+  const ligne = page.locator("li, tr, article, section").filter({ hasText: longDate(DEBUT) }).filter({ has: page.getByRole("button", { name: /event/i }).or(page.getByRole("link", { name: /event/i })) }).last();
   await ligne.getByRole("button", { name: /event/i }).or(ligne.getByRole("link", { name: /event/i })).first().click();
   await expect(page.getByRole("heading", { name: /event date/i })).toBeVisible();
 }
@@ -87,9 +90,9 @@ test.describe("big room planning: the event plan", () => {
     const jalons = page.getByRole("list", { name: /milestones/i });
     await expect(jalons).toBeVisible();
     await expect(jalons.getByRole("listitem")).toHaveCount(JALONS_ATTENDUS.length);
-    for (const date of new Set(JALONS_ATTENDUS)) await expect(jalons).toContainText(date);
+    for (const date of new Set(JALONS_ATTENDUS)) await expect(jalons).toContainText(shortDate(date));
     const calendrier = page.getByRole("table", { name: "Annual calendar", exact: true }).or(page.getByRole("list", { name: "Annual calendar", exact: true }));
-    await expect(calendrier).toContainText(EVENEMENT);
+    await expect(calendrier).toContainText(longDate(EVENEMENT));
     // The server holds the same plan: the page shows what the route answers, it computes nothing.
     const plan = await request.get(`${BASE}${RELEASES}/${id}/event-plan`, { headers: { [EN_TETE]: ORGANISATEUR } });
     expect(plan.status()).toBe(200);

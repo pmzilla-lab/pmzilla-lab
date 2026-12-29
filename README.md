@@ -32,7 +32,7 @@ The application states a chain of working hypotheses about the flow, measures ea
 - Dashboards for workshops: one per hypothesis, with "make it a sheet".
 - Analysis window: the last three closed quarters.
 - Big room preparation: products, value streams, release, capacity and load per team.
-- Demo on a synthetic dataset.
+- Demo on a synthetic dataset, with no real data: `bash tools/dbtest.sh --demo` in a Terminal, after the [steps to run the demo](docs/pmzilla/installation.md#1410-run-the-demo).
 
 ## Flow and story quality
 
@@ -52,3 +52,7 @@ Reports that the Delivery and Scaling postures read, and that feed the applicati
 - [Experiments and cases](openspec/specs/cases-lifecycle/spec.md), and [search of past cases](openspec/specs/cases-search/spec.md).
 - [Coaching journal](openspec/specs/coaching-journal/spec.md): what was tried and observed after each session.
 - [Organisation context](openspec/specs/organisation-context/spec.md): short dated notes that frame an answer.
+
+The files listed in [licenses/oarcrew/FILES.md](licenses/oarcrew/FILES.md) are copies from Oarcrew, under the Apache License 2.0 ([licence](licenses/oarcrew/LICENSE), [notice](licenses/oarcrew/NOTICE)). The rest of the product is all rights reserved.
+
+© 2026 edonis. All rights reserved. You may read this code; any other use requires written permission. Third-party components keep their own licenses.

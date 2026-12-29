@@ -12,7 +12,7 @@ import { NavigationLaterale } from "../src/composants/NavigationLaterale.ts";
 import { construireOptions } from "../src/composants/optionsGraphique.ts";
 import type { Libelles, Palette, Style } from "../src/composants/optionsGraphique.ts";
 import { catalogues } from "../src/i18n/langue.ts";
-import { reponseComplete } from "./reponses-contrat.ts";
+import { reponseComplete, reponseCompleteDesEquipes, specMasquee } from "./reponses-contrat.ts";
 import { rendre, texte } from "./rendu.ts";
 
 const FRONT = new URL("..", import.meta.url).pathname;
@@ -209,5 +209,5 @@ test("Q4, on the contract's data: the pooled year follows one empty category, wi
     const sans = construireOptions(points.slice(0, rang), LIBELLES, PALETTE, STYLE) as { xAxis: { data: string[] } };
     assert.deepEqual(sans.xAxis.data, points.slice(0, rang).map((p) => `Q<${p.quarter}>`));
   }
-  assert.equal(reponseComplete().teams[1].points.at(-1)?.lead.state, "masked");
+  assert.equal(reponseCompleteDesEquipes([specMasquee("team-x")]).teams[0].points.at(-1)?.lead.state, "masked");
 });

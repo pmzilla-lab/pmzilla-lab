@@ -1,4 +1,9 @@
-# Réglages de la file de travail (change workflow-tooling-fixes, D12). Fichier suivi par Git, modifié à la main.
-# current_release : titre du jalon de l'édition publique en cours, ou vide si aucune. Le lecteur ne l'écrit jamais ;
-# `roadmap.py check` refuse un jalon absent, fermé ou Tarasque.
-current_release: Hydra
+# Settings of the work queue. File tracked by Git, edited by hand.
+# current_release: title of the milestone of the public edition in progress, or empty when there is none.
+# tickets_repository: your private ticket repository (owner/repository), the only one read and written by the queue tools.
+# first_key_number: first R-<n> number of that repository.
+# agent_roles: role names accepted by gh_issue.py status --agent, besides the sheets of .claude/agents when the tree has some.
+current_release:
+tickets_repository: example-owner/example-tickets
+first_key_number: 1
+agent_roles: [amelia, janus]

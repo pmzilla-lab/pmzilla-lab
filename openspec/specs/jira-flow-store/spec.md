@@ -105,6 +105,24 @@ The system SHALL provide readers on the database that return the structures the 
 - **WHEN** the configured zone is unknown
 - **THEN** a database error naming the zone is raised
 
+### Requirement: Database readers leave out forbidden projects
+The system SHALL leave out of every database reader of the flow tools (flow tickets, dependency data, history, cycles, epic flow, version photo) the tickets of the forbidden projects and every link whose either end is forbidden, so that no report counts, ages, links or names them (design D1). A reader SHALL refuse a missing, empty or unreadable list as stated in design D2.
+
+#### Scenario: Forbidden rows stored
+- **WHEN** the throwaway database holds the same declared tickets with and without SUPX tickets and links to them
+- **THEN** the flow and dependency reports are identical in both cases and hold no SUPX string
+
+#### Scenario: Missing list
+- **WHEN** a report runs with a test configuration without `forbidden_projects`
+- **THEN** the exit code is 6 with the phrase of design D2 and no connection is opened
+
+### Requirement: Reports and exported files leave a forbidden parent empty
+The system SHALL NOT write a key of a forbidden project in a report, an exported file or a printed answer of the flow tools; where the parent of a kept ticket is forbidden, the reader SHALL read it empty and the output SHALL leave it empty, with no label in its place (design D10, parent left empty). A link with a forbidden end SHALL be left out, never labelled (design D12).
+
+#### Scenario: Forbidden parent of a kept ticket
+- **WHEN** the throwaway database holds a declared ticket whose stored parent is SUPX-2 and a flow reader reads that ticket
+- **THEN** the parent is read empty, the rest of the ticket is unchanged, and the reports hold no SUPX string and no neutral label
+
 ## Open questions
 
 1. `tests/flow_store/test_flow_store.py` (test_format_sans_heure) still passes the retired date-format setting with a format without time of day and expects the CSV and database reads to be equal with an empty resolution-to-the-minute field. The CSV readers now use the fixed export format (date with time), under which such dates are unreadable, and the database reader always fills the resolution minute. The test runs only with a disposable database and was not run for this baseline; whether it still passes, and whether it should be removed or rewritten, is not established.

@@ -16,17 +16,21 @@ Source: tests/flow_views/test_flow_views.py (test_liste_des_vues, VuesDeQualite,
 - **THEN** every known view appears, the three quality views and the two team-name views included with a description in that language, and the exit code is 0
 
 ### Requirement: Known views
-The system SHALL accept only the known views: the four flow views, the two team-name views, the fix version share view, the version quality photo view, the fix version lag view, the delivery fields coverage view and the three story quality views, and the Mothra views of the scenario "Mothra views".
+The system SHALL accept only the known views: the four flow views, the two team-name views, the fix version share view, the version quality photo view, the fix version lag view, the delivery fields coverage view and the three story quality views, and the Mothra views of the scenarios "Mothra views" and "Mothra views of slice 2".
 
 #### Scenario: Mothra views
 - **WHEN** the known views are listed from Mothra slice 1
 - **THEN** they also hold the six aggregated views (five per team and quarter, and the unplanned share view per quarter for the product, mothra-slices design D33) and, under the exception F12 (mothra-slices design D35), the view of created and done items per team and closed quarter for the product scope
 
+#### Scenario: Mothra views of slice 2
+- **WHEN** the known views are listed after the migration of slice 2
+- **THEN** they also hold the backlog size and age view and the per-team unplanned share view, and a table name is still refused before any connection
+
 #### Scenario: Views of the migrations
 - **WHEN** the known views are compared with the migrations
-- **THEN** the four flow views are those of the flow migration, the two team-name views those of migration `0014`, the share view that of migration `0018`, the photo and lag views those of the photo views migration, the coverage view that of the delivery fields view migration, the three quality views those of the quality migration and, from slice 1, the six aggregated views those of the slice 1 migration
+- **THEN** the four flow views are those of the flow migration, the two team-name views those of migration `0014`, the share view that of migration `0018`, the photo and lag views those of the photo views migration, the coverage view that of the delivery fields view migration, the three quality views those of the quality migration, from slice 1 the six aggregated views those of the slice 1 migration and, from slice 2, the two views of the slice 2 migration
 
-Source: tests/flow_views (test_flow_views.py, test_part_fix_version.py); photo, lag and coverage views untested until implemented; six views untested (slice 1); views of the exception F12 untested
+Source: tests/flow_views (test_flow_views.py, test_part_fix_version.py); photo, lag and coverage views untested until implemented; six views untested (slice 1); views of the exception F12 untested; views of slice 2: tests/flow_views/test_vues_tranche2.py, tests/flow_views/test_contrat_vues.py
 
 ### Requirement: Unknown view refused
 Any other name (a table name of either schema, a schema-qualified name, a name in another case, injection text or empty) SHALL be refused before any database connection, with exit code 1 and an "unknown view" message, and the reader SHALL raise an error for it.
@@ -585,3 +589,56 @@ Source: untested until implemented (tests/db, tests/flow_views, exception F12, t
 #### Scenario: Running quarter
 - **WHEN** the view is read during a quarter
 - **THEN** that quarter has no row
+
+### Requirement: Backlog size and age per team at the end of each closed quarter
+The system SHALL offer, under the flow views role, per team and end of each of the last three closed quarters, the count, mean and median age and share over a year old of the items open and not yet committed at that date, open portfolio items on a separate row, every count and statistic on fewer items than the threshold masked. It SHALL NOT expose a key, a title, a person or a running quarter, nor attach an item to a team by link, parent or epic.
+
+#### Scenario: Item committed during the quarter
+- **WHEN** an item created before a quarter passes the commitment point before the end of that quarter
+- **THEN** it counts in the backlog row of the earlier quarter ends where it was still open and uncommitted, and not in the row of that quarter's end
+
+#### Scenario: Portfolio item on its own row
+- **WHEN** a team holds 7 open portfolio items and 30 open uncommitted stories at a quarter end
+- **THEN** the backlog row counts 30, the portfolio row counts 7
+
+#### Scenario: Item open over a year
+- **WHEN** a backlog item was created 400 days before the quarter end and is still open and uncommitted at that date
+- **THEN** it counts in the backlog count and in the count over a year old of that row
+
+#### Scenario: Small backlog masked
+- **WHEN** a team holds 4 open uncommitted items at a quarter end
+- **THEN** the count, the mean, the median and the share over a year old of that row are masked
+
+### Requirement: Unplanned share per team through the defects' team field, with its coverage
+The system SHALL offer, under the flow views role, per team and closed quarter of the last three, the done items and the unplanned ones among them (defects, support and emergencies), a defect counting for a team only through the defects' team field, and per closed quarter for the product the share of done defects that carry a team in that field (the coverage), all masked under the threshold. It SHALL NOT attach a defect to a team by link, parent or epic, nor expose a key, a title or a person.
+
+#### Scenario: Defect carrying a team
+- **WHEN** a done defect carries team A in the defects' team field
+- **THEN** it counts in team A's unplanned items of its quarter
+
+#### Scenario: Defect without a team
+- **WHEN** a done defect carries no team in that field but is linked to a story of team A
+- **THEN** it counts in no team's row and lowers the product coverage of its quarter
+
+#### Scenario: Coverage of the field
+- **WHEN** 60 of the 80 done defects of a quarter carry a team in that field
+- **THEN** the product row of that quarter shows a coverage of 75 %
+
+### Requirement: The views of slice 2 mask a share as soon as one of its two parts is under the threshold
+The system SHALL mask, zero included: in the backlog view, the count and share over a year old when that count or the rest of the row is under the threshold; in the unplanned share view, the unplanned count and share when the unplanned or the planned part is under it, and the coverage when the done defects with or without a team are under it. It SHALL NOT show a zero, a full share or a figure that gives a masked part by subtraction.
+
+#### Scenario: Rest of the backlog under the threshold
+- **WHEN** 27 of a team's 30 open uncommitted items are over a year old at a quarter end
+- **THEN** the count and the share over a year old of that row are masked
+
+#### Scenario: No item over a year
+- **WHEN** none of a team's 30 open uncommitted items is over a year old at a quarter end
+- **THEN** the count and the share over a year old of that row are masked, never shown as zero
+
+#### Scenario: Every done item unplanned
+- **WHEN** the 60 done items of a team in a quarter are all unplanned
+- **THEN** the unplanned count and share of that row are masked
+
+#### Scenario: Every done defect carrying a team
+- **WHEN** the 80 done defects of a quarter all carry a team in that field
+- **THEN** the coverage of that quarter is masked, never shown as 100 %

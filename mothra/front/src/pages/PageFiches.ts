@@ -22,6 +22,7 @@ import { BandeauMarque } from "../composants/BandeauMarque.ts";
 import { libelleEquipe } from "../composants/libelleEquipe.ts";
 import type { TableauEnMemoire } from "../composants/libelleEquipe.ts";
 import { CLES_CONVICTION } from "../convictions.ts";
+import { shortDate } from "../i18n/dates.ts";
 
 // The catalogue key of the heading and of the empty sentence of each state, written in full so that the catalogue test finds it.
 const CLES_ETAT: Record<EtatEnCours, { titre: string; vide: string }> = {
@@ -38,7 +39,7 @@ function ligne(intl: IntlShape, fiche: ResumeFiche, tableau: TableauEnMemoire | 
     {
       conviction: intl.formatMessage({ id: CLES_CONVICTION[fiche.chart].nav }),
       team: equipe,
-      date: intl.formatDate(fiche.dataDate, { dateStyle: "medium", timeZone: "UTC" }),
+      date: shortDate(intl, fiche.dataDate),
     },
   );
 }

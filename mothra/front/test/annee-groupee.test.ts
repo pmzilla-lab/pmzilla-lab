@@ -7,7 +7,7 @@ import { createElement as h } from "react";
 import { TableauLeadCycle } from "../src/composants/TableauLeadCycle.ts";
 import { libelleTrimestre } from "../src/composants/trimestre.ts";
 import { catalogues } from "../src/i18n/langue.ts";
-import { MODE_REEL, reponseComplete, reponseServie, SEUIL } from "./reponses-contrat.ts";
+import { MODE_REEL, reponseComplete, reponseCompleteDesEquipes, reponseServie, SEUIL, specMasquee } from "./reponses-contrat.ts";
 import { rendre } from "./rendu.ts";
 
 const en = catalogues.en;
@@ -26,14 +26,14 @@ test("the table shows the pooled-year point by its catalogue key, in each langua
   assert.doesNotMatch(francais, /pooled_year/);
 });
 
-test("the reduced answer of real data shows the pooled-year point the same way", () => {
+test("the answer of real data shows the pooled-year point the same way", () => {
   const points = reponseServie(MODE_REEL).teams[0].points;
   assert.match(rendre(h(TableauLeadCycle, { points, seuil: SEUIL }), "en"), /<td class="cellule">Last three quarters<\/td>/);
   assert.match(rendre(h(TableauLeadCycle, { points, seuil: SEUIL }), "fr"), /<td class="cellule">3 derniers trimestres<\/td>/);
 });
 
 test("the masked pooled year of a team is labelled the same way, its cells stay masked", () => {
-  const points = reponseComplete().teams[1].points;
+  const points = reponseCompleteDesEquipes([specMasquee("team-x")]).teams[0].points;
   assert.equal(points.at(-1)?.lead.state, "masked");
   const html = rendre(h(TableauLeadCycle, { points, seuil: SEUIL }), "en");
   assert.match(html, /<td class="cellule">Last three quarters<\/td><td class="[^"]*cellule-masquee/);

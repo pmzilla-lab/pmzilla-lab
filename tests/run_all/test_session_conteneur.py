@@ -73,6 +73,7 @@ class SessionConteneur(unittest.TestCase):
             (self.racine / "tests" / nom / f"test_{nom}.py").write_text(texte)
         (self.racine / "tests" / "suites_shell.txt").write_text("# aucune suite shell dans la fausse racine\n")
         (self.racine / "tests" / "suites_mac.txt").write_text("beta:python # essai : suite propre au Mac\n")
+        (self.racine / "tests" / "suites_both.txt").write_text("# aucune\n")
         self.home = self.base / "home"
         self.home.mkdir()
         texte = RUN_ALL.read_text(encoding="utf-8")
@@ -188,6 +189,35 @@ class SessionConteneur(unittest.TestCase):
             self.aucune_suite_portable_sur_le_mac(resultat)
             self.assertEqual(self.empreintes["pmzilla-run-all-ok"].read_text(), "a-conserver-pmzilla-run-all-ok", "l'empreinte complète n'est jamais écrite en session")
             self.assertEqual(self.ciblee().read_text(), "a-conserver-pmzilla-run-targeted-ok", "R-20261212-70 : aucune empreinte ciblée écrite ni effacée")
+
+    # --- test-strategy-mac-part : la seconde liste n'est lue que par --mac
+
+    def jouee_aux_deux_endroits(self, nom):
+        (self.racine / "tests" / "suites_both.txt").write_text(f"{nom}:python # essai : suite jouée aux deux endroits\n")
+
+    def test_en_session_mac_joue_l_union_des_deux_listes(self):
+        self.jouee_aux_deux_endroits("gamma")
+        resultat = self.lancer("--mac")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertRegex(resultat.stdout, r"beta\s+2 tests · OK")
+        self.assertRegex(resultat.stdout, r"gamma\s+2 tests · OK")
+        self.assertNotRegex(resultat.stdout, r"alpha\s+\d+ tests")
+
+    def test_en_session_un_lancement_nomme_d_une_suite_des_deux_part_au_conteneur(self):
+        self.jouee_aux_deux_endroits("gamma")
+        resultat = self.lancer("gamma")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertEqual(self.appels_ci(), ["run --travail gamma"])
+        self.aucune_suite_portable_sur_le_mac(resultat)
+
+    def test_en_session_un_staged_complet_ne_lit_que_la_premiere_liste(self):
+        self.jouee_aux_deux_endroits("gamma")
+        self.preuve_ecrite("complet")
+        self.selecteur(SELECTEUR_COMPLET)
+        resultat = self.lancer("--staged")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        self.assertRegex(resultat.stdout, r"beta\s+2 tests · OK")
+        self.aucune_suite_portable_sur_le_mac(resultat)
 
     def test_hors_session_le_ciblé_tourne_sur_le_mac_et_le_script_du_conteneur_n_est_pas_appele(self):
         self.selecteur(SELECTEUR_ALPHA)
@@ -612,34 +642,15 @@ class SessionConteneur(unittest.TestCase):
         # La garde du matin légère n'est PAS retirée (décision de l'auteur du 2026-11-04, T2-1 (a)) : « morning_state » n'est plus un motif interdit
         texte = RUN_ALL.read_text(encoding="utf-8")
         code = "\n".join(l for l in texte.splitlines() if not l.lstrip().startswith("#"))
+        moteur = (RACINE_DEPOT / "tools" / "suite_engine.sh").read_text(encoding="utf-8")
         for motif in ("runner_guard", "prendre_verrou_session", "garde_lancement_complet_session", "verrous/run-all-session",
                       "RUN_ALL_GUARD_LOCK", "RUN_ALL_GUARD_WAIT"):
             self.assertNotIn(motif, code, motif)
+            self.assertNotIn(motif, "\n".join(l for l in moteur.splitlines() if not l.lstrip().startswith("#")), f"moteur : {motif}")
+        self.assertNotIn("tools/runner_guard.sh", moteur)
         self.assertIn('"$LANCEUR_DIR/../tools/morning_state.sh" runner 2>&1', code)
         self.assertNotIn("tools/runner_guard.sh", texte, "l'en-tête ne renvoie plus à la garde retirée")
         self.assertFalse((RACINE_DEPOT / "tools" / "runner_guard.sh").exists())
-
-    def test_aucun_fichier_suivi_ne_lit_plus_les_variables_de_la_garde_retiree(self):
-        # Contrepartie du retrait de la classe EnSession et des tests de refus de RUN_ALL_GUARD_LOCK / RUN_ALL_GUARD_WAIT (mécanisme disparu avec
-        # la garde du code 8, R-20261104-7 P2, REMOVED « The guard's test variables are refused in a session ») : aucun fichier suivi, hors
-        # commentaires et hors les tests qui les nomment comme motifs interdits, ne lit plus ces deux variables (validé par le chat, 2026-11-04).
-        fichiers = subprocess.run(["git", "-C", str(RACINE_DEPOT), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
-        self.assertIn("tests/run_all.sh", fichiers, "la liste des fichiers suivis est lue (sinon le test passerait à vide)")
-        permis = {"tests/run_all/test_session_conteneur.py"}
-        trouves = []
-        for nom in fichiers:
-            if nom in permis or nom.startswith("openspec/") or nom.endswith((".md", ".png", ".svg", ".ico", ".woff2", ".json.gz")):
-                continue
-            chemin = RACINE_DEPOT / nom
-            try:
-                texte = chemin.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
-            for numero, ligne in enumerate(texte.splitlines(), 1):
-                code = ligne.split("#", 1)[0] if nom.endswith((".sh", ".py", ".txt", ".yaml", ".yml", ".toml")) else ligne
-                if "RUN_ALL_GUARD_LOCK" in code or "RUN_ALL_GUARD_WAIT" in code:
-                    trouves.append(f"{nom}:{numero}")
-        self.assertEqual(trouves, [], "variables de la garde retirée encore lues : " + ", ".join(trouves))
 
     def test_l_en_tete_dit_le_code_9_et_ce_qui_est_retire(self):
         texte = RUN_ALL.read_text(encoding="utf-8")

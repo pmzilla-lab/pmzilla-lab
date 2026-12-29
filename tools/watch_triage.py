@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.11.5"
 # dependencies = ["httpx", "numpy", "pyyaml", "feedparser", "trafilatura", "beautifulsoup4", "markdownify", "mcp>=2,<3", "psycopg[binary]"]
 # ///
 """
@@ -982,17 +982,22 @@ def cmd_calibration(args: argparse.Namespace) -> None:
     with CALIBRATION_FILE.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle, delimiter=";")
         writer.writerow(SHEET_COLUMNS)
+        plain = lambda value: "'" + value if isinstance(value, str) and value[:1] in FORMULA_STARTS else value  # noqa: E731
         for row, missing in sheet:
             themes = {None: "", 1: "oui", 0: "non"}[row.get("in_themes")]
-            writer.writerow([row["file"], row["title"], row["source"], row["pertinence"], themes,
-                             "" if row["substance"] is None else row["substance"],
-                             "oui" if row.get("compilation") else "", "oui" if row.get("promo") else "",
-                             ", ".join(missing),
-                             "écarter" if row["reasons"] else "garder", OPINION_LETTERS.get(opinions.get(row["file"]), "")])
+            writer.writerow([plain(cell) for cell in (
+                row["file"], row["title"], row["source"], row["pertinence"], themes,
+                "" if row["substance"] is None else row["substance"],
+                "oui" if row.get("compilation") else "", "oui" if row.get("promo") else "",
+                ", ".join(missing),
+                "écarter" if row["reasons"] else "garder", OPINION_LETTERS.get(opinions.get(row["file"]), ""))])
     print(f"{len(rows)} articles · {CALIBRATION_FILE}\n"
           "Ouvrez-le dans Numbers ou Excel, remplissez la colonne « avis » (g = garder, e = écarter) "
           "pour une vingtaine d'articles pris en haut, au milieu et en bas, enregistrez en CSV, "
           "puis lancez : watch_triage.py calibration --import")
+
+
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")   # audit R-912, I-5: a spreadsheet would compute such a cell
 
 
 def import_calibration(store: watch_store.TriageStore, path: Path) -> None:
@@ -1005,6 +1010,8 @@ def import_calibration(store: watch_store.TriageStore, path: Path) -> None:
     with path.open(encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle, delimiter=";"):
             name = (row.get("fichier") or "").strip()
+            if name[:1] == "'" and name[1:2] in FORMULA_STARTS:   # the quote the export added
+                name = name[1:]
             avis = (row.get("avis") or "").strip().lower()[:1]
             if not name:
                 continue

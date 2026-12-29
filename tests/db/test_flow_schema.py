@@ -33,18 +33,16 @@ TABLES = {"teams", "issues", "issue_teams", "transitions", "links", "issue_label
 TABLE_ETIQUETTES = "issue_label_periods"                  # périodes d'étiquettes déclarées (migration 0008)
 TABLE_ETIQUETTES_REFERENTIEL = "ref_labels"               # seconde et dernière table d'étiquettes, sans ticket (décision R-20261028-91, change cycle-referential-schema)
 TABLE_VERSIONS = "issue_version_periods"                  # périodes de fixVersion (migration 0008)
-VUES = {"v_team_status", "v_team_weekly_resolved", "v_team_open_age", "v_team_dependencies"}      # les quatre vues agrégées du rôle des vues
+VUES = {"v_team_status", "v_team_open_age", "v_team_dependencies"}      # les trois vues agrégées du rôle des vues (masking-optional : la vue hebdomadaire est retirée, migration 0062)
 VUES_NOMS = {"v_teams", "v_team_jira_ids"}               # les deux vues des noms d'équipe, rôle des vues (migration 0014, change team-names-readable) ; à part de VUES
                                                          # car v_teams lit le type d'équipe et v_team_jira_ids la couche brute, ce que d'autres tests refusent aux quatre
 VUE_EQUIPES_VUES = "v_team_tickets_seen"                  # revue du catalogue de check-teams : rôle en lecture seule seulement (migration 0013, D13)
 VUE_PART_VERSIONS = "v_team_fix_version_share"           # part des items terminés avec une fix version, rôle des vues (migration 0018, change flow-version-share)
 VUES_PHOTO = {"v_version_quality_photo", "v_team_fix_version_lag"}   # photo de qualité par version et retard de la fix version, rôle des vues (migration 0020, change version-quality-photo)
-VUES_TRANCHE_1 = {"v_team_lead_time_throughput", "v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share"}   # cinq vues agrégées de la tranche 1 de Mothra, rôle des vues (migration 0026, tâche 15.1)
-VUE_INTERNE_T3 = "v_t3_withheld"                        # vue interne de la relation T3 (masking-sums D17, migration 0030) : aucun rôle n'y a de droit
-VUE_FLUX = {"v_team_flow_inout"}                          # créés et finis par équipe et trimestre clos, rôle des vues (migration 0031, mothra-slices 36.1)
+VUES_TRANCHE_1 = {"v_task_without_team_share", "v_team_ready_queue", "v_team_blocked_share", "v_unplanned_share"}   # quatre vues agrégées de la tranche 1 de Mothra, rôle des vues (migration 0026, tâche 15.1)
 VUE_COUVERTURE = {"v_team_delivery_fields_coverage"}      # couverture des champs de livraison, rôle des vues (migration 0033, jira-delivery-fields, R-20261102-16 à -36)
-VUE_GOUVERNANCE = {"v_epic_governance_wait"}             # l'attente de gouvernance des epics, rôle des vues (migration de la tâche 3.1 de la conviction 2) ; élément ajouté à une liste fermée (R-20261116-09)
-VUES_DU_SCHEMA = VUES | VUES_NOMS | {VUE_EQUIPES_VUES, VUE_PART_VERSIONS} | VUES_PHOTO | VUES_TRANCHE_1 | {VUE_INTERNE_T3} | VUE_FLUX | VUE_COUVERTURE | VUE_GOUVERNANCE
+VUES_TRANCHE_2 = {"v_team_backlog_age", "v_team_unplanned_share"}   # deux vues de la tranche 2 de Mothra (migration 0060, mothra-slice-2) ; éléments ajoutés à une liste fermée (R-20261116-09)
+VUES_DU_SCHEMA = VUES | VUES_NOMS | {VUE_EQUIPES_VUES, VUE_PART_VERSIONS} | VUES_PHOTO | VUES_TRANCHE_1 | VUE_COUVERTURE | VUES_TRANCHE_2
 
 
 class SchemaFlow(unittest.TestCase):
@@ -93,7 +91,7 @@ class SchemaFlow(unittest.TestCase):
         c = self.conn()
         noms = {r[0] for r in c.execute("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                                         "WHERE n.nspname = 'flow' AND c.relkind = 'r'")}
-        self.assertEqual(TABLES, noms)                    # les sept tables et les trois de la couche brute, pas une de plus
+        self.assertEqual(TABLES | {"forbidden_projects"}, noms)                    # les sept tables et les trois de la couche brute, pas une de plus
         vues = {r[0] for r in c.execute("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                                         "WHERE n.nspname = 'flow' AND c.relkind = 'v'")}
         self.assertEqual(vues, VUES_DU_SCHEMA)            # les quatre vues agrégées plus celle des équipes vues
@@ -230,8 +228,6 @@ class SchemaFlow(unittest.TestCase):
         self.assertIsNone(lignes[("Beta", "To Do")])             # 2 tickets : masqué
         liens = c.execute("SELECT links FROM flow.v_team_dependencies").fetchall()
         self.assertEqual(liens, [(None,)])                        # un seul lien : masqué
-        semaine = c.execute("SELECT tickets FROM flow.v_team_weekly_resolved").fetchall()
-        self.assertEqual(sorted(x[0] for x in semaine if x[0] is not None), [10])
         c.execute("RESET ROLE")
 
     def test_connexion_sous_un_role_limite_avec_son_propre_mot_de_passe(self):
@@ -279,7 +275,7 @@ class SansBase(unittest.TestCase):
         self.assertEqual(db.ROLES_AVEC_MOT_DE_PASSE,
                          ("pmzilla_flow_views", "pmzilla_knowledge_ro", "pmzilla_cases_ro", "pmzilla_cases", "pmzilla_flow",
                           "pmzilla_quality_views", "pmzilla_mothra",
-                          "pmzilla_mothra_views"))     # + pmzilla_mothra : tâche 16.1, ADR 0006 accepté le 2026-10-27 ; + pmzilla_mothra_views : R-20261107-26 décision 3 (a), A-80
+                          "pmzilla_mothra_views", "pmzilla_releve_ro"))     # + pmzilla_mothra : tâche 16.1, ADR 0006 accepté le 2026-10-27 ; + pmzilla_mothra_views : R-20261107-26 décision 3 (a), A-80 ; + pmzilla_releve_ro : R-20261220-81, guard-delegation-colima-pinned-shape (groupe 0, tâche 0.3)
         self.assertEqual(db.service_du_role("pmzilla_cases_ro"), "pmzilla-lab-db-pmzilla_cases_ro")
         self.assertEqual(db.variable_du_role("pmzilla_cases_ro"), "PMZILLA_LAB_DB_PASSWORD_PMZILLA_CASES_RO")
         self.assertEqual(db.service_du_role("pmzilla_cases"), "pmzilla-lab-db-pmzilla_cases")

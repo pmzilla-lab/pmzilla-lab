@@ -104,7 +104,7 @@ class RegleUniqueDeDb(Base):
             for session in ({}, {"CLAUDECODE": "1"}):
                 with self.subTest(url=url, session=bool(session)):
                     code, _, erreur, simulee = lancer({**JETABLE, **session, "PMZILLA_LAB_DB_URL": url})
-                    self.assertIn(code, (0, 5, 6), erreur)
+                    self.assertEqual(code, 5, erreur)      # 5 tant que des vues sont refusées ; passe à 0 quand la liste est vidée (levée du refus), jamais 6 (masking-code-six-remnants, D3)
                     self.assertTrue(simulee.called)
 
 

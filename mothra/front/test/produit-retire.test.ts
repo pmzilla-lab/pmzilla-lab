@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { ModeDonnees, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { ModeDonnees, ReponseLeadCycle } from "@mothra/contract";
 import { identifiantEquipe } from "@mothra/contract/equipe";
 import { CODES_PANNEAUX } from "@mothra/contract/listes-fiche";
 
@@ -21,11 +21,11 @@ import { MODE_REEL, MODE_SYNTHETIQUE, reponseServie, sourcePanneauxContrat } fro
 
 const sansFiltre = { team: undefined, from: undefined, to: undefined };
 
-function source(reponse: ReponseLeadCycle | ReponseLeadCycleReduite): SourceLeadCycle {
+function source(reponse: ReponseLeadCycle): SourceLeadCycle {
   return { lire: async () => reponse, creer: async () => ({ id: "x", state: "draft" }), simulee: false };
 }
 
-async function ecran(reponse: ReponseLeadCycle | ReponseLeadCycleReduite, mode: ModeDonnees, team: string | undefined): Promise<string> {
+async function ecran(reponse: ReponseLeadCycle, mode: ModeDonnees, team: string | undefined): Promise<string> {
   const client = new QueryClient();
   const tableau = source(reponse);
   await client.prefetchQuery(optionsLeadCycle(tableau.lire));
@@ -46,7 +46,7 @@ const choisie = (html: string): string | undefined => /<option value="([^"]*)" s
 
 const CAS: ReadonlyArray<readonly [string, ModeDonnees]> = [
   ["complete answer", MODE_SYNTHETIQUE],
-  ["reduced answer of real data", MODE_REEL],
+  ["answer of real data", MODE_REEL],
 ];
 
 for (const [nom, mode] of CAS) {

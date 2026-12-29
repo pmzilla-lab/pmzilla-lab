@@ -4,26 +4,29 @@
 // Replaces: the constant title `app.title`. Removal: permanent while screens exist.
 import type { IntlShape } from "react-intl";
 
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import type { SheetChart } from "@mothra/contract/listes-fiche";
 
 import { CLES_CONVICTION } from "./convictions.ts";
 import { MARQUE } from "./marque.ts";
 
-export type EcranTitre = "squelette" | "tableau" | "conviction" | "fiches" | "fiche" | "comptes" | "bigRoom" | "reglages" | "organisation";
+export type EcranTitre = "squelette" | "tableau" | "conviction" | "publishedSheets" | "fiches" | "fiche" | "comptes" | "bigRoom" | "reglages" | "organisation" | "petitsNombres" | "reach";
 
 const CLES_ECRAN: Record<Exclude<EcranTitre, "conviction">, string> = {
   squelette: "home.title",
   tableau: "tableau.title",
+  publishedSheets: "sheets.published.title",
   fiches: "fiche.list.title",
   fiche: "fiche.title",
   comptes: "accounts.title",
   reglages: "admin.settings.title",
   organisation: "bigRoom.admin.products.title",
   bigRoom: "bigRoom.title",
+  petitsNombres: "admin.smallNumbers.title",
+  reach: "reach.title",
 };
 
 // The catalogue key of the title of a screen of the shell; a conviction page reads its statement key.
-export function cleTitreEcran(ecran: EcranTitre, genre?: GraphiqueDeFiche): string {
+export function cleTitreEcran(ecran: EcranTitre, genre?: SheetChart): string {
   if (ecran !== "conviction") return CLES_ECRAN[ecran];
   return genre === undefined ? CLES_ECRAN.squelette : CLES_CONVICTION[genre].enonce;
 }

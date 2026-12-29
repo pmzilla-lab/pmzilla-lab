@@ -90,7 +90,7 @@ unset PMZILLA_LAB_DATA
 
 # Sauvegarde fabriquée par le test (contenu factice, un fichier par schéma comme db_backup.sh).
 sauv="$tmp/sauvegardes"; mkdir -p "$sauv/db-2026-09-01" "$sauv/db-2026-10-08"
-for d in db-2026-09-01 db-2026-10-08; do for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
+for d in db-2026-09-01 db-2026-10-08; do for s in knowledge cases flow flow_app mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
 export DB_BACKUP_SAUVEGARDES="$sauv"
 
 # Données de référence : mêmes comptes des deux côtés, empreintes calculées sur les vrais fichiers de migration.
@@ -135,7 +135,7 @@ lance
 verifie "restore : succès, code 0" "$([ $code -eq 0 ] && grep -q 'RESTAURATION OK' "$tmp/s"; echo $?)"
 verifie "restore : la dernière sauvegarde (db-2026-10-08) est choisie" "$(grep -q 'Sauvegarde restaurée : .*db-2026-10-08' "$tmp/s"; echo $?)"
 mkdir -p "$sauv/db-2026-10-08-matin" "$sauv/db-2026-10-09-essai"
-for d in db-2026-10-08-matin db-2026-10-09-essai; do for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
+for d in db-2026-10-08-matin db-2026-10-09-essai; do for s in knowledge cases flow flow_app mothra quality-sans-texte; do echo "DUMP $s" > "$sauv/$d/$s.dump"; done; done
 etat_nominal
 lance
 verifie "restore : les dossiers avec étiquette (db-AAAA-MM-JJ-matin) sont ignorés, db-2026-10-08 est choisi" "$(grep -q 'Sauvegarde restaurée : .*/db-2026-10-08$' "$tmp/s"; echo $?)"
@@ -143,7 +143,7 @@ rm -rf "$sauv/db-2026-10-08-matin" "$sauv/db-2026-10-09-essai"
 etat_nominal
 lance
 verifie "restore : conteneur jetable supprimé après succès" "$([ ! -s "$FX/conteneurs" ] && grep -q 'rm -f -v pmzilla-lab-restore-test-' "$FAUX_LOG" && grep -q 'Conteneur jetable supprimé' "$tmp/s"; echo $?)"
-verifie "restore : les quatre schémas (dont mothra, R-20261118-28 (8)) et le dump partiel de quality sont restaurés (cinq pg_restore ; compte aligné, liste fermée R-20261116-09)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 5 ]; echo $?)"
+verifie "restore : les cinq schémas (dont flow_app et mothra) et le dump partiel de quality sont restaurés (six pg_restore ; compte aligné par masking-optional, liste fermée R-20261116-09)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 6 ]; echo $?)"
 verifie "restore : les comptes de mothra sont comparés comme ceux des autres schémas" "$(grep -Eq '^  mothra\.sheets +4 / 4 +OK$' "$tmp/s"; echo $?)"
 verifie "restore : comptes identiques signalés OK" "$(grep -q 'flow.issues .*OK' "$tmp/s" && grep -q 'comptes identiques' "$tmp/s"; echo $?)"
 
@@ -168,7 +168,7 @@ verifie "restore : les lignes de comptes ne portent que table, deux nombres et u
 # --- dossier des sauvegardes par défaut : « sauvegardes » sous PMZILLA_LAB_DATA (tools/lab_paths.sh), comme db_backup.sh (idée #257)
 etat_nominal
 donnees="$tmp/donnees-lab"; mkdir -p "$donnees/sauvegardes/db-2026-10-12"
-for s in knowledge cases flow mothra quality-sans-texte; do echo "DUMP $s" > "$donnees/sauvegardes/db-2026-10-12/$s.dump"; done
+for s in knowledge cases flow flow_app mothra quality-sans-texte; do echo "DUMP $s" > "$donnees/sauvegardes/db-2026-10-12/$s.dump"; done
 env -u DB_BACKUP_SAUVEGARDES PMZILLA_LAB_DATA="$donnees" bash "$racine/tools/db_restore_test.sh" > "$tmp/s" 2>&1; code=$?
 verifie "restore : sans DB_BACKUP_SAUVEGARDES, les sauvegardes sont cherchées sous <PMZILLA_LAB_DATA>/sauvegardes" "$([ $code -eq 0 ] && grep -q "Sauvegarde restaurée : $donnees/sauvegardes/db-2026-10-12\$" "$tmp/s"; echo $?)"
 etat_nominal
@@ -181,7 +181,7 @@ etat_nominal
 lance
 verifie "restore : chaque schéma est vidé (DROP SCHEMA IF EXISTS … CASCADE) dans le conteneur jetable, juste avant son pg_restore" "$(
   suite="$(grep -E '^docker exec (-i )?pmzilla-lab-restore-test-.*(DROP SCHEMA|pg_restore)' "$FAUX_LOG" | sed -E 's/^docker exec (-i )?pmzilla-lab-restore-test-[0-9]+-[0-9]+ .*DROP SCHEMA IF EXISTS ([a-z_]+) CASCADE.*/D:\2/; s/^docker exec -i .*pg_restore.*/R/' | tr '\n' ' ')"
-  [ "$suite" = "D:knowledge R D:cases R D:flow R D:mothra R R " ]; echo $?)"   # mothra après les trois autres, avant le dump partiel de quality (R-20261118-28 (8))
+  [ "$suite" = "D:knowledge R D:cases R D:flow R D:flow_app R D:mothra R R " ]; echo $?)"   # mothra après les trois autres, avant le dump partiel de quality (R-20261118-28 (8))
 verifie "restore : le vidage ne vise que le conteneur jetable (jamais docker compose)" "$(! grep '^docker compose' "$FAUX_LOG" | grep -qi 'drop'; echo $?)"
 verifie "restore : le vidage précède la restauration mais les migrations restent appliquées avant (uv avant le premier DROP)" "$([ "$(grep -n '^uv ' "$FAUX_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'DROP SCHEMA' "$FAUX_LOG" | head -1 | cut -d: -f1)" ]; echo $?)"
 verifie "restore : pg_restore garde --clean --if-exists --exit-on-error --single-transaction" "$(grep -q 'pg_restore -U postgres -d pmzilla --clean --if-exists --exit-on-error --single-transaction' "$FAUX_LOG"; echo $?)"
@@ -247,7 +247,7 @@ verifie "restore : l'écart quality est signalé comme attendu (table jamais sau
 verifie "restore : les trois tables du dump partiel sont comparées comme n'importe quelle table (restaurées avec leur compte réel)" "$(grep -Eq 'quality.team_attributes +2 / 2 +OK$' "$tmp/s" && grep -Eq 'quality.team_reviews +3 / 3 +OK$' "$tmp/s" && grep -Eq 'quality.overlay_versions +1 / 1 +OK$' "$tmp/s"; echo $?)"
 verifie "restore : l'avertissement des tables restaurées à 0 ligne ne vient pas des tables quality" "$(grep -q 'ATTENTION' "$tmp/s"; [ $? -ne 0 ]; echo $?)"
 verifie "restore : la requête de comptes vise aussi le schéma quality (pour que l'écart soit vu)" "$(grep '^docker compose exec' "$FAUX_LOG" | grep -q "'quality'"; echo $?)"
-verifie "restore : quality n'est ni restauré en entier ni vidé (cinq pg_restore dont le dump partiel, aucun DROP SCHEMA quality ; compte aligné par R-20261118-28 (8))" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 5 ] && ! grep -q 'DROP SCHEMA IF EXISTS quality' "$FAUX_LOG" && ! grep -qi 'drop schema.*quality' "$FAUX_LOG"; echo $?)"
+verifie "restore : quality n'est ni restauré en entier ni vidé (six pg_restore dont le dump partiel, aucun DROP SCHEMA quality ; compte aligné par masking-optional)" "$([ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 6 ] && ! grep -q 'DROP SCHEMA IF EXISTS quality' "$FAUX_LOG" && ! grep -qi 'drop schema.*quality' "$FAUX_LOG"; echo $?)"
 etat_nominal; quality_pose; sed -i.bak 's/^quality.team_reviews|3$/quality.team_reviews|1/' "$FX/comptes-restaures"
 lance
 verifie "restore : un écart sur une table du dump partiel est signalé comme attendu possible (comme toute table), code 0" "$([ $code -eq 0 ] && grep -q 'quality.team_reviews .*1 / 3 .*écart -2 (attendu possible' "$tmp/s"; echo $?)"
@@ -303,6 +303,15 @@ rm "$sauv/db-2026-10-08/flow.dump"
 lance
 verifie "restore : fichier .dump d'un schéma absent, code 1, conteneur supprimé" "$([ $code -eq 1 ] && grep -q 'flow.dump absent' "$tmp/s" && [ ! -s "$FX/conteneurs" ]; echo $?)"
 echo "DUMP flow" > "$sauv/db-2026-10-08/flow.dump"
+# masking-optional (B4) : flow_app.dump absent n'est admis qu'avec flow_app.absent ; flow_app est alors retiré, rien n'est restauré à sa place.
+rm "$sauv/db-2026-10-08/flow_app.dump"
+etat_nominal; lance
+verifie "restore : flow_app.dump absent sans flow_app.absent, code 1, fichier nommé, conteneur supprimé" "$([ $code -eq 1 ] && grep -q 'flow_app.dump absent' "$tmp/s" && [ ! -s "$FX/conteneurs" ]; echo $?)"
+: > "$sauv/db-2026-10-08/flow_app.absent"
+etat_nominal; lance
+verifie "restore : avec flow_app.absent, code 0, flow_app vidé et cinq pg_restore" "$([ $code -eq 0 ] && grep -q 'DROP SCHEMA IF EXISTS flow_app CASCADE' "$FAUX_LOG" && [ "$(grep -c 'exec -i pmzilla-lab-restore-test-.* pg_restore' "$FAUX_LOG")" = 5 ]; echo $?)"
+rm "$sauv/db-2026-10-08/flow_app.absent"; echo "DUMP flow_app" > "$sauv/db-2026-10-08/flow_app.dump"
+etat_nominal
 # R-20261118-28 (8) : une sauvegarde faite avant l'ajout de mothra n'a pas mothra.dump ; l'échec le dit et renvoie à une sauvegarde neuve.
 etat_nominal
 rm "$sauv/db-2026-10-08/mothra.dump"
@@ -411,6 +420,17 @@ for mauvais in "x;y" "*.sql" "../a.sql"; do
   lance --migrations-attente "$mauvais"
   verifie "restore attente : nom mal forme $(printf '%q' "$mauvais"), code 2, « Nom de migration invalide », rien restaure" "$([ $code -eq 2 ] && grep -q 'Nom de migration invalide' "$tmp/s" && ! grep -q 'pg_restore' "$FAUX_LOG" && ! grep -q 'docker run' "$FAUX_LOG" && [ ! -s "$FX/conteneurs" ]; echo $?)"
 done
+
+# --- restauration sans travailleur parallèle de maintenance (incident du 22/12 : CREATE INDEX hnsw, « could not resize shared memory segment ») ---------
+# Chaque pg_restore porte PGOPTIONS (forme « docker exec -i <conteneur> env PGOPTIONS=… pg_restore … »), ou la base jetable est réglée avant le premier.
+etat_nominal; lance
+verifie "restore : chaque pg_restore se fait avec max_parallel_maintenance_workers=0 (PGOPTIONS sur la commande, ou ALTER DATABASE/SYSTEM avant le premier)" "$(
+  premier="$(grep -n 'pg_restore' "$FAUX_LOG" | head -1 | cut -d: -f1)"
+  regle="$(grep -nE '^docker exec .*pmzilla-lab-restore-test-.*ALTER (DATABASE|SYSTEM).*max_parallel_maintenance_workers *(=|TO) *0' "$FAUX_LOG" | head -1 | cut -d: -f1)"
+  total="$(grep -c 'pg_restore' "$FAUX_LOG")"
+  avec="$(grep 'pg_restore' "$FAUX_LOG" | grep -cE 'PGOPTIONS=.*max_parallel_maintenance_workers=0.*pg_restore')"
+  [ "$total" -gt 0 ] && { [ "$avec" = "$total" ] || { [ -n "$regle" ] && [ "$regle" -lt "$premier" ]; }; }; echo $?)"
+verifie "restore : le réglage de maintenance ne passe jamais par le conteneur de la vraie base" "$(grep '^docker compose' "$FAUX_LOG" | grep -Eq 'max_parallel_maintenance_workers|ALTER '; [ $? -ne 0 ]; echo $?)"
 
 # --- hygiène du script
 verifie "restore : le script ne contient ni set -x, ni docker exec sur la vraie base, ni down -v" "$(grep -Eq '^[^#]*(set -[a-z]*x|docker compose (down|up)|compose exec[^|]*pg_restore|down -v)' "$racine/tools/db_restore_test.sh"; [ $? -ne 0 ]; echo $?)"

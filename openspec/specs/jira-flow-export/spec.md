@@ -899,3 +899,33 @@ Source: tests/export_jira_api/test_lecture_seule.py (to be written). Untested un
 #### Scenario: Missing forbidden list
 - **WHEN** `diagnose`, `fields --search` and `export` run with a test configuration without `forbidden_projects`
 - **THEN** each exits with code 6, prints the missing-setting phrase, records nothing, and the server's raw log is empty
+
+### Requirement: The export sets aside forbidden tickets before the raw layer
+The system SHALL, in `export`, apply the rule of design D1 to every ticket the client returns before writing the raw layer, independently of the client's guard: a ticket of a forbidden project SHALL NOT be written, and a parent or link that points to one SHALL be removed from the snapshot; either SHALL make the run print the signal line of design D2.
+
+#### Scenario: Client double lets a forbidden ticket through
+- **WHEN** a client double returns a PRJA ticket whose parent is SUPX-2 and which links to SUPX-4, plus a ticket SUPX-1
+- **THEN** the raw layer holds the PRJA ticket without that parent and link, no SUPX key is stored, and the signal line of design D2 is printed
+
+### Requirement: The export refuses a ban missing from the setting
+The system SHALL, in `export`, compare the `flow` list of the database with the setting after the connection and before any call to Jira. On a refusal, it SHALL record nothing and leave the list as it is. When the list of the database cannot be read, it SHALL stop with exit code 1 and a fixed phrase, with no call to Jira. When the setting is missing, empty or unreadable, the existing refusal SHALL apply unchanged.
+
+#### Scenario: Export refused before Jira
+- **WHEN** the `flow` list holds `SUPX` and `SUPY`, the setting holds `SUPX`, and `export` runs
+- **THEN** the exit code is 6, the output holds the refusal phrase with 1, 2 and 1, the server's raw log is empty, no run or ticket is recorded, and the list still holds `SUPX` and `SUPY`
+
+#### Scenario: Export with the same bans
+- **WHEN** the `flow` list and the setting both hold `SUPX`, the fake server returns the ticket `PRJA-1`, and `export` runs
+- **THEN** the exit code is 0 and `PRJA-1` is recorded
+
+#### Scenario: Database list unreadable
+- **WHEN** reading the `flow` list raises a database error and `export` runs in English
+- **THEN** the exit code is 1, the output holds "list of project bans unreadable in the database: nothing written" and no detail of the error, and the server's raw log is empty
+
+#### Scenario: Setting missing
+- **WHEN** the `flow` list holds `SUPX`, the setting has no `forbidden_projects`, and `export` runs in English
+- **THEN** the exit code is 6 and the output holds "Jira request refused: setting missing, empty or unreadable (forbidden_projects)", without the phrase of this requirement
+
+#### Scenario: Ban removed or corrected in the setting
+- **WHEN** the `flow` list holds `SUPX` and `SUPY`, `SUPY` has just been removed from the setting, which now holds `SUPX`, and `export` runs twice
+- **THEN** both runs exit with code 6 and the numbers 1, 2 and 1, and the list still holds `SUPX` and `SUPY`

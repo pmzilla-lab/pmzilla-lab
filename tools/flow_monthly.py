@@ -55,10 +55,11 @@ MOTIF_RESUME = re.compile(r"^suivi-mensuel-(\d{4}-\d{2}-\d{2})\.md$")
 MOTIF_NOM = re.compile(r"^[A-Za-z0-9_-]+$")
 DEPENDANCES = ("team", "project", "both", "none")
 VARIABLE_CLAUDE_CODE = "CLAUDECODE"
-# Ligne de total de l'essai de purge, dans la langue du run (D19) : « rien hors règle » compte pour 0.
+# Ligne de total de l'essai de purge, dans la langue du run (D19) : « rien hors règle » compte pour 0 ; « non concluant » ne donne aucun
+# compte (R-912, C-C2).
 TOTAL_RETENTION = {
-    "fr": re.compile(r"^contrôle de conservation : (?:rien hors règle|(\d+) éléments hors règle)\s*$", re.M),
-    "en": re.compile(r"^retention check: (?:nothing out of rule|(\d+) items out of rule)\s*$", re.M),
+    "fr": re.compile(r"^contrôle de conservation : (?:rien hors règle|(\d+) éléments hors règle|(?P<unknown>non concluant\b.*?))\s*$", re.M),
+    "en": re.compile(r"^retention check: (?:nothing out of rule|(\d+) items out of rule|(?P<unknown>not conclusive\b.*?))\s*$", re.M),
 }
 LIGNE_RESUME = re.compile(r"^\| ([a-z-]+) \| (-|\d+) \| (passed|failed|gap|skipped|not run) \| (-|\d+) \| (-|\d+) \|$")
 
@@ -518,6 +519,8 @@ def _suivre(args, environ, t: Messages, racine: Path, rapports: Path, reglages: 
                 trouve = TOTAL_RETENTION[args.language].search("".join(capture))
                 if trouve is None:
                     code = 1                                     # sans ligne de total, aucun compte n'est deviné
+                elif trouve["unknown"]:
+                    retention = t("retention_unknown")
                 else:
                     retention = t("retention_line", n=int(trouve[1] or 0))
             if code != 0:

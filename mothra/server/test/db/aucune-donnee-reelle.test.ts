@@ -10,9 +10,10 @@ import { after, before, test } from "node:test";
 import { lireEnvironnement } from "../../src/config/index.ts";
 import { creerAccesPostgres } from "../../src/db/base.ts";
 import { construireServeur } from "../../src/routes/serveur.ts";
-import { AccesFictif, SENTINELLE, contrat, ligneStatut, refusSynthetique, sautBaseJetable } from "../aide.ts";
+import { AccesFictif, SENTINELLE, contrat, ligneStatut, sautBaseJetable } from "../aide.ts";
 import { controler } from "../controle.ts";
 import type { Constat } from "../controle.ts";
+import { DepotMemoire } from "../depot-memoire.ts";
 import { creerBaseJetable } from "./base-jetable.ts";
 import type { BaseJetable } from "./base-jetable.ts";
 
@@ -41,15 +42,24 @@ async function parcourirRoutes(
   acces: { lireVue: AccesFictif["lireVue"] },
   sentinelles: readonly string[],
   afficherNoms = false,
+  appelant?: string,
 ): Promise<{ constats: Constat[]; visitees: string[] }> {
+  // Audit R-912: a team name is served to the account role agile_lead only. With a caller, the storage of the accounts gives it that role.
+  const depot = new DepotMemoire();
+  if (appelant !== undefined) {
+    depot.utilisateurs.add(appelant);
+    depot.roles.set(appelant, ["agile_lead"]);
+  }
+  const comptes = appelant === undefined ? {} : { comptes: { depot, motifsIdentifiants: [] } };
+  const headers = appelant === undefined ? {} : { "x-mothra-user": appelant };
   // A fake bundle folder (a page of plain markup), never mothra/front/dist: the walk does not depend on the built front.
-  const { app, routes } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, dossierBundle: fauxDossierBundle(), afficherNoms, refus: refusSynthetique() });
+  const { app, routes } = construireServeur({ contrat, acces, lireSeuil: async () => 5, journal: false, dossierBundle: fauxDossierBundle(), afficherNoms, ...comptes });
   const constats: Constat[] = [];
   const visitees: string[] = [];
   for (const route of routes) {
     const urls = route.url.includes(":view") ? contrat.views.map((v) => route.url.replace(":view", v.name)) : [route.url];
     for (const url of urls) {
-      const reponse = await app.inject({ method: route.method as "GET", url });
+      const reponse = await app.inject({ method: route.method as "GET", url, headers });
       visitees.push(`${route.method} ${url}`);
       // The bundle routes answer a page (text) or a code (JSON, bundle not built): the walk looks at the body as it is.
       // A page is looked at for sentinels only: a ticket-key shape in markup ("UTF-8") is no finding; the bundle test of task 7.5 owns it.
@@ -107,6 +117,9 @@ test("every registered route, walked on the witness data, holds no value under t
   const acces = new AccesFictif(TEMOINS);
   const { constats, visitees } = await parcourirRoutes(acces, [SENTINELLE]);
   assert.deepEqual(constats, []);
+  // The same walk by an agile_lead with the team-name setting on, the one path where the names are served.
+  const { constats: nommes } = await parcourirRoutes(acces, [SENTINELLE], true, "agile-lead-1");
+  assert.deepEqual(nommes, []);
   // The walk visits every view of the contract: the served one, then the five aggregated views of slice 1 (task 15.2), which answer UNKNOWN_VIEW
   // as long as the server serves slice 0 only, then the governance wait view (conviction 2, task 3.1), listed in the contract and in the refused views.
   assert.deepEqual(visitees, [
@@ -118,6 +131,12 @@ test("every registered route, walked on the witness data, holds no value under t
     "GET /api/views/v_unplanned_share",
     "GET /api/views/v_team_flow_inout",
     "GET /api/views/v_epic_governance_wait",
+    "GET /api/views/v_wip_flow_weekly",      // the weekly view of the WIP-age conviction (conviction C, task 5.1; closed list aligned, R-20261116-09)
+    "GET /api/views/v_team_backlog_age",     // the two views of mothra-slice-2 (closed list aligned, R-20261116-09)
+    "GET /api/views/v_team_unplanned_share",
+    "GET /api/views/v_wip_age_monthly",           // change mothra-conviction-wip-age, tranche 1, task 9.2 (closed list aligned, R-20261116-09)
+    "GET /api/views/v_wip_cycle_time_reference",
+    "GET /api/views/v_wip_cycle_time_monthly",             // mothra-conviction-wip-cycle-time, task 4.1 (closed list aligned, R-20261116-09)
     "GET /",
     "GET /*",
   ]);
@@ -125,7 +144,7 @@ test("every registered route, walked on the witness data, holds no value under t
 
 test("the witness with 3 resolved tickets is masked in its count column", async () => {
   const acces = new AccesFictif([ligneStatut("Team A", 3)]);
-  const { app } = construireServeur({ contrat, acces, reglageSeuil: null, journal: false, refus: refusSynthetique() });
+  const { app } = construireServeur({ contrat, acces, lireSeuil: async () => 5, journal: false });
   const reponse = await app.inject({ method: "GET", url: "/api/views/v_team_status" });
   await app.close();
   const rows = (reponse.json() as { rows: Array<Record<string, unknown>> }).rows;
@@ -133,14 +152,19 @@ test("the witness with 3 resolved tickets is masked in its count column", async 
 });
 
 test("a defect copying a sentinel into an answer is caught, naming the route and the finding", async () => {
-  // The sentinel rides in the team name, which the generic route serves only with the team-name setting on (R-20261104-69 Q1):
-  // the checker is exercised on that path; with the setting off the name is not served at all.
+  // The sentinel rides in the team name, which the generic route serves only with the team-name setting on (R-20261104-69 Q1) and to
+  // an agile_lead (audit R-912): the checker is exercised on that path; without either one the name is not served at all.
   const acces = new AccesFictif([ligneStatut(`Team ${SENTINELLE}`, 12)]);
-  const { constats } = await parcourirRoutes(acces, [SENTINELLE], true);
+  const { constats } = await parcourirRoutes(acces, [SENTINELLE], true, "agile-lead-1");
   assert.deepEqual(constats, [{ route: "GET /api/views/:view", kind: "sentinelle" }]);
-  // Setting off: the same defect cannot copy the sentinel into an answer, since the name is removed by the service layer.
-  const { constats: horsReglage } = await parcourirRoutes(acces, [SENTINELLE]);
-  assert.deepEqual(horsReglage, []);
+  // Without the role, setting on: the name is removed by the service layer.
+  const { constats: sansRole } = await parcourirRoutes(acces, [SENTINELLE], true);
+  assert.deepEqual(sansRole, []);
+  // Setting off, with and without the role: the same.
+  for (const appelant of ["agile-lead-1", undefined]) {
+    const { constats: horsReglage } = await parcourirRoutes(acces, [SENTINELLE], false, appelant);
+    assert.deepEqual(horsReglage, []);
+  }
 });
 
 test("on the synthetic dataset of the throwaway database, every route holds no finding", { skip: saut }, async () => {

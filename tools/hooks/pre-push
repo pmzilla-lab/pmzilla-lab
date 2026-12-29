@@ -21,6 +21,14 @@ distant=${1:-origin}
 if git config --get "remote.$distant.url" >/dev/null 2>&1 </dev/null; then distant_nomme=1; else distant_nomme=0; fi
 zero=0000000000000000000000000000000000000000
 refuse_noms=0
+# Audit R-912, B4 : jamais un python3 trouvé par PATH ; même lancement que commit-msg (-IS, aucun code compilé lu ni écrit). Ce texte ne contient pas d'apostrophe.
+python_systeme=/Library/Developer/CommandLineTools/usr/bin/python3
+lanceur='import atexit, runpy, shutil, sys, tempfile
+sys.dont_write_bytecode = True
+sys.pycache_prefix = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, sys.pycache_prefix, True)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")'
 lignes_outil() {   # sortie de l'outil -> seules ses lignes, préfixe du crochet, « nom » devient « nom sensible »
   printf '%s\n' "$1" | sed -n 's/^commit_names_scan : /pre-push : /p' | sed 's/^pre-push : nom dans/pre-push : nom sensible dans/' >&2
 }
@@ -43,7 +51,7 @@ while read -r ref_locale sha_local ref_distante sha_distant; do
     [ "$distant_nomme" -eq 1 ] && set -- "$@" --remotes="$distant"
     if [ "$sha_distant" != "$zero" ] && git cat-file -e "$sha_distant^{commit}" 2>/dev/null </dev/null; then set -- "$@" "$sha_distant"; fi
     [ "$distant_nomme" -eq 0 ] && echo "pre-push : distant donné par adresse (aucune référence de suivi) : seul le sommet distant connu est exclu, sinon tout l'historique du commit poussé est relu" >&2
-    sortie_noms=$(python3 "$OUTILS_DIR/commit_names_scan.py" -- "$@" 2>&1 </dev/null); code_noms=$?
+    sortie_noms=$("$python_systeme" -IS -c "$lanceur" "$OUTILS_DIR/commit_names_scan.py" -- "$@" 2>&1 </dev/null); code_noms=$?
     case $code_noms in
       0) avertissements_outil "$sortie_noms" ;;
       1|2) lignes_outil "$sortie_noms"; refuse_noms=1 ;;
@@ -52,7 +60,7 @@ while read -r ref_locale sha_local ref_distante sha_distant; do
     esac
     if [ "$(git cat-file -t "$sha_local" 2>/dev/null </dev/null)" = tag ]; then   # étiquette annotée : son propre message part aussi
       court=$(git rev-parse --short "$sha_local" </dev/null)
-      sortie_etiquette=$(git cat-file tag "$sha_local" </dev/null | sed '1,/^$/d' | python3 "$OUTILS_DIR/commit_names_scan.py" --message - --sans-ciseaux 2>&1)
+      sortie_etiquette=$(git cat-file tag "$sha_local" </dev/null | sed '1,/^$/d' | "$python_systeme" -IS -c "$lanceur" "$OUTILS_DIR/commit_names_scan.py" --message - --sans-ciseaux 2>&1)
       code_etiquette=$?
       case $code_etiquette in
         0) ;;

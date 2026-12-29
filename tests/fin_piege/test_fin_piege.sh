@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test du gabarit du piège de sortie des fichiers de fin (R-148/u14, #577, tools/etapes/modele-piege-fin.sh).
+# Test du gabarit du piège de sortie des fichiers de fin (tools/etapes/modele-piege-fin.sh).
 # Un fichier de fin factice est construit depuis le gabarit (dossier des étapes remplacé par un dossier temporaire, corps remplacé par une
 # commande factice), lancé dans son propre groupe de processus ; le signal part au groupe entier (kill -s … -- -<pgid>), comme un Ctrl-C.
 # Cas : INT, TERM et HUP pendant un sleep (journal : la ligne « interrompu … (code N) », le code de sortie et le bandeau « ===== TERMINÉ »,
@@ -9,7 +9,7 @@
 # (pas de bandeau au journal) : preuve que la suite détecte la régression. Le mécanisme démontré : en bash non interactif, le tee d'une
 # substitution de processus ignore SIGINT (comme toute commande en arrière-plan) ; il meurt par TERM ou HUP (terminal fermé), et le premier
 # echo de fin() reçoit alors SIGPIPE. Le cas INT ne prouve donc pas la régression : il valide seulement la nouvelle forme.
-# Aucun réseau, aucune notification (osascript remplacé), rien dans ~/PMZilla-Lab/etapes/ : HOME, dossier des étapes et PATH sont temporaires.
+# Aucun réseau, aucune notification (osascript remplacé), rien dans etapes/ : HOME, dossier des étapes et PATH sont temporaires.
 # Lancement à la main : bash tests/fin_piege/test_fin_piege.sh
 set -u
 racine="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -127,7 +127,7 @@ case "$journal" in *"interrompu : rien n'est fusionné par ce fichier (code 141)
 verifie "tee tué : le journal porte « interrompu … (code 141) »" $r
 case "$journal" in *"code de sortie : 141"*) r=0 ;; *) r=1 ;; esac
 verifie "tee tué : le journal porte « code de sortie : 141 »" $r
-# Diagnostic du prochain rouge (instabilité du 19/12 non expliquée, hypothèse H non confirmée) : sur échec du cas, journal, écran et code brut.
+# Diagnostic du prochain rouge (instabilité non expliquée, hypothèse H non confirmée) : sur échec du cas, journal, écran et code brut.
 if [ "$ko" -gt "$ko_tpipe" ]; then
   echo "--- diagnostic tee tué : rc=$rc (rc>128 : mort par signal $((rc-128)))"
   echo "--- journal :"; cat "$tmp/etapes/t-pipe.log" 2>/dev/null

@@ -63,6 +63,8 @@ class AvecDepot(unittest.TestCase):
         self.ecrire("tools/finish_protected.txt", "# outillage protégé : aucun dans ce dépôt jetable\n")
         # la liste neuve du classeur (tools/voie_protegee.py) : sans elle il se ferme (code 4) ; un motif inerte, aucune valeur attendue ne change
         self.ecrire("tools/voie_protegee_paths.txt", "# voie protégée : un motif qui ne correspond à aucun chemin de ce dépôt jetable\ntools/zz-motif-inerte-jamais-touche\n")
+        # la liste des suites protectrices (change test-strategy-code3-touched-first, D7) : absente, le vrai sélecteur se ferme au code 2 ; liste de commentaires seulement, aucune valeur attendue ne change
+        self.ecrire("tests/suites_protectrices.txt", "# suites protectrices : aucune dans ce dépôt jetable\n")
         self.valider("base")
         self.base = self.git("rev-parse", "HEAD")
         self.git("checkout", "-q", "-b", "br")

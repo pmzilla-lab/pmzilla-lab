@@ -25,6 +25,15 @@ class LectureDuScript(unittest.TestCase):
             self.assertNotIn(entree, self.texte, f"le script recopie l'entrée {entree} de tests/suites_mac.txt")
         self.assertIsNone(re.search(r"(?m)^\s*[a-z0-9_-]+:(python|shell)\b", self.texte), "une ligne du script ressemble à une entrée de liste de suites")
 
+    def test_aucune_entree_de_la_seconde_liste_recopiee(self):                  # test-strategy-mac-part
+        chemin = RACINE / "tests" / "suites_both.txt"
+        self.assertTrue(chemin.is_file(), "tests/suites_both.txt absent")
+        entrees = [ligne.split("#")[0].strip() for ligne in chemin.read_text(encoding="utf-8").splitlines()]
+        entrees = [e for e in entrees if re.fullmatch(r"[a-z0-9_-]+:(python|shell)", e)]
+        self.assertTrue(entrees, "la seconde liste n'a pas pu être lue")
+        for entree in entrees:
+            self.assertNotIn(entree, self.texte, f"le script recopie l'entrée {entree} de tests/suites_both.txt")
+
     def test_ne_nomme_jamais_le_dossier_du_verrou(self):
         self.assertNotIn(finish_lock.LOCK_NAME, self.texte)
         self.assertNotIn("pmzilla-fin-en-cours", self.texte)

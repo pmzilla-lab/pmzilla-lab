@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aide_portables import ETIQUETTE, Laboratoire  # noqa: E402
+from aide_portables import ETIQUETTE, Laboratoire, sans_doublures  # noqa: E402
 from test_lourde import AvecLourde  # noqa: E402
 
 MARQUE = "manuelle-F"
@@ -29,10 +29,10 @@ class MarqueManuelleF(AvecLourde):
         self.assertIn(MARQUE, lignes[-1][COL_ETAPE])
 
     def test_scenario_sous_launchd_la_marque_n_est_jamais_ecrite_meme_avec_une_variable_posee(self):
-        for variable in ("PORTABLES_MAC_CONTENEUR", "PORTABLES_MAC_MAC", "PORTABLES_MAC_MECANIQUE", "PORTABLES_MAC_COLIMA", "PORTABLES_MAC_SANS_LOURDE", "PORTABLES_MAC_MANUELLE_F"):
+        for variable in ("PORTABLES_MAC_CONTENEUR", "PORTABLES_MAC_MAC", "PORTABLES_MAC_MECANIQUE", "PORTABLES_MAC_COLIMA", "PORTABLES_MAC_MANUELLE_F"):
             with self.subTest(variable):
                 lab = Laboratoire(self)
-                code, sortie, _ = lab.lancer(**{"PORTABLES_MAC_SANS_LOURDE": None, variable: "1", "XPC_SERVICE_NAME": ETIQUETTE})
+                code, sortie, _ = lab.lancer(**{**sans_doublures(), variable: "1", "XPC_SERVICE_NAME": ETIQUETTE})
                 self.assertEqual(code, 6, sortie)
                 fichier = lab.job / "preuve-lourde.tsv"
                 self.assertNotIn(MARQUE, fichier.read_text(encoding="utf-8") if fichier.exists() else "")

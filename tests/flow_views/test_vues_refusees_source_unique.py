@@ -6,7 +6,7 @@ Source unique de la liste des vues refusées (tâche 15.4a du refus des vues fer
 La liste vit dans un seul fichier, `contrats/vues-refusees.json`, lu par le lecteur (`tools/flow_views.py`, qui remplit les quatre noms existants depuis lui) et par Mothra.
 Ce test garde le côté du lecteur : il ouvre le fichier de `contrats/` à la racine du dépôt, aussi quand il est lancé depuis un autre dossier courant ; les quatre noms égalent le
 fichier ; aucune affectation littérale des quatre noms ne reste dans `tools/flow_views.py` ; aucun littéral de tableau de deux vues refusées ou plus sous `mothra/contract/src` et
-`mothra/server/src`, sauf le tableau `VUES_PORTEES` de masquage.ts (R-20261126-138). Le côté de Mothra : le chemin par défaut du serveur (`CHEMIN_VUES_REFUSEES_PAR_DEFAUT` de `mothra/server/src/demarrage.ts`) résout vers le même fichier, ce que ce test lit dans le source
+`mothra/server/src`, sauf le tableau `VUES_PORTEES` de masquage.ts (R-20261126-138, étendu à cinq vues par R-20261223-56). Le côté de Mothra : le chemin par défaut du serveur (`CHEMIN_VUES_REFUSEES_PAR_DEFAUT` de `mothra/server/src/demarrage.ts`) résout vers le même fichier, ce que ce test lit dans le source
 du serveur ; le test du chargeur de `mothra/contract/test/vues-refusees.test.ts` tient la constante du contrat, une autre constante.
 Sans base ; aucune donnée.
 
@@ -74,42 +74,28 @@ class LeLecteurLitLeFichier(unittest.TestCase):
         self.assertEqual(trouvees, [], "une constante est encore écrite en littéral dans tools/flow_views.py")
 
 
-class LeServeurNommeLeMemeFichier(unittest.TestCase):
-    def test_le_chemin_par_defaut_du_serveur_resout_vers_le_fichier_de_contrats(self):
-        source = (RACINE / "mothra" / "server" / "src" / "demarrage.ts").read_text(encoding="utf-8")
-        trouves = re.findall(r"CHEMIN_VUES_REFUSEES_PAR_DEFAUT\s*=\s*new URL\(\s*[\"']([^\"']+)[\"']\s*,\s*import\.meta\.url\s*\)", source)
-        self.assertEqual(len(trouves), 1, "le chemin par défaut du serveur doit être un littéral relatif à import.meta.url")
-        self.assertEqual((RACINE / "mothra" / "server" / "src" / trouves[0]).resolve(), FICHIER.resolve())
+class LeServeurNeLitPlusLaListe(unittest.TestCase):
+    """masking-optional D4 : le refus par la liste des vues fermées a quitté l'application ; la liste ne protège plus que ce que lisent les sessions."""
+
+    def test_aucun_source_du_serveur_ne_nomme_le_fichier_des_refus(self):
+        sources = sorted((RACINE / "mothra" / "server" / "src").rglob("*.ts"))
+        self.assertTrue(sources)
+        self.assertEqual([str(p.relative_to(RACINE)) for p in sources if FICHIER.name in p.read_text(encoding="utf-8")], [])
 
 
 class AucuneCopieDansMothra(unittest.TestCase):
-    # Seule exception (R-20261126-138, décision de l'auteur, assertion rendue plus permissive sur le modèle de R-20261124-66 Q2) : le tableau VUES_PORTEES de
-    # mothra/contract/src/masquage.ts liste les vues dont le masquage est porté (refus par défaut des autres), pas une copie de la liste des refus ; il porte les deux vues
-    # refusées de la fuite T3 et de la fuite T13, et seulement elles. Une troisième vue refusée dans ce tableau, ou la sortie de l'une des deux de la liste des refus, rend
-    # le test rouge et l'exception est revue. Chacune des deux vues garde sa cause (t3, t13). Retrait : tâche du groupe 7, avec la levée des deux vues : leurs entrées sortant
-    # du fichier, ce test devient rouge (le tableau porte alors des vues levées, ou plus les deux vues refusées) et l'exception se retire alors, elle ne s'éteint pas seule.
-    SITE_PORTEES = "mothra/contract/src/masquage.ts"
-    CAUSES_PORTEES_EXCEPTION = {"v_team_lead_time_throughput": "t3", "v_team_flow_inout": "t13"}
-    VUES_PORTEES_EXCEPTION = frozenset(CAUSES_PORTEES_EXCEPTION)
+    # Aucune exception : le tableau VUES_PORTEES de mothra/contract/src/masquage.ts, seule exception (R-20261126-138), part avec ce fichier (masking-optional, tâche 4.1).
 
     @classmethod
     def fautes(cls, refusees: list, textes: dict) -> list:
-        """Les fautes de la règle pour la liste des refus `refusees` et les sources `textes` (chemin relatif -> texte) ; pure, pour les mutations ci-dessous."""
+        """Les fautes de la règle pour la liste des refus `refusees` et les sources `textes` (chemin relatif -> texte) ; pure, pour la mutation ci-dessous."""
         vues = {entree["view"] for entree in refusees}
-        causes = {entree["view"]: entree["cause"] for entree in refusees}
         fautes = []
         for relatif, texte in sorted(textes.items()):
-            portees = re.findall(r"\bVUES_PORTEES\b[^=\n]*=\s*\[([^\[\]]*)\]", texte) if relatif == cls.SITE_PORTEES else []
             for tableau in re.findall(r"\[([^\[\]]*)\]", texte):
                 presentes = {v for v in vues if re.search(rf"[\"'`]{re.escape(v)}[\"'`]", tableau)}
-                if tableau in portees:
-                    if presentes != cls.VUES_PORTEES_EXCEPTION or any(causes.get(v) != c for v, c in cls.CAUSES_PORTEES_EXCEPTION.items()):
-                        fautes.append(f"{relatif} : {len(presentes)} vues refusées dans VUES_PORTEES, l'exception ne tient que pour les deux vues de R-20261126-138")
-                    continue
                 if len(presentes) >= 2:
                     fautes.append(f"{relatif} : {len(presentes)} vues dans un tableau")
-            if relatif == cls.SITE_PORTEES and not portees:
-                fautes.append(f"{relatif} : le tableau VUES_PORTEES de l'exception est introuvable")
         return fautes
 
     @staticmethod
@@ -123,31 +109,10 @@ class AucuneCopieDansMothra(unittest.TestCase):
     def test_aucun_tableau_litteral_de_deux_vues_refusees_ou_plus_sous_les_sources_de_mothra(self):
         self.assertEqual(self.fautes(contenu()["refused"], self.sources()), [])
 
-    def test_l_exception_de_vues_portees_tient_pour_les_deux_vues_exactes_et_pas_une_de_plus(self):
-        """Mutations sur des copies en mémoire (le fichier du contrat et masquage.ts ne sont jamais touchés) : chaque mutation rend la règle rouge."""
-        refusees, textes = contenu()["refused"], self.sources()
-        self.assertEqual(self.fautes(refusees, textes), [])
-        # Une troisième vue refusée, déjà dans VUES_PORTEES, ajoutée à la liste des refus : rouge.
-        troisieme = {"view": "v_team_ready_queue", "cause": "t3", "decisions": ["R-20260101-1"], "signature": ["x"]}
-        self.assertNotEqual(self.fautes(refusees + [troisieme], textes), [])
-        # Une troisième vue refusée ajoutée dans une copie du tableau VUES_PORTEES : rouge.
-        copie = dict(textes)
-        copie[self.SITE_PORTEES] = textes[self.SITE_PORTEES].replace('"v_team_status",', '"v_team_status",\n  "v_teams",', 1)
-        self.assertNotEqual(copie[self.SITE_PORTEES], textes[self.SITE_PORTEES])
-        self.assertNotEqual(self.fautes(refusees, copie), [])
-        # L'une des deux vues sortie de la liste des refus : rouge, pour chacune.
-        for vue in sorted(self.VUES_PORTEES_EXCEPTION):
-            with self.subTest(vue=vue):
-                self.assertNotEqual(self.fautes([e for e in refusees if e["view"] != vue], textes), [])
-        # La cause de l'une des deux vues changée dans la liste des refus : rouge, pour chacune.
-        for vue in sorted(self.VUES_PORTEES_EXCEPTION):
-            with self.subTest(cause_de=vue):
-                autre = [{**e, "cause": "d2"} if e["view"] == vue else e for e in refusees]
-                self.assertNotEqual(self.fautes(autre, textes), [])
-        # Le tableau introuvable (renommé, déplacé) : rouge, l'exception ne couvre plus rien.
-        sans = dict(textes)
-        sans[self.SITE_PORTEES] = textes[self.SITE_PORTEES].replace("VUES_PORTEES", "AUTRES_VUES")
-        self.assertNotEqual(self.fautes(refusees, sans), [])
+    def test_un_tableau_de_deux_vues_refusees_est_vu(self):
+        refusees = contenu()["refused"]
+        deux = ", ".join(f'"{e["view"]}"' for e in refusees[:2])
+        self.assertEqual(len(self.fautes(refusees, {"x.ts": f"const a = [{deux}];"})), 1)
 
 
 if __name__ == "__main__":

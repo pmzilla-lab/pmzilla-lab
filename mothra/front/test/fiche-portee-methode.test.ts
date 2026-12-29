@@ -30,7 +30,7 @@ function reponseTableau(avecNom: boolean) {
   const debuts = ["2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01"];
   const vue = { view: "v_team_lead_time_throughput", threshold: 5, columns: [], rows: [...debuts.map(ligne), ligne(null)], sources: ["flow"] };
   const base = tableauLeadCycle(vue as never, { medianMinItems: 10, p85MinItems: 20 }, "2026-10-05", identifiantEquipe);
-  return servirTableau(base, { jeu: "synthetic", comptesAutorises: false, afficherNoms: avecNom });
+  return servirTableau(base, { jeu: "synthetic", afficherNoms: avecNom });
 }
 
 // The line "Scope" of the face, from the definition list.

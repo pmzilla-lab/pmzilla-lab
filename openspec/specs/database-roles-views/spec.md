@@ -169,7 +169,7 @@ The system SHALL group open tickets by age bucket relative to the current time i
 - **WHEN** tickets are resolved just before and just after Monday midnight UTC, written with various offsets and read from a session far from UTC
 - **THEN** the week is cut in UTC
 
-Source: tests/db/test_lacunes_base.py (VueAgeDesTicketsOuverts, VueSemainesResolues; run on a disposable database)
+Source: tests/db/test_lacunes_base.py (VueAgeDesTicketsOuverts; run on a disposable database). The weekly-resolved view is dropped by migration `0064`: its week boundary is untested (suite tests/db)
 
 ### Requirement: Small counts are masked in the views
 The system SHALL return a null count for any cell of the four aggregated views aggregating fewer than a minimum number of tickets or links, and SHALL return the real count at or above that minimum. The teams-seen view of the catalogue review SHALL NOT mask its counts (design D13): it is read only by the flow read-only role for the author's catalogue review, whose output shows counts and team identifiers, never a ticket; no report, dashboard or views-role reader SHALL use it.
@@ -715,7 +715,7 @@ The system SHALL provide, through migration `0013`, the view `flow.v_team_ticket
 Source: tests/db/test_flow_team_tickets_seen.py (SansBase, AvecBase)
 
 ### Requirement: Team-name views for the views role
-The system SHALL provide, through migration `0014`, two views readable by the flow views role only: `flow.v_teams` (team, team type as stored, tickets) and `flow.v_team_jira_ids` (team, Jira team identifier, tickets), with masked counts of tickets in the export (design D2, D3, decision e). They SHALL NOT expose a ticket key, title, description, person, label, project, status, instant or team id, nor group or count by team type.
+The system SHALL provide, through migration `0014`, two views readable by the flow views role only: `flow.v_teams` (team, team type as stored, tickets) and `flow.v_team_jira_ids` (team, Jira team identifier, tickets), with masked counts of tickets in the export (design D2, D3, decision e). They SHALL NOT expose a ticket key, title, description, person, label, project, status, instant or team id, nor group or count by team type. `flow.v_teams` SHALL list only the teams with a kept ticket.
 
 #### Scenario: Columns
 
@@ -724,7 +724,7 @@ The system SHALL provide, through migration `0014`, two views readable by the fl
 
 #### Scenario: Team type as stored
 
-- **WHEN** one team has a stored type among the four sub-type names and another has none
+- **WHEN** two teams each carry a kept ticket, one with a stored type among the four sub-type names and the other with none
 - **THEN** the teams view shows the first team's type as stored and a null type for the second, one row per team
 
 #### Scenario: Masking and scope
@@ -1105,6 +1105,139 @@ Source: tests/db (task 5.1)
 #### Scenario: Kept objects
 - **WHEN** the migration has run
 - **THEN** the epic commitment flag, the governance flag, the governance wait view and every other view keep their columns and rights
+
+### Requirement: Views show no row of a forbidden project
+The system SHALL leave out of every view of the `flow` and `quality` schemas granted to a views role the tickets and items of the forbidden projects held by the list of design D3, and every link whose either end is forbidden, from every row, count, statistic and aggregate computed by the view, a link with a forbidden end being left out, never labelled (design D12). A view added later SHALL meet the same rule, except the views of the next requirement.
+
+#### Scenario: Planted forbidden rows
+- **WHEN** the throwaway database holds a synthetic dataset, then the same dataset plus SUPX tickets, transitions, links to SUPX and SUPX quality items, with SUPX in the list
+- **THEN** every view granted to a views role, except the views over stored aggregates, returns the same rows in both cases
+
+### Requirement: Views over stored aggregates stay outside the view lock
+The system SHALL leave the views that read stored aggregates (`flow.v_version_quality_photo` and any view over `flow.version_photo_rows`) outside the view lock, the stored photos being kept outside the author's purge since they derive only from imported tickets (design Non-Goals, Q4 bis answered (c)), and SHALL compute new photos through the locked readers.
+
+#### Scenario: Stored photos unchanged
+- **WHEN** SUPX rows are planted in the base tables and a new photo is taken through the locked readers
+- **THEN** the new photo counts no SUPX ticket, and the photos stored before are neither changed nor filtered
+
+### Requirement: The view lock keeps each view's masking
+The redefinition of the views by the view lock (design D5) SHALL keep each view's masking (thresholds, complementary masking, BORNES declarations) unchanged.
+
+#### Scenario: Masking kept
+- **WHEN** the view lock migration is applied to the throwaway database
+- **THEN** the masking suites with a database pass without modification, and the static masking tests read the latest definition of every redefined view
+
+### Requirement: The forbidden list in the database is closed
+The system SHALL hold the forbidden list used by the views in a table that only the writing role of its schema writes, loaded by the migration runner with the view lock migration and completed from the configuration at each accepted run of the import or of the quality collection that writes, no ban being deleted, and that no views role, read-only role or Mothra role reads (design D3, D4). While the table is empty, the guarded views SHALL return no row (fail closed).
+
+#### Scenario: Views role reads the list
+- **WHEN** the views role selects from the list table
+- **THEN** the database refuses for insufficient privilege
+
+#### Scenario: Empty list
+- **WHEN** the list table is empty and the views role reads a guarded view
+- **THEN** the view returns no row
+
+### Requirement: The view lock migration changes no stored row
+The system SHALL bring the view lock by an ordinary migration that creates the list table and redefines the views (design D5), and SHALL NOT hold in it a `DELETE`, `UPDATE`, `TRUNCATE` or an insert of a real value.
+
+#### Scenario: Migration text
+- **WHEN** the migration of the view lock is read by the database suite
+- **THEN** it holds none of these statements and the row counts of the base tables are the same before and after it
+
+### Requirement: Views leave a forbidden parent empty and hold no forbidden key
+The system SHALL NOT return a key of a forbidden project in any column of a view granted to a views role; where a kept row would hold one as its parent, the view SHALL return that parent empty, with no label in its place (design D10, parent left empty). A link whose either end is forbidden SHALL be left out of the view (design D12).
+
+#### Scenario: Forbidden parent of a kept ticket
+- **WHEN** a declared ticket stored before the lock has the parent SUPX-2
+- **THEN** no cell of any view granted to a views role holds a SUPX string or a neutral label, and a view that returns a parent returns that parent empty
+
+#### Scenario: Forbidden link end
+- **WHEN** a declared ticket stored before the lock links to SUPX-4
+- **THEN** the dependency view neither counts nor returns that link, and holds no SUPX string
+
+### Requirement: The team list holds only teams with a kept ticket
+The system SHALL list a team in `flow.v_teams` only if at least one stored ticket carries it whose project and key prefix are both outside the forbidden projects, whatever the case and whether or not the ticket is still in the export. The system SHALL keep the columns, the rights, the counts and the masking of the view unchanged for every team it lists. While the forbidden list is empty, the view SHALL return no row.
+
+Scenarios: the forbidden list holds `SUPX` and the masking threshold is 5.
+
+#### Scenario: Forbidden team
+- **WHEN** `Équipe SUPX` carries 12 tickets, all of project `SUPX`, and `Alpha` carries 10 tickets of project `PROJ`
+- **THEN** the view returns one row, `Alpha` with 10
+
+#### Scenario: Team without any ticket
+- **WHEN** `Gamma` is stored in the teams table and no ticket carries it
+- **THEN** the view returns no row for `Gamma`
+
+#### Scenario: Team with both kinds of tickets
+- **WHEN** `Beta` carries 6 tickets of project `SUPX` and 7 of project `PROJ`
+- **THEN** the view returns exactly one row for `Beta`, with 7
+
+#### Scenario: Ticket carried by two teams
+- **WHEN** `PROJ-1` is the only ticket of `Delta` and `Epsilon`, first team `Delta`, second team `Epsilon`
+- **THEN** the view returns one row for each, both with a null count
+
+#### Scenario: Lower-case key
+- **WHEN** the only ticket of `Zeta` has the key `supx-3` and the project `supx`
+- **THEN** the view returns no row for `Zeta`
+
+#### Scenario: Kept key in a forbidden project
+- **WHEN** the only ticket of `Eta` has the key `PROJ-40` and the project `SUPX`
+- **THEN** the view returns no row for `Eta`
+
+#### Scenario: Forbidden tickets deleted later
+- **WHEN** the 12 tickets of `Équipe SUPX` are deleted and its row stays in the teams table
+- **THEN** the view still returns no row for `Équipe SUPX`
+
+#### Scenario: Small count and exported-out tickets look the same
+- **WHEN** `Theta` carries 3 tickets of project `PROJ` in the export, and `Iota` carries 2 tickets of project `PROJ`, both marked out of the export
+- **THEN** the view returns one row for each, both with a null count
+
+#### Scenario: Counts unchanged
+- **WHEN** the view is read before and after the migration on a dataset where every team carries a kept ticket
+- **THEN** both readings return the same rows
+
+#### Scenario: Rights unchanged
+- **WHEN** the migration has run
+- **THEN** only `pmzilla_flow_views` can select from the view, no role can write to it, and its columns are team, team_type and tickets, in this order
+
+#### Scenario: Before the migration
+- **WHEN** the database stops at the migration just before this one and `Équipe SUPX` carries 12 `SUPX` tickets
+- **THEN** the view returns `Équipe SUPX` with a null count, and after the migration it no longer returns it
+
+#### Scenario: Empty forbidden list
+- **WHEN** the forbidden list is empty and `Alpha` carries 10 tickets of project `PROJ`
+- **THEN** the view returns no row
+
+### Requirement: The roles of Mothra's users live in one table of the schema mothra
+The system SHALL hold the roles of Mothra's users in one table of the schema `mothra`, its role checked against the five codes, at most one user holding `admin`, deleted with its user (design L2), with SELECT, INSERT and DELETE granted to the storage role `pmzilla_mothra` only. It SHALL NOT grant UPDATE on it, grant any right on it to another role, nor keep a role column on the users table.
+
+Source: untested until implemented (tests/db, task 3.1)
+
+#### Scenario: Second administrator refused
+- **WHEN** a second user is given `admin` under the storage role
+- **THEN** the database refuses the insert
+
+#### Scenario: Update refused
+- **WHEN** the storage role updates a line of the roles table
+- **THEN** the database refuses for insufficient privilege
+
+#### Scenario: Views role
+- **WHEN** the flow view-limited role or Mothra's views role selects from the roles table
+- **THEN** the database refuses for insufficient privilege
+
+### Requirement: The administrator's user cannot be deleted
+The system SHALL refuse, by a trigger of the schema `mothra`, the deletion of a user holding `admin`, with the message `ADMIN_PROTECTED`, whoever deletes it (design L2). It SHALL NOT let a route, a purge of inactive users or a statement under the storage role delete it, nor delete its roles alone.
+
+Source: untested until implemented (tests/db, task 3.1)
+
+#### Scenario: Purge of the administrator
+- **WHEN** a statement under the storage role deletes the user holding `admin`
+- **THEN** the database refuses with `ADMIN_PROTECTED` and the user and its roles remain
+
+#### Scenario: Other user deleted
+- **WHEN** the storage role deletes a user without `admin` who authored a published sheet
+- **THEN** the user and its roles are deleted and the frozen version keeps its copied identifier
 
 ## Open questions
 

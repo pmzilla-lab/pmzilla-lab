@@ -12,7 +12,7 @@ import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
 import { servirPanneau } from "../src/service.ts";
 import type { ModeDonnees } from "../src/service.ts";
-import { AccesFictif, SENTINELLE, contrat, refusReel, refusSynthetique } from "./aide.ts";
+import { AccesFictif, SENTINELLE, contrat } from "./aide.ts";
 import { controler } from "./controle.ts";
 
 const VUE_FLUX: Vue = {
@@ -27,8 +27,8 @@ const CONTRAT: Contrat = { ...contrat, views: [...contrat.views, VUE_FLUX] };
 const DEBUTS = ["2026-01-01", "2026-04-01", "2026-07-01"]; // the three closed quarters of the reading day (R-20261114-49)
 const AUJOURDHUI = "2026-11-19";
 const PLAGE = "from=2026-Q1&to=2026-Q3";
-const REEL: ModeDonnees = { jeu: "real", comptesAutorises: false };
-const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic", comptesAutorises: false };
+const REEL: ModeDonnees = { jeu: "real" };
+const SYNTHETIQUE: ModeDonnees = { jeu: "synthetic" };
 const ID_A = identifiantEquipe("team-a");
 const CODES = ["stories-inout", "correction-share", "defects-inout", "blocked-share"] as const;
 // A count of the row without a team: it must never be served, under any scope.
@@ -83,15 +83,12 @@ class AccesPanneaux implements AccesVues {
 }
 
 function monter(mode: ModeDonnees, acces: AccesVues = new AccesPanneaux(), desactivees?: () => boolean) {
-  // R-20261124-20 block 1: the real list of the closed views, with the dataset of the mode, the one parameter added.
-  const refus = mode.jeu === "real" ? refusReel() : refusSynthetique();
-  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT, seuil: 5, identifiantEquipe, refus });
+  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT, lireSeuil: async () => 5, identifiantEquipe });
   const { app } = construireServeur({
     contrat: CONTRAT,
     acces,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    refus,
     panneaux: { ...calcul, mode, aujourdhui: () => AUJOURDHUI, ...(desactivees === undefined ? {} : { desactivees }) },
   });
   return app;
@@ -163,13 +160,13 @@ test("a scope forged from the label of the row without a team gives masked point
   await app.close();
 });
 
-test("a NULL count of the view is a masked cell and the range total is masked with it", async () => {
+test("a NULL count of the view is a no_data cell and the range total is no_data with it", async () => {
   const sansUn = (l: LigneBase): LigneBase =>
     l.team === "(produit)" && l.type_group === "story" && l.quarter_start === "2026-04-01" ? { ...l, created: null } : l;
   const app = monter(SYNTHETIQUE, new AccesPanneaux(lignesFlux(sansUn)));
   const { corps } = await lire(app, `/api/panels/stories-inout?${PLAGE}`);
-  assert.deepEqual(corps.points[1].created, { state: "masked", threshold: 5 });      // 2026-Q2 is the second of the three quarters (the third of four before)
-  assert.deepEqual(corps.total.created, { state: "masked", threshold: 5 });
+  assert.deepEqual(corps.points[1].created, { state: "no_data" }); // 2026-Q2 is the second of the three quarters
+  assert.deepEqual(corps.total.created, { state: "no_data" });
   assert.deepEqual(corps.total.done, { state: "value", value: 60 + 59 + 58 });      // 177 (before: four quarters, 234)
   await app.close();
 });
@@ -186,7 +183,7 @@ test("defects-inout: the product row, whatever the team asked", async () => {
   await app.close();
 });
 
-test("correction-share: the share of the product row, given only when neither term is masked", async () => {
+test("correction-share: the share of the product row, given only when both terms are values", async () => {
   const app = monter(SYNTHETIQUE);
   const { statut, corps } = await lire(app, `/api/panels/correction-share?${PLAGE}`);
   assert.equal(statut, 200);
@@ -197,7 +194,7 @@ test("correction-share: the share of the product row, given only when neither te
     l.team === "(produit)" && l.type_group === "defect" && l.quarter_start === "2026-01-01" ? { ...l, done: null } : l;
   const masque = monter(SYNTHETIQUE, new AccesPanneaux(lignesFlux(sansDefaut)));
   const m = await lire(masque, `/api/panels/correction-share?${PLAGE}`);
-  assert.deepEqual(m.corps.points[0].share, { state: "masked", threshold: 5 });      // 2026-Q1 is the first of the three quarters (the second of four before)
+  assert.deepEqual(m.corps.points[0].share, { state: "no_data" }); // 2026-Q1 is the first of the three quarters
   assert.ok(!JSON.stringify(m.corps.points[0]).includes("defectsDone\":{\"state\":\"value\""));
   await masque.close();
 });
@@ -265,43 +262,26 @@ test("a database failure is answered 503 DATABASE_UNAVAILABLE, a fault 500 INTER
   }
 });
 
-// R-20261126-118 (leak T13): the view of the created and the finished is refused on the real dataset. The three panels that read it answer the
-// refusal (codes only, no view name, no count); the panel of the blocked share reads another, open view. To restore before the lifting of the view
-// (group 7): status 200 and `reduced_form` for the four codes. Also listed in docs/pmzilla/mothra-tests-bascules-refus.md.
-const LIT_LA_VUE_DE_FLUX: readonly string[] = ["stories-inout", "defects-inout", "correction-share"];
-
-test("real dataset: the three panels that read the refused view of the created and the finished answer the refusal, the view is never read, no count, no name", async () => {
-  const acces = new AccesPanneaux();
-  const app = monter(REEL, acces);
-  for (const code of LIT_LA_VUE_DE_FLUX) {
-    const { statut, corps, texte } = await lire(app, `/api/panels/${code}?${PLAGE}`);
-    assert.equal(statut, 500, code);
-    assert.deepEqual(corps, { error: "MASKING_REFUSED", reason: "masking_not_guaranteed" }, code);
-    assert.ok(!texte.includes("v_team_flow_inout") && !texte.includes("created") && !texte.includes("done"), code);
-  }
-  assert.ok(!acces.appels.includes("v_team_flow_inout"), "the refused view is never read on the real dataset");
-  await app.close();
-});
-
-test("real dataset, counts not allowed: the reduced form for the panel that reads an open view, no point, no total, no count, no sentinel", async () => {
-  const app = monter(REEL);
-  for (const code of CODES.filter((c) => !LIT_LA_VUE_DE_FLUX.includes(c))) {
+// masking-optional: the dataset closes no view and reduces no answer; on real data each panel is the synthetic one but for its dataset code.
+test("real dataset: each panel is complete, with the same points and total as on the synthetic dataset, and no sentinel", async () => {
+  const reel = monter(REEL);
+  const synthetique = monter(SYNTHETIQUE);
+  for (const code of CODES) {
     const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
-    const { statut, corps, texte } = await lire(app, `/api/panels/${code}?${equipe}${PLAGE}`);
+    const url = `/api/panels/${code}?${equipe}${PLAGE}`;
+    const { statut, corps, texte } = await lire(reel, url);
     assert.equal(statut, 200, code);
     assert.equal(corps.dataset, "real", code);
-    assert.deepEqual(corps.limits, ["reduced_form"], code);
-    assert.equal(corps.panel, code);
-    for (const cle of ["points", "total"]) assert.ok(!(cle in corps), `${code} ${cle}`);
-    for (const nombre of ["100", "303", "9001", "12", "40"]) {
-      assert.ok(!new RegExp(`(?<![0-9.])${nombre}(?![0-9])`).test(texte), `${code} ${nombre}`);
-    }
-    assert.ok(!texte.includes("created") && !texte.includes("done") && !texte.includes("\"share\":"), code);
+    assert.ok("points" in corps, code);
+    assert.equal("total" in corps, code === "stories-inout" || code === "defects-inout", code);
+    assert.deepEqual({ ...corps, dataset: "synthetic" }, (await lire(synthetique, url)).corps, code);
+    assert.ok(!texte.includes(SENTINELLE) && !texte.includes(String(SANS_EQUIPE)), code);
   }
-  await app.close();
+  await reel.close();
+  await synthetique.close();
 });
 
-test("servirPanneau: the reduction is the service's; once the counts are allowed on real data the panel is complete again", () => {
+test("servirPanneau: the panel is served as computed, whatever the dataset", () => {
   const plein = {
     panel: "stories-inout",
     scope: "product",
@@ -315,8 +295,7 @@ test("servirPanneau: the reduction is the service's; once the counts are allowed
     total: { created: { state: "masked", threshold: 5 }, done: { state: "masked", threshold: 5 } },
     dataset: "real",
   } satisfies PanneauComplet;
-  assert.ok(!("points" in servirPanneau(plein, REEL)));
-  assert.deepEqual(servirPanneau(plein, { jeu: "real", comptesAutorises: true }), plein);
+  assert.deepEqual(servirPanneau(plein, REEL), plein);
   assert.deepEqual(servirPanneau(plein, SYNTHETIQUE), plein);
 });
 
@@ -326,7 +305,7 @@ test("the no real data walk of tasks 6.7 and 18.2 extended to the four routes: n
     for (const code of CODES) {
       const equipe = code === "blocked-share" ? `team=${ID_A}&` : "";
       const r = await app.inject({ method: "GET", url: `/api/panels/${code}?${equipe}${PLAGE}` });
-      assert.equal(r.statusCode, mode.jeu === "real" && LIT_LA_VUE_DE_FLUX.includes(code) ? 500 : 200, code);
+      assert.equal(r.statusCode, 200, code);
       assert.deepEqual(controler(`GET /api/panels/${code}`, r.json(), [], [SENTINELLE]), [], code);
     }
     await app.close();

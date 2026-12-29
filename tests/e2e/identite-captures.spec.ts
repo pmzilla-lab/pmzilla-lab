@@ -86,7 +86,8 @@ for (const [etat, largeur] of [["deplie", 1280], ["replie", 1280], ["320-replie"
   });
 }
 
-for (const genre of ["lead_cycle_h1", "epic_governance_wait", "lead_cycle_h5"]) {
+// R-835 task 4.1: `epic_governance_wait` is no longer offered; its capture gives way to the one of the backlog conviction.
+for (const genre of ["lead_cycle_h1", "backlog_h2", "lead_cycle_h5"]) {
   for (const etat of ["deplie", "replie"]) {
     test(`conviction sheet ${genre} ${etat}`, async ({ page }) => {
       await ouvrir(page, `#/conviction/${genre}`, "admin-a");

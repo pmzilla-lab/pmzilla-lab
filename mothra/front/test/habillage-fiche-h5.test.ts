@@ -1,6 +1,6 @@
 // Lot 3c of mothra-demo-habillage (tasks 7.1 and 7.2): the hypothesis 5 sheet, cycle time and throughput by quarter, never waiting (D4), and the
-// stability table (`TableauStabilite`, D17) in each of its states. Every sheet answer comes from `corpsDepuisVues` on synthetic view rows, reduced
-// by `reduceToStatistics` for real data (D15, test/fiches-h5.ts); the free inputs of a component are written here. Nothing is computed by the
+// stability table (`TableauStabilite`, D17) in each of its states. Every sheet answer comes from `corpsDepuisVues` on synthetic view rows, with the
+// dataset code `real` for real data (D15, test/fiches-h5.ts); the free inputs of a component are written here. Nothing is computed by the
 // front: the figures of the page are the measures of the answer, compared here with the answer itself.
 // The wiring of the page into the application (the closed list of shipped kinds of D1, `GENRES_LUS` of the conviction page) was decided by
 // R-20261103-14 Q1 (a); the tests of that wiring are in test/habillage-fiche-h1.test.ts.
@@ -87,10 +87,7 @@ test("the sheet answers of the tests come from the contract: one per case, the v
     else assert.deepEqual(synthetique.throughputPositions, [], `${cas}: no reference, no position`);
     const reelle = ficheH5(cas, { jeu: "real" });
     assert.equal(reelle.dataset, "real");
-    assert.ok(reelle.method.limits.includes("reduced_form"), cas);
-    assert.deepEqual(reelle.throughputPositions, synthetique.throughputPositions, "the reduced form keeps the positions");
-    assert.equal(JSON.stringify(reelle).includes('"items"'), false, cas);
-    assert.equal(JSON.stringify(reelle).includes("7919"), false, cas);
+    assert.deepEqual(reelle, { ...synthetique, dataset: "real" }, cas);
   }
   // The rows whose figures would confirm: the contract itself gives "not settled" to a team sheet (the ban of D20, unplanned work not measurable
   // for a team, D33). The case "confirmed" sets the verdict on those rows to exercise the display state; this is the only hand-set field.
@@ -122,8 +119,8 @@ test("the page shows the statement of hypothesis 5, the badge, the key figures o
       const carte = preuve(html);
       // The key figures: the median and the P85 of the cycle time of the judged quarter, each a measure of the answer, with its label.
       const jours = (n: string): string => c["conviction.chart.days"].replace("{days}", n);
-      assert.match(carte, new RegExp(`data-chiffre="cycle_median"[\\s\\S]*?<span[^>]*data-state="value">${jours("10")}</span>`), `${jeu} ${langue}`);
-      assert.match(carte, new RegExp(`data-chiffre="cycle_p85"[\\s\\S]*?<span[^>]*data-state="value">${jours("20")}</span>`), `${jeu} ${langue}`);
+      assert.match(carte, new RegExp(`data-chiffre="cycle_median"[\\s\\S]*?<span[^>]*data-state="value">${jours("10")}<span class="mesure-effectif" data-effectif="7919">[^<]*</span></span>`), `${jeu} ${langue}`);
+      assert.match(carte, new RegExp(`data-chiffre="cycle_p85"[\\s\\S]*?<span[^>]*data-state="value">${jours("20")}<span class="mesure-effectif" data-effectif="7919">[^<]*</span></span>`), `${jeu} ${langue}`);
       assert.ok(texte(carte).includes(c["conviction.h5.figure.median"].replace("{period}", periode)), `${jeu} ${langue}`);
       assert.ok(texte(carte).includes(c["conviction.h5.figure.p85"].replace("{period}", periode)), `${jeu} ${langue}`);
       // The throughput position of the judged quarter, as its sentence: no count.
@@ -295,7 +292,7 @@ test("an insufficient sample and a masked sheet show their sentence alone: no ke
         const carte = preuve(fiche(f, {}, langue));
         const note = `${cas} ${jeu} ${langue}`;
         assert.ok(texte(carte).includes(c[cas === "masked" ? "conviction.finding.masked" : "conviction.finding.insufficient_sample"]), note);
-        assert.doesNotMatch(carte, /data-chiffre|chiffres|<table|data-trimestre|data-position|mesure-valeur|fiche-mentions|throughput_own_past_only/, note);
+        assert.doesNotMatch(carte, /data-chiffre|class="[^"]*chiffres|<table|data-trimestre|data-position|mesure-valeur|fiche-mentions|throughput_own_past_only/, note);
         // No figure: no number of days (the band and the floors are thresholds, not figures of the sheet).
         assert.doesNotMatch(texte(carte), new RegExp(`\\d+ ${langue === "en" ? "d" : "j"}\\b`), note);
         assert.ok(texte(carte).includes(c["conviction.h5.band"].replace("{band}", `±${new Intl.NumberFormat(langue, { style: "percent" }).format(0.2)}`).replace("{doubleBand}", `±${new Intl.NumberFormat(langue, { style: "percent" }).format(0.4)}`)), note);
@@ -430,12 +427,12 @@ test("the page names the team once, by its opaque identifier, and never the witn
   assert.ok(texte(html).includes(en["conviction.scope.team"].replace("{team}", IDENTIFIANT_OPAQUE)));
 });
 
-test("the detail by quarter is offered on the complete form only, and the reduced form shows the table without a count", () => {
+test("the detail by quarter is offered on both datasets, and the figures carry their item count", () => {
   assert.match(fiche(ficheH5("confirmed"), { seuilMasquage: 5 }), new RegExp(`<a class="lien" href="#/tableau\\?team=${IDENTIFIANT_OPAQUE}&amp;from=2026-Q1&amp;to=2026-Q3">See the detail by quarter</a>`));
   const reduite = fiche(ficheH5("confirmed", { jeu: "real" }), { seuilMasquage: 5 });
-  assert.doesNotMatch(reduite, /See the detail by quarter/);
+  assert.match(reduite, /See the detail by quarter/);
   assert.equal(lignes(preuve(reduite)).size, 3);
-  assert.doesNotMatch(reduite, /7919|7,919/);
+  assert.match(reduite, /data-effectif="7919"> \(7,919 items\)/);
   assert.doesNotMatch(fiche(ficheH5("confirmed"), { avecTableau: false }), /See the detail by quarter/);
 });
 

@@ -57,7 +57,7 @@ def executer(args, environ, t, taille) -> int:
             contexte.suspendue = not engine.porte_ouverte(magasin, contexte.etiquettes)
         for cle in contexte.infos:
             print(t(cle))
-        elements = engine.base(magasin.elements)
+        elements, _ = engine.elements_gardes(magasin, t)          # design D9 : un élément d'un projet interdit n'est ni choisi ni estimé ni envoyé
         if taille is None:
             candidats = a_auditer(elements, engine.base(magasin.derniers_audits, contexte.paire))
         else:
@@ -81,7 +81,7 @@ def executer(args, environ, t, taille) -> int:
         if not engine.annoncer_et_confirmer(contexte, lot, textes, False, essai, t):
             return 0
         engine.enregistrer_surcouche(contexte, magasin)
-        refus = indetermines = 0
+        refus = indetermines = recorded = 0
         comptes: dict[str, Counter] = {}
         for e in lot:
             texte = textes[e["key"]]
@@ -91,6 +91,9 @@ def executer(args, environ, t, taille) -> int:
                 print(t("engine_error", kind=str(erreur)), file=sys.stderr)
                 return 1
             refus += int(refusee)
+            if resultat is None:                  # unfinished answer: nothing written, the item is sent again next time
+                continue
+            recorded += 1
             criteres = engine.criteres_du_genre(contexte, e["kind"])
             verdicts = [(c["code"], c["origin"], c["link"], resultat[c["code"]][0]) for c in criteres]
             engine.base(magasin.enregistrer_audit, e["key"], contexte.paire, verdicts, taille is not None, texte[3])
@@ -100,9 +103,9 @@ def executer(args, environ, t, taille) -> int:
         if refus:
             print(t("engine_refused", n=refus))
         if taille is None:
-            print(t("analysis_done", n=len(lot), u=indetermines))
+            print(t("analysis_done", n=recorded, u=indetermines))
             return 0
-        print(t("sample_done", n=len(lot), u=indetermines))
+        print(t("sample_done", n=recorded, u=indetermines))
         genres = {e["kind"] for e in lot}
         for genre in ("story", "epic"):
             if genre in genres:

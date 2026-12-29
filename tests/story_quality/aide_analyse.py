@@ -63,6 +63,7 @@ class FauxMoteur:
         self.echec_a: int | None = None          # à partir de la requête n° (1, 2, …), réponse 500
         self.redirection = False                 # 307 vers un autre chemin du même serveur
         self.fabriquer = self.valide
+        self.stop_reason = None                  # None: the field is absent; else a function (request) -> stop_reason
 
     @staticmethod
     def criteres(requete: dict) -> list[str]:
@@ -97,7 +98,10 @@ def fabriquer_moteur(faux: FauxMoteur) -> ThreadingHTTPServer:
             if statut != 200:
                 donnees = json.dumps({"error": "zzcorps-d-erreur-distinctif"}).encode()
             else:
-                donnees = json.dumps({"content": [{"type": "text", "text": faux.fabriquer(corps)}]}).encode()
+                reponse = {"content": [{"type": "text", "text": faux.fabriquer(corps)}]}
+                if faux.stop_reason is not None:
+                    reponse["stop_reason"] = faux.stop_reason(corps)
+                donnees = json.dumps(reponse).encode()
             self.send_response(statut)
             if statut == 307:
                 self.send_header("Location", "/ailleurs")

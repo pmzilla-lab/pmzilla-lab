@@ -105,12 +105,8 @@ class BrancheForceeSurMain(Base):
 
 
 class TexteDeReglage(Base):
-    """A6 : core.hooksPath (toutes casses) ou GIT_CONFIG_ nommés dans une commande, quel que soit le programme (fragment 39) ; la lecture par git config passe."""
-
-    def test_le_texte_nomme_est_refuse(self):
-        self.refuse("A6-texte", ("echo hookspath", "echo HOOKSPATH", "grep -n GIT_CONFIG_ docs/x.md", "echo x | grep Hookspath", "git commit -m \"documente core.hooksPath\"",
-                                 "git commit -m \"note GIT_CONFIG_COUNT\"", f"git -C {self.a.wt} grep -n hooksPath docs", f"git -C {self.a.wt} log --grep HOOKSPATH",
-                                 "cat docs/core.HooksPath.md"))
+    """La clé A6-texte (core.hooksPath ou GIT_CONFIG_ nommés dans une commande) est retirée (guard-radical-removal, D1) : le texte nommé est un cas admis de
+    test_cles_retirees.py (TexteDeReglageEtDePush). La lecture par git config passe, son écriture reste refusée."""
 
     def test_git_config_en_lecture_passe_son_ecriture_reste_refusee(self):
         self.passe(("git config --get core.hooksPath", "git config --get-all core.hooksPath", "git config core.hooksPath"))
@@ -122,10 +118,8 @@ class TexteDeReglage(Base):
 
 
 class TextePush(Base):
-    """A1 : `git -C <chemin> … push` nommé en texte (le fragment 26 refuse `git -C * push*` où que le mot figure)."""
-
-    def test_push_nomme_apres_une_option_C_ou_git_dir(self):
-        self.refuse("A1-texte", (f"git -C {self.a.wt} commit -m 'prêt à push'", f"git -C {self.a.wt} log --grep push", "git --git-dir=/x/.git log --grep push"))
+    """La clé A1-texte (`git -C <chemin> … push` nommé en texte) est retirée (guard-radical-removal, D1) : le texte nommé est un cas admis de test_cles_retirees.py
+    (TexteDeReglageEtDePush). Le vrai push garde A1."""
 
     def test_sans_option_C_le_texte_passe(self):
         self.passe(("git commit -m 'prêt à push'", "git grep -n 'git push' docs", f"git -C {self.a.wt} commit -m 'prêt'", f"git -C {self.a.wt} log --oneline"))

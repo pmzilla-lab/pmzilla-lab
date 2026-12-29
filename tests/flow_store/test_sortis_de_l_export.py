@@ -46,7 +46,7 @@ class RequetesSansBase(unittest.TestCase):
     def requetes_emises(self, lecteur):
         fausse = FausseConnexion()
         with unittest.mock.patch.object(flow_store, "ouvrir", return_value=fausse):
-            lecteur({**fj.DEFAULT_CONFIG})
+            lecteur({**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]})
         return fausse.requetes
 
     def test_les_requetes_de_tickets_ecartent_les_marques(self):
@@ -115,7 +115,7 @@ class LecteursSansLesMarques(base.AvecBase):
         self.assertTrue(ouverts)
         self.inserer(self.liste, jeu.liens(), [])
         self.marquer(*ouverts)
-        reglages = {**fj.DEFAULT_CONFIG}
+        reglages = {**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]}
         attendu = chargeur.lire_tickets_flux(reglages, [self.csv_sans(set(ouverts), jeu.liens())])
         lu = flow_store.lire_tickets_flux(reglages)
         self.assertEqual(trier(lu[0]), trier(attendu[0]))
@@ -127,7 +127,7 @@ class LecteursSansLesMarques(base.AvecBase):
         resolus = [t["cle"] for t in self.liste if t["resolu"]][:3]
         self.inserer(self.liste, [], [])
         self.marquer(*resolus)
-        cles = {t["cle"] for t in flow_store.lire_tickets_flux({**fj.DEFAULT_CONFIG})[0]}
+        cles = {t["cle"] for t in flow_store.lire_tickets_flux({**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]})[0]}
         self.assertFalse(cles & set(resolus))
 
     def test_lien_vers_un_ticket_marque_se_lit_comme_hors_export(self):
@@ -137,7 +137,7 @@ class LecteursSansLesMarques(base.AvecBase):
         self.inserer(self.liste, liens, [])
         marques = {"PROJ-10", "PROJ-30"}
         self.marquer(*marques)
-        reglages = {**dj.DEFAULTS}
+        reglages = {**dj.DEFAULTS, "forbidden_projects": ["SUPX"]}
         attendu = chargeur.lire_dependances(reglages, [self.csv_sans(marques, [l for l in liens if l[0] not in marques])])
         lu = flow_store.lire_dependances(reglages)
         self.assertEqual(lu["tickets"], attendu["tickets"])
@@ -150,17 +150,17 @@ class LecteursSansLesMarques(base.AvecBase):
     def test_historique_sans_les_marques(self):
         transitions = [t for t in jeu.transitions() if t[0] in {x["cle"] for x in self.liste}]
         self.inserer(self.liste, [], transitions)
-        avant = flow_store.lire_historique({**fj.DEFAULT_CONFIG})
+        avant = flow_store.lire_historique({**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]})
         self.assertIn("PROJ-1", avant)
         self.marquer("PROJ-1", "PROJ-3")        # PROJ-1 a des transitions, PROJ-3 une entrée vide
-        apres = flow_store.lire_historique({**fj.DEFAULT_CONFIG})
+        apres = flow_store.lire_historique({**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]})
         self.assertNotIn("PROJ-1", apres)
         self.assertNotIn("PROJ-3", apres)
         self.assertEqual(apres, {k: v for k, v in avant.items() if k not in ("PROJ-1", "PROJ-3")})
 
     def test_sans_ticket_marque_rien_ne_change(self):
         self.inserer(self.liste, jeu.liens(), [])
-        reglages = {**fj.DEFAULT_CONFIG}
+        reglages = {**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]}
         avant = flow_store.lire_tickets_flux(reglages)
         self.marquer()
         self.assertEqual(flow_store.lire_tickets_flux(reglages), avant)
@@ -168,7 +168,7 @@ class LecteursSansLesMarques(base.AvecBase):
     def test_ticket_demarque_revient(self):
         self.inserer(self.liste, [], [])
         self.marquer("PROJ-5")
-        reglages = {**fj.DEFAULT_CONFIG}
+        reglages = {**fj.DEFAULT_CONFIG, "forbidden_projects": ["SUPX"]}
         self.assertNotIn("PROJ-5", {t["cle"] for t in flow_store.lire_tickets_flux(reglages)[0]})
         self.conn.execute("SET ROLE pmzilla_flow")
         self.conn.execute("UPDATE flow.issues SET out_of_export_at = NULL WHERE key = 'PROJ-5'")

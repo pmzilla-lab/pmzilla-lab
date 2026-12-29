@@ -1,0 +1,10 @@
+# Suites jouées aux deux endroits (change test-strategy-mac-part ; R-20261224-68) : une ligne « <suite>:<python|shell> # <raison> » par suite.
+# Ce sont des suites portables : le conteneur les joue (--portable), et la partie Mac de la passe les joue aussi (bash tests/run_all.sh --mac, avec celles de tests/suites_mac.txt).
+# Un test de tests/run_all vérifie que chaque entrée nomme une suite existante du genre dit, une fois, avec sa raison, et absente de tests/suites_mac.txt.
+# Retrait : une entrée sort quand les runs avant poussée la jouent de nouveau sur le Mac ; le fichier, quand il est vide.
+dependencies_jira:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026
+range_scan:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026
+relais_session:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026
+sanctum_refresh:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026
+sauvegarde_sanctum:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026
+wake_postures:python # aucun passage enregistré sur le Mac avant poussée du 21 au 24 décembre 2026

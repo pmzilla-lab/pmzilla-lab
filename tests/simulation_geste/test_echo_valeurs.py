@@ -1,11 +1,11 @@
 """
-Entree 360 du backlog (revue d'Argus du 14/12, tour 2) : tests rouges avant le code.
+(revue d'Argus, tour 2) : tests rouges avant le code.
 
-Le masquage de faire (modele-geste.zsh et migrations_groupees.zsh) couvre toute occurrence de la VALEUR d'un des trois mots de passe,
+Le masquage de faire (modele-geste.zsh) couvre toute occurrence de la VALEUR d'un des trois mots de passe,
 quelle que soit la forme : NOM=valeur, --env=NOM=valeur, -eNOM=valeur, chaine passee a sh -c, autre nom (PGPASSWORD), URL de connexion.
 Le nom de la variable et les arguments sans valeur secrete restent visibles. Valeurs factices seulement.
 
-    python3 -I -m unittest discover -s tests/simulation_geste -v
+    python3 -I -B -m unittest discover -s tests/simulation_geste -k test_simulation_geste. -k .Declarations. -k .Requetes. -k .ControleAgents. -k .ControleRevue. -k .ControleMotDePasse. -k .ControleRequete. -k .Planifier. -k .Conclure. -k .EchoMasque. -k .MasqueEtenduModele. -k .ValeursModele. -k .ArretModele. -k .BlocModele. -k .TemplateTest. -k .SimulationBloc.test_un_ -k .SimulationBloc.test_le_bloc -k .SimulationBloc.test_redefinition -k .SimulationBloc.test_sortir -k .Refusals. -k .Uses. -k .Blanks. -k .Code. -k .Header. -k .Simulated. -q
 """
 import sys
 import unittest
@@ -17,7 +17,6 @@ import test_simulation_geste as tsg  # noqa: E402
 
 V1, V2, V3 = tc.V1, tc.V2, tc.V3
 VALEUR = "factice-valeur-9137"
-MIGR = tsg.RACINE / "tools" / "etapes" / "migrations_groupees.zsh"
 
 FORMES = {
     "env_long": f'faire docker run --env={V1}={VALEUR} image',
@@ -30,6 +29,11 @@ FORMES = {
 }
 
 
+# Fakes each form launches outside the dry run; the notification of the end of the gesture comes last.
+APPELS_HORS_BLANC = {"env_long": ["docker", "osascript"], "env_court": ["docker", "osascript"], "chaine_sh_c": ["osascript"],
+                     "autre_nom": ["psql", "osascript"], "url_connexion": ["psql", "osascript"]}
+
+
 class MasqueEtendu:
     gabarit = None
 
@@ -40,7 +44,7 @@ class MasqueEtendu:
     def verifier(self, forme, blanc):
         texte = self.gabarit.read_text(encoding="utf-8")
         script = tsg.construire(self.base, self.corps(forme), gabarit=texte)
-        r = self.lancer_script(script, **({"ETAPE_A_BLANC": "1"} if blanc else {}))
+        r = self.lancer_script(script, **({"ETAPE_A_BLANC": "1"} if blanc else {"appels": APPELS_HORS_BLANC[forme]}))
         sortie = r.stdout + r.stderr
         self.assertNotIn(VALEUR, sortie, f"forme {forme} : la valeur est imprimee")
         self.assertIn("***", sortie, f"forme {forme} : aucun marqueur de masquage")
@@ -68,10 +72,6 @@ class MasqueEtendu:
 
 class MasqueEtenduModele(MasqueEtendu, tsg.AvecDossier):
     gabarit = tsg.GABARIT
-
-
-class MasqueEtenduMigrations(MasqueEtendu, tsg.AvecDossier):
-    gabarit = MIGR
 
 
 if __name__ == "__main__":

@@ -35,7 +35,8 @@ hors règle, comme les autres.
 
 `check` ne supprime rien : code 0 si tout est à zéro, 4 sinon. `purge` sans --apply est un essai (mêmes comptes, la ligne de total du
 contrôle, puis « essai : rien n'est supprimé », code 0 quel que soit le compte). `purge --apply` exige un dossier db-AAAA-MM-JJ-<étiquette>
-DU JOUR (étiquette du réglage retention.backup_label) : sinon refus, code 3. Ordre : fichiers laissés par la voie CSV, fichiers de
+DU JOUR (étiquette du réglage retention.backup_label) avec un dump flow non vide : sinon refus, code 3. L'état de la copie hors site absent,
+sans date ou daté de plus que son âge flux n'est jamais conclu propre : `check` le dit et rend 4. Ordre : fichiers laissés par la voie CSV, fichiers de
 points, tickets de la base en UNE transaction (annulée en cas d'échec : code 1, nom du type d'erreur seul), dump flow des sauvegardes
 étiquetées trop vieilles (les dumps knowledge et cases restent).
 
@@ -76,15 +77,20 @@ from yaml_strict import ErreurConfig, charger              # noqa: E402
 ROLE = "pmzilla_flow"
 VARIABLE_CLAUDE_CODE = "CLAUDECODE"
 DOSSIER_SAUVEGARDE = re.compile(r"^db-(\d{4}-\d{2}-\d{2})-([a-z0-9]+)$")
-LIGNE_FLUX = re.compile(r"^flux\s+copies_flux_anciennes=(\d+)\s+age_jours=(\d+)\b")
+LIGNE_FLUX = re.compile(r"^flux\s+copies_flux_anciennes=(\d+)\s+age_jours=(\d+)(?:\s+date=(\d{4}-\d{2}-\d{2}))?")
 DUMP_FLUX = "flow.dump"
 
 # Ticket hors règle : horloge = résolution, sinon sortie de l'export ; comparée en date UTC à la date limite.
+# Also counted: an open ticket without a clock that no run since the last complete export has seen, and that no import has marked
+# (audit R-912, C-C3). Counted only: the purge does not delete it, the next import with --mark-absent starts its clock.
 SQL_COMPTE = """
-SELECT count(*), min(horloge) FROM (
-    SELECT (coalesce(resolved_at, out_of_export_at) AT TIME ZONE 'UTC')::date AS horloge
-    FROM flow.issues WHERE resolved_at IS NOT NULL OR out_of_export_at IS NOT NULL) c
-WHERE horloge < %s
+SELECT count(*), min((coalesce(resolved_at, out_of_export_at) AT TIME ZONE 'UTC')::date)
+FROM flow.issues i
+WHERE (coalesce(resolved_at, out_of_export_at) AT TIME ZONE 'UTC')::date < %s
+   OR (resolved_at IS NULL AND out_of_export_at IS NULL
+       AND EXISTS (SELECT 1 FROM flow.raw_runs r WHERE r.kind = 'export' AND r.all_queries)
+       AND NOT EXISTS (SELECT 1 FROM flow.raw_run_sightings v WHERE v.issue_key = i.key AND v.run_id >=
+           (SELECT max(r.id) FROM flow.raw_runs r WHERE r.kind = 'export' AND r.all_queries)))
 """
 # Couche brute datée (jira-data-architecture, D6). Hors règle : les instantanés et les visites d'un ticket hors règle (ils partent avec
 # lui), et ceux plus vieux que l'âge maximal de fichier (date du passage) SAUF le dernier instantané et la dernière visite de chaque
@@ -256,6 +262,7 @@ class Analyse:
     points: Magasin = field(default_factory=Magasin)
     sauvegardes: Magasin = field(default_factory=Magasin)
     hors_site: Magasin = field(default_factory=Magasin)
+    offsite_unknown: bool = False                               # off-site state absent or too old: never concluded clean
 
     def total(self) -> int:
         return sum(m.n for m in (self.base, self.brute, self.visites, self.contenu, self.versions, self.voie_csv, self.points,
@@ -312,8 +319,10 @@ def analyser_sauvegardes(dossier: Path, vie: int, aujourdhui: dt.date, analyse: 
             analyse.sauvegardes.ajouter(age, sous / DUMP_FLUX)
 
 
-def lire_hors_site(chemin: Path, analyse: Analyse) -> int | None:
-    """Ligne `flux` du fichier d'état de offsite_backup.sh : copies avec un dump flux trop vieux. Rend l'âge configuré à la copie."""
+def lire_hors_site(chemin: Path, aujourdhui: dt.date, analyse: Analyse) -> int | None:
+    """Ligne `flux` du fichier d'état de offsite_backup.sh : copies avec un dump flux trop vieux. Rend l'âge configuré à la copie.
+    Sans ligne datée, ou avec une date plus vieille que cet âge, le compte n'est plus sûr (`offsite_unknown`, audit R-912, C-C2)."""
+    analyse.offsite_unknown = True
     try:
         lignes = chemin.read_text(encoding="utf-8").splitlines()
     except (FileNotFoundError, NotADirectoryError):
@@ -322,12 +331,15 @@ def lire_hors_site(chemin: Path, analyse: Analyse) -> int | None:
         trouve = LIGNE_FLUX.match(ligne)
         if trouve:
             analyse.hors_site.n = int(trouve[1])
+            with contextlib.suppress(TypeError, ValueError):     # no date, or not a real one: stays unknown
+                analyse.offsite_unknown = (aujourdhui - dt.date.fromisoformat(trouve[3])).days > int(trouve[2])
             return int(trouve[2])
     return None
 
 
 def sauvegarde_du_jour(dossier: Path, etiquette: str, aujourdhui: dt.date) -> bool:
-    return (dossier / f"db-{aujourdhui.isoformat()}-{etiquette}").is_dir()
+    dump = dossier / f"db-{aujourdhui.isoformat()}-{etiquette}" / DUMP_FLUX
+    return dump.is_file() and dump.stat().st_size > 0            # audit R-912, C-C1: the folder alone proves nothing
 
 
 # --- base : fonctions séparées, essayées avec une fausse connexion -------------------------------------------------------------
@@ -480,11 +492,15 @@ def afficher_comptes(analyse: Analyse, age_hors_site: int | None, t: Messages) -
     print(ligne_magasin(t, "store_points", analyse.points))
     print(ligne_magasin(t, "store_backups", analyse.sauvegardes))
     suffixe = t("offsite_age", days=age_hors_site) if analyse.hors_site.n and age_hors_site is not None else ""
+    if analyse.offsite_unknown:
+        suffixe += t("offsite_unknown")
     print(ligne_magasin(t, "store_offsite", analyse.hors_site, suffixe))
 
 
 def ligne_total(analyse: Analyse, t: Messages) -> str:
-    return t("check_found", n=analyse.total()) if analyse.total() else t("check_clean")
+    if analyse.total():
+        return t("check_found", n=analyse.total())
+    return t("check_unknown") if analyse.offsite_unknown else t("check_clean")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -543,7 +559,7 @@ def main(argv: list[str] | None = None, environ=None, ouvrir_base=None) -> int:
         analyser_voie_csv(lieux, analyse)
         analyser_points(lieux, reglages, aujourdhui, analyse)
         analyser_sauvegardes(lieux.sauvegardes, reglages["labelled_backup_days"], aujourdhui, analyse)
-        age_hors_site = lire_hors_site(lieux.statut, analyse)
+        age_hors_site = lire_hors_site(lieux.statut, aujourdhui, analyse)
         conn = ouvrir_base()
         analyse.base.n, plus_ancien = compter_base(conn, limite)
         if plus_ancien is not None:
@@ -558,7 +574,7 @@ def main(argv: list[str] | None = None, environ=None, ouvrir_base=None) -> int:
         afficher_comptes(analyse, age_hors_site, t)
         print(ligne_total(analyse, t))
         if args.commande == "check":
-            return 4 if analyse.total() else 0
+            return 4 if analyse.total() or analyse.offsite_unknown else 0
         if not appliquer:
             print(t("dry_run"))
             return 0

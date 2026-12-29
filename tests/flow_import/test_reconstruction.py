@@ -11,6 +11,7 @@ import contextlib
 import datetime as dt
 import io
 import sys
+import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,10 @@ import db
 import flow_import
 import flow_raw
 
+_REGLAGES = tempfile.TemporaryDirectory()          # réglages fictifs : la liste interdite ne vient jamais du fichier réel de l'auteur
+REGLAGES_FICTIFS = Path(_REGLAGES.name) / "flux.yaml"
+REGLAGES_FICTIFS.write_text("forbidden_projects: [SUPX]\n", encoding="utf-8")
+LISTE_REGLAGES = ["SUPX"]
 UTC = dt.timezone.utc
 T0 = dt.datetime(2026, 9, 1, 10, 0, tzinfo=UTC)
 T1 = dt.datetime(2026, 10, 1, 10, 0, tzinfo=UTC)
@@ -83,7 +88,8 @@ class FausseConnexion:
 
     rowcount = 1               # « lignes touchées » de la dernière écriture : la dérivation compte les équipes créées
 
-    def __init__(self, instantanes=(), vivants=(), liens_instantanes=None, equipes_connues=("Alpha", "Beta")):
+    def __init__(self, instantanes=(), vivants=(), liens_instantanes=None, equipes_connues=("Alpha", "Beta"), liste_interdits=()):
+        self.liste_interdits = list(liste_interdits)     # projets interdits tenus par la base fictive (vide au départ) : lus par le SELECT de comparaison, remplacés par DELETE puis INSERT
         self.instantanes = list(instantanes)
         self.vivants = list(vivants)
         self.liens_instantanes = liens_instantanes if liens_instantanes is not None else {}
@@ -132,6 +138,12 @@ class FausseConnexion:
             self.derniere = [(i["issue_key"],) for i in self.instantanes]
         elif sql.startswith("SET ROLE"):
             self.derniere = []
+        elif sql.lstrip().upper().startswith("SELECT") and "flow.forbidden_projects" in sql:      # comparaison de la liste interdite : une lecture, jamais une écriture
+            self.derniere = [(p,) for p in sorted(self.liste_interdits)]
+        elif sql.startswith("DELETE FROM flow.forbidden_projects"):
+            self.liste_interdits = []
+            self.ecritures.append((sql, params))
+            self.derniere = [(len(self.ecritures),)]
         else:
             if self.echec_ecriture is not None:
                 raise self.echec_ecriture
@@ -141,6 +153,8 @@ class FausseConnexion:
 
     def executemany(self, sql, lots):
         self.ecritures.append((sql, tuple(lots)))
+        if sql.startswith("INSERT INTO flow.forbidden_projects"):
+            self.liste_interdits = sorted({p for (p,) in lots})
 
     def fetchall(self):
         return self.derniere
@@ -164,7 +178,8 @@ def lancer(*argv, connexion=None):
     code = 0
     with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur), \
             mock.patch.object(db, "connect", side_effect=(lambda *a, **k: connexion) if connexion is not None
-                              else AssertionError("aucune connexion attendue")):
+                              else AssertionError("aucune connexion attendue")), \
+            mock.patch.object(flow_import, "CONFIG_FILE", REGLAGES_FICTIFS):
         try:
             flow_import.main(list(argv))
         except SystemExit as arret:
@@ -244,7 +259,7 @@ class Reconstruction(unittest.TestCase):
 
     def test_marque_de_sortie_de_l_export_non_reconstruite(self):
         """La ligne vivante n'a pas de colonne de sortie dans la comparaison : une marque ne crée aucune différence."""
-        connexion = FausseConnexion([instantane()], [vivant()])
+        connexion = FausseConnexion([instantane()], [vivant()], liste_interdits=LISTE_REGLAGES)      # liste de la base = liste des réglages : aucune écriture
         code, sortie, _ = lancer("--rebuild", "--apply", connexion=connexion)
         self.assertEqual(code, 0)
         self.assertEqual(connexion.ecritures, [])

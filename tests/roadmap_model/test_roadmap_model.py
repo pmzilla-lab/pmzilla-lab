@@ -87,6 +87,10 @@ class TestTitles(unittest.TestCase):
 
 
 class TestLabels(unittest.TestCase):
+    def test_themes_de_la_file_dans_l_ordre(self):
+        self.assertEqual(m.THEMES, ("argumentaires", "mesures", "big-room", "administration", "protection",
+                                    "livraison", "outillage", "base", "edition", "bibliotheque"))
+
     def test_names(self):
         self.assertEqual(m.label_theme("edition"), "theme:edition")
         self.assertEqual(m.label_model("opus"), "model:opus")
@@ -101,8 +105,10 @@ class TestLabels(unittest.TestCase):
 
     def test_all_labels(self):
         t = m.all_labels()
-        self.assertEqual(len(t), 2 + 8 + 3 + 2 + 1 + 1)
-        self.assertIn("theme:fiabilite", t)
+        self.assertEqual(len(t), 2 + 10 + 3 + 2 + 1 + 1 + 2)
+        self.assertIn("produit", t)
+        self.assertIn("atelier", t)
+        self.assertIn("theme:argumentaires", t)
         self.assertIn("product:mothra", t)
 
 
@@ -205,7 +211,8 @@ class TestBlock(unittest.TestCase):
 
 class TestStatus(unittest.TestCase):
     def test_statuses(self):
-        self.assertEqual(m.STATUSES, ("Todo", "Ready", "In progress", "Done"))
+        self.assertEqual(m.STATUSES, ("Backlog", "To do", "Spec", "Code", "Review", m.WAITING, "Delivered", "Dropped"))
+        self.assertTrue(m.WAITING.startswith("Waiting for "), m.WAITING)
 
 
 class TestTasksHeadings(unittest.TestCase):
@@ -305,17 +312,6 @@ class TestTasksParser(unittest.TestCase):
         g = m.parse_tasks(p.read_text(encoding="utf-8"), "github-roadmap")
         self.assertGreaterEqual(len(g), 16)
         self.assertEqual(g[0].kind, "user")
-
-
-class TestRepoFromUrl(unittest.TestCase):
-    def test_every_url_form_gives_owner_and_name(self):
-        for url in ("git@github.com:owner-x/repo-y.git", "https://github.com/owner-x/repo-y.git", "https://github.com/owner-x/repo-y",
-                    "https://github.com/owner-x/repo-y/", "ssh://git@github.com/owner-x/repo-y.git", "  git@github.com:owner-x/repo-y.git\n"):
-            self.assertEqual(m.repo_from_url(url), "owner-x/repo-y", url)
-
-    def test_not_a_github_remote(self):
-        for url in ("", None, "https://example.org/a/b", "nonsense", "https://github.com/only-owner"):
-            self.assertIsNone(m.repo_from_url(url), url)
 
 
 class TestSettings(unittest.TestCase):

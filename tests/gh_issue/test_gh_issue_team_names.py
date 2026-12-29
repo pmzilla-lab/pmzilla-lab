@@ -19,7 +19,7 @@ class GardeDeLExtrait(Base):
         (self.names.parent / "equipes-lisibles.yaml").write_text(texte, encoding="utf-8")
 
     def new(self, **sets):
-        argv = ["new-feature", "--title", "Titre", "--theme", "outillage", "--milestone", "Hydra"]
+        argv = ["new-feature", "--title", "Titre", "--theme", "outillage", "--kind", "produit"]
         for k, v in sets.items():
             argv += ["--set", f"{k}={v}"]
         return self.run_cli(*argv)
@@ -35,7 +35,7 @@ class GardeDeLExtrait(Base):
 
     def test_nom_de_l_extrait_dans_le_titre_casse_ignoree(self):
         self.poser_extrait()
-        code, out, err = self.run_cli("new-feature", "--title", DISTINCTIF.upper() + " plan", "--theme", "outillage", "--milestone", "Hydra")
+        code, out, err = self.run_cli("new-feature", "--title", DISTINCTIF.upper() + " plan", "--theme", "outillage", "--kind", "produit")
         self.assertEqual(code, 3)
         self.assertIn("sensitive name in title, line 1", err)
         self.no_leak(out, err, words=(DISTINCTIF,))

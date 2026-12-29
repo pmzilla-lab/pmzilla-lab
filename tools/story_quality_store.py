@@ -65,14 +65,25 @@ SQL_ATTRIBUTS = ("INSERT INTO quality.team_attributes (team, single_po) VALUES (
 SQL_REVENUS = "SELECT count(*) FROM quality.items WHERE out_of_collection_at IS NOT NULL AND key = ANY(%s)"
 SQL_MARQUER = ("UPDATE quality.items SET out_of_collection_at = now() "
                "WHERE out_of_collection_at IS NULL AND NOT (key = ANY(%s))")
+# Verrou du projet interdit (change jira-flow-forbidden-project-lock, design D1 et D9) : la clé d'un élément est d'un projet interdit quand son préfixe
+# avant le dernier « - » et ses chiffres est dans la liste (clés en minuscules) ; ces éléments sont comptés, jamais lus.
+SQL_CLE_INTERDITE = "lower(regexp_replace({colonne}, '-[0-9]+$', '')) = ANY(%s::text[])"
 SQL_CLES_EQUIPE = ("SELECT i.key FROM quality.items i JOIN quality.item_teams t ON t.item_key = i.key "
                    "WHERE t.team = %s AND i.out_of_collection_at IS NULL ORDER BY i.key")
+SQL_CLES_EQUIPE_VERROU = ("SELECT i.key FROM quality.items i JOIN quality.item_teams t ON t.item_key = i.key "
+                          "WHERE t.team = %s AND i.out_of_collection_at IS NULL AND NOT (" + SQL_CLE_INTERDITE.format(colonne="i.key") + ") ORDER BY i.key")
+SQL_COMPTE_INTERDITS_EQUIPE = ("SELECT count(DISTINCT i.key) FROM quality.items i JOIN quality.item_teams t ON t.item_key = i.key "
+                               "WHERE t.team = %s AND i.out_of_collection_at IS NULL AND " + SQL_CLE_INTERDITE.format(colonne="i.key"))
+SQL_COMPTE_INTERDITS = "SELECT count(*) FROM quality.items i WHERE " + SQL_CLE_INTERDITE.format(colonne="i.key")
+SQL_FORBIDDEN_LIST_READ = "SELECT project FROM quality.forbidden_projects"
+SQL_FORBIDDEN_LIST_INSERT = "INSERT INTO quality.forbidden_projects (project) VALUES (%s) ON CONFLICT DO NOTHING"
 SQL_TEXTES = "SELECT item_key, title, description, acceptance_criteria FROM quality.contents WHERE item_key = ANY(%s)"
 SQL_RELECTURE = "INSERT INTO quality.team_reviews (team, sample_size) VALUES (%s, %s)"
 # change patient-data-detection (design D6) : textes nettoyés de TOUS les éléments stockés (sortis de la collecte compris), sans clé ;
 # passages du détecteur et levées de la suspension (aucun compte, aucun texte, aucune clé)
 SQL_TEXTES_DETECTION = ("SELECT i.kind, c.title, c.description, c.acceptance_criteria FROM quality.items i "
                         "JOIN quality.contents c ON c.item_key = i.key")
+SQL_TEXTES_DETECTION_VERROU = SQL_TEXTES_DETECTION + " WHERE NOT (" + SQL_CLE_INTERDITE.format(colonne="i.key") + ")"
 SQL_DETECTION = ("INSERT INTO quality.patient_scan_runs (detector_version, id_markers_fingerprint, items_read, found) "
                  "VALUES (%s, %s, %s::jsonb, %s::jsonb) RETURNING run_at")
 SQL_DERNIERE_DETECTION = ("SELECT id, run_at, detector_version, id_markers_fingerprint, items_read, found FROM quality.patient_scan_runs "
@@ -94,6 +105,11 @@ class MagasinQualite:
 
     def __init__(self, conn):
         self.conn = conn
+        self.interdits: tuple[str, ...] = ()       # projets interdits des réglages (posés par la sous-commande) : les lectures de texte les écartent
+        self.ecartes = 0                            # éléments stockés d'un projet interdit écartés par la dernière lecture (un nombre)
+
+    def _bas(self) -> list[str]:
+        return [i.strip().casefold() for i in self.interdits]
 
     def _transaction(self, travail):
         try:
@@ -103,6 +119,15 @@ class MagasinQualite:
         except BaseException:
             self.conn.rollback()
             raise
+
+    def forbidden_bans(self) -> list[str]:
+        """The project bans of the quality schema; the read transaction is closed at once."""
+        try:
+            cur = self.conn.cursor()
+            cur.execute(SQL_FORBIDDEN_LIST_READ)
+            return [str(row[0]) for row in cur.fetchall()]
+        finally:
+            self.conn.rollback()
 
     def enregistrer_collecte(self, elements: list[Element], attributs: dict[str, bool], complet: bool,
                              vus: list[str] | None = None) -> tuple[int, int]:
@@ -125,6 +150,13 @@ class MagasinQualite:
                 cur.execute(SQL_CONTENU, (e.key, e.title, e.description, e.acceptance_criteria, e.content_hash, e.replacements))
             for equipe, drapeau in sorted(attributs.items()):
                 cur.execute(SQL_ATTRIBUTS, (equipe, bool(drapeau)))
+            if self.interdits:          # design D3 : la liste de la base est complétée par celle des réglages, jamais réduite (comme flow)
+                cur.execute(SQL_FORBIDDEN_LIST_READ)
+                stored = {str(row[0]).strip().casefold() for row in cur.fetchall()}
+                for ban in self.interdits:
+                    if ban.strip().casefold() not in stored:
+                        cur.execute(SQL_FORBIDDEN_LIST_INSERT, (ban,))
+                        stored.add(ban.strip().casefold())
             marques = 0
             if complet:
                 cur.execute(SQL_MARQUER, (vus,))
@@ -137,7 +169,12 @@ class MagasinQualite:
         textes nettoyés (titre, description, critères d'acceptation), SANS les clés, dans l'ordre du tirage. Liste vide : aucun
         élément collecté pour cette équipe."""
         cur = self.conn.cursor()
-        cur.execute(SQL_CLES_EQUIPE, (equipe,))
+        if self.interdits:          # verrou D9 : les éléments d'un projet interdit sont comptés, jamais tirés
+            cur.execute(SQL_COMPTE_INTERDITS_EQUIPE, (equipe, self._bas()))
+            self.ecartes = int(cur.fetchone()[0])
+            cur.execute(SQL_CLES_EQUIPE_VERROU, (equipe, self._bas()))
+        else:
+            cur.execute(SQL_CLES_EQUIPE, (equipe,))
         cles = [r[0] for r in cur.fetchall()]
         if not cles:
             self.conn.rollback()
@@ -157,7 +194,12 @@ class MagasinQualite:
         clés, dans un ordre quelconque. Lecture seule (change patient-data-detection)."""
         try:
             cur = self.conn.cursor()
-            cur.execute(SQL_TEXTES_DETECTION)
+            if self.interdits:          # verrou D9 : les éléments d'un projet interdit sont comptés, jamais lus
+                cur.execute(SQL_COMPTE_INTERDITS, (self._bas(),))
+                self.ecartes = int(cur.fetchone()[0])
+                cur.execute(SQL_TEXTES_DETECTION_VERROU, (self._bas(),))
+            else:
+                cur.execute(SQL_TEXTES_DETECTION)
             return [(r[0], r[1] or "", r[2] or "", r[3] or "") for r in cur.fetchall()]
         finally:
             self.conn.rollback()

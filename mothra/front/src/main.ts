@@ -7,9 +7,12 @@ import { createRoot } from "react-dom/client";
 import { IntlProvider } from "react-intl";
 
 import { Application } from "./Application.ts";
+import { retenirCle } from "./api/cleAcces.ts";
 import { sourceBigRoomHttp } from "./api/bigRoom.ts";
 import { lireMoiHttp, sourceComptesHttp } from "./api/comptes.ts";
 import { sourceOrganisationHttp } from "./api/organisation.ts";
+import { sourceReachHttp } from "./api/reach.ts";
+import { smallNumbersHttpSource } from "./api/smallNumbers.ts";
 import { choisirSource, lireFicheHttp, sourceCycleFicheHttp, sourcePanneauxHttp } from "./api/http.ts";
 import { ecrireIdentifiant, lireIdentifiant } from "./api/identifiant.ts";
 import { catalogues, LANGUE_PAR_DEFAUT } from "./i18n/langue.ts";
@@ -29,6 +32,19 @@ import "@fontsource/outfit/latin-700.css";
 import "@fontsource/outfit/latin-800.css";
 import "./styles/tokens.css";
 import "./styles/styles.css";
+
+// The access key of real data is taken from the address before anything is read (masking-optional D5). A new address pasted in the same tab
+// (another start of the server) only changes the fragment: the page is then loaded again with the new key.
+const prendreCle = (): boolean =>
+  retenirCle(
+    window.location,
+    (adresse) => window.history.replaceState(window.history.state, "", adresse),
+    (nom, valeur) => window.sessionStorage.setItem(nom, valeur),
+  );
+prendreCle();
+window.addEventListener("hashchange", () => {
+  if (prendreCle()) window.location.reload();
+});
 
 const racine = document.getElementById("racine");
 if (racine !== null) {
@@ -55,8 +71,12 @@ if (racine !== null) {
           comptes: source.simulee ? undefined : sourceComptesHttp(() => lireIdentifiant()),
           // The release calendar of the big room planning has no simulated source: offered with the real server only.
           bigRoom: source.simulee ? undefined : sourceBigRoomHttp(() => lireIdentifiant()),
+          // The reach by release: the real server only; its products are those the release form offers.
+          reach: source.simulee ? undefined : { ...sourceReachHttp(() => lireIdentifiant()), products: sourceBigRoomHttp(() => lireIdentifiant()).produits },
           // The organisation page of the administrator (need 1b): the real server only.
           organisation: source.simulee ? undefined : sourceOrganisationHttp(() => lireIdentifiant()),
+          // The "Small numbers" setting of the administrator: the real server only.
+          smallNumbers: source.simulee ? undefined : smallNumbersHttpSource(() => lireIdentifiant()),
         }),
       ),
   });

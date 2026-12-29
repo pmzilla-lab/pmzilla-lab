@@ -125,6 +125,7 @@ export function etatDuTrimestre(point: PointDeGraphique): EtatTrimestre {
   const etats = [point.lead.state, point.cycle.state];
   if (etats.includes("masked")) return "masked";
   if (etats.includes("insufficient_sample")) return "insufficient_sample";
+  if (etats.includes("no_data")) return "no_data";
   return "value";
 }
 
@@ -145,6 +146,13 @@ export interface Marque {
   texte: string;
 }
 
+// The label of a band, the same in the chart and in the gap legend.
+function bandText(etat: Marque["etat"], libelles: Libelles): string {
+  if (etat === "masked") return libelles.masked;
+  if (etat === "insufficient_sample") return [GLYPHES_ICONES.ellipsis, libelles.insufficient].join(" ");
+  return libelles.noData ?? "";
+}
+
 export function marquesDe(points: readonly PointDeGraphique[], libelles: Libelles, palette: Palette, aspect: Style): Marque[] {
   const marques: Marque[] = [];
   points.forEach((point, rang) => {
@@ -158,7 +166,7 @@ export function marquesDe(points: readonly PointDeGraphique[], libelles: Libelle
         motif: aspect.maskedBorderStyle,
         couleurTexte: palette.maskedText,
         styleTexte: aspect.maskedFontStyle,
-        texte: libelles.masked,
+        texte: bandText(etat, libelles),
       });
     } else if (etat === "insufficient_sample") {
       marques.push({
@@ -169,14 +177,52 @@ export function marquesDe(points: readonly PointDeGraphique[], libelles: Libelle
         motif: aspect.insufficientBorderStyle,
         couleurTexte: palette.insufficientText,
         styleTexte: aspect.insufficientFontStyle,
-        texte: [GLYPHES_ICONES.ellipsis, libelles.insufficient].join(" "),
+        texte: bandText(etat, libelles),
       });
     } else if (etat === "no_data") {
       // Told apart from the two others by its absence of outline and its label, with no new colour: the text colour and the font of the chart.
-      marques.push({ rang, etat, fond: undefined, contour: undefined, motif: undefined, couleurTexte: palette.text, styleTexte: undefined, texte: libelles.noData ?? "" });
+      marques.push({ rang, etat, fond: undefined, contour: undefined, motif: undefined, couleurTexte: palette.text, styleTexte: undefined, texte: bandText(etat, libelles) });
     }
   });
   return marques;
+}
+
+// What the rule "every word fits" needs from the caller (design D1 of mothra-curve-gaps-review-points): the width of one word in the font of
+// the band text, and the width of a category, both in pixels. Passed in, so that the rule needs no canvas.
+export interface ReglageTrous {
+  mesurerMot: (mot: string, styleTexte?: string) => number;
+  largeurCategorie: number;
+}
+
+export function tousLesMotsTiennent(
+  bandes: readonly { texte: string; largeur: number; styleTexte?: string }[],
+  mesurerMot: ReglageTrous["mesurerMot"],
+): boolean {
+  return bandes.every(({ texte, largeur, styleTexte }) => texte.split(" ").every((mot) => mesurerMot(mot, styleTexte) <= largeur));
+}
+
+// Whether every label the chart draws in its bands fits there: a band drawn alone has one category, the shared label of A-06 its whole span.
+function drawnLabelsFit(marques: readonly Marque[], etendue: Etendue | undefined, { mesurerMot, largeurCategorie }: ReglageTrous): boolean {
+  const bandes = marques.flatMap((m, rang) => {
+    const partage = etendue !== undefined && rang < etendue.trimestres;
+    if (partage && rang !== 0) return [];
+    const categories = partage ? etendue.fin - etendue.debut + 1 : 1;
+    return [{ texte: m.texte, styleTexte: m.styleTexte, largeur: categories * largeurCategorie }];
+  });
+  return tousLesMotsTiennent(bandes, mesurerMot);
+}
+
+// The lines of the gap legend, one per band quarter in the order of the categories, when a band label does not fit; none otherwise.
+export function gapLegendLines(
+  points: readonly PointDeGraphique[],
+  libelles: Libelles,
+  palette: Palette,
+  aspect: Style,
+  reglage: ReglageTrous,
+): { quarter: string; state: string }[] {
+  const marques = marquesDe(points, libelles, palette, aspect);
+  if (drawnLabelsFit(marques, etendueUnique(points, marques, placesSurAxe(points).places), reglage)) return [];
+  return marques.map((m) => ({ quarter: libelles.quarter(points[m.rang].quarter), state: m.texte }));
 }
 
 // The parts of the custom series' callback arguments that the drawing reads.
@@ -202,7 +248,7 @@ interface Etendue {
 // only); every value under it comes from the palette and the style tokens.
 // A-06: when `etendue` is given, the label is drawn once, by the first band, centred on all the bands and as wide as they are together;
 // the other bands draw their outline only. Otherwise each band draws its own label.
-function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue): (params: ParamsDessin, api: ApiDessin) => object {
+function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue, withText = true): (params: ParamsDessin, api: ApiDessin) => object {
   return (params, api) => {
     const rang = api.value(1);
     const marque = marques[rang];
@@ -218,7 +264,7 @@ function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue):
       shape: { x: centre - largeur / 2, y: zone.y, width: largeur, height: zone.height },
       style: { fill: marque.fond, stroke: marque.contour, lineWidth: marque.etat === "no_data" ? 0 : aspect.borderWidth, lineDash: marque.motif },
     };
-    if (partage && rang !== 0) return { type: "group", children: [rect] };
+    if (!withText || (partage && rang !== 0)) return { type: "group", children: [rect] };
     return {
       type: "group",
       children: [
@@ -229,7 +275,9 @@ function dessiner(marques: readonly Marque[], aspect: Style, etendue?: Etendue):
             text: marque.texte,
             x: !partage ? centre : (debut + fin) / 2,
             y: zone.y + zone.height / 2,
-            ...(!partage ? {} : { width: fin - debut + largeur, overflow: "break" }),
+            // A band label wraps inside its own band (design D1); the shared label spans all its bands.
+            width: !partage ? largeur : fin - debut + largeur,
+            overflow: "break",
             textAlign: "center",
             textVerticalAlign: "middle",
             fill: marque.couleurTexte,
@@ -262,7 +310,7 @@ function placesSurAxe(points: readonly PointDeGraphique[]): { places: number[]; 
   return { places: points.map((_, i) => (espace && i >= rang ? i + 1 : i)), total: points.length + (espace ? 1 : 0) };
 }
 
-export function construireOptions(points: readonly PointDeGraphique[], libelles: Libelles, palette: Palette, aspect: Style): Record<string, unknown> {
+export function construireOptions(points: readonly PointDeGraphique[], libelles: Libelles, palette: Palette, aspect: Style, reglage?: ReglageTrous): Record<string, unknown> {
   const marques = marquesDe(points, libelles, palette, aspect);
   const { places, total } = placesSurAxe(points);
   const sur = (valeurs: Array<number | null>): Array<number | null> => {
@@ -294,7 +342,10 @@ export function construireOptions(points: readonly PointDeGraphique[], libelles:
       itemStyle: { color: palette.cycleSeries },
     },
   ];
+  const sansValeur = series.every((s) => (s as { data?: Array<number | null> }).data?.every((v) => v === null) ?? true);
   if (marques.length > 0) {
+    const etendue = etendueUnique(points, marques, places);
+    const withText = reglage === undefined || drawnLabelsFit(marques, etendue, reglage);
     series.push({
       type: "custom",
       silent: true,
@@ -302,7 +353,7 @@ export function construireOptions(points: readonly PointDeGraphique[], libelles:
       z: 1,
       data: marques.map((m, i) => [places[m.rang], i]),
       encode: { x: 0 },
-      renderItem: dessiner(marques, aspect, etendueUnique(points, marques, places)),
+      renderItem: dessiner(marques, aspect, etendue, withText),
     });
   }
   return {
@@ -322,8 +373,9 @@ export function construireOptions(points: readonly PointDeGraphique[], libelles:
       min: 0,
       name: libelles.axis,
       nameTextStyle: { color: palette.textMuted },
-      axisLabel: { color: palette.textMuted },
-      splitLine: { lineStyle: { color: palette.border } },
+      // No value at any category: no scale to read (design D3); the axis name stays.
+      axisLabel: { color: palette.textMuted, show: !sansValeur },
+      splitLine: { lineStyle: { color: palette.border }, show: !sansValeur },
     },
     series,
   };

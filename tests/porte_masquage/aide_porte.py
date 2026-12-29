@@ -130,6 +130,12 @@ class Depot:
         self.git("checkout", "-q", "main")
         return sommet
 
+    def archiver_le_change(self, change=CHANGE):
+        """Les fichiers d'une branche qui archive le change (masking-gate-simple-flow, D1 : le change propre est lu dans la plage, jamais dans le nom de la branche) : la prédiction de main quitte
+        son premier chemin et se retrouve, aux mêmes octets, sous le dossier d'archive ; le change devient propre à la plage et la prédiction lue à origin/main est celle qui s'applique."""
+        premier = f"openspec/changes/{change}/prediction-masquage.json"
+        return {premier: None, f"openspec/changes/archive/2026-12-20-{change}/prediction-masquage.json": (self.contenu / premier).read_text(encoding="utf-8")}
+
     def suite(self, nom, fichiers):
         self.git("checkout", "-q", nom)
         sommet = self.valider(fichiers, f"suite de {nom}")

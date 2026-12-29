@@ -8,8 +8,7 @@ Exemple (le point de la plage est écrit avec une paire de guillemets vides, que
 
     python3 -I tools/route_r2.py origin/main.''..HEAD --json
 
-La sortie JSON est {"format": 1, "causes": [...], "raison": null, "chemins_r2": [...]} ; les causes sont celles de la fonction, sans leur préfixe « renvoi au train R2 : » ; chemins_r2 liste les chemins de la route R2 (chemin_r2) et les fichiers évalués
-des postures (contrôle 6), null quand le calcul est impossible. Codes de sortie : 0 ni cause ni chemin, 1 au moins
+La sortie JSON est {"format": 1, "causes": [...], "raison": null, "chemins_r2": [...]} ; les causes sont celles de la fonction, sans leur préfixe « renvoi au train R2 : » ; chemins_r2 liste les chemins de la route R2 (chemin_r2), null quand le calcul est impossible. Codes de sortie : 0 ni cause ni chemin, 1 au moins
 une cause ou un chemin (un calcul que la fonction ne peut pas faire est lui-même une cause), 2 usage, 4 calcul impossible (le module tools/causes_r2.py est absent de ce dossier, une révision est inconnue, git échoue ;
 les causes sont null). Le module est cherché dans le dossier de ce fichier, jamais ailleurs : tools/finish_checks.py n'est pas requis. Absent de la copie figée, l'enveloppe du tronc renvoie en route R2 (échec fermé).
 Remplace : rien (outil neuf). Retrait : avec le tronc direct.
@@ -89,19 +88,7 @@ def _causes_du_produit(produit: Path, tip_c: str, chemins: list[str]) -> list[st
     return sorted(trouvees)
 
 
-LISTE_EVALUES = "tests/postures/fichiers-evalues.txt"
 FICHIER_CONTROLES = "tools/finish_checks.py"
-
-
-def _revs_de_lecture(origine: str, tip_c: str) -> list[str]:
-    """Les révisions où les listes se lisent : le sommet, la base commune, origin/main et le main local (ceux qui existent) ; l'union des lectures s'applique."""
-    revs = [tip_c, origine]
-    for ref in ("refs/remotes/origin/main", "refs/heads/main"):
-        fait = _executer(Path.cwd(), "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")
-        valeur = fait.stdout.decode().strip()
-        if fait.returncode == 0 and valeur and valeur not in revs:
-            revs.append(valeur)
-    return revs
 
 
 def _symboles(texte, noms) -> dict | None:
@@ -127,25 +114,15 @@ def _symboles(texte, noms) -> dict | None:
 
 
 def _causes_de_chemins(origine: str, tip_c: str, chemins: list[str]) -> tuple[list[str], list[str]]:
-    """Les causes que la différence porte par ses chemins : un chemin de la route R2, un fichier évalué des postures (contrôle 6), un symbole de GARDE_ROUTES dont le texte change, un fichier de la garantie du masquage.
-    Les règles viennent de tools/causes_r2.py (chemin_r2, GARDE_ROUTES, GARANTIE_MASQUAGE) ; seule la liste des fichiers évalués se lit dans le dépôt, à chaque révision de lecture.
-    Rend aussi `chemins_r2` (change test-strategy-protected-merge) : les chemins de la route R2 (chemin_r2, une seule source) et les fichiers évalués des postures (contrôle 6), triés, sans doublon."""
+    """Les causes que la différence porte par ses chemins : un chemin de la route R2, un symbole de GARDE_ROUTES dont le texte change, un fichier de la garantie du masquage (guard-r2-postures-out, D2 : les fichiers évalués des postures n'en sont plus une).
+    Les règles viennent de tools/causes_r2.py (chemin_r2, GARDE_ROUTES, GARANTIE_MASQUAGE). Rend aussi `chemins_r2` : les chemins de la route R2 (chemin_r2, une seule source), triés, sans doublon."""
     trouvees = []
     chemins_r2 = set()
     for chemin in chemins:
         if controles.chemin_r2(chemin):
             trouvees.append(f"chemin de la route R2 : {chemin}")
             chemins_r2.add(chemin)
-    evalues: list[str] = []
-    for rev in _revs_de_lecture(origine, tip_c):
-        texte = controles._afficher(Path.cwd(), rev, LISTE_EVALUES)
-        if texte is not None:
-            evalues += [l.strip() for l in texte.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-    motifs_evalues = evalues + [e.rstrip("/") + "/" for e in evalues if not e.endswith("/")]   # une entrée est un pathspec Git : un dossier sans « / » final couvre ce qu'il contient (comme le contrôle 6)
     for chemin in chemins:
-        if controles.couvert(chemin, motifs_evalues):
-            trouvees.append(f"fichier évalué des postures (contrôle 6) : {chemin}")
-            chemins_r2.add(chemin)
         if controles.couvert(chemin, list(controles.GARANTIE_MASQUAGE)):
             trouvees.append(f"garantie du masquage touchée : {chemin}")
     if FICHIER_CONTROLES in chemins:   # une liaison, dans ce module, d'un nom que causes_r2.py porte affaiblit la route R2 sans toucher un symbole listé (revue d'Argus tour 3, G2)
@@ -174,7 +151,7 @@ def causes(base: str, tip: str, listes_depuis=None):
 
 
 def calculer(base: str, tip: str, listes_depuis=None):
-    """(causes, None, chemins_r2) | (None, raison, None) : les causes de la plage et le champ structuré `chemins_r2` (les chemins de la route R2 et les fichiers évalués du contrôle 6)."""
+    """(causes, None, chemins_r2) | (None, raison, None) : les causes de la plage et le champ structuré `chemins_r2` (les chemins de la route R2)."""
     try:
         if listes_depuis is not None:
             fait = _executer(listes_depuis, "rev-parse", "--git-dir")

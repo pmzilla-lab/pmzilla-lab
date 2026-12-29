@@ -27,12 +27,6 @@ tools/version_photo.py
 contrats/cas-masquage*.json
 
 # Le noyau du masquage de Mothra et ses tests (Q3).
-mothra/contract/src/masquage.ts
-mothra/contract/src/lecture-vue.ts
-mothra/contract/src/cellule.ts
-mothra/contract/test/cellule.test.ts
-mothra/contract/test/cellule-zero-anciens.test.ts
-mothra/contract/test/stats-sans-anciens.test.ts
 
 # Les tests et les oracles de masquage.
 tests/oracle_masquage/
@@ -40,17 +34,13 @@ tests/*masquage*
 tests/*masquer*
 tests/*mask*
 tests/*masquee*
-mothra/*masquage*
-mothra/*masquee*
+# Le même nom en anglais (W29) : les fichiers de Mothra dont le nom dit « masking ». Un motif, pas une ligne explicite : il reste juste quand un fichier part.
+mothra/*masking*
+# R-825 : un nom en « masked » (le test de la page du verdict retenu par le masquage). Ajout seul, plus strict.
+mothra/*masked*
 
 # Les ajouts de R-20261123-20 (variante B et B6).
-mothra/contract/src/plancher.ts
 contrats/vues.json
-mothra/server/src/service.ts
-mothra/contract/src/chargeur.ts
-mothra/contract/src/reduction.ts
-mothra/contract/src/lead-cycle.ts
-tests/flow_views/test_stats_sans_anciens.py
 
 # Entrée attendue (R-20261123-29, G6) : la source unique des vues fermées que Mothra refuse sur le jeu réel ; créée par la tâche 15.4a du change mothra-real-counts,
 # pas encore suivie. Le test de couverture ne la dit pas périmée tant qu'elle n'est pas suivie.
@@ -59,5 +49,30 @@ contrats/vues-refusees.json
 # La clearance du masquage et la plage de masquage de la fusion protégée (change test-strategy-protected-merge, D5) : un fichier dont le nom dit masquage.
 tools/clearance_masquage.py
 
+# Le relevé de forme (change guard-delegation-colima-pinned-shape, design D6 ; revue d'Argus tour 2, N4) : le module qui lit la forme de la base réelle (masque les comptes sous 5, filtre les projets interdits) et la liste fermée de ses relevés.
+tools/releve_forme.py
+tools/releve_forme.py.lock
+tools/releves_forme.txt
+
+# La portée par release (mothra-reach-by-release) : sa lecture masquée, complémentaire au seuil effectif (R-20261222-32).
+
+# La liste fermée des genres de fiche publiés sur le jeu réel (mothra-slice-2, D5, H-17) : un genre n'y entre qu'après un run d'oracle vert inscrit au registre.
+mothra/contract/src/real-data-sheet-kinds.ts
+# Le masquage optionnel (masking-optional, D8) : la clé d'accès, son branchement, le refus de démarrer en session et sans terminal, la liste fermée des genres
+# servis sur le jeu réel, les 404 d'un genre fermé et de la portée.
+mothra/server/src/cle-acces.ts
+mothra/server/test/cle-acces.test.ts
+mothra/server/src/routes/serveur.ts
+mothra/server/src/demarrage.ts
+mothra/server/test/demarrage.test.ts
+mothra/server/test/real-data-sheets.test.ts
+mothra/server/src/fiches/corps.ts
+mothra/server/src/fiches/age-travail.ts
+mothra/server/test/corps.test.ts
+mothra/server/src/routes/reach.ts
+mothra/server/test/reach-donnees-reelles.test.ts
+
 # Auto-couverture.
 tools/finish_masking_paths.txt
+# Lot 5: the test of the password names line (masking). A pattern, not an explicit line: it stays valid before the switch and after a revert.
+tests/simulation_geste/*step_header*

@@ -72,13 +72,18 @@ def lancer(args, environ, t) -> int:
         print(t("no_terminal"), file=sys.stderr)
         return 3
     try:
-        reglages = flux_config.story_quality(hj.reglages())
+        brut = hj.reglages()
+        reglages = flux_config.story_quality(brut)
     except flux_config.ErreurPlafond:
         print(t("cap_invalid"), file=sys.stderr)
         return 3
     except ErreurConfig as erreur:
         print(t("settings_unreadable", detail=str(erreur)), file=sys.stderr)
         return 1
+    interdits = flux_config.forbidden_list(brut)          # design D9 : un élément d'un projet interdit n'est jamais montré
+    if interdits is None:
+        print(t("forbidden_list_missing"), file=sys.stderr)
+        return flux_config.CODE_PROJET_INTERDIT
     minimum = (reglages or {}).get("review_sample_size")       # sans bloc ni réglage : aucun minimum
     if minimum is not None and taille < minimum:
         print(t("sample_below_minimum", n=minimum), file=sys.stderr)
@@ -88,12 +93,16 @@ def lancer(args, environ, t) -> int:
     except store.ErreurMagasin:
         print(t("db_unreachable"), file=sys.stderr)
         return 1
+    magasin.interdits = interdits
     try:
         try:
             textes = magasin.echantillon(equipe, taille, nouvel_alea())
         except Exception as erreur:
             print(t("db_error", kind=type(erreur).__name__), file=sys.stderr)
             return 1
+        ligne = flux_config.forbidden_line(int(getattr(magasin, "ecartes", 0) or 0), 0, t.language)
+        if ligne:          # D2 : un nombre, jamais une clé
+            print(ligne)
         if not textes:
             print(t("no_item_for_team"))
             return 0

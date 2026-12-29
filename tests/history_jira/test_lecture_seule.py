@@ -716,6 +716,7 @@ class AccesUnique(unittest.TestCase):
         "watch_lab.py": ({"httpx", "socket"}, "flux publics de la veille", "collecte de la veille"),
         "watch_triage.py": ({"httpx"}, "machine locale", "moteur local du tri de la veille"),
         "doctor.py": ({"socket", "urllib.error", "urllib.request"}, "machine locale", "sondes de santé du laboratoire"),
+        "mothra_real_start.py": ({"socket"}, "machine locale", "sonde du port local du serveur"),
         "watch.sh": ({"curl"}, "machine locale", "présence du moteur local"),
         "evals_auto.sh": ({"curl"}, "machine locale", "présence du moteur local"),
     }

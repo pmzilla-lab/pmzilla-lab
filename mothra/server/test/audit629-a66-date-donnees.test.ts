@@ -12,8 +12,9 @@ import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { creerCalculCorps } from "../src/fiches/corps.ts";
 import { creerCalculPanneaux } from "../src/fiches/panneaux.ts";
 import { construireServeur } from "../src/routes/serveur.ts";
-import { AccesFictif, SENTINELLE, contrat, journalCapture, refusSynthetique } from "./aide.ts";
+import { AccesFictif, SENTINELLE, contrat, journalCapture } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
 const RELECTEUR = { "x-mothra-user": "agile-lead-2" };
@@ -26,7 +27,7 @@ function monter(jour: () => string, depot = new DepotMemoire()) {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
     fiches: {
       depot,
@@ -35,7 +36,6 @@ function monter(jour: () => string, depot = new DepotMemoire()) {
         return corpsSynthetique();
       },
       motifsNoms: [],
-      reduite: false,
       aujourdhui: jour,
     },
   });
@@ -88,9 +88,9 @@ test("creation, time zone: the default clock is the UTC day, read at the request
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [] },
   });
   const r = await creer(app, "2026-01-01");
   assert.equal(r.statusCode, 422);
@@ -162,7 +162,7 @@ test("a published sheet stays served from its frozen content, whatever the quart
   let jour = "2026-11-12";
   const { app, depot } = monter(() => jour);
   const id = await depot.creer({ ...DEMANDE, managementQuestion: "predictability", effect: { text: "E.", lang: "en" }, cause: { text: "C.", lang: "en" }, createdBy: "agile-lead-1" });
-  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: RELECTEUR })).statusCode, 200);
+  assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: RELECTEUR, payload: readContent("E.", "C.") })).statusCode, 200);
   assert.equal((await app.inject({ method: "POST", url: `/api/sheets/${id}/publish`, headers: AUTEUR })).statusCode, 200);
   jour = "2027-05-01";
   const r = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
@@ -242,13 +242,13 @@ async function monterAvecVues(debuts: string[], jour: string, journal: false | {
   const depot = new DepotMemoire();
   for (const [code, value] of SEUILS) await depot.ajouterSeuil({ code, value, setOn: "2026-02-01", setBy: "author-1", setByRole: "author" });
   const acces = new AccesParVue(debuts);
-  const calcul = creerCalculCorps({ acces, contrat, seuil: 5, depot, identifiantEquipe, mode: { jeu: "synthetic", comptesAutorises: false }, refus: refusSynthetique() });
+  const calcul = creerCalculCorps({ acces, contrat, lireSeuil: async () => 5, depot, identifiantEquipe, mode: { jeu: "synthetic" } });
   const { app } = construireServeur({
     contrat,
     acces,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal,
-    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], reduite: false, aujourdhui: () => jour },
+    fiches: { depot, calculerCorps: calcul.calculerCorps, verifierCreation: calcul.verifierCreation, motifsNoms: [], aujourdhui: () => jour },
   });
   const id = await depot.creer({ chart: "lead_cycle_h5", scope: SCOPE, dataDate: "2026-03-15", managementQuestion: "predictability", effect: { text: "E.", lang: "en" }, cause: { text: "C.", lang: "en" }, createdBy: "agile-lead-1" });
   return { app, depot, id };
@@ -278,7 +278,7 @@ test("midnight race: today is 31 March 23:59:59 UTC, the views already give the 
 
 test("midnight race at the review: the views give the window of the next quarter: refused DATA_DATE_STALE, the draft stays a draft", async () => {
   const { app, depot, id } = await monterAvecVues(DEBUTS_2026, "2026-03-31");
-  const relue = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: RELECTEUR });
+  const relue = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: RELECTEUR, payload: readContent("E.", "C.") });
   assert.equal(relue.statusCode, 409);
   assert.deepEqual(relue.json(), CODE_PERIMEE);
   assert.equal((await depot.lire(id))?.state, "draft", "the body is read before the review is written");
@@ -292,9 +292,9 @@ test("the log of the refusals holds the code and no date: 422 at creation, 409 a
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: { level: "info", stream: journal.stream },
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => jour },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => jour },
   });
   assert.equal((await creer(app, "2026-11-13")).statusCode, 422);
   const perimee = await depot.creer({ ...DEMANDE, dataDate: "2026-07-01", managementQuestion: "predictability", effect: { text: "E.", lang: "en" }, cause: { text: "C.", lang: "en" }, createdBy: "agile-lead-1" });
@@ -302,7 +302,7 @@ test("the log of the refusals holds the code and no date: 422 at creation, 409 a
   assert.ok(journal.texte().includes('"code":"DATA_DATE_STALE"'), "the 409 of the review of a stale draft is logged with its code, before the window race");
   await app.close();
   const course = await monterAvecVues(DEBUTS_2026, "2026-03-31", { level: "info", stream: journal.stream });
-  assert.equal((await course.app.inject({ method: "POST", url: `/api/sheets/${course.id}/review`, headers: RELECTEUR })).statusCode, 409);
+  assert.equal((await course.app.inject({ method: "POST", url: `/api/sheets/${course.id}/review`, headers: RELECTEUR, payload: readContent("E.", "C.") })).statusCode, 409);
   await course.app.close();
   const texte = journal.texte();
   assert.ok(texte.includes('"code":"DATA_DATE_OUT_OF_RANGE"'), "the 422 of the creation is logged with its code");
@@ -322,13 +322,13 @@ function monterPanneaux(debuts: string[]) {
         : [];
     },
   };
-  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT_PANNEAUX, seuil: 5, identifiantEquipe, refus: refusSynthetique() });
+  const calcul = creerCalculPanneaux({ acces, contrat: CONTRAT_PANNEAUX, lireSeuil: async () => 5, identifiantEquipe });
   const { app } = construireServeur({
     contrat: CONTRAT_PANNEAUX,
     acces,
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    panneaux: { ...calcul, mode: { jeu: "synthetic", comptesAutorises: false }, aujourdhui: () => "2026-03-31" },
+    panneaux: { ...calcul, mode: { jeu: "synthetic" }, aujourdhui: () => "2026-03-31" },
   });
   return app;
 }

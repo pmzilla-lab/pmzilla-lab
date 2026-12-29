@@ -348,6 +348,10 @@ def regles_de(interne: dict) -> Regles:
 
 SQL_TICKETS = ("SELECT i.key, i.type, coalesce(t.name, '(sans équipe)'), i.created_at, i.resolved_at, i.out_of_export_at IS NOT NULL "
                "FROM flow.issues i LEFT JOIN flow.teams t ON t.id = i.team_id")
+# Verrou du projet interdit (change jira-flow-forbidden-project-lock, D1) : le fragment qui laisse hors de la photo les tickets d'un projet interdit
+# (projet ou préfixe de la clé dans la liste, en minuscules) ; posé seulement quand le magasin porte la liste des réglages.
+SQL_SANS_INTERDIT = (" WHERE NOT (lower(i.project) = ANY(%(interdits)s) "
+                     "OR lower(regexp_replace(i.key, '-[0-9]+$', '')) = ANY(%(interdits)s))")
 # Versions et périodes des seuls défauts : les autres tickets ne servent qu'au débit en correction. Transitions de TOUS les types (décision 3 du
 # 2026-10-23) : une seule définition des fermetures, celle de instant_de_resolution, pour les défauts comme pour le débit.
 SQL_VERSIONS = ("SELECT v.issue_key, v.kind, v.name FROM flow.issue_current_versions v JOIN flow.issues i ON i.key = v.issue_key "
@@ -396,12 +400,17 @@ class MagasinBase:
 
     def __init__(self, conn):
         self.conn = conn
+        self.interdits: tuple[str, ...] = ()          # projets interdits des réglages : posés par main ; leurs tickets ne sont jamais lus
+
+    def _bas(self) -> dict:
+        return {"interdits": [i.strip().casefold() for i in self.interdits]}
 
     def lire_tickets(self, types_defaut) -> list[Ticket]:
         types = sorted(types_defaut)
         parametres = {"types": types}
         brut: dict[str, Ticket] = {}
-        for cle, type_, equipe, cree, resolu, hors_export in self.conn.execute(SQL_TICKETS):
+        sql_tickets = SQL_TICKETS + SQL_SANS_INTERDIT if self.interdits else SQL_TICKETS
+        for cle, type_, equipe, cree, resolu, hors_export in self.conn.execute(sql_tickets, self._bas() if self.interdits else None):
             brut[cle] = Ticket(type=type_ or "", equipe=equipe, cree=cree, resolu=resolu, hors_export=bool(hors_export))
         fix: dict[str, set] = {}
         affects: dict[str, set] = {}
@@ -454,6 +463,8 @@ class MagasinBase:
 
     def lire_sorties_stockees(self) -> list[tuple]:
         """(nom, date de sortie, drapeau, ticket sorti de l'export) de chaque ligne de versions courantes stockée."""
+        if self.interdits:
+            return [tuple(ligne) for ligne in self.conn.execute(SQL_SORTIES_STOCKEES + SQL_SANS_INTERDIT, self._bas())]
         return [tuple(ligne) for ligne in self.conn.execute(SQL_SORTIES_STOCKEES)]
 
     def ecrire_registre(self, attributs: dict) -> None:
@@ -651,9 +662,16 @@ def main(argv: list[str] | None = None, environ=None, ouvrir_magasin=None) -> in
     magasin = None
     try:
         regles = None
+        interdits = None
         if args.commande != "adopt-n":                          # les types de défaut avant toute connexion, avant toute écriture
             regles = regles_de(lire_reglages(emplacement_reglages(environ)))
+            interdits = cfg.forbidden_from_file(emplacement_reglages(environ))          # D2 : liste lue par le lecteur commun dans le fichier des réglages de l'outil, avant toute connexion
+            if interdits is None:
+                print(cfg.forbidden_missing_phrase(args.language), file=sys.stderr)
+                return cfg.CODE_PROJET_INTERDIT
         magasin = ouvrir_magasin()
+        if interdits:
+            magasin.interdits = interdits          # verrou : les tickets d'un projet interdit ne sont pas lus (magasin réel ; un faux l'ignore)
         if args.commande == "reconstruct":
             return reconstruire(args, magasin, regles, maintenant, t)
         if args.commande == "take":

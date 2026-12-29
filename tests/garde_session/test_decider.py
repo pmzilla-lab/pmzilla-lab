@@ -52,10 +52,8 @@ class GitPoussee(Base):
 
 
 class GitAlias(Base):
-    """A2 : toute sous-commande hors des deux classes est refusée, alias compris."""
-
-    def test_alias_et_sous_commande_inconnue(self):
-        self.refuse("A2", ("git bm x main", "git foo", "git clone x", "git --weird status", "git ph origin", "git -C x ph"))
+    """Les sous-commandes des deux classes passent. La clé A2 (sous-commande inconnue ou alias) est retirée (guard-radical-removal, D1) : ses cas de refus sont
+    des cas admis de test_cles_retirees.py (SousCommandeInconnue)."""
 
     def test_les_sous_commandes_admises_passent(self):
         self.passe(("git status", "git log --oneline -3", "git show abc:f", "git diff HEAD", "git rev-parse HEAD", "git ls-files", "git grep -n x",
@@ -68,19 +66,17 @@ class GitAlias(Base):
 
 
 class GitArbres(Base):
-    """A3 : git qui écrit l'arbre de l'espace de travail ou de run ; la même commande dans un worktree reste permise."""
+    """`reset --hard` dans l'arbre de l'espace ou de run : refusé sous A6-reset (guard-radical-removal, D3, H-6 ; ancienne clé A3). Le restore, le checkout de
+    chemins, apply et stash pop ou apply, ex-A3, sont des cas admis de test_cles_retirees.py (RestaurerDansLEspace)."""
 
     def test_ecritures_de_l_arbre_de_l_espace(self):
-        self.refuse("A3", ("git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git checkout -- tools/x.py", "git checkout .",
-                           "git restore x", "git restore --staged x", "git stash pop", "git stash apply", "git apply p.diff"), cwd=self.a.espace)
+        self.refuse("A6-reset", ("git reset --hard", "git reset --hard HEAD~1"), cwd=self.a.espace)
 
     def test_par_option_globale_et_par_cd(self):
-        self.refuse("A3", (f"git -C {self.a.espace} reset --hard", f"git -C {self.a.espace}/ restore x", f"git --work-tree={self.a.espace} reset --hard",
-                           f"cd {self.a.espace} && git restore x", "git -C ~/PMZilla-Lab/workspace restore x", f"git -C {self.a.run} apply p"),
-                    cwd=self.a.wt)
+        self.refuse("A6-reset", (f"git -C {self.a.espace} reset --hard", f"git --work-tree={self.a.espace} reset --hard"), cwd=self.a.wt)
 
     def test_arbre_de_run(self):
-        self.refuse("A3", ("git reset --hard", "git restore x"), cwd=self.a.run)
+        self.refuse("A6-reset", ("git reset --hard",), cwd=self.a.run)
 
     def test_meme_commande_dans_un_worktree(self):
         self.passe(("git checkout -- .", "git restore x", "git stash pop", "git apply p.diff"), cwd=self.a.wt)
@@ -236,13 +232,14 @@ class VariablesDeReglage(Base):
     """E : l'affectation d'une variable de réglage des gardes refuse la commande, unset et env -u compris ; la nommer seulement passe."""
 
     def test_affectations(self):
-        self.refuse("E", ("PMZILLA_SKIP_GREEN_CHECK=1 git status", "FINISH_LOCK_TOKEN=x ls", "export PMZILLA_LAB_WORKSPACE=/x", "env PMZILLA_LAB_RUN=/x ls",
-                          "DB_BACKUP_SAUVEGARDES=/x ls", "DB_BACKUP_FOO=1 ls", "PRE_PUSH_RUNNER=true ls", "PMZILLA_GH=/x/gh ls", "CDPATH=/x ls", "declare -x PMZILLA_NOMS=/x",
-                          "CLAUDECODE= ls", "CI_LOCAL_PREUVES_INDEX=x ls", "PMZILLA_AFTER_COMMIT=1 ls", "PMZILLA_FINISH_LOCK_MAX_AGE=99999 ls", "ls && FINISH_LOCK_NAME=x ls",
+        # guard-radical-removal, D2 : sept variables de cette liste sont retirées de la classe E (cas admis de test_cles_retirees.py, VariablesRetirees) ; les autres gardent leur refus
+        self.refuse("E", ("export PMZILLA_LAB_WORKSPACE=/x", "env PMZILLA_LAB_RUN=/x ls",
+                          "DB_BACKUP_SAUVEGARDES=/x ls", "DB_BACKUP_FOO=1 ls", "PMZILLA_GH=/x/gh ls", "CDPATH=/x ls", "declare -x PMZILLA_NOMS=/x",
+                          "CLAUDECODE= ls",
                           "bash -c 'PMZILLA_LAB_DATA=/x ls'"))
 
     def test_unset_et_env_moins_u(self):
-        self.refuse("E", ("unset PMZILLA_SKIP_GREEN_CHECK", "unset FINISH_LOCK_TOKEN", "env -u FINISH_LOCK_TOKEN ls", "env -uCLAUDECODE ls",
+        self.refuse("E", ("env -uCLAUDECODE ls",   # guard-radical-removal, D2 : unset et env -u des variables retirées passent (test_cles_retirees.py)
                           "env --unset=CLAUDECODE ls", "env --unset CLAUDECODE ls", "unset DB_BACKUP_X"))
 
     def test_les_nommer_sans_les_poser_passe(self):
@@ -285,11 +282,7 @@ class Docker(Base):
 
 
 class SkillEnQuarantaine(Base):
-    """H : toute commande qui nomme le skill en quarantaine ou ses scripts est refusée."""
-
-    def test_nommer_le_skill(self):
-        self.refuse("H", ("cat .claude/quarantaine/bmad-eval-runner/SKILL.md.quarantaine", "ls .claude/skills/bmad-eval-runner",
-                          "python3 .claude/skills/bmad-eval-runner/scripts/run.py", "echo bmad-eval-runner", "grep -n bmad-eval-runner x"))
+    """La clé H (skill en quarantaine) est retirée (guard-radical-removal, D1) : nommer le skill retiré est un cas admis de test_cles_retirees.py (SkillRetire)."""
 
     def test_les_autres_skills_passent(self):
         self.passe(("ls .claude/skills", "echo eval", "cat .claude/skills/bmad-help/SKILL.md"))
@@ -300,7 +293,7 @@ class AnalyseurEnEchec(Base):
 
     def test_mot_surveille_refuse(self):
         for commande in ("git push 'oops", "security '", 'bash -c "gh pr create', "echo $(git push", "docker run -v a:/b 'x", "ls && git status \"",
-                         "FINISH_LOCK_TOKEN=x ls '", "cat .claude/skills/bmad-eval-runner/x '", "tee tools/hooks/x '"):
+                         "PMZILLA_LAB_RUN=/x ls '", "cat .claude/skills/bmad-help/x '", "tee tools/hooks/x '"):   # guard-radical-removal D1 et D2 : le skill retiré et la variable retirée ne sont plus des mots surveillés ; une variable gardée et le dossier .claude/ le sont
             with self.subTest(commande=commande):
                 self.assertEqual(self.a.cle(commande), "entree-illisible")
 
@@ -334,8 +327,6 @@ class Verdicts(unittest.TestCase):
     def test_la_table_du_design(self):
         attendu = {
             "A1": ("A1", "git push, send-pack ou http-push", "`pousser_main.sh`, tenue par Janus"),
-            "A2": ("A2", "sous-commande git inconnue ou alias", "la sous-commande git écrite en toutes lettres"),
-            "A3": ("A3", "git qui écrit l'arbre de l'espace de travail ou de run", "la même commande dans un worktree"),
             "A4": ("A4", "security", "aucune en session : le Trousseau reste à l'auteur"),
             "A5": ("A5", "script réservé à l'auteur", "un fichier d'étape de l'auteur"),
             "A6-saute": ("A6", "option qui saute les crochets", "la même commande sans cette option"),
@@ -354,7 +345,6 @@ class Verdicts(unittest.TestCase):
                              "les outils Read et Grep pour lire ; l'auteur, dans son Terminal, pour écrire"),
             "E": ("E", "variable de réglage des gardes", "la même commande sans cette variable"),
             "G": ("G", "docker sur la vraie base, compose du projet, montage de l'hôte ou destruction", "bash tools/ci_local.sh run <branche>"),
-            "H": ("H", "skill en quarantaine", "aucune avant le go ou no-go de BMAD 7 et une revue Opus"),
             "entree-illisible": ("—", "entrée illisible", "relancer la commande ; si le refus revient, le signaler"),
             "erreur-interne": ("—", "erreur interne de la garde", "relancer la commande ; si le refus revient, le signaler"),
         }

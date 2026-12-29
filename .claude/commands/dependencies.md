@@ -7,18 +7,11 @@ This command is written in English, but the user is served in their own language
 
 Reading of the dependency map "$ARGUMENTS" (empty: the most recent report). The computation is done by the script, locally: your job is the interpretation.
 
-## 1. Find the report
+## 1. Stop: the report is not opened
 
-In `Flux-Lab/rapports/`, take the `dependances-*.md` file indicated by "$ARGUMENTS" (a path, or the scope name: `dependances-<nom>-AAAA-MM-JJ.md`, or `dependances-<nom>-projets-AAAA-MM-JJ.md` for a report aggregated by project), otherwise the most recent one. Read its `.json` only if you need an exact figure. The data stay in the database, out of your reach, and the report contains no ticket key.
+This command no longer opens `Flux-Lab/rapports/`. Whatever "$ARGUMENTS" says, answer only that, in the user's language: the reading of the dependency map is not available in a session, because a session does not read the dependency reports; then stop. Do not list, open or search that folder, do not run a command to get the figures, do not look for another file or route to them, and do not ask the user to paste them. No analysis and no call to Critic.
 
-If there is no report, stop and give the commands to run in the Terminal, from `~/PMZilla-Lab/workspace`:
-
-```
-uv run tools/dependencies_jira.py diagnose [--scope ABC,DEF] [--exclude ABC,DEF]
-uv run tools/dependencies_jira.py compute --name <perimetre> [--by project] [--scope ABC,DEF] [--exclude ABC,DEF] [--weeks 26]
-```
-
-Both read the database, with no file to give; the data are brought up to date by the monthly run (`uv run tools/flow_monthly.py`; see the monthly procedure in `docs/pmzilla/installation.md`). The scope comes from `--scope` or, failing that, from `scope_projects` (old name: `projets_perimetre`) in `flux.yaml`; the other projects read only serve to locate the team on the other side of a link. The projects left out of the map come from `--exclude` (`none` or `aucun` for no exclusion) or, failing that, from `dependency_excluded_projects` in `flux.yaml`, or failing that from `excluded_projects`, shared with the flow report; the command never edits `flux.yaml`.
+Sections 2 to 4 below are suspended: do not apply them. The report contains no ticket key.
 
 ## 2. Open with a verdict
 

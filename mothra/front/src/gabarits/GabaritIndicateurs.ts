@@ -1,4 +1,4 @@
-// The indicators page template (mothra-demo-habillage D7, D17): the brand band (the serif title and the introduction as its lead text), the
+// The indicators page template (mothra-demo-habillage D7, D17): the brand band (the title and the introduction as its lead text), the
 // context line, a grid of cards, then the footer. It serves the home; it holds no `section`. The band comes first, so that it is the first child
 // of `main` (mothra-pmzilla-identity I5).
 import { createElement as h, Fragment } from "react";
@@ -21,7 +21,7 @@ export function GabaritIndicateurs({ titre, introduction, contexte, cartes, pied
   return h(
     Fragment,
     null,
-    h(BandeauMarque, { titre: intl.formatMessage({ id: titre }), famille: "heading", taille: "accueil", texteSecondaire: intl.formatMessage({ id: introduction }) }),
+    h(BandeauMarque, { titre: intl.formatMessage({ id: titre }), famille: "display", taille: "accueil", texteSecondaire: intl.formatMessage({ id: introduction }) }),
     h(
       "div",
       { className: "gabarit-indicateurs" },

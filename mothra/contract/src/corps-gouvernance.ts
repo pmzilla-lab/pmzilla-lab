@@ -76,6 +76,9 @@ export function verdictGouvernance(entree: EntreeVerdictGouvernance): ResultatVe
   if (epics === null || epics.state === "masked") {
     return rendre("masked", { h1Reasons: ["median_masked"] });
   }
+  if (epics.state === "no_data") {
+    return rendre("insufficient_sample", { h1Reasons: ["median_insufficient_sample"] });
+  }
   if (epics.value < entree.medianMinItems) {
     return rendre("insufficient_sample", { h1Reasons: ["median_insufficient_sample"] });
   }
@@ -84,6 +87,9 @@ export function verdictGouvernance(entree: EntreeVerdictGouvernance): ResultatVe
   }
   if (medianDays === null || medianDays.state === "masked" || medianShare === null || medianShare.state === "masked") {
     return rendre("masked", { h1Reasons: ["median_masked"] });
+  }
+  if (medianDays.state === "no_data" || medianShare.state === "no_data") {
+    return rendre("insufficient_sample", { h1Reasons: ["median_insufficient_sample"] });
   }
   const medianeJours = au_dessus(medianDays.value, entree.daysMax);
   const medianeParts = au_dessus(medianShare.value, entree.shareMax);
@@ -99,7 +105,7 @@ export function verdictGouvernance(entree: EntreeVerdictGouvernance): ResultatVe
   ] as const) {
     if (!mediane) continue;
     if (p85 === null || p85.state === "masked") p85Masque = true;
-    else if (au_dessus(p85.value, seuil)) confirme = true;
+    else if (p85.state === "value" && au_dessus(p85.value, seuil)) confirme = true;
   }
   if (!confirme) {
     return rendre("not_settled", { h1Reasons: p85Masque ? ["p85_masked"] : [] });
@@ -157,7 +163,8 @@ export function corpsGouvernance(entree: EntreeGouvernance): CorpsDepuisVues {
   const changee = entree.mappingValidatedOn !== null && entree.mappingValidatedOn >= ancien && entree.mappingValidatedOn < decalerTrimestres(recent, 1);
 
   const ligne = entree.vue.rows.find((r) => texteDe(r, "period") === ANNEE_GROUPEE);
-  const lire = (colonne: string): CelluleLue | null => celluleDe(ligne, colonne);
+  // With masking off, an absent row is an absent measure, never a masked one.
+  const lire = (colonne: string): CelluleLue | null => celluleDe(ligne, colonne) ?? (seuilVue === null ? { state: "no_data" } : null);
   const epics = lire("epics_n");
   const passes = lire("skipped_governance_n");
   const tronques = lire("truncated_history_n");
@@ -222,10 +229,12 @@ export function corpsGouvernance(entree: EntreeGouvernance): CorpsDepuisVues {
   // The share of the committed epics left out for a truncated history (design D5, D11): from visible cells only, never estimated.
   let part: PartEcartee;
   if (tronques !== null && epics !== null && passes !== null && tronques.state === "value" && epics.state === "value" && passes.state === "value") {
-    part = { state: "value", value: (100 * tronques.value) / (tronques.value + epics.value + passes.value) };
+    const total = tronques.value + epics.value + passes.value;
+    part = total === 0 ? { state: "no_data" } : { state: "value", value: (100 * tronques.value) / total };
   } else {
     const masquee = [tronques, epics, passes].find((x) => x !== null && x.state === "masked");
-    part = { state: "masked", threshold: masquee !== undefined && masquee !== null && masquee.state === "masked" ? masquee.threshold : seuilVue, reason: "masked" };
+    const seuilMasque = masquee !== undefined && masquee !== null && masquee.state === "masked" ? masquee.threshold : seuilVue;
+    part = seuilMasque === null ? { state: "no_data" } : { state: "masked", threshold: seuilMasque, reason: "masked" };
   }
 
   const couverture = celluleOuMasquee(epics, seuilVue);

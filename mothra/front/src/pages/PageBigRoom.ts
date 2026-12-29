@@ -16,6 +16,7 @@ import { CLE_RELEASES, optionsProduits, optionsReleases } from "../api/bigRoom.t
 import type { IterationDeRelease, ReleaseLue, SourceBigRoom } from "../api/bigRoom.ts";
 import { ErreurApi } from "../api/vue.ts";
 import { CODES_ITERATIONS, messageDuRefus } from "../i18n/bigRoom.ts";
+import { longDate } from "../i18n/dates.ts";
 import { PlanEvenement } from "./PlanEvenement.ts";
 
 export interface PropsPageBigRoom {
@@ -158,11 +159,11 @@ export function PageBigRoom({ source }: PropsPageBigRoom): ReactElement {
           { key: release.id, className: "big-room-release" },
           // A release of need 1a has no display name yet: it is shown to be completed.
           h("p", { className: "tableau-date" }, release.name ?? intl.formatMessage({ id: "bigRoom.release.toComplete" })),
-          h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.releases.line" }, { start: release.debut, end: release.fin, count: release.iterations.length })),
-          h("button", { type: "button", className: "bouton", disabled: enCours, onClick: () => ouvrir(release) }, intl.formatMessage({ id: "bigRoom.action.edit" })),
+          h("p", { className: "tableau-date" }, intl.formatMessage({ id: "bigRoom.releases.line" }, { start: longDate(intl, release.debut), end: longDate(intl, release.fin), count: release.iterations.length })),
+          h("button", { type: "button", className: "bouton button-quiet", disabled: enCours, onClick: () => ouvrir(release) }, intl.formatMessage({ id: "bigRoom.action.edit" })),
           source.evenement === undefined
             ? null
-            : h("button", { type: "button", className: "bouton", onClick: () => changerIdPlan(release.id) }, intl.formatMessage({ id: "bigRoom.event.open" })),
+            : h("button", { type: "button", className: "bouton button-quiet", onClick: () => changerIdPlan(release.id) }, intl.formatMessage({ id: "bigRoom.event.open" })),
         ),
       ),
     );
@@ -171,7 +172,7 @@ export function PageBigRoom({ source }: PropsPageBigRoom): ReactElement {
   return h(
     "section",
     { className: "page" },
-    h(BandeauMarque, { titre: intl.formatMessage({ id: "bigRoom.title" }), famille: "heading", taille: "petit" }),
+    h(BandeauMarque, { titre: intl.formatMessage({ id: "bigRoom.title" }), famille: "display", taille: "petit" }),
     code === undefined
       ? null
       : refus === undefined
@@ -211,7 +212,7 @@ export function PageBigRoom({ source }: PropsPageBigRoom): ReactElement {
                 .valueStreams.map((f) =>
                   h(
                     "label",
-                    { key: f.id, className: "big-room-champ" },
+                    { key: f.id, className: "checkbox-label" },
                     h("input", {
                       type: "checkbox",
                       checked: flux.includes(f.id),
@@ -229,7 +230,7 @@ export function PageBigRoom({ source }: PropsPageBigRoom): ReactElement {
         { className: "big-room-champs" },
         h(ChampDate, { libelle: intl.formatMessage({ id: "bigRoom.release.start" }), valeur: debut, surChangement: changerDebut }),
         h(ChampDate, { libelle: intl.formatMessage({ id: "bigRoom.release.end" }), valeur: fin, surChangement: changerFin }),
-        h("button", { type: "button", className: "bouton", disabled: enCours, onClick: proposer }, intl.formatMessage({ id: "bigRoom.action.propose" })),
+        h("button", { type: "button", className: "bouton button-quiet", disabled: enCours, onClick: proposer }, intl.formatMessage({ id: "bigRoom.action.propose" })),
       ),
       iterations.length === 0
         ? null
@@ -258,7 +259,7 @@ export function PageBigRoom({ source }: PropsPageBigRoom): ReactElement {
             ),
           ),
       h("button", { type: "submit", className: "bouton", disabled: enCours }, intl.formatMessage({ id: "bigRoom.action.save" })),
-      idEnEdition === undefined ? null : h("button", { type: "button", className: "bouton", disabled: enCours, onClick: nouvelle }, intl.formatMessage({ id: "bigRoom.action.new" })),
+      idEnEdition === undefined ? null : h("button", { type: "button", className: "bouton button-quiet", disabled: enCours, onClick: nouvelle }, intl.formatMessage({ id: "bigRoom.action.new" })),
     ),
     h("h2", null, intl.formatMessage({ id: "bigRoom.releases.heading" })),
     liste,

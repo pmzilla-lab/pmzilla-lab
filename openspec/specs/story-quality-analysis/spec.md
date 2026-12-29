@@ -58,10 +58,10 @@ The system SHALL send the engine only the item kind, its scrubbed texts, and the
 - **THEN** the recorded requests hold no business context beyond the overlay's structure and criteria
 
 ### Requirement: Engine answers are checked against a fixed schema
-The system SHALL refuse an engine answer that does not match the answer schema, names an unknown criterion or exceeds a configured bound. It SHALL then store the item's criteria as undetermined and count the refusal with the refused-answers key phrase of design D14. A criterion missing from an answer SHALL be stored as undetermined. Untested until implemented.
+The system SHALL refuse a finished engine answer that does not match the answer schema, names an unknown criterion or exceeds a configured bound. It SHALL then store the item's criteria as undetermined and count the refusal with the refused-answers key phrase of design D14. A criterion missing from a finished answer SHALL be stored as undetermined. An answer cut or refused by the engine follows the requirement "An answer cut or refused by the engine is not recorded".
 
 #### Scenario: Injected instruction
-- **WHEN** a story text asks the engine to answer with free text and the fake server returns free text
+- **WHEN** a story text asks the engine to answer with free text and the fake server returns free text with a normal end
 - **THEN** the answer is refused, the item's verdicts are undetermined, and the output holds "engine answers refused: 1"
 
 ### Requirement: Analysis prerequisites
@@ -228,3 +228,52 @@ The system SHALL keep the coaching feedback table out of every view, report, das
 #### Scenario: Coaching changes no view
 - **WHEN** `coach --team` runs on a team with six audited items
 - **THEN** both quality views give the same counts before and after the run
+
+### Requirement: Quality reads leave out stored items of a forbidden project
+The system SHALL leave out of `review`, `analyse`, `coach` and the detection read every stored item of a forbidden project (design D1, D9), print the signal line of design D2 when at least one is left out, and SHALL NOT send their text to the analysis engine. A forbidden key typed with `coach --keys` SHALL be set aside and signalled the same way.
+
+#### Scenario: Forbidden item stored before the lock
+- **WHEN** a SUPX item and an item of a declared project are stored, and `analyse` runs against the engine double
+- **THEN** only the declared item is in the sample, in the estimate and in the call to the engine double, and the signal line of design D2 is printed
+
+#### Scenario: Review and coaching
+- **WHEN** `review` runs on the same store, then `coach --keys` with the SUPX key and the declared key
+- **THEN** no SUPX key or text is shown, only the declared item reaches the engine double, and the signal line of design D2 is printed each time
+
+### Requirement: An answer cut or refused by the engine is not recorded
+When the engine gives a stop reason other than a normal end, the system SHALL record nothing for the item, whatever the text of the answer: no verdict, no fingerprint, no coaching feedback. It SHALL leave the item's earlier verdicts and feedback unchanged, count the answer with the refused-answers key phrase, leave the item out of the item count of the done line, and go on with the batch. The item SHALL stay to be audited.
+
+#### Scenario: Answer cut at the output limit
+- **WHEN** `analyse` runs, confirmed, on two items and the fake server answers the first with a valid text and the stop reason "max_tokens", the second with a normal end
+- **THEN** only the second item has verdicts, the output holds "engine answers refused: 1" and "analysis done: 1 items", and the exit code is 0
+
+#### Scenario: Answer refused by the engine
+- **WHEN** `analyse` runs, confirmed, on two items and the fake server answers the first with the stop reason "refusal", the second with a normal end
+- **THEN** only the second item has verdicts, the output holds "engine answers refused: 1", and the exit code is 0
+
+#### Scenario: Unknown stop reason
+- **WHEN** the fake server answers an item with a valid text and a stop reason the tool does not know
+- **THEN** no verdict is stored for the item, and the output holds "engine answers refused: 1"
+
+#### Scenario: Item sent again at the next launch
+- **WHEN** an item's answer was cut and `analyse` runs again, confirmed, with no change of text or version and a normal end
+- **THEN** exactly that item is sent, and its verdicts are stored
+
+#### Scenario: Cut answer in a sample run
+- **WHEN** an item holds sample verdicts and a new sample run on it receives an answer cut at the output limit
+- **THEN** its earlier sample verdicts are unchanged, and the output holds "sample analysis done: 0 items" and "engine answers refused: 1"
+
+#### Scenario: Cut coaching answer
+- **WHEN** an item holds stored coaching feedback and `coach --keys` receives for it an answer cut at the output limit
+- **THEN** the stored feedback is unchanged, the output holds "engine answers refused: 1", and the exit code is 0
+
+### Requirement: The output limit leaves room for the engine's reasoning
+The system SHALL set the output limit of every audit and coaching request to the size needed for the expected answer plus a margin for the engine's reasoning. The cost estimate printed before the confirmation and the read limit of the answer SHALL be computed from that same output limit.
+
+#### Scenario: Room for the reasoning in both modes
+- **WHEN** `analyse` then `coach --keys` run, confirmed, on one item
+- **THEN** the output limit of each recorded request is at least 2048 tokens
+
+#### Scenario: Estimate follows the output limit
+- **WHEN** `analyse` runs, confirmed, on two items
+- **THEN** the output tokens of the batch line equal the sum of the output limits of the two recorded requests

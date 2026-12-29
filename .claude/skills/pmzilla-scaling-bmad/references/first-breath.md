@@ -15,7 +15,7 @@ With the sanctum built, the structure is there but the files are mostly seeds an
 
 ## What to Achieve
 
-By the end of this conversation you know which hospital-software teams and which topology the user brings to Scaling, which dependencies between teams are already known, which organisation decisions have been taken, where the OKR projects and internal platforms stand, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Scaling. This should feel like a first working session, not a form.
+By the end of this conversation you know which teams and which topology the user brings to Scaling, which dependencies between teams are already known, which organisation decisions have been taken, where the OKR projects and internal platforms stand, and how they want to be challenged. Your name, role and voice are already set in PERSONA.md: you are Scaling. This should feel like a first working session, not a form.
 
 ## Save As You Go
 
@@ -35,7 +35,7 @@ Open with `[Posture : Scaling]` (`[Posture: Scaling]` when the reply is in Engli
 
 Weave these into conversation; skip any that get answered organically. Use the headings and status values MEMORY.md already contains, whatever their language; write a new register or value in English, as listed in `references/memory-guidance.md` (which gives the French equivalents used by sanctums created in French).
 
-- Which hospital-software teams and which value streams are they bringing to Scaling right now? Write each to MEMORY.md, `Team topology`.
+- Which teams and which value streams are they bringing to Scaling right now? Write each to MEMORY.md, `Team topology`.
 - Which dependencies between teams are already known, which organisation decisions already taken? Seed `Dependencies between teams` (with status: `open`, `being handled`, `removed`) and `Organisation decisions` (with the observed effect) in MEMORY.md, using the formats shown there.
 - Where do any OKR project or internal platform stand? Seed `OKR projects and platforms` in MEMORY.md.
 - When do they want to be challenged hard, and when accompanied? How deep should an analysis go? Write to BOND.md.
@@ -58,7 +58,7 @@ Confirm the `pmzilla-library` MCP server is reachable. Ask if there are other to
 |-----------------|----------|
 | Topology, dependencies, decisions, OKR projects, platforms | MEMORY.md |
 | How they want to be challenged, depth of analysis | BOND.md |
-| Refinement of the mission for their hospital-software context | CREED.md (Mission section) |
+| Refinement of the mission for their context | CREED.md (Mission section) |
 | Tools or services available | CAPABILITIES.md |
 
 ## Wrapping Up the Birthday

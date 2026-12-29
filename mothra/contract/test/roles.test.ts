@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ACTION_PETITS_NOMBRES,
   ACTIONS,
   CODES_COMPTES,
   DROIT_REQUIS,
@@ -35,7 +36,7 @@ test("the action table holds the seven actions of L1, each with the role it requ
     manage_accounts: "admin",
     read_self: "any_known_user",
   });
-  assert.deepEqual(ACTIONS_DU_MODULE, ["manage_big_room_calendar", "read_big_room_release", "export_big_room_documents"] as Action[]);   // exact list, closed table: one element added by spec 5.4 (BR32), never opened (T4)
+  assert.deepEqual(ACTIONS_DU_MODULE, ["manage_big_room_calendar", "read_big_room_release", "export_big_room_documents", "declare_reach", "read_reach", "contest_sheet"] as Action[]);   // exact list, closed table: one element added by spec 5.4 (BR32), two by mothra-reach-by-release, never opened (T4)
   for (const action of ACTIONS_DU_MODULE) assert.equal((DROIT_REQUIS as Record<string, string>)[action], "agile_lead", action);
   assert.deepEqual(Object.keys(DROIT_REQUIS).sort(), [...ACTIONS].sort());
 });
@@ -117,4 +118,11 @@ test("the cumulative roles add up", () => {
 test("an unknown role or an unknown action gives nothing", () => {
   assert.equal(roleAutorise(["root"], "create_sheet", true), false);
   assert.equal(roleAutorise(["author"], "delete_everything" as Action, true), false);
+});
+
+test("Other account: only the designated administrator manages the small numbers (masking-optional, D6)", () => {
+  assert.equal(ACTION_PETITS_NOMBRES, "manage_small_numbers");
+  assert.equal(roleAutorise(["admin"], ACTION_PETITS_NOMBRES, true), true);
+  assert.equal(roleAutorise(["admin"], ACTION_PETITS_NOMBRES, false), false);
+  assert.equal(roleAutorise(["author", "agile_lead", "reviewer", "management"], ACTION_PETITS_NOMBRES, true), false);
 });

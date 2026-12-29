@@ -52,12 +52,12 @@ class Langue(unittest.TestCase):
         """Change team-names-readable, conception D10."""
         _, fr, _ = lancer("list")
         _, en, _ = lancer("--language", "en", "list")
-        self.assertIn("équipes connues de la base, avec leur type et leurs tickets dans l'export", fr)
+        self.assertIn("équipes ayant au moins un ticket hors des projets interdits, avec leur type et leurs tickets dans l'export", fr)
         self.assertIn("identifiants d'équipe Jira vus sur les tickets, par nom d'équipe", fr)
-        self.assertIn("teams known to the database, with their type and their tickets in the export", en)
+        self.assertIn("teams with at least one ticket outside the forbidden projects, with their type and their tickets in the export", en)
         self.assertIn("Jira team identifiers seen on tickets, by team name", en)
-        self.assertNotIn("équipes connues de la base", en)
-        self.assertNotIn("teams known to the database", fr)
+        self.assertNotIn("équipes ayant au moins un ticket", en)
+        self.assertNotIn("teams with at least one ticket", fr)
         for vue in ("v_teams", "v_team_jira_ids"):
             self.assertIn(vue, fr)
             self.assertIn(vue, en)

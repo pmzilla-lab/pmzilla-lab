@@ -1,7 +1,7 @@
 """
 Porte d'avant-poussée, ordre fixe (décision de l'auteur, 16/12 13:23, répond à R-20261216-34) :
   1) les suites exigées par select_suites (touchées par la branche) et les gardes tournent d'abord, en entier, jamais coupées ;
-  2) ensuite seulement, le reste des suites du produit tourne jusqu'au plafond (RUN_ALL_PLAFOND_S) ; seul ce reste peut être coupé ;
+  2) aucune autre suite du produit n'est lancée, hors protectrices et plancher (test-strategy-fill-removal) ;
   3) oracle_masquage reste hors de la porte par défaut (voie masquage et nuit seulement) ;
   la porte est rouge (et n'écrit pas de relevé vert) si une suite exigée n'a pas tourné en entier.
 
@@ -44,14 +44,6 @@ class OrdreFixe(DepotFaux):
         self.assertFalse(coupees(resultat.stdout) & set(EXIGEES), resultat.stdout)
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
 
-    def test_a_les_suites_exigees_tournent_avant_tout_le_reste(self):
-        resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="480")
-        evenements = self.evenements()
-        self.assertTrue((set(EXIGEES) | set(RESTE)) <= self.suites_lancees(), resultat.stdout)
-        fin_exigees = max(evenements[("fin", s)] for s in EXIGEES)
-        debut_reste = min(evenements[("debut", s)] for s in RESTE)
-        self.assertLess(fin_exigees, debut_reste, "le reste ne part qu'après les suites exigées")
-
     def test_a_gardes_lentes_et_plafond_atteint_les_suites_exigees_tournent_quand_meme(self):
         self.ecrire("tests/secret_scan/test_secret_scan.py", suite_tracee("secret_scan", self.journal, pause=1.5))
         self.valider("garde lente")
@@ -59,18 +51,6 @@ class OrdreFixe(DepotFaux):
         resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="1")
         self.assertTrue((set(TOUJOURS) | set(EXIGEES)) <= self.fins(), f"{self.fins()}\n{resultat.stdout}")
         self.assertEqual(self.suites_lancees() & set(RESTE), set(), "le reste, lui, est coupé")
-
-    def test_b_seul_le_reste_est_coupe_et_il_est_nomme(self):
-        resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="110")
-        self.assertEqual(coupees(resultat.stdout), set(RESTE), resultat.stdout)
-        self.assertEqual(self.suites_lancees() & set(RESTE), set())
-        self.assertEqual(set(self.releve()["produit"]["coupees"]), set(RESTE))
-
-    def test_b_le_reste_tourne_jusqu_au_plafond_quand_les_exigees_laissent_de_la_place(self):
-        resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="200")   # exigées 160, reste : gamma (40) tient, delta (30) non
-        self.assertTrue((set(EXIGEES) | {"gamma"}) <= self.suites_lancees(), resultat.stdout)
-        self.assertEqual(coupees(resultat.stdout), {"delta"}, resultat.stdout)
-        self.assertEqual(resultat.returncode, 0, resultat.stdout)
 
     def test_c_une_suite_exigee_qui_n_a_pas_tourne_en_entier_rend_la_porte_rouge_sans_releve_vert(self):
         self.ecrire("tests/alpha/test_alpha.py", suite_tracee("alpha", self.journal, pause=5))
@@ -88,7 +68,8 @@ class OrdreFixe(DepotFaux):
         self.assertFalse(verte and exigees_tournees != set(EXIGEES), f"porte verte, suites exigées non tournées : {set(EXIGEES) - exigees_tournees}\n{resultat.stdout}")
 
     def test_e_execution_complete_toutes_les_suites_produit_sont_exigees_jamais_coupees(self):
-        # R-20261216-41 : sélecteur code 3 = tout est exigé ; la porte dépasse le plafond et ne sort verte que si tout a tourné en entier.
+        # Repli complet de D3 (test-strategy-code3-touched-first, R-20261220-27 ; tâche 0) : ce faux sélecteur sort 3 sans la ligne « exécution complète requise » ni aucune garde nommée,
+        # donc la liste est douteuse et le lanceur garde l'exécution complète sans coupe (avant le change, R-20261216-41 : tout code 3 voulait dire tout exigé). Assertions inchangées.
         self.ecrire("tools/select_suites.py", selecteur((), code=3))
         self.valider("exécution complète exigée")
         resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="110")
@@ -98,6 +79,7 @@ class OrdreFixe(DepotFaux):
         self.assertEqual(resultat.returncode, 0, resultat.stdout)
 
     def test_e_execution_complete_une_suite_en_echec_rend_la_porte_rouge(self):
+        # repli complet de D3 (faux sélecteur sans garde nommée) ; tâche 0, assertions inchangées
         self.ecrire("tools/select_suites.py", selecteur((), code=3))
         self.ecrire("tests/gamma/test_gamma.py", suite_tracee("gamma", self.journal, ok=False))
         self.valider("exécution complète exigée, gamma rouge")
@@ -106,6 +88,7 @@ class OrdreFixe(DepotFaux):
         self.assertNotRegex(resultat.stdout, LIGNE_RELEVE_VERT)
 
     def test_d_oracle_masquage_reste_hors_de_la_porte_plafond_court_et_execution_complete(self):
+        # repli complet de D3 (faux sélecteur sans garde nommée) ; tâche 0, assertions inchangées
         self.ecrire("tools/clearance_masquage.py", "import json, sys\nprint(json.dumps({'format': 1, 'paths': []}))\nsys.exit(0)\n")
         self.ecrire("tools/select_suites.py", selecteur((), code=3))
         self.valider("plage de masquage vide ; exécution complète exigée")
@@ -114,6 +97,43 @@ class OrdreFixe(DepotFaux):
         releve = self.releve()
         if releve is not None:
             self.assertNotIn(ORACLE, {g["suite"] for g in releve["gardes"]})
+
+
+class SansRemplissage(DepotFaux):
+    """test-strategy-fill-removal : seules les gardes, les suites exigées, les protectrices et le plancher sont lancées."""
+
+    def produit_lance(self):
+        return self.suites_lancees() - set(TOUJOURS)
+
+    def test_scenario_les_suites_non_touchees_ne_sont_pas_lancees(self):
+        self.ecrire_durees({"alpha": 5, "beta": 3, "gamma": 2})
+        resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="480")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertEqual(self.produit_lance(), {"alpha"}, resultat.stdout)
+        self.assertNotIn("suites produit coupées au plafond", resultat.stdout)
+        self.assertEqual(self.releve()["produit"], {"lancees": ["alpha"], "coupees": []})
+
+    def test_scenario_plafond_plus_court_que_les_suites_exigees(self):
+        self.ecrire("tools/select_suites.py", selecteur(TOUJOURS + ("alpha", "beta")))
+        self.valider("alpha et beta exigées")
+        self.ecrire_durees({"alpha": 100, "beta": 60})
+        resultat = self.lancer("--avant-poussee", RUN_ALL_PLAFOND_S="110")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertTrue({"alpha", "beta"} <= {s for (e, s) in self.evenements() if e == "fin"}, resultat.stdout)
+
+    def test_scenario_sans_fichier_des_durees(self):
+        self.assertFalse(self.durees.exists())
+        resultat = self.lancer("--avant-poussee")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertEqual(self.produit_lance(), {"alpha"}, resultat.stdout)
+
+    def test_scenario_un_nom_de_suite_voisin_n_est_pas_lance(self):
+        self.ecrire("tests/alpha_extra/test_alpha_extra.py", suite_tracee("alpha_extra", self.journal))
+        self.valider("une suite au nom voisin")
+        resultat = self.lancer("--avant-poussee")
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertIn("alpha", self.suites_lancees())
+        self.assertNotIn("alpha_extra", self.suites_lancees(), resultat.stdout)
 
 
 if __name__ == "__main__":

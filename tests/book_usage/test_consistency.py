@@ -7,6 +7,7 @@ import sys
 from pathlib import Path as _P
 sys.path.insert(0, str(_P(__file__).resolve().parents[2] / "tools"))
 import book_usage  # noqa: E402
+from decoupe_consignes import texte_assemble  # noqa: E402  (groupe 0 de guard-claude-md-split)
 
 RACINE = Path(__file__).resolve().parents[2]
 
@@ -27,12 +28,12 @@ def ecarts_de_domaines(lu: dict) -> list:
 
 class Correspondance(unittest.TestCase):
     def test_le_tableau_de_claude_md_est_lu(self):
-        lu = table_des_postures((RACINE / "CLAUDE.md").read_text(encoding="utf-8"))
+        lu = table_des_postures(texte_assemble(RACINE / "CLAUDE.md"))
         self.assertEqual(set(lu), {"Discovery", "Delivery", "Scaling", "Facilitation", "Critic"})
         self.assertEqual(lu["Delivery"], ("flow", "tech"))
 
     def test_la_correspondance_de_l_outil_suit_claude_md(self):
-        lu = table_des_postures((RACINE / "CLAUDE.md").read_text(encoding="utf-8"))
+        lu = table_des_postures(texte_assemble(RACINE / "CLAUDE.md"))
         ecarts = ecarts_de_domaines(lu)
         self.assertEqual(ecarts, [], f"posture(s) dont les domaines diffèrent de CLAUDE.md : {ecarts}")
 

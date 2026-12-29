@@ -1,0 +1,44 @@
+{
+  "time_zone": "Europe/Paris",
+  "place": "Paris",
+  "night_start": 22,
+  "deadline": "06:30",
+  "late_until": "07:10",
+  "morning_hour": "05:00",
+  "code_branches": [
+    "feat/",
+    "fix/",
+    "test/",
+    "chore/"
+  ],
+  "proof_phases": [
+    "portable",
+    "base",
+    "e2e"
+  ],
+  "lane_days": {
+    "S": 2,
+    "M": 5,
+    "L": 10
+  },
+  "push_target": 600,
+  "files": {
+    "steps": "etapes",
+    "deliveries": "livraisons-agents.tsv",
+    "heavy_proof": "portables-mac/preuve-lourde.tsv",
+    "night_conf": "portables-mac/nuit-trunk.conf",
+    "pass_reports": "ci",
+    "push_records": "ci/avant-poussee",
+    "push_journal": "trunk/poussees.tsv"
+  },
+  "notes": {
+    "fr": {
+      "proofs_note": "Source : rapports par passage de ci_local.sh. Vert : phases portable, base et e2e vertes, code 0 ; rouge : code non nul ou phase rouge ; autres : le reste. Le rejeu, --index et --travail n'écrivent pas de rapport (non comptés) ; la preuve du train sur l'arbre combiné n'est pas comptée (à reprendre avec #772).",
+      "wt_lane": "Voie S, M ou L : lue dans le champ « voie » de l'entrée du backlog dont le change porte le nom de la branche ; sinon « voie non lue », aucun redécoupage n'est proposé (R-20261201-11 (8), (9) : S 2 jours, M 5 jours, L 10 jours, affichage seulement)."
+    },
+    "en": {
+      "proofs_note": "Source: ci_local.sh per-pass reports. Green: portable, base and e2e phases green, code 0; red: non-zero code or a red phase; others: the rest. The replay, --index and --travail write no report (not counted); the train's proof on the combined tree is not counted (to be taken up with #772).",
+      "wt_lane": "Lane S, M or L: read from the \"voie\" field of the backlog entry whose change carries the branch name; otherwise \"lane not read\" and no re-slicing is proposed (R-20261201-11 (8), (9): S 2 days, M 5 days, L 10 days, display only)."
+    }
+  }
+}

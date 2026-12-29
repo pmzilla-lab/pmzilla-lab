@@ -16,9 +16,9 @@ const c = (n: number | null) => cellule(n, 5);
 
 const CAS_PART: Array<{ nom: string; defauts: number | null; histoires: number | null; attendu: unknown }> = [
   { nom: "both visible", defauts: 5, histoires: 15, attendu: { state: "value", value: 25 } },
-  { nom: "defect term masked", defauts: null, histoires: 15, attendu: { state: "masked", threshold: 5 } },
-  { nom: "story term masked", defauts: 5, histoires: null, attendu: { state: "masked", threshold: 5 } },
-  { nom: "both masked", defauts: null, histoires: null, attendu: { state: "masked", threshold: 5 } },
+  { nom: "defect term masked", defauts: 4, histoires: 15, attendu: { state: "masked", threshold: 5 } },
+  { nom: "story term masked", defauts: 5, histoires: 4, attendu: { state: "masked", threshold: 5 } },
+  { nom: "both masked", defauts: 4, histoires: 4, attendu: { state: "masked", threshold: 5 } },
   { nom: "equal terms", defauts: 12, histoires: 12, attendu: { state: "value", value: 50 } },
 ];
 
@@ -31,8 +31,8 @@ for (const cas of CAS_PART) {
 const CAS_TOTAL: Array<{ nom: string; crees: Array<number | null>; attendu: unknown }> = [
   // R-20261114-49, by hand: three visible quarters 5 + 6 + 7 = 18 (before: four, 5 + 6 + 7 + 8 = 26)
   { nom: "three visible quarters", crees: [5, 6, 7], attendu: { state: "value", value: 18 } },
-  { nom: "one masked quarter", crees: [5, null, 7], attendu: { state: "masked", threshold: 5 } },
-  { nom: "all masked", crees: [null, null, null], attendu: { state: "masked", threshold: 5 } },
+  { nom: "one masked quarter", crees: [5, 4, 7], attendu: { state: "masked", threshold: 5 } },
+  { nom: "all masked", crees: [4, 4, 4], attendu: { state: "masked", threshold: 5 } },
 ];
 
 for (const cas of CAS_TOTAL) {

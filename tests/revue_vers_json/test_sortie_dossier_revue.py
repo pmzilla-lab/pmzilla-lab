@@ -57,20 +57,20 @@ class SortieDansLeDossierDesRevues(AvecDepot):
 
 class UnSeulEcrivain(unittest.TestCase):
     def sources(self):
-        chemins = [p for p in (OUTILS.glob("*.py")) if p.is_file()] + [p for p in (OUTILS / "outils_figes").glob("*.sh")] + [RACINE / "tests" / "run_all.sh"]
+        chemins = [p for p in (OUTILS.glob("*.py")) if p.is_file()] + [p for p in (OUTILS / "outils_figes").glob("*.sh")] + [RACINE / "tests" / "run_all.sh", OUTILS / "suite_engine.sh"]
         return chemins
 
     def test_seuls_le_convertisseur_et_l_enveloppe_nomment_le_dossier_des_revues(self):
         nomment = sorted(p.relative_to(RACINE).as_posix() for p in self.sources() if "revue-poussee" in p.read_text(encoding="utf-8", errors="replace"))
-        self.assertEqual([n for n in nomment if n not in ("tools/revue_vers_json.py", "tools/outils_figes/pousser_main.sh")], [],
-                         "ces outils nomment encore le dossier des revues : un seul écrivain (le convertisseur), un seul lecteur (l'enveloppe)")
+        self.assertEqual([n for n in nomment if n not in ("tools/revue_vers_json.py", "tools/outils_figes/pousser_main.sh", "tools/outils_figes/migrer.sh")], [],
+                         "ces outils nomment encore le dossier des revues : un seul écrivain (le convertisseur), lecteurs : les enveloppes (pousser_main.sh, migrer.sh en lecture seule, R-20261221-22)")
 
 
 class SansApiFacturee(unittest.TestCase):
     MOTIFS = (r"ANTHROPIC_API_KEY", r"api\.anthropic\.com", r"^\s*(import|from)\s+anthropic", r"^\s*(import|from)\s+(requests|urllib|http|socket|httpx|aiohttp)\b", r"sk-ant-")
 
     def test_aucune_source_du_chemin_de_poussee_n_appelle_une_api_facturee(self):
-        for chemin in (OUTILS / "revue_vers_json.py", OUTILS / "outils_figes" / "pousser_main.sh", RACINE / "tests" / "run_all.sh"):
+        for chemin in (OUTILS / "revue_vers_json.py", OUTILS / "outils_figes" / "pousser_main.sh", RACINE / "tests" / "run_all.sh", OUTILS / "suite_engine.sh"):
             texte = chemin.read_text(encoding="utf-8")
             for motif in self.MOTIFS:
                 with self.subTest(source=chemin.name, motif=motif):

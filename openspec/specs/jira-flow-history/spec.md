@@ -899,6 +899,28 @@ The system SHALL historise the two epic version fields, read by the bracketed `u
 - **WHEN** `collect` sends the bulk changelog request
 - **THEN** its `fieldIds` hold the two epic version fields, and still none of the defect-only fields
 
+### Requirement: Selection leaves out the tickets of forbidden projects
+The system SHALL, in the selection of `collect`, leave out the stored tickets of the forbidden projects as well as those of the excluded projects, print the signal line of design D2 when at least one is left out, and SHALL NOT pass them to the client, so that they no longer stop the collection with exit code 6. The client's refusal SHALL stay unchanged.
+
+#### Scenario: Stored forbidden ticket
+- **WHEN** the store holds a declared ticket to query and a SUPX ticket to query, and SUPX is not in the excluded projects
+- **THEN** only the declared ticket is queried, the server receives no SUPX request, the signal line of design D2 is printed, and the exit code is not 6
+
+### Requirement: The history collection refuses a ban missing from the setting
+The system SHALL, in `collect`, compare the `flow` list of the database with the setting after the connection and before it chooses the tickets to query. On a refusal, it SHALL make no call to Jira and write nothing, history run and counters included. The strict option SHALL NOT change the exit code. An unreadable list of the database SHALL stop it as in the export.
+
+#### Scenario: History collection refused with nothing to query
+- **WHEN** the `flow` list holds `SUPX` and `SUPY`, the setting holds `SUPX`, every stored ticket already has its history, and `collect` runs
+- **THEN** the exit code is 6, the output holds the refusal phrase with 1, 2 and 1, the server's raw log is empty, and no history run is recorded
+
+#### Scenario: History collection refused in strict mode
+- **WHEN** the lists are the same, the ticket `PRJA-1` has no history yet, and `collect --strict` runs
+- **THEN** the exit code is 6 and not 3, the server's raw log is empty, and `PRJA-1` still has no history
+
+#### Scenario: Database list unreadable in the history collection
+- **WHEN** reading the `flow` list raises a database error and `collect` runs in English
+- **THEN** the exit code is 1, the output holds "list of project bans unreadable in the database: nothing written" and no detail of the error, the server's raw log is empty, and no history run is recorded
+
 ## Open questions
 
 None.

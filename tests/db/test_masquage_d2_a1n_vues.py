@@ -33,7 +33,7 @@ import flow_views as fv         # noqa: E402
 
 RACINE = Path(__file__).resolve().parents[2]
 SEUIL = fv.PLANCHER
-LECTEURS = {"flow.d2_a1n": {"pmzilla_flow_views", "pmzilla_mothra_views"},      # + pmzilla_mothra_views : migration du lot A2 du cycle, R-20261124-50 A1 (élément ajouté, R-20261116-09)
+LECTEURS = {"flow.d2_a1n": {"pmzilla_flow_views"},      # masking-optional (D2) : le rôle de Mothra perd EXECUTE sur les fonctions de masquage
             "quality.d2_a1n": {"pmzilla_quality", "pmzilla_quality_ro", "pmzilla_quality_views"}}
 ROLES = ("pmzilla_flow", "pmzilla_flow_ro", "pmzilla_flow_views", "pmzilla_mothra", "pmzilla_mothra_views", "pmzilla_quality", "pmzilla_quality_ro",
          "pmzilla_quality_views", "pmzilla_knowledge", "pmzilla_knowledge_ro", "pmzilla_cases", "pmzilla_cases_ro")      # tous les rôles de la matrice sauf le propriétaire

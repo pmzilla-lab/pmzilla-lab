@@ -5,12 +5,12 @@ import { createElement as h } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 
-import type { GraphiqueDeFiche } from "@mothra/contract/listes-fiche";
+import type { SheetChart } from "@mothra/contract/listes-fiche";
 
 import { adresseConviction } from "../api/adresse.ts";
 import { CLES_CONVICTION } from "../convictions.ts";
 
-export function CarteConviction({ genre }: { genre: GraphiqueDeFiche }): ReactElement {
+export function CarteConviction({ genre }: { genre: SheetChart }): ReactElement {
   const intl = useIntl();
   return h(
     "a",

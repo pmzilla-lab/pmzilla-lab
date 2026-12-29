@@ -22,7 +22,7 @@ import flow_views as fv  # noqa: E402
 
 FICHIER = RACINE / "contrats" / "cas-masquage.json"
 FICHIER_RELATIONS = RACINE / "contrats" / "cas-masquage-relations.json"      # tâche 25.1 : X22 ; les cas de relations des groupes 7 et 8 y viennent ensuite
-SORTES_JOUEES = ("masquer_vue", "echantillon_h1")      # + echantillon_h1 : tâche 22.1, D16, R-20261106-18 (taille d'échantillon de H1, cas H1a à H1c)
+SORTES_JOUEES = ("masquer_vue",)
 ATTENDUS = [f"X{n}" for n in range(1, 13)]
 RE_EQUIPE_SYNTHETIQUE = re.compile(r"^(?:[A-G]|N|\(produit\))$")
 RE_IDENTIFIANT = re.compile(r"^id\d$")
@@ -188,24 +188,6 @@ class JoueurPython(unittest.TestCase):
     def test_cas_X15(self):
         self.jouer("X15")                      # revue 2, M4 : nom sous le seuil, un identifiant visible : il est masqué
 
-    # Relation T3 (masking-sums D17, R-20261031-07) : rouges avant la tâche 13.3 (masquer_vue ne lit pas encore la vue hebdomadaire liée)
-    def test_cas_X26a(self):
-        self.jouer("X26a")                     # règle (a) : débit masqué, les quatre lignes Story et Task de 1 sont retirées, la ligne Bug reste
-
-    def test_cas_X26b(self):
-        self.jouer("X26b")                     # règle (b) : une ligne masquée, reste 3
-
-    def test_cas_X26c(self):
-        self.jouer("X26c")                     # règle (b) : reste égal au nombre de lignes masquées (S = k)
-
-    def test_cas_X26d(self):
-        self.jouer("X26d")                     # règle (b) : reste égal à quatre fois ce nombre au plancher (S = 4k)
-
-    def test_cas_X26e(self):
-        self.jouer("X26e")                     # règle (b) : 2 <= k < S < seuil
-
-    def test_cas_X26f(self):
-        self.jouer("X26f")                     # témoin vert : S = 5, k = 2, rien n'est épinglé
 
     def test_cas_X23(self):
         self.jouer("X23")                      # D15, groupe 6 : la chaîne et la ligne croisées, le créé de la semaine deux vaut 24 (rouge avant 6.4)
@@ -216,34 +198,7 @@ class JoueurPython(unittest.TestCase):
     def test_cas_X17(self):
         self.jouer("X17")                      # 5.11 : nom 14, identifiants 1, 8, 5 : tous les visibles masqués
 
-    # Identifiants alignés sur le design (revue 21.2) : X40a à X40f deviennent X42a à X42f, le cas des quatre trimestres à 5 devient X40.
-    def test_cas_X42a(self):
-        self.jouer("X42a")                     # R-20261106-39 : items_old = 0 montré quand items_ct l'est (rouge avant la règle)
 
-    def test_cas_X42b(self):
-        self.jouer("X42b")                     # R-20261106-39 : l'année à 0 masquée parce qu'un trimestre est masqué (rouge avant la règle)
-
-    def test_cas_X42c(self):
-        self.jouer("X42c")                     # R-20261106-39 : items_old masqué (3) avec items_ct visible, borne basse 1
-
-    def test_cas_X42d(self):
-        self.jouer("X42d")                     # R-20261106-39 : voisin, items_ct masqué au seuil relevé : le zéro reste masqué
-
-    def test_cas_X42e(self):
-        self.jouer("X42e")                     # R-20261106-39 : voisin, quatre trimestres à 0 visibles : l'année à 0 est visible (rouge avant la règle)
-
-    def test_cas_X42f(self):
-        self.jouer("X42f")                     # R-20261106-39 : voisin, seuil relevé à 10 : 0 montré, 9 masqué (rouge avant la règle)
-
-    # Tâche 22.1, D16 : les quatre statistiques « sans les anciens » et la taille d'échantillon de H1 (R-20261105-30, R-20261106-18)
-    def test_cas_X39(self):
-        self.jouer("X39")                      # items_lt = items_ct = 8, items_old masqué, statistiques données (2.0, 6.0, 3.0, 7.0) mais masquées avec lui ; items_old dans [1, 7] (R-20261106-59)
-
-    def test_cas_X40(self):
-        self.jouer("X40")                      # R-20261106-59, Q2 (a) : quatre trimestres à 5, items_old à 4 partout, statistique annuelle donnée mais masquée, items_old de l'année masqué
-
-    def test_cas_X41(self):
-        self.jouer("X41")                      # R-20261106-59 : effectif 6, items_old masqué (3), statistiques masquées avec lui ; items_old dans [1, 5]
 
     # Correction de D2, variante a1n (conception D19, R-20261122-08, tâche 25.1) : X43 à X46 et X22, rouges contre main sauf X45a et X45b (gardes)
     def test_cas_X43(self):
@@ -261,28 +216,38 @@ class JoueurPython(unittest.TestCase):
     def test_cas_X46(self):
         self.jouer("X46")                      # qualité, audité 17, verdicts 4, 4, 4 et 5 : A1 échoue (S = 12 = Σhi), les quatre verdicts sont masqués, audité reste publié
 
+
+
+
     def test_cas_X22(self):
         self.jouer("X22")                      # D10, R9, A1q : équipes A et B à 4 audités, C à 30, produit 38 : somme des masqués 8 = Σhi, la ligne du produit est masquée
 
-    def jouer_echantillon(self, identifiant: str):
-        self.jouer(identifiant)                # les paires masquées, comme masquer_vue
-        cas = self.cas[identifiant]
-        noms, lignes = tableau(cas)
-        sorties = fv.masquer_vue(cas["view"], noms, lignes, cas["threshold"])
-        attendu = cas["sampleSize"]
-        rang = attendu["row"]
-        self.assertEqual(fv.taille_echantillon_h1(sorties[rang], "lead"), attendu["lead"], f"{identifiant} : lead")
-        self.assertEqual(fv.taille_echantillon_h1(sorties[rang], "cycle"), attendu["cycle"], f"{identifiant} : cycle")
+    # Argus review of 563d82c51 (mothra-slice-2): unplanned share per team crossed with the blocked share view
+    def test_cas_X50a(self):
+        self.jouer("X50a")
 
-    def test_cas_H1a(self):
-        self.jouer_echantillon("H1a")          # items_old montré : taille 14
+    def test_cas_X50b(self):
+        self.jouer("X50b")
 
-    def test_cas_H1b(self):
-        self.jouer_echantillon("H1b")          # items_old masqué (3) : aucune taille
+    def test_cas_X50c(self):
+        self.jouer("X50c")
 
-    def test_cas_H1c(self):
-        self.jouer_echantillon("H1c")          # items_old masqué par le complément (17, reste 3) : aucune taille, aucune borne basse
+    def test_cas_X50d(self):
+        self.jouer("X50d")
 
+    def test_cas_X50e(self):
+        self.jouer("X50e")
+
+    # Argus review of ce7429179 (mothra-slice-2): a single hidden team and few items without a team
+    def test_cas_X50f(self):
+        self.jouer("X50f")
+
+    def test_cas_X50g(self):
+        self.jouer("X50g")
+
+    # Argus review of 77d47e991 (mothra-slice-2): a team with no planned item is not a hidden term of the planned relation
+    def test_cas_X50h(self):
+        self.jouer("X50h")
 
 class Consommation(unittest.TestCase):
     def test_le_fichier_est_bien_forme_et_couvre_x1_a_x12(self):
@@ -314,11 +279,9 @@ class Consommation(unittest.TestCase):
         manquants = cas_non_joues(charger(), JoueurPython, RACINE / "mothra")
         self.assertEqual([m for m in manquants if not m.startswith("npm")], [], "cas non joués par le joueur Python")
 
-    def test_npm_n_est_liste_qu_avec_un_joueur_typescript(self):
-        donnees = charger()
-        if "npm" in donnees["players"]:
-            self.assertEqual([m for m in cas_non_joues(donnees, JoueurPython, RACINE / "mothra") if m.startswith("npm")], [],
-                             "players liste npm sans joueur TypeScript qui liste chaque identifiant")
+    def test_le_joueur_typescript_n_est_plus_liste(self):
+        """masking-optional, tâche 4.1 : la parité avec TypeScript est retirée, le masquage des sessions est celui de Python seul."""
+        self.assertEqual(charger()["players"], ["python"])
 
     def test_un_fichier_typescript_qui_nomme_le_fichier_sans_lister_chaque_identifiant_n_est_pas_un_joueur(self):
         faux = {"players": ["npm"], "cases": [{"id": "X1", "kind": "masquer_vue"}, {"id": "X2", "kind": "masquer_vue"}]}

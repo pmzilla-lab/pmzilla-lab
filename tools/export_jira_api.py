@@ -73,7 +73,9 @@ Aucun fichier n'est écrit : flow_import.py dérive les tables courantes de la c
         recherches limitées aux projets de scope_projects, refuse ceux de forbidden_projects, filtre les réponses (tickets hors des
         projets déclarés écartés et comptés : « tickets hors des projets déclarés écartés : N », seulement au-dessus de zéro ; liens,
         parent et sous-tâches réduits à la clé et au type) : un refus de la garde, ou un de ces deux réglages absent, vide ou illisible
-        (aucun appel à Jira), arrête avec le code 6. Codes 5 et 6 : jamais un autre motif.
+        (aucun appel à Jira), arrête avec le code 6. `export` arrête aussi avec le code 6 quand une interdiction de projet de la base
+        manque au réglage forbidden_projects (avant le client Jira ; rien n'est écrit), et avec le code 1 quand la liste de la base est
+        illisible. Codes 5 et 6 : jamais un autre motif.
 
     uv run tools/export_jira_api.py extract-teams [--language fr|en]
         Utilisateur seul, dans le Terminal (refusé dans une session Claude Code, code 3, avant toute lecture). Aucun appel à Jira,
@@ -158,7 +160,7 @@ PAGE = 100
 ECHANTILLON_REMPLISSAGE = 500        # fields --project --field : nombre maximal de derniers tickets créés comptés
 CLE_PROJET = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,49}")
 CHAMP_ADMIS = re.compile(r"customfield_[0-9]+|components|fixVersions|versions")      # jamais un champ système de texte ou de personne
-# Champs demandés à Jira : les versions courantes (fixVersions, versions : validées le 2026-10-23, change flow-version-share), ni
+# Champs demandés à Jira : les versions courantes (fixVersions, versions : change flow-version-share, avec l'accord de votre organisation), ni
 # étiquettes (la collecte de l'historique les demande), ni colonne de vérification, ni titre ni personne (database-only, D5 et spec
 # jira-flow-export « No sensitive field requested or printed »)
 CHAMPS_DE_BASE = ["issuetype", "status", "created", "resolutiondate", "resolution", "statuscategorychangedate",
@@ -484,6 +486,35 @@ def liens_de(ticket: dict) -> list[tuple[str, str, str]]:
 def nombre_points(texte: str) -> Decimal | None:
     """Story points enregistrés : le nombre du premier champ renseigné, en décimal ; vide : None."""
     return Decimal(texte) if texte else None
+
+
+def ecarter_interdits(tickets: list[dict], interdits) -> tuple[list[dict], set, set]:
+    """Second verrou (change jira-flow-forbidden-project-lock, D1), indépendant du filtre du client : (tickets gardés, tickets écartés,
+    références écartées), les deux derniers en ensembles (un ticket lu par deux requêtes n'est compté qu'une fois). Un ticket d'un projet interdit est écarté entier ; chez un ticket gardé, un parent interdit est vidé et un lien
+    dont l'autre bout est interdit est retiré. Les tickets rendus sont des copies : la réponse reçue n'est pas modifiée. Des nombres seulement."""
+    gardes, ecartes, references = [], set(), set()
+    for ticket in tickets:
+        if flux_config.is_forbidden(str(ticket.get("key") or ""), interdits):
+            ecartes.add(str(ticket.get("key")))
+            continue
+        champs = ticket.get("fields") or {}
+        parent = champs.get("parent")
+        liens = champs.get("issuelinks") or []
+        liens_gardes = [lien for lien in liens if not any(
+            flux_config.is_forbidden(str((lien.get(cle) or {}).get("key") or ""), interdits) for cle in ("outwardIssue", "inwardIssue"))]
+        parent_interdit = isinstance(parent, dict) and flux_config.is_forbidden(str(parent.get("key") or ""), interdits)
+        if parent_interdit or len(liens_gardes) != len(liens):
+            cle = str(ticket.get("key"))
+            if parent_interdit:
+                references.add((cle, "parent", str(parent.get("key"))))
+            references.update((cle, "lien", repr(lien)) for lien in liens if lien not in liens_gardes)
+            champs = dict(champs)
+            if parent_interdit:
+                champs["parent"] = None
+            champs["issuelinks"] = liens_gardes
+            ticket = {**ticket, "fields": champs}
+        gardes.append(ticket)
+    return gardes, ecartes, references
 
 
 def construire_instantanes(tickets: list[dict], champ_equipe: str | None, table: dict[str, str] | None = None,
@@ -849,12 +880,19 @@ def _export(args: argparse.Namespace, pile: dict) -> None:
     separateur = settings.get("separateur_equipes") or ";"
     traduction = resoudre_traduction() if champ else Traduction(None, None, flow_organisation.Catalogue(), False)   # refus : avant Jira
     pile["magasin"] = ouvrir_magasin()          # mot de passe absent ou base injoignable : arrêt avant tout appel à Jira (D4, D13)
+    refusal = flux_config.forbidden_list_refusal(flux_config.forbidden_list(settings), pile["magasin"].forbidden_bans, hj.langue())
+    if refusal is not None:          # une interdiction de la base absente des réglages : avant le client Jira et la lecture du jeton
+        hj.afficher(t("error_line", message=refusal[1]))
+        sys.exit(refusal[0])
     filtre = flow_delivery.FiltreOptions()
     try:
         filtre.charger()          # garde neuve (R-20261102-41, Q326) : liste des noms sensibles chargée AVANT le premier appel à Jira ; remplace : rien ;
     except sensitive_names.SensitiveNamesUnavailable:          # retrait : permanent tant qu'un nom court de version est stocké (R-20261102-51)
         raise Arret(t("sensitive_list_unavailable")) from None          # jamais le chemin ni le contenu de la liste
     client = hj.construire_client(settings, avec_reference=True)          # réglage de la référence des versions illisible : code 6, avant tout appel
+    interdits = flux_config.forbidden_refuse(settings, hj.langue())          # second verrou D2 : liste illisible, code 6, avant tout appel
+    interdits_tickets: set = set()
+    interdits_references: set = set()
     types_defauts = flux_config.defect_types(settings)
     avec_table = flow_delivery.configurer(flux_config.delivery_fields(settings))          # table de flux.yaml, hors Git (R-20261114-108, même logique que A-92)
     if not avec_table:
@@ -868,6 +906,9 @@ def _export(args: argparse.Namespace, pile: dict) -> None:
         # lecture complète à chaque passage (D3 (c)) : aucune condition sur la date de mise à jour, aucun instant d'un passage antérieur
         tickets, pages = interroger(client, jql, CHAMPS_DE_BASE + ([champ] if champ else []) + champ_points
                                     + flow_delivery.champs_demandes())
+        tickets, ecartes_t, ecartes_r = ecarter_interdits(tickets, interdits)          # avant la couche brute (D1)
+        interdits_tickets |= ecartes_t
+        interdits_references |= ecartes_r
         tickets, hors_conservation = ecarter_hors_conservation(tickets, jours_conservation, hj.aujourd_hui(), fuseau)
         instantanes_requete, effectifs = construire_instantanes(tickets, champ, traduction.correspondance, fuseau, champ_points,
                                                                 traduction.exterieurs, traduction.obsoletes, separateur,
@@ -904,6 +945,8 @@ def _export(args: argparse.Namespace, pile: dict) -> None:
     if filtre.remplacees:          # un nombre, jamais une valeur (jira-delivery-fields D1, D12) ; ne compte plus que les noms courts de version
         hj.afficher(t("export_option_filter", count=filtre.remplacees))
     afficher_hors_perimetre(client)
+    if interdits_tickets or interdits_references:          # des nombres seulement : jamais une clé ni un projet (D2)
+        hj.afficher(flux_config.forbidden_line(len(interdits_tickets), len(interdits_references), hj.langue()))
     if traduction.referentiel is not None:        # contrôle du référentiel : un nombre, jamais un nom (design D17)
         sans_ticket = sum(1 for nom in traduction.referentiel.teams if nom not in equipes_vues)
         if sans_ticket:

@@ -1,0 +1,5 @@
+# Familles de suites (change test-strategy-slow-suites-split, D3) : une ligne « <origine> <membre> [<membre> ...]  # <raison> » ; l'origine est elle-même un membre, tout autre membre commence par « <origine>_ ».
+# Le sélecteur (tools/select_suites.py) ajoute chaque membre de la famille de chaque suite choisie ; tests/select_suites/test_familles.py garde la forme de la liste.
+# run_all n'a pas de famille : ses fichiers sans fenêtre de temps font 0,85 s à eux deux, sous le seuil de 60 s de D1 (mesure de la tâche 1.2).
+finish_checks finish_checks_controles finish_checks_tranches finish_checks_symboles  # trois membres parallèles d'environ 190 s chacun (mesure par fichier, tâche 1.2) ; l'origine garde les fichiers nommés par un chemin exact et le socle importé par les autres
+outils_figes outils_figes_pousser outils_figes_worktree outils_figes_environnement  # trois membres parallèles d'environ 175 s chacun ; l'origine garde les fichiers nommés par un chemin exact (D5.4) et le socle importé par les autres

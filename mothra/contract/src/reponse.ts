@@ -8,15 +8,15 @@ import type { Static, TSchema } from "typebox";
 import Value from "typebox/value";
 
 import {
-  colonneAvecZero,
-  SchemaCelluleAnciens,
+  SchemaCellule,
   SchemaCelluleMasquee,
   SchemaCelluleMesure,
   SchemaCelluleMesuree,
+  SchemaCelluleSansDonnees,
   SchemaCelluleValeur,
 } from "./cellule.ts";
 import type { Cellule } from "./cellule.ts";
-import { PLANCHER } from "./plancher.ts";
+import { SEUIL_MAX, SEUIL_MIN } from "./reglage-petits-nombres.ts";
 import type { Vue } from "./vues.ts";
 
 export type ValeurSimple = string | number | null;
@@ -36,15 +36,19 @@ export const SchemaValeurDeLigne = Type.Union([
   SchemaCelluleValeur,
   SchemaCelluleMesure,
   SchemaCelluleMasquee,
+  SchemaCelluleSansDonnees,
   Type.String(),
   Type.Number(),
   Type.Null(),
 ]);
 
+// The number under which the application masks, or `null` when masking is off.
+const SchemaSeuilServi = Type.Union([Type.Integer({ minimum: SEUIL_MIN, maximum: SEUIL_MAX }), Type.Null()]);
+
 export const SchemaReponseVue = Type.Object(
   {
     view: Type.String(),
-    threshold: Type.Integer({ minimum: PLANCHER }),
+    threshold: SchemaSeuilServi,
     columns: Type.Array(Type.String()),
     rows: Type.Array(Type.Object({}, { additionalProperties: SchemaValeurDeLigne })),
     sources: Type.Array(Type.String()),
@@ -74,7 +78,7 @@ export function schemaReponseDeVue(vue: Vue, options: { sansNom?: boolean } = {}
     proprietes.kind = SchemaGenreDeLigne;
   }
   for (const nom of vue.countColumns) {
-    proprietes[nom] = colonneAvecZero(vue.name, nom) ? SchemaCelluleAnciens : Type.Union([SchemaCelluleValeur, SchemaCelluleMasquee]);
+    proprietes[nom] = SchemaCellule;
   }
   for (const nom of vue.maskableColumns ?? []) {
     proprietes[nom] = SchemaCelluleMesuree;
@@ -82,7 +86,7 @@ export function schemaReponseDeVue(vue: Vue, options: { sansNom?: boolean } = {}
   return Type.Object(
     {
       view: Type.Literal(vue.name),
-      threshold: Type.Integer({ minimum: PLANCHER }),
+      threshold: SchemaSeuilServi,
       columns: Type.Array(Type.String()),
       rows: Type.Array(Type.Object(proprietes, { additionalProperties: false })),
       sources: Type.Array(Type.String()),

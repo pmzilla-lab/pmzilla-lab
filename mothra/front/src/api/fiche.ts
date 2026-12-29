@@ -36,7 +36,10 @@ import type {
 export type { EtatExplication, EtatSignal, ExclusionsH5, Explication, LienId, MotifH1, MotifH5, MotifSignal, RaisonVerdict, Verdict, VerdictOuEchantillon };
 
 export const ETATS_FICHE = ["draft", "reviewed", "published"] as const;
+// Every state the screen can read (mothra-slice-2, D7): `contested` is listed with the published sheets, `replaced` is read by its address only.
 export type EtatFiche = (typeof ETATS_FICHE)[number];
+export const ETATS_LUS = [...ETATS_FICHE, "contested", "replaced"] as const;
+export type ReadState = (typeof ETATS_LUS)[number];
 
 // The lists of the contract (subpath `./listes-fiche`, browser-safe): no copy in the front.
 export {

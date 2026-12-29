@@ -48,7 +48,7 @@ TABLES_DE_TEXTE = {"contents", "coaching_feedback"}
 COLONNES_TEXTE_IDENTIFIANTS = {                                                   # texte court : identifiants, codes, empreintes, jamais un texte de story
     "key", "kind", "parent_key", "status_category", "item_key", "team", "content_hash", "core_grid_id", "core_grid_version",
     "overlay_id", "overlay_version", "criterion_code", "origin", "link", "verdict",
-    "version", "id_markers_fingerprint"}                                                               # overlay_versions.version : numéro de version, comme overlay_version
+    "version", "id_markers_fingerprint", "project"}       # project : clé de projet de la liste du verrou (forbidden_projects, migration 0055), jamais un texte de story                                                               # overlay_versions.version : numéro de version, comme overlay_version
 
 
 class BaseJetable(unittest.TestCase):
@@ -141,7 +141,7 @@ class StructureEtColonnes(BaseJetable):
 
     def test_huit_tables_proprietaire_et_vides(self):
         c = self.conn()
-        self.assertEqual(self.noms(c, "r"), TABLES | TABLES_DETECTION)
+        self.assertEqual(self.noms(c, "r"), TABLES | TABLES_DETECTION | {"forbidden_projects"})       # + la liste du verrou du projet interdit (migration 0055, change jira-flow-forbidden-project-lock)
         proprietaires = {r[0] for r in c.execute("SELECT DISTINCT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n "
                                                   "ON n.oid = c.relnamespace WHERE n.nspname = 'quality'")}
         self.assertEqual(proprietaires, {"pmzilla_owner"})
@@ -172,7 +172,9 @@ class StructureEtColonnes(BaseJetable):
                                   # mêmes règles (aucun texte libre, aucune personne, noms filtrés)
                                   "issue_delivery_fields", "sprints", "issue_current_sprints", "issue_current_asset_versions",
                                   "issue_delivery_options", "issue_defect_fields", "issue_sprint_periods", "issue_asset_version_periods",
-                                  "release_versions", "raw_version_snapshots"})
+                                  "release_versions", "raw_version_snapshots",
+                                  # migration 0055 (change jira-flow-forbidden-project-lock, D3) : la liste des projets interdits, une colonne de clés de projet
+                                  "forbidden_projects"})
         lignes = c.execute("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'flow'").fetchall()
         colonnes = {col for _, col in lignes}
         self.assertFalse(colonnes & TEXTE_LIBRE)

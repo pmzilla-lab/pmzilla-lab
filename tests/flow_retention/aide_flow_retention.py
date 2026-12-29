@@ -145,6 +145,7 @@ class Espace(unittest.TestCase):
             "FLOW_RETENTION_STATUT": str(self.statut), "FLOW_RETENTION_TODAY": AUJOURDHUI.isoformat(),
             "PMZILLA_LAB_WORKSPACE": str(self.racine / "absent"), "PATH": os.environ.get("PATH", "")}
         self.ecrire_reglages(f"retention:\n  backup_label: {ETIQUETTE}\n")
+        self.etat_hors_site(0)          # état hors du Mac récent et propre : sans état, `check` ne conclut jamais propre (R-912 C-C2)
 
     # --- fabrication -------------------------------------------------------------------------------------------------
     def ecrire_reglages(self, texte: str) -> None:

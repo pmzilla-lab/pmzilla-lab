@@ -30,12 +30,19 @@ tools/flow_store.py
 tools/flow_raw.py
 tools/flow_referential.py
 tools/mothra_accounts*
+# Le lanceur de Mothra sur la vraie base (R-857, revue d'Argus, D1) : il lit les deux mots de passe. Resserrement : une entrée ajoutée, aucune retirée.
+tools/mothra_real_start.py
 tools/offsite_backup.sh
 tools/com.pmzilla.db-backup.plist
 docker-compose.yml
 
 # La copie épinglée (outil de l'auteur cité par CLAUDE.md ; create, update, verrouiller et deverrouiller refusent en session, code 3).
 tools/copie_epinglee.sh
+
+# Le relevé de forme (change guard-delegation-colima-pinned-shape, design D6 ; revue d'Argus tour 2, N4) : le module de lecture de la base réelle et la liste fermée des relevés ; tools/db.py, le module de connexion, est déjà ci-dessus.
+tools/releve_forme.py
+tools/releve_forme.py.lock
+tools/releves_forme.txt
 
 # Les routes de l'auteur (revue d'Argus tour 2, F1 ; arbitrage du 10/12, ajout vers le plus strict) : les consignes (chaque CLAUDE.md), les skills pmzilla-*, le module des causes de la route R2 et la porte du masquage.
 CLAUDE.md
@@ -53,6 +60,14 @@ tools/retrait_ancien_autorises.txt
 
 # Constat d'audit Q2 (décision de l'auteur du 17/12) : la garde de session (CLAUDE.md : « tools/garde_session.py, the hooks ») et le convertisseur qui écrit le vert lu par la poussée. Resserrement : trois entrées ajoutées, aucune retirée.
 tools/garde_session.py
+tools/npm_guard.py
+# Garde de rôle (change guard-role-hooks, D7) : la garde, sa table des périmètres, le journal et son lecteur sont sensibles. Resserrement : quatre entrées ajoutées, aucune retirée.
+tools/garde_role.py
+tools/garde_role_perimetres.txt
+tools/journal_refus.py
+tools/refus_gardes.py
+# guard-single-python (D9, H-3 ; R-20261206-16) : le résolveur de l'interpréteur des crochets et des gardes de session. Entrée ajoutée, aucune retirée.
+tools/python_projet.sh
 .githooks/
 tools/revue_vers_json.py
 
@@ -72,6 +87,7 @@ tests/mothra_donnees/tranche1.py
 tools/book_catalog.yaml
 tools/cases_store.py
 tools/composants.py
+tools/components_project.py
 tools/context_lab.py
 tools/critic_mirror.py
 tools/critic_mirror_messages.py
@@ -109,6 +125,8 @@ tools/morning_summary_messages.py
 tools/mutation_masking.py
 tools/mutation_masking_seuil.txt
 tools/nuit_trunk.py
+tools/night_settings.json
+tools/night_settings.py
 tools/echappements.py
 tools/patient_data.py
 tools/pmzilla_lab_library.py
@@ -149,13 +167,66 @@ tools/route_r2.py
 tools/refus_tronc.py
 tools/outils_figes/
 tests/outils_figes/
+tests/outils_figes_pousser/
+tests/outils_figes_worktree/
+tests/outils_figes_environnement/
 tests/protections_conservees/
 tools/install_hooks.sh
 tests/run_all.sh
 tools/select_suites.py
 tests/suites_protection.txt
+tests/suites_protectrices.txt
+# Dossiers de tests du lanceur et de la voie protégée (R-20261217-22, raison R-20261216-43). Resserrement : deux entrées ajoutées, aucune retirée.
 tests/run_all/
 tests/voie_protegee/
 # Passe de nuit avancée du 17/12 (argus-securite S1, décision de l'auteur) : les tests des deux outils sensibles sont sensibles à leur tour. Resserrement : deux entrées ajoutées, aucune retirée.
 tests/echappements/
 tests/select_suites/
+# Garde de la base jetable et crochets Git (R-20261218-30, cause a1f8fb35d) : la garde du port, les scripts qui démarrent ou remettent à zéro une base jetable, les crochets Git, les deux tests de la marque jetable et les deux aides qui créent une base jetable. Fichiers nommés un à un, aucun motif plus large (tests/db/ enverrait chaque test de base à Argus). Resserrement : neuf entrées ajoutées, aucune retirée.
+tests/db/garde_base_jetable.py
+tools/dbtest.sh
+tools/ci_local.sh
+tools/e2e_steps.sh
+tools/hooks/
+tests/db/test_marque_jetable_base.py
+tests/db/test_marque_jetable_chemins.py
+tests/flow_store/aide_base.py
+mothra/server/test/db/base-jetable.ts
+# Copies posées depuis l'atelier (change test-strategy-workshop-common-files, D5) : la liste et le contrôle qui la tient.
+tests/laid_copies/
+
+# lab_paths (change test-strategy-workshop-lab-paths, design D4, commit P) : les deux modules qui placent les dossiers du lab et la liste des noms sensibles ; leur fichier de réglages, tools/hooks/lab_paths.tsv, est
+# déjà couvert par « tools/hooks/ ». Posé seul avant le branchement et jamais défait. Resserrement : deux entrées ajoutées, aucune retirée.
+tools/lab_paths.py
+tools/lab_paths.sh
+
+# Moteur des suites, module de recherche, version et réglages de l'atelier, passage du conteneur (lot 3 du branchement, commit L) : protégés avant d'exister ; jamais retirés.
+tools/suite_engine.sh
+tools/suite_search.py
+workshop.version
+workshop.json
+ci/passage.sh
+# Lot 5 (guards of the gesture steps): files of the switch, review required. Additions only.
+tests/fin_piege/ancien-bloc.sh
+tests/fin_piege/test_fin_piege.sh
+tests/fin_piege/test_dossier_etapes.sh
+tests/settings_assemble/test_settings_assemble.py
+tests/simulation_geste/test_controles.py
+tests/simulation_geste/test_durcissement.py
+tests/simulation_geste/test_echo_valeurs.py
+tests/simulation_geste/test_masquage_arret.py
+tests/simulation_geste/test_masquage_export.py
+tests/simulation_geste/test_simulation_geste.py
+tests/simulation_geste/test_step_header.py
+tests/simulation_geste/test_step_settings.py
+tools/etapes/modele-geste.zsh
+tools/etapes/modele-piege-fin.sh
+tools/settings_assemble.py
+tools/simulation_geste.py
+tools/workshop_settings.py
+tests/simulation_geste/
+tests/settings_assemble/
+tests/fin_piege/
+tests/db/test_simulation_geste_phase_base.py
+# Lot 5: the GNU tar extraction test moved out of tests/laid_copies/, it stays under review. Addition only.
+tests/suite_engine/test_version_archive_extraction.py

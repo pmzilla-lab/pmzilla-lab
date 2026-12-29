@@ -6,12 +6,13 @@ import { createElement as h } from "react";
 import type { ReactElement } from "react";
 import { useIntl } from "react-intl";
 
-import type { EtatFiche } from "../api/fiche.ts";
+import type { ReadState } from "../api/fiche.ts";
+import { longDate } from "../i18n/dates.ts";
 import { CLES_ETAT_FICHE } from "./Fiche.ts";
 import { Icone } from "./FicheEtats.ts";
 
 export interface PropsStatutFiche {
-  etat: EtatFiche;
+  etat: ReadState;
   // The publication date (ISO), the version number: shown only on a published sheet, and only when the answer carries them.
   publieLe?: string;
   version?: number;
@@ -24,7 +25,7 @@ export function StatutFiche({ etat, publieLe, version }: PropsStatutFiche): Reac
       "p",
       { className: "statut-fiche statut-publiee", "data-etat-fiche": etat },
       h(Icone, { nom: "lock" }),
-      intl.formatMessage({ id: "fiche.status.publishedLine" }, { date: intl.formatDate(publieLe, { dateStyle: "long", timeZone: "UTC" }), number: version }),
+      intl.formatMessage({ id: "fiche.status.publishedLine" }, { date: longDate(intl, publieLe), number: version }),
     );
   }
   return h(

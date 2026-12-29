@@ -42,14 +42,14 @@ export const PRESENTATION_BADGE: Record<EtatBadge, PresentationBadge> = {
 
 export const ETATS_BADGE = Object.keys(PRESENTATION_BADGE) as EtatBadge[];
 
+// The shape of every verdict badge: the icon and the outline of the state token, then the label. `state` is the code of the verdict.
+export function TokenBadge({ className, state, token, label }: { className: string; state: string; token: string; label: string }): ReactElement {
+  const { icon, outline } = ETATS[token];
+  return h("span", { className, "data-etat": state, "data-contour": outline }, h(Icone, { nom: icon }), label);
+}
+
 export function BadgeVerdict({ etat, discret = false }: { etat: EtatBadge; discret?: boolean }): ReactElement {
   const intl = useIntl();
   const { cle, jeton, classe } = PRESENTATION_BADGE[etat];
-  const etatJeton = ETATS[jeton];
-  return h(
-    "span",
-    { className: discret ? [classe, "badge-discret"].join(" ") : classe, "data-etat": etat, "data-contour": etatJeton.outline },
-    h(Icone, { nom: etatJeton.icon }),
-    intl.formatMessage({ id: cle }),
-  );
+  return h(TokenBadge, { className: discret ? [classe, "badge-discret"].join(" ") : classe, state: etat, token: jeton, label: intl.formatMessage({ id: cle }) });
 }

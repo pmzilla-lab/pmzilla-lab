@@ -22,6 +22,7 @@ RACINE = Path(__file__).resolve().parents[2]
 FAUX_DOCKER = """#!/bin/bash
 echo "docker $*" >> "$FX/docker.log"
 case "${1:-}" in
+  exec) [ "${2:-}" = -i ] && cat >/dev/null ;;   # comme le vrai docker : l'entrée est lue, sinon l'écrivain du tuyau reçoit SIGPIPE (pipefail)
   ps) exit 0 ;;
   run) echo id-nouveau; exit 0 ;;
 esac

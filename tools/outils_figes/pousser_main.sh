@@ -7,7 +7,7 @@
 #  - le relevé des empreintes (97) : l'enveloppe, enveloppe.sh, dossiers.conf et les outils de contrôle de la copie figée ; puis la clé `trunk` de dossiers.conf : tant qu'elle n'est pas `actif`, 95
 #    « pas encore en service : trunk non activé », avant les arguments ;
 #  - les arguments (96) ; aucun verrou de fin vivant (95) ; le dépôt de la clé `workspace` est sur main (95) ;
-#  - l'avance rapide de main vers le sommet (95) ; la route R2 (92) ; le code 91 réduit (refus_tronc.py : liste de masquage ou garde Jira desserrée, geste de l'auteur) ;
+#  - l'avance rapide de main vers le sommet (95) ; la route R2 (92) ; le code 91 réduit (refus_tronc.py : liste de masquage, liste des suites de protection ou garde Jira desserrée, geste de l'auteur) ;
 #  - le relevé avant poussée de l'arbre exact (<donnees>/ci/avant-poussee/<arbre>.json) : absent, illisible ou d'un autre arbre, 95 « relevé manquant » ; rouge, 95 « relevé rouge » ;
 #  - quand la plage touche la liste sensible (voie_protegee.py, code 1) : la revue d'Argus de l'arbre exact (<donnees>/revue-poussee/<arbre>.json) verte, sinon 95 ;
 #  - `git merge --ff-only` du SOMMET EXACT lu au départ (jamais du nom de la branche), puis `git push origin <sommet>:refs/heads/main`, jamais forcé (refus : 94 « poussée refusée par le dépôt distant : main

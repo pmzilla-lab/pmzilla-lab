@@ -29,6 +29,8 @@ TABLES_EN_BASE = TABLES | {"user_roles"}         # le texte de la migration 0024
 TABLES_EN_BASE = TABLES_EN_BASE | {"big_room_releases", "big_room_release_dates", "big_room_iteration_dates", "organisation_settings"}
 # Liste fermée étendue par le besoin mothra-bigroom-release-calendar, 1b (migration 0052 ; élément ajouté par une décision, R-20261116-09) : trois tables d'état courant de l'organisation et trois tables d'une release.
 TABLES_EN_BASE = TABLES_EN_BASE | {"products", "value_streams", "team_attachments", "big_room_release_names", "big_room_release_value_streams", "big_room_release_teams"}
+# Liste fermée étendue par le change mothra-bigroom-team-labels (R-1114, migration 0070 ; cas de R-20261116-09) : le numéro durable d'une équipe.
+TABLES_EN_BASE = TABLES_EN_BASE | {"team_numbers"}
 TABLES_FIGEES = ("published_versions", "threshold_history")
 COLONNES_INTERDITES = re.compile(r"(?i)(^|_)(name|names|e_?mail|mail|password|passwd|secret|key|title|description|attendees|attendee|"
                                  r"assignee|reporter|person)($|_)")

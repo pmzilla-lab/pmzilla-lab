@@ -2,16 +2,15 @@
 // Slice 1 reads these through a simulated reader and a simulated route (src/simule/): the real routes come with group 18. A median or a
 // P85 is a measure with three states: a value, a masked cell (under the confidentiality threshold, D22) or an insufficient sample
 // (under the reliability threshold, D22). A masked or insufficient measure carries no value at all.
-import type { Brouillon, Cellule, DemandeFiche, ReponseLeadCycle, ReponseLeadCycleReduite } from "@mothra/contract";
+import type { Brouillon, Cellule, DemandeFiche, ReponseLeadCycle } from "@mothra/contract";
 
 import type { ModificationFiche } from "./fiche.ts";
 
 // The answer types live in @mothra/contract (D30, one data layer, task 18.0): this module declares none of them.
-// A count of items: the contract's cell (a value or a masked cell).
+// A count of items: the contract's cell (a value, a masked cell or "no data").
 export type Effectif = Cellule;
 
-// The complete answer (synthetic dataset) or the reduced one (real data, D34): the screen renders both.
-export type LecteurLeadCycle = () => Promise<ReponseLeadCycle | ReponseLeadCycleReduite>;
+export type LecteurLeadCycle = () => Promise<ReponseLeadCycle>;
 
 // The cache key of the dashboard answer: the sheet reads the answer in memory by it (D35, N2 (a)), without a second request.
 export const CLE_LEAD_CYCLE = ["lead-cycle"];

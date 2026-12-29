@@ -200,7 +200,7 @@ class Ecrire(AvecLab):
         self.assertEqual(self.lancer().returncode, 2)
 
     def test_meme_minute_nom_distinct_et_premier_intact(self):
-        horloge = {"PMZILLA_RELAIS_HORLOGE": "2026-12-05T14:23:10"}
+        horloge = {"SESSION_RELAY_CLOCK": "2026-12-05T14:23:10"}
         premier = self.lancer("ecrire", "--notes", str(self.notes), **horloge)
         contenu = (self.relais / "2026-12-05-1423.md").read_text(encoding="utf-8")
         self.notes.write_text(NOTES.replace("groupe 4", "groupe 7"), encoding="utf-8")

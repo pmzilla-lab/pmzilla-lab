@@ -8,8 +8,11 @@ import Value from "typebox/value";
 // a count column holds a count cell (value at the floor or more, or masked), a statistic or share a measure cell, a plain column a plain
 // value, and nothing else. The server validates the same contract at start; the loader (node:fs) is not imported here.
 import contratBrut from "../../../../contrats/vues.json" with { type: "json" };
+import { enTeteCle } from "./cleAcces.ts";
+import { callerHeader, lireIdentifiant } from "./identifiant.ts";
 
-const SCHEMAS_PAR_VUE = new Map((contratBrut as unknown as Contrat).views.map((v) => [v.name, schemaReponseDeVue(v)]));
+// Two shapes per view: with the team names (an Agile Lead, setting on) and without them (any other answer).
+const SCHEMAS_PAR_VUE = new Map((contratBrut as unknown as Contrat).views.map((v) => [v.name, [schemaReponseDeVue(v), schemaReponseDeVue(v, { sansNom: true })]]));
 
 export type { ReponseVue };
 
@@ -33,6 +36,8 @@ export const CODES_ERREUR = [
   "UNKNOWN_USER",
   "NOT_AUTHOR",
   "NOT_DRAFT",
+  // The draft was changed after the reviewer read it.
+  "SHEET_CHANGED",
   "EFFECT_OR_CAUSE_MISSING",
   "NO_MANAGEMENT_QUESTION",
   // Refusals of the sheet and dashboard routes (task 19.7).
@@ -50,6 +55,8 @@ export const CODES_ERREUR = [
   "ADMIN_PROTECTED",
   "IDENTIFIER_REFUSED",
   "ROLE_REFUSED_IN_HYDRA",
+  // Real data asked without the key of this start (masking-optional D5).
+  "ACCESS_KEY_REQUIRED",
 ] as const;
 export type CodeErreur = (typeof CODES_ERREUR)[number];
 
@@ -77,6 +84,7 @@ export const CLES_ERREUR: Record<CodeErreur, string> = {
   UNKNOWN_USER: "error.UNKNOWN_USER",
   NOT_AUTHOR: "error.NOT_AUTHOR",
   NOT_DRAFT: "error.NOT_DRAFT",
+  SHEET_CHANGED: "error.SHEET_CHANGED",
   EFFECT_OR_CAUSE_MISSING: "error.EFFECT_OR_CAUSE_MISSING",
   NO_MANAGEMENT_QUESTION: "error.NO_MANAGEMENT_QUESTION",
   INVALID_REQUEST: "error.INVALID_REQUEST",
@@ -90,6 +98,7 @@ export const CLES_ERREUR: Record<CodeErreur, string> = {
   ADMIN_PROTECTED: "error.ADMIN_PROTECTED",
   IDENTIFIER_REFUSED: "error.IDENTIFIER_REFUSED",
   ROLE_REFUSED_IN_HYDRA: "error.ROLE_REFUSED_IN_HYDRA",
+  ACCESS_KEY_REQUIRED: "error.ACCESS_KEY_REQUIRED",
 };
 
 // An unknown code is shown as the internal error: the front never shows a code or a message it does not translate.
@@ -119,10 +128,10 @@ async function codeDe(reponse: Response): Promise<CodeErreur> {
   }
 }
 
-export async function lireVue(vue: string, appeler: typeof fetch = fetch): Promise<ReponseVue> {
+export async function lireVue(vue: string, appeler: typeof fetch = fetch, caller: () => string | undefined = () => lireIdentifiant()): Promise<ReponseVue> {
   let reponse: Response;
   try {
-    reponse = await appeler(`/api/views/${encodeURIComponent(vue)}`, { headers: { accept: "application/json" } });
+    reponse = await appeler(`/api/views/${encodeURIComponent(vue)}`, { headers: { accept: "application/json", ...callerHeader(caller), ...enTeteCle() } });
   } catch {
     throw new ErreurApi("SERVER_UNREACHABLE");
   }
@@ -137,7 +146,7 @@ export async function lireVue(vue: string, appeler: typeof fetch = fetch): Promi
   // A view declared in the contract is also checked with its own strict schema (generic union alone would accept a count cell holding 3).
   if (!estReponseVue(corps) || corps.view !== vue) throw new ErreurApi("INTERNAL");
   const schemaDeLaVue = SCHEMAS_PAR_VUE.get(vue);
-  if (schemaDeLaVue !== undefined && !Value.Check(schemaDeLaVue, corps)) throw new ErreurApi("INTERNAL");
+  if (schemaDeLaVue !== undefined && !schemaDeLaVue.some((schema) => Value.Check(schema, corps))) throw new ErreurApi("INTERNAL");
   return corps;
 }
 

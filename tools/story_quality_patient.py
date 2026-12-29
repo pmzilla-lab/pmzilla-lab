@@ -200,11 +200,17 @@ def _preparer(t):
     except ErreurConfig as erreur:
         print(t("settings_unreadable", detail=str(erreur)), file=sys.stderr)
         return 1, None
+    interdits = flux_config.forbidden_list(settings)          # design D9 : la détection ne lit pas un élément d'un projet interdit
+    if interdits is None:
+        print(t("forbidden_list_missing"), file=sys.stderr)
+        return flux_config.CODE_PROJET_INTERDIT, None
     try:
-        return settings, store.ouvrir()
+        magasin = store.ouvrir()
     except store.ErreurMagasin:
         print(t("db_unreachable"), file=sys.stderr)
         return 1, None
+    magasin.interdits = interdits
+    return settings, magasin
 
 
 def scan(args, environ, t) -> int:
@@ -217,16 +223,21 @@ def scan(args, environ, t) -> int:
         except Exception as erreur:
             print(t("db_error", kind=type(erreur).__name__), file=sys.stderr)
             return 1
+        ligne = flux_config.forbidden_line(int(getattr(magasin, "ecartes", 0) or 0), 0, t.language)
     finally:
         magasin.fermer()
     if args.json:
         lines, notes = scan_lines(doc, t, json_mode=True)
         for note in notes:
             print(note, file=sys.stderr)
+        if ligne:
+            print(ligne, file=sys.stderr)          # la sortie standard ne porte que le document JSON
         print(json.dumps(doc, ensure_ascii=False, indent=2))
         return 0
     for line in scan_lines(doc, t)[0]:
         print(line)
+    if ligne:          # D2 : un nombre, jamais une clé
+        print(ligne)
     return 0
 
 

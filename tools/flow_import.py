@@ -48,6 +48,10 @@ chaque ticket stocké qui n'en a aucun (passage de genre seed, noms d'équipe sa
 avant toute connexion) : --apply ou --seed sans --rebuild ; --mark-absent ou --dry-run avec --rebuild (sans --apply, c'est déjà un
 essai à blanc).
 
+Liste des projets interdits (dérivation, essai à blanc, reconstruction et amorçage compris) : refus avec le code 6, avant toute
+écriture, quand une interdiction de la base manque au réglage forbidden_projects (des nombres seulement, à remettre dans le réglage) ;
+code 1 quand la liste de la base est illisible. La liste de la base est complétée par celle du réglage, jamais réduite.
+
 Seul l'utilisateur lance cet outil sur les vraies données : Claude Code ne le lance jamais (règles deny de .claude/settings.json). Les
 tests passent par une base jetable et des données inventées.
 
@@ -80,9 +84,26 @@ def lire_reglages() -> dict:
     return cfg.to_internal(brut, "flux.yaml")
 
 
+def charger_verrou(args: argparse.Namespace):
+    """Verrou du projet interdit (D2) : la liste des réglages, lue par le lecteur commun de flux_config ; absente, vide ou illisible : None
+    (l'appelant refuse avec le code 6 avant toute connexion, la phrase de D2 sur la sortie d'erreur, aucune valeur)."""
+    liste = cfg.forbidden_from_file(CONFIG_FILE)
+    if liste is None:
+        print(cfg.forbidden_missing_phrase(args.language), file=sys.stderr)
+        return None
+    return flow_raw.Verrou(liste)
+
+
 def _echec(message: str, code: int = 1) -> int:
     print(message, file=sys.stderr)
     return code
+
+
+def refuse_missing_bans(conn, verrou, language: str) -> int | None:
+    """Exit code when a ban of the database is missing from the settings, or the list of the database is unreadable (phrase printed);
+    None otherwise. Checked before any seeding, derivation or rebuild, dry run included."""
+    refusal = cfg.forbidden_list_refusal(verrou.interdits, lambda: flow_raw.read_forbidden_bans(conn), language)
+    return None if refusal is None else _echec(refusal[1], refusal[0])
 
 
 def afficher(r: dict, dry_run: bool, t: Messages) -> None:
@@ -114,17 +135,19 @@ def noms_de_champ(t: Messages) -> dict[str, str]:
             "versions": t("rebuild_field_versions"), "delivery": t("rebuild_field_delivery")}
 
 
-def reconstruire(args: argparse.Namespace, t: Messages) -> int:
+def reconstruire(args: argparse.Namespace, t: Messages, verrou) -> int:
     """`--rebuild` : reconstruit tickets, équipes par ticket et liens depuis le dernier instantané de chaque ticket de la couche
     brute et les compare aux tables vivantes (essai à blanc par défaut, `--apply` écrit en une transaction). `--seed` écrit d'abord,
-    en une transaction, un instantané d'amorçage pour chaque ticket stocké qui n'en a aucun. Ne lit ni les réglages, ni le référentiel
-    d'organisation, ni l'équipe d'un fichier. Rend le code de sortie (0 fait, 1 refus ou erreur). Des effectifs seulement."""
+    en une transaction, un instantané d'amorçage pour chaque ticket stocké qui n'en a aucun. Ne lit que la liste des projets interdits des
+    réglages (D2), ni le référentiel d'organisation, ni l'équipe d'un fichier. Rend le code de sortie (0 fait, 1 refus ou erreur). Des effectifs seulement."""
     conn = None
     try:
         conn = db.connect(role=ROLE)
+        if (code := refuse_missing_bans(conn, verrou, args.language)) is not None:
+            return code
         if args.seed:
-            print(t("seed_done", n=flow_raw.amorcer(conn)))
-        resultat = flow_raw.reconstruire(conn, appliquer=args.apply)
+            print(t("seed_done", n=flow_raw.amorcer(conn, verrou)))
+        resultat = flow_raw.reconstruire(conn, appliquer=args.apply, verrou=verrou)
     except flow_raw.Refus as refus:
         return _echec(t("rebuild_raw_empty") if refus.code == "raw_empty" else t("rebuild_no_snapshot", **refus.valeurs))
     except db.ErreurBase as erreur:
@@ -134,6 +157,8 @@ def reconstruire(args: argparse.Namespace, t: Messages) -> int:
     finally:
         if conn is not None:
             conn.close()
+    if verrou.ligne(args.language):          # D2 : des nombres seulement, jamais une clé
+        print(verrou.ligne(args.language))
     print(t("rebuild_compared", n=resultat["compares"], d=resultat["changeraient"]))
     for champ, k in resultat["champs"].items():
         print(t("rebuild_field", field=noms_de_champ(t)[champ], k=k))
@@ -141,7 +166,7 @@ def reconstruire(args: argparse.Namespace, t: Messages) -> int:
     return 0
 
 
-def deriver(args: argparse.Namespace, t: Messages) -> int:
+def deriver(args: argparse.Namespace, t: Messages, verrou) -> int:
     """Import normal : dérive les tables courantes de la couche brute (design D4), en une transaction ; `--dry-run` annule."""
     try:
         retention = cfg.retention_days(lire_reglages())
@@ -150,8 +175,10 @@ def deriver(args: argparse.Namespace, t: Messages) -> int:
     conn = None
     try:
         conn = db.connect(role=ROLE)
+        if (code := refuse_missing_bans(conn, verrou, args.language)) is not None:
+            return code
         resultat = flow_raw.deriver(conn, appliquer=not args.dry_run, marquer_absents=args.mark_absent,
-                                    seuil_pourcent=args.max_absent_percent, retention_jours=retention)
+                                    seuil_pourcent=args.max_absent_percent, retention_jours=retention, verrou=verrou)
     except flow_raw.RefusDerivation as refus:      # refus avant toute écriture
         if refus.suite:
             print(t(refus.code), file=sys.stderr)
@@ -168,6 +195,8 @@ def deriver(args: argparse.Namespace, t: Messages) -> int:
     finally:
         if conn is not None:
             conn.close()
+    if verrou.ligne(args.language):          # D2 : des nombres seulement, jamais une clé
+        print(verrou.ligne(args.language))
     afficher(resultat, args.dry_run, t)
     return 0
 
@@ -202,7 +231,10 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(_echec(t("usage_flags_need_rebuild"), 2))
     if args.rebuild and (args.mark_absent or args.dry_run):          # sans --apply, --rebuild est déjà un essai à blanc
         sys.exit(_echec(t("usage_rebuild_options"), 2))
-    sys.exit(reconstruire(args, t) if args.rebuild else deriver(args, t))
+    verrou = charger_verrou(args)          # avant toute connexion : liste absente, vide ou illisible, code 6, rien n'est écrit
+    if verrou is None:
+        sys.exit(cfg.CODE_PROJET_INTERDIT)
+    sys.exit(reconstruire(args, t, verrou) if args.rebuild else deriver(args, t, verrou))
 
 
 if __name__ == "__main__":

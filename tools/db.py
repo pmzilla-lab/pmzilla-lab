@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["psycopg[binary]"]
+# dependencies = ["psycopg[binary]", "pyyaml"]
 # ///
 """
 PMZilla Lab : couche d'accès unique à la base PostgreSQL et exécuteur de migrations (lot 1, docs/pmzilla/application.md, sections 4 et 7).
@@ -85,8 +85,13 @@ FICHIER_COMPOSE = RACINE / "docker-compose.yml"
 ALPHABET_MOT_DE_PASSE = string.ascii_letters + string.digits + "-_"    # aucun caractère à protéger ; les deux derniers ne commencent jamais le mot de passe
 LONGUEUR_MOT_DE_PASSE = 40
 ROLES_AVEC_MOT_DE_PASSE = ("pmzilla_flow_views", "pmzilla_knowledge_ro", "pmzilla_cases_ro", "pmzilla_cases",
-                           "pmzilla_flow", "pmzilla_quality_views", "pmzilla_mothra", "pmzilla_mothra_views")    # rôles qui peuvent se connecter (vues de flow ; bibliothèque en lecture seule, lot 4 ; cas en lecture, puis en lecture-écriture, lot 2 ; rôle d'import de flow, jira-data-architecture D13 ; vues qualité, story-quality-audit ; stockage propre de Mothra, mothra-slices tâche 16.1, ADR 0006 ; vues de Mothra, rôle propre à Mothra, audit #629 A-80, R-20261107-26 décision 3 (a))
+                           "pmzilla_flow", "pmzilla_quality_views", "pmzilla_mothra", "pmzilla_mothra_views", "pmzilla_releve_ro")    # rôles qui peuvent se connecter (vues de flow ; bibliothèque en lecture seule, lot 4 ; cas en lecture, puis en lecture-écriture, lot 2 ; rôle d'import de flow, jira-data-architecture D13 ; vues qualité, story-quality-audit ; stockage propre de Mothra, mothra-slices tâche 16.1, ADR 0006 ; vues de Mothra, rôle propre à Mothra, audit #629 A-80, R-20261107-26 décision 3 (a) ; relevé de forme en lecture seule, guard-delegation-colima-pinned-shape D6, migration 0057)
 ROLES_SANS_MOT_DE_PASSE = ("pmzilla_owner", "pmzilla_knowledge", "pmzilla_flow_ro", "pmzilla_quality", "pmzilla_quality_ro")    # rôles d'application des migrations qui ne reçoivent jamais de mot de passe (propriétaire, écriture de knowledge, lecture seule de flow, écriture et lecture seule de quality)
+
+
+SUFFIXE_VUES_APPLICATION = "_flow_app_views.sql"   # migration qui crée le schéma flow_app (change masking-optional, D2)
+SUFFIXE_VERROU = "_forbidden_project_lock.sql"       # migration du verrou des vues (change jira-flow-forbidden-project-lock, D4)
+CODE_LISTE_INTERDITE = 6                             # même code que le refus du périmètre : une seule cause
 
 
 class ErreurBase(Exception):
@@ -96,6 +101,15 @@ class ErreurBase(Exception):
     def __init__(self, message: str = "", *, mot_de_passe_refuse: bool = False):
         super().__init__(message)
         self.mot_de_passe_refuse = mot_de_passe_refuse
+
+
+class ErreurNomRefuse(ErreurBase):
+    """`migrate --une <nom>` : le nom n'est pas celui de la prochaine migration en attente (change guard-delegation-migrations-envelope, D7) ; code 2, rien d'appliqué."""
+
+
+class ErreurListeInterdite(ErreurBase):
+    """Liste des projets interdits absente, vide ou illisible quand la migration du verrou est en attente : le message est la phrase de D2
+    (aucune valeur du réglage) ; l'exécuteur s'arrête avec le code 6, avant d'appliquer la migration."""
 
 
 @dataclass(frozen=True)
@@ -278,15 +292,34 @@ def _masquer(texte: str, secret: str | None) -> str:
     return texte.replace(secret, "***") if secret else texte
 
 
+def require_copy_address(url: str | None) -> None:
+    """Refuse, sans afficher la valeur, tout ce qui n'est pas une adresse explicite d'une copie : adresse absente, sans port, sur 5432 ou sur le
+    port configuré de la vraie base (PMZILLA_LAB_DB_PORT), port configuré illisible. La vraie base n'est jamais la cible par défaut."""
+    refusal = ErreurBase(f"Refus : {VARIABLE_URL} doit donner l'adresse d'une copie, avec son port, qui n'est pas celui de la vraie base (valeur non affichée).")
+    configured = os.environ.get("PMZILLA_LAB_DB_PORT")
+    real_port = port_decimal_simple(configured) if configured else PORT_STANDARD
+    if not url or real_port is None:
+        raise refusal
+    try:
+        port = urlsplit(verifier_url(url)).port
+    except ValueError:
+        raise refusal from None
+    if port is None or port in (PORT_STANDARD, real_port):
+        raise refusal
+
+
 def connect(url: str | None = None, *, password: str | None = None, security: str | None = None, dbname: str | None = None,
-            autocommit: bool = False, timeout: int = DELAI_CONNEXION, role: str | None = None):
+            autocommit: bool = False, timeout: int = DELAI_CONNEXION, role: str | None = None, copy_only: bool = False):
     """Connexion psycopg. Le mot de passe est lu ici (argument, Trousseau, variable) et passé hors de l'adresse.
 
     `dbname` remplace la base de l'adresse (bases jetables des tests). `role` se connecte sous ce rôle de lecture limitée (son
     propre mot de passe, jamais celui du superutilisateur). Toute erreur est réécrite en ErreurBase sans le mot de passe.
+    copy_only : refuse, avant toute lecture du mot de passe et toute connexion, ce qui n'est pas une adresse de copie explicite (require_copy_address).
     """
     if psycopg is None:
         raise ErreurBase("psycopg est absent : lancer avec uv run (dépendance psycopg[binary]).")
+    if copy_only:
+        require_copy_address(url or os.environ.get(VARIABLE_URL))
     adresse = verifier_url(url or os.environ.get(VARIABLE_URL) or url_par_defaut())
     if role is not None and role not in ROLES_AVEC_MOT_DE_PASSE:
         raise ErreurBase(f"Rôle non autorisé à se connecter par mot de passe : {role}.")
@@ -575,8 +608,52 @@ def calculer_etat(conn, migrations: list[Migration]) -> Etat:
     return Etat([m for m in migrations if m.numero in en_base], [m for m in migrations if m.numero not in en_base])
 
 
-def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=None) -> Etat:
-    """Applique les migrations en attente, une transaction chacune ; renvoie l'état d'avant. `conn` : connexion hors autocommit."""
+def lire_liste_interdite(repli_par_defaut: bool = False) -> tuple[str, ...]:
+    """Liste `forbidden_projects` des réglages de flux, lue par le lecteur commun de flux_config. Chemin : la variable PMZILLA_LAB_FLOW_CONFIG ;
+    sans elle, Flux-Lab/flux.yaml seulement si `repli_par_defaut` (posé par la seule commande `migrate` de la ligne de commande, lancée par l'auteur) :
+    un appel de bibliothèque ne lit jamais le fichier de l'auteur. Absente, vide ou illisible : ErreurListeInterdite avec la phrase de D2, sans valeur."""
+    import os
+    import flux_config
+    chemin = None
+    if repli_par_defaut or os.environ.get(flux_config.VARIABLE_REGLAGES):
+        try:
+            chemin = flux_config.settings_path()
+        except (Exception, SystemExit):
+            chemin = None
+    liste = flux_config.forbidden_from_file(chemin) if chemin is not None else None
+    if liste is None:
+        raise ErreurListeInterdite(flux_config.forbidden_missing_phrase("fr"))
+    return liste
+
+
+def remplir_listes_interdites(conn, liste: tuple[str, ...]) -> None:
+    """Remplit les listes de flow et de quality dans la transaction en cours (celle de la migration du verrou), sans rien afficher."""
+    for schema in ("flow", "quality"):
+        for projet in liste:
+            conn.execute(psycopg.sql.SQL("INSERT INTO {}.forbidden_projects (project) VALUES (%s) ON CONFLICT DO NOTHING")
+                         .format(psycopg.sql.Identifier(schema)), (projet,))
+
+
+def check_forbidden_lists(conn, expected: tuple[str, ...]) -> list[tuple[str, int, int, bool]]:
+    """Compare, en lecture seule, les listes de flow et de quality au réglage : (schéma, lignes, lignes attendues, identique). Des comptes seulement, jamais un nom."""
+    wanted: dict[str, str] = {}
+    for project in expected:
+        wanted.setdefault(project.strip(" ").lower(), project)          # même repli que l'index unique de la 0055 : la première graphie est celle qui est insérée
+    conn.execute("SET TRANSACTION READ ONLY")
+    results = []
+    for schema in ("flow", "quality"):
+        rows = [row[0] for row in conn.execute(psycopg.sql.SQL("SELECT project FROM {}.forbidden_projects")
+                                               .format(psycopg.sql.Identifier(schema))).fetchall()]
+        results.append((schema, len(rows), len(wanted), sorted(rows) == sorted(wanted.values())))
+    return results
+
+
+def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=None, exiger_liste: bool = False, seulement: str | None = None) -> Etat:
+    """Applique les migrations en attente, une transaction chacune ; renvoie l'état d'avant. `conn` : connexion hors autocommit.
+    La migration du verrou du projet interdit est refusée, avec le code 6 (ErreurListeInterdite), quand la liste des réglages est absente, vide ou illisible,
+    sans appliquer ni enregistrer aucune migration. `exiger_liste` (posé par la ligne de commande) autorise la lecture de Flux-Lab/flux.yaml à défaut de la
+    variable PMZILLA_LAB_FLOW_CONFIG ; en appel de bibliothèque, seule la variable est lue.
+    `seulement` (D7 de guard-delegation-migrations-envelope) : le nom de la seule migration à appliquer, qui doit être la prochaine en attente ; sinon ErreurNomRefuse, rien d'appliqué."""
     def dire(texte: str) -> None:
         if sortie is not None:
             print(texte, file=sortie)
@@ -588,6 +665,11 @@ def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=N
     try:
         etat = calculer_etat(conn, migrations)
         conn.commit()
+        a_appliquer = etat.en_attente
+        if seulement is not None:
+            if not etat.en_attente or etat.en_attente[0].nom != seulement:
+                raise ErreurNomRefuse("Le nom donné n'est pas celui de la prochaine migration en attente. Aucune migration n'a été appliquée.")
+            a_appliquer = etat.en_attente[:1]
         if dry_run:
             for m in etat.en_attente:
                 dire(f"En attente : {m.nom}")
@@ -598,10 +680,16 @@ def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=N
             conn.execute("CREATE TABLE IF NOT EXISTS public.schema_migrations ("
                          "numero integer PRIMARY KEY, nom text NOT NULL UNIQUE, empreinte text NOT NULL, "
                          "appliquee_le timestamptz NOT NULL DEFAULT now())")
-        for m in etat.en_attente:
+        conn.commit()
+        liste_interdite = ()
+        if any(m.nom.endswith(SUFFIXE_VERROU) for m in a_appliquer):          # avant toute migration en attente
+            liste_interdite = lire_liste_interdite(repli_par_defaut=exiger_liste)          # le repli sur le fichier par défaut : la ligne de commande seule ; refus sinon (code 6)
+        for m in a_appliquer:
             try:
                 with conn.transaction():
                     conn.execute(m.chemin.read_text(encoding="utf-8"))
+                    if m.nom.endswith(SUFFIXE_VERROU):
+                        remplir_listes_interdites(conn, liste_interdite)          # dans la transaction du verrou : rien n'est affiché
                     conn.execute("INSERT INTO public.schema_migrations (numero, nom, empreinte) VALUES (%s, %s, %s)",
                                  (m.numero, m.nom, m.empreinte))
             except psycopg.Error as erreur:
@@ -609,7 +697,7 @@ def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=N
                 raise ErreurBase(f"La migration {m.nom} a échoué et a été annulée : {detail}") from None
             conn.commit()
             dire(f"Appliquée : {m.nom}")
-        if not etat.en_attente:
+        if not a_appliquer:
             dire("Rien à appliquer.")
         return etat
     finally:
@@ -618,12 +706,179 @@ def migrer(conn, migrations: list[Migration], *, dry_run: bool = False, sortie=N
         conn.commit()
 
 
+# --- Relevés et restauration pour l'enveloppe migrer.sh (change guard-delegation-migrations-envelope, D5 et D7) ---------------------------------------
+# Lancés par l'enveloppe figée seule (la garde de session les refuse à une session). Aucune ne lit une table hors public.schema_migrations et le catalogue ; aucune n'imprime une valeur de table.
+
+SCHEMAS_SAUVEGARDES = ("knowledge", "cases", "flow", "flow_app", "mothra")   # le périmètre de db_backup.sh (H-4) : un fichier <schéma>.dump par schéma ; quality n'y a pas son texte
+CONTENEUR_BASE = "pmzilla-lab-db-1"
+BASE_REELLE = "pmzilla"
+ROLE_ADMIN_BASE = "postgres"
+MODELE_ROLE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+REQUETES_CATALOGUE = (
+    "SELECT nspname, nspowner::regrole::text, nspacl::text FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1",
+    "SELECT n.nspname, c.relname, c.relkind::text, c.relowner::regrole::text, c.relacl::text, c.reloptions::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ORDER BY 1, 2",
+    "SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull::text, pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a "
+    "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+    "WHERE a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ORDER BY 1, 2, 3",
+    "SELECT n.nspname, r.conname, r.contype::text, pg_get_constraintdef(r.oid) FROM pg_constraint r JOIN pg_namespace n ON n.oid = r.connamespace "
+    "WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ORDER BY 1, 2",
+    "SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes WHERE schemaname NOT LIKE 'pg\\_%' AND schemaname <> 'information_schema' ORDER BY 1, 2, 3",
+    "SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid), md5(p.prosrc), p.proacl::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+    "WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' ORDER BY 1, 2, 3",
+    "SELECT schemaname, viewname, md5(definition) FROM pg_views WHERE schemaname NOT LIKE 'pg\\_%' AND schemaname <> 'information_schema' ORDER BY 1, 2",
+    "SELECT tgrelid::regclass::text, tgname, md5(pg_get_triggerdef(oid)) FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2",
+    "SELECT schemaname, tablename, policyname, md5(coalesce(qual, '') || coalesce(with_check, '')) FROM pg_policies ORDER BY 1, 2, 3",
+    "SELECT defaclrole::regrole::text, defaclnamespace::regnamespace::text, defaclobjtype::text, defaclacl::text FROM pg_default_acl ORDER BY 1, 2, 3",
+    "SELECT rolname, rolsuper::text, rolinherit::text, rolcreaterole::text, rolcreatedb::text, rolcanlogin::text, rolreplication::text, rolbypassrls::text "
+    "FROM pg_roles WHERE rolname NOT LIKE 'pg\\_%' ORDER BY 1",
+    "SELECT datacl::text FROM pg_database WHERE datname = current_database()",
+)
+
+
+def empreinte_catalogue(conn) -> str:
+    """Un condensé SHA-256 du catalogue (schémas, relations, colonnes, contraintes, index, fonctions, vues, déclencheurs, politiques, droits par défaut, rôles, droits de la base),
+    sans une ligne de table ni un compte : la preuve de la restauration (D5). Lecture seule du catalogue."""
+    condense = hashlib.sha256()
+    for requete in REQUETES_CATALOGUE:
+        for ligne in conn.execute(requete).fetchall():
+            condense.update(repr(tuple("" if v is None else str(v) for v in ligne)).encode("utf-8"))
+            condense.update(b"\n")
+        condense.update(b"--\n")
+    return condense.hexdigest()
+
+
+def appliquees_avec_empreintes(conn) -> list[tuple[str, str]]:
+    """(nom, empreinte) de public.schema_migrations, dans l'ordre des numéros ; rien quand la table n'existe pas encore."""
+    return [(nom, empreinte) for _, (nom, empreinte) in sorted(_appliquees_en_base(conn).items())]
+
+
+def droits_du_role(conn, role: str) -> list[str]:
+    """Les relations (schéma.nom, hors catalogues) sur lesquelles le rôle a un droit de table (SELECT, écriture, TRUNCATE, REFERENCES, TRIGGER) ou de séquence, sans lire une ligne. Rôle absent : ErreurBase."""
+    if not MODELE_ROLE.match(role):
+        raise ErreurBase("Nom de rôle refusé.")
+    if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
+        raise ErreurBase("Rôle absent.")
+    lignes = conn.execute(
+        "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname NOT LIKE 'pg\\_%%' AND n.nspname <> 'information_schema' AND ("
+        "(c.relkind IN ('r', 'v', 'm', 'p', 'f') AND has_table_privilege(%s, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) "
+        "OR (c.relkind = 'S' AND has_sequence_privilege(%s, c.oid, 'USAGE,SELECT,UPDATE'))) ORDER BY 1", (role, role)).fetchall()
+    return [ligne[0] for ligne in lignes]
+
+
+def role_existe(conn, role: str) -> bool:
+    """Vrai si le rôle existe (pg_roles), sans rien écrire. Nom hors modèle : ErreurBase."""
+    if not MODELE_ROLE.match(role):
+        raise ErreurBase("Nom de rôle refusé.")
+    return conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is not None
+
+
+def _requete_dependances(schemas: list[str]) -> str:
+    """Le relevé (pg_depend) des objets HORS des schémas donnés qui dépendent (deptype n ou a) d'une relation, d'un type ou d'une fonction d'un de ces schémas. Les schémas sont
+    ceux de la liste de sauvegarde seulement (jamais quality) : le texte est alors sans entrée libre."""
+    if not schemas or any(s not in SCHEMAS_SAUVEGARDES for s in schemas):
+        raise ErreurBase("Schéma refusé.")
+    liste = "ARRAY[" + ", ".join("'" + s + "'" for s in schemas) + "]::name[]"
+    return (
+        "WITH cible AS (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = ANY(" + liste + ")), "
+        "ref AS ("
+        "SELECT 'pg_catalog.pg_class'::regclass::oid AS cls, c.oid AS id FROM pg_catalog.pg_class c WHERE c.relnamespace IN (SELECT oid FROM cible) "
+        "UNION ALL SELECT 'pg_catalog.pg_type'::regclass::oid, t.oid FROM pg_catalog.pg_type t WHERE t.typnamespace IN (SELECT oid FROM cible) "
+        "UNION ALL SELECT 'pg_catalog.pg_proc'::regclass::oid, p.oid FROM pg_catalog.pg_proc p WHERE p.pronamespace IN (SELECT oid FROM cible)), "
+        "dedans AS ("
+        "SELECT cls, id FROM ref "
+        "UNION ALL SELECT 'pg_catalog.pg_rewrite'::regclass::oid, r.oid FROM pg_catalog.pg_rewrite r JOIN ref ON ref.cls = 'pg_catalog.pg_class'::regclass::oid AND ref.id = r.ev_class "
+        "UNION ALL SELECT 'pg_catalog.pg_trigger'::regclass::oid, g.oid FROM pg_catalog.pg_trigger g JOIN ref ON ref.cls = 'pg_catalog.pg_class'::regclass::oid AND ref.id = g.tgrelid "
+        "UNION ALL SELECT 'pg_catalog.pg_attrdef'::regclass::oid, a.oid FROM pg_catalog.pg_attrdef a JOIN ref ON ref.cls = 'pg_catalog.pg_class'::regclass::oid AND ref.id = a.adrelid "
+        "UNION ALL SELECT 'pg_catalog.pg_policy'::regclass::oid, y.oid FROM pg_catalog.pg_policy y JOIN ref ON ref.cls = 'pg_catalog.pg_class'::regclass::oid AND ref.id = y.polrelid "
+        "UNION ALL SELECT 'pg_catalog.pg_constraint'::regclass::oid, k.oid FROM pg_catalog.pg_constraint k WHERE k.connamespace IN (SELECT oid FROM cible)) "
+        "SELECT count(*) FROM pg_catalog.pg_depend d JOIN ref ON d.refclassid = ref.cls AND d.refobjid = ref.id "
+        "WHERE d.deptype IN ('n', 'a') AND NOT EXISTS (SELECT 1 FROM dedans WHERE dedans.cls = d.classid AND dedans.id = d.objid)")
+
+
+def dependances_externes(conn, schemas: list[str]) -> int:
+    """Nombre d'objets hors des schémas donnés qui dépendent d'un objet de ces schémas ; 0 : aucun. Lecture seule."""
+    return int(conn.execute(_requete_dependances(schemas)).fetchone()[0])
+
+
+def _sortie_base(arguments: list[str]) -> str | None:
+    """Une commande dans le conteneur de la base réelle dont seule la sortie courte (un nombre) est lue ; None au moindre échec."""
+    resultat = subprocess.run(["docker", "exec", "-i", CONTENEUR_BASE, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    return resultat.stdout.strip() if resultat.returncode == 0 else None
+
+
+def _docker_base(arguments: list[str], entree=None) -> int:
+    """Une commande dans le conteneur de la base réelle, par son socket (comme db_backup.sh) ; sortie jetée, jamais lue : le code seul est rendu."""
+    resultat = subprocess.run(["docker", "exec", "-i", CONTENEUR_BASE, *arguments], stdin=entree, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return resultat.returncode
+
+
+def restaurer(dossier: Path, schemas: list[str], migrations: list[str], roles: list[str]) -> None:
+    """D5 : remet la base réelle dans l'état de la sauvegarde du dossier pour ce qu'un appel de migrate --une a touché : chaque schéma nommé (vidé puis restauré depuis <schéma>.dump),
+    les rôles créés par l'appel (DROP OWNED puis DROP ROLE, seulement si le rôle existe), les lignes de public.schema_migrations qu'il a écrites. Liste dédoublonnée ; deux phases : le relevé de
+    dépendances hors des schémas restaurés est relu une fois et doit être vide (sinon ErreurBase, rien n'est supprimé), puis tous les schémas sont supprimés (DROP SCHEMA ... CASCADE), puis tous restaurés. Refuse (ErreurBase) un nom hors liste ou un dump absent, avant d'écrire ;
+    le premier échec d'une commande s'arrête là (l'enveloppe lit alors un état non prouvé : 99). Seul un nombre est lu des sorties d'outil, rien n'est gardé."""
+    if not dossier.is_dir():
+        raise ErreurBase("Dossier de sauvegarde absent.")
+    if any(s not in SCHEMAS_SAUVEGARDES for s in schemas) or any(not MODELE_NOM.match(n) for n in migrations) or any(not MODELE_ROLE.match(r) for r in roles):
+        raise ErreurBase("Argument de restauration refusé.")
+    schemas = list(dict.fromkeys(schemas))   # chaque schéma une seule fois : jamais de suppression après une restauration
+    # flow_app ne porte que des vues sur flow : il suit flow (le CASCADE les emporte). Sauvegarde antérieure à sa migration (flow_app.absent, sans dump) :
+    # il est supprimé et rien n'est restauré à sa place ; la migration qui le crée, défaite, le supprime aussi.
+    sans_vues_app = (dossier / "flow_app.absent").is_file() and not (dossier / "flow_app.dump").is_file()
+    defait_vues_app = any(n.endswith(SUFFIXE_VUES_APPLICATION) for n in migrations)
+    if "flow_app" in schemas or ("flow" in schemas and ((dossier / "flow_app.dump").is_file() or sans_vues_app)) or (sans_vues_app and defait_vues_app):
+        schemas = [s for s in schemas if s != "flow_app"]
+        schemas.insert(schemas.index("flow") + 1 if "flow" in schemas else len(schemas), "flow_app")
+    dumps = {s: dossier / f"{s}.dump" for s in schemas if not (s == "flow_app" and sans_vues_app)}
+    if any(not d.is_file() for d in dumps.values()):
+        raise ErreurBase("Dump absent du dossier de sauvegarde.")
+    psql = ["psql", "-U", ROLE_ADMIN_BASE, "-d", BASE_REELLE, "-v", "ON_ERROR_STOP=1", "-q", "-c"]
+    if schemas and _sortie_base(["psql", "-U", ROLE_ADMIN_BASE, "-d", BASE_REELLE, "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A", "-c", _requete_dependances(schemas)]) != "0":
+        raise ErreurBase("Restauration en échec.")
+    for schema in schemas:
+        if _docker_base([*psql, f"DROP SCHEMA IF EXISTS {schema} CASCADE"]) != 0:
+            raise ErreurBase("Restauration en échec.")
+    for schema in dumps:
+        with open(dumps[schema], "rb") as flux:
+            if _docker_base(["env", "PGOPTIONS=-c max_parallel_maintenance_workers=0", "pg_restore", "-U", ROLE_ADMIN_BASE, "-d", BASE_REELLE, "--exit-on-error"], entree=flux) != 0:
+                raise ErreurBase("Restauration en échec.")
+    for role in roles:
+        present = _sortie_base(["psql", "-U", ROLE_ADMIN_BASE, "-d", BASE_REELLE, "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A", "-c", f"SELECT count(*) FROM pg_roles WHERE rolname = '{role}'"])
+        if present is None:
+            raise ErreurBase("Restauration en échec.")
+        if present == "0":
+            continue
+        if _docker_base([*psql, f"DROP OWNED BY {role}; DROP ROLE {role}"]) != 0:
+            raise ErreurBase("Restauration en échec.")
+    if migrations:
+        noms = ", ".join("'" + n + "'" for n in migrations)
+        if _docker_base([*psql, f"DELETE FROM public.schema_migrations WHERE nom IN ({noms})"]) != 0:
+            raise ErreurBase("Restauration en échec.")
+
+
 # --- Ligne de commande --------------------------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None, dossier: Path = DOSSIER_MIGRATIONS, compose: Path = FICHIER_COMPOSE) -> int:
     analyseur = argparse.ArgumentParser(description="Accès à la base PMZilla Lab et migrations.")
     sous = analyseur.add_subparsers(dest="commande", required=True)
-    sous.add_parser("migrate", help="applique les migrations en attente").add_argument("--dry-run", action="store_true")
+    migrer_p = sous.add_parser("migrate", help="applique les migrations en attente")
+    migrer_p.add_argument("--dry-run", action="store_true")
+    migrer_p.add_argument("--une", metavar="NOM", help="applique la seule migration NOM, qui doit être la prochaine en attente (code 2 sinon)")
+    sous.add_parser("pending", help="liste les migrations en attente, en lecture seule (aucun rôle lu, rien écrit)")
+    sous.add_parser("applied", help="liste « nom empreinte » des migrations appliquées, en lecture seule")
+    sous.add_parser("empreinte-catalogue", help="imprime le condensé du catalogue de la base, en lecture seule")
+    sous.add_parser("droits-role", help="liste les relations sur lesquelles un rôle a un droit, en lecture seule").add_argument("role")
+    sous.add_parser("role-existe", help="dit oui ou non selon que le rôle existe, en lecture seule").add_argument("role")
+    dependances_p = sous.add_parser("dependances-externes", help="imprime le nombre d'objets hors des schémas nommés qui dépendent d'un de ces schémas, en lecture seule")
+    dependances_p.add_argument("--schema", action="append", default=[])
+    restaurer_p = sous.add_parser("restaurer", help="restaure ce qu'un appel de migrate --une a touché depuis un dossier de sauvegarde")
+    restaurer_p.add_argument("dossier")
+    restaurer_p.add_argument("--schema", action="append", default=[])
+    restaurer_p.add_argument("--migration", action="append", default=[])
+    restaurer_p.add_argument("--role-cree", action="append", default=[])
+    sous.add_parser("verifier-liste-interdite", help="dit si les listes des projets interdits d'une copie de la base (adresse explicite, jamais la vraie base) sont identiques au réglage, en lecture seule (comptes seulement ; code 1 sinon)")
     sous.add_parser("status", help="migrations, rôles qui se connectent, rôles hors liste et version de pg_search ; code 3 si un problème")
     sous.add_parser("role-password", help="génère, pose, range dans le Trousseau et teste le mot de passe d'un rôle limité").add_argument(
         "role", choices=ROLES_AVEC_MOT_DE_PASSE)
@@ -634,11 +889,47 @@ def main(argv: list[str] | None = None, dossier: Path = DOSSIER_MIGRATIONS, comp
             print(f"Mot de passe de {args.role} généré, posé et rangé dans le Trousseau (service {service_du_role(args.role)}) ; "
                   "connexion d'essai réussie.")
             return 0
+        if args.commande == "restaurer":
+            restaurer(Path(args.dossier), args.schema, args.migration, args.role_cree)
+            return 0
+        if args.commande in ("applied", "empreinte-catalogue", "droits-role", "role-existe", "dependances-externes"):
+            conn = connect()
+            try:
+                if args.commande == "applied":
+                    for nom, empreinte in appliquees_avec_empreintes(conn):
+                        print(f"{nom} {empreinte}")
+                elif args.commande == "empreinte-catalogue":
+                    print(empreinte_catalogue(conn))
+                elif args.commande == "role-existe":
+                    print("oui" if role_existe(conn, args.role) else "non")
+                elif args.commande == "dependances-externes":
+                    print(dependances_externes(conn, args.schema))
+                else:
+                    for relation in droits_du_role(conn, args.role):
+                        print(relation)
+            finally:
+                conn.close()
+            return 0
+        if args.commande == "verifier-liste-interdite":
+            expected = lire_liste_interdite(repli_par_defaut=True)
+            conn = connect(copy_only=True)
+            try:
+                results = check_forbidden_lists(conn, expected)
+            except psycopg.Error:
+                raise ErreurBase("Listes des projets interdits illisibles dans la base.") from None
+            finally:
+                conn.close()
+            for schema, found, wanted, identical in results:
+                print(f"{schema}.forbidden_projects : {found} ligne(s), {wanted} au réglage, {'identique' if identical else 'différente'}")
+            return 0 if all(identical for *_, identical in results) else 1
         migrations = lister_migrations(dossier)
         conn = connect()
         try:
-            if args.commande == "migrate":
-                migrer(conn, migrations, dry_run=args.dry_run, sortie=sys.stdout)
+            if args.commande == "pending":
+                for m in calculer_etat(conn, migrations).en_attente:
+                    print(f"En attente : {m.nom}")
+            elif args.commande == "migrate":
+                migrer(conn, migrations, dry_run=args.dry_run, sortie=sys.stdout, exiger_liste=True, seulement=args.une)
             else:
                 etat = calculer_etat(conn, migrations)
                 for m in etat.appliquees:
@@ -659,7 +950,15 @@ def main(argv: list[str] | None = None, dossier: Path = DOSSIER_MIGRATIONS, comp
                     return 3
         finally:
             conn.close()
+    except ErreurListeInterdite as erreur:
+        print(erreur, file=sys.stderr)
+        return CODE_LISTE_INTERDITE
+    except ErreurNomRefuse as erreur:
+        print(f"Erreur : {erreur}", file=sys.stderr)
+        return 2
     except ErreurBase as erreur:
+        if getattr(args, "une", None):
+            raise                      # D7 : l'échec d'une migration nommée remonte tel quel (jamais confondu avec un refus de nom, code 2)
         print(f"Erreur : {erreur}", file=sys.stderr)
         return 1
     return 0

@@ -184,8 +184,9 @@ class ObjetsRetires(RetraitAvecBase):
         self.assertEqual(self.compte(c, "SELECT count(*) FROM pg_indexes WHERE schemaname = 'flow' AND tablename = 'ref_dw_columns' AND indexdef ILIKE '%is_epic_commitment%'"), 1)
         for table in TABLES_GARDEES:
             self.assertEqual(self.compte(c, "SELECT count(*) FROM pg_tables WHERE schemaname = 'flow' AND tablename = %s", (table,)), 1, table)
-        self.assertTrue(self.compte(c, "SELECT has_table_privilege('pmzilla_mothra_views', 'flow.v_epic_governance_wait', 'SELECT')"))
-        self.assertTrue(self.compte(c, "SELECT has_table_privilege('pmzilla_flow_views', 'flow.v_epic_governance_wait', 'SELECT')"))
+        # masking-optional (D2) : le rôle de Mothra lit la vue de flow_app, plus celle de flow
+        self.assertTrue(self.compte(c, "SELECT has_table_privilege('pmzilla_mothra_views', 'flow_app.v_epic_governance_wait', 'SELECT')"))
+        self.assertIsNone(self.compte(c, "SELECT to_regclass('flow.v_epic_governance_wait')"))      # masking-optional : la vue de flow est retirée (0062)
 
 
 class GardeDuRetrait(RetraitAvecBase):

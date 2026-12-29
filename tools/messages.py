@@ -1,15 +1,15 @@
-"""PMZilla Lab : catalogues de messages par langue, communs aux scripts du lot 3 (plan de la version anglaise, 3 et 6).
+"""Catalogues de messages par langue, communs aux scripts d'un projet.
 
 Chaque script garde ses messages dans un catalogue `{langue: {clé: texte}}` (module `<script>_messages.py`). Le français
-est la langue de référence : ses textes sont ceux que les rapports et les tests actuels produisent, à l'octet près. Un
-texte porte des champs `{nom}` remplis par `str.format`. Une clé absente de l'anglais retombe sur le français (jamais
-d'erreur en cours de rapport) ; le test `check_catalogs` du module de chaque script signale l'écart avant.
+est la langue de référence : le catalogue doit le contenir. Un texte porte des champs
+`{nom}` remplis par `str.format`. Une clé absente de l'anglais retombe sur le français (jamais d'erreur
+en cours de rapport) ; le test `check_catalogs` du module de chaque script signale l'écart avant.
 
     from messages import Messages, add_language_option
     t = Messages(CATALOGS, args.language)
     t("coverage", with_=3, total=4)
 
-Aucune dépendance, aucun accès à Flux-Lab/ ni à Jira.
+Aucune dépendance, aucun accès à un fichier ni au réseau.
 """
 from __future__ import annotations
 
@@ -63,6 +63,6 @@ def check_catalogs(catalogs: dict[str, dict[str, str]]) -> list[str]:
 
 
 def add_language_option(parser: argparse.ArgumentParser) -> None:
-    """`--language fr|en` (français par défaut). L'ancien `--langue` est refusé par flux_config.refuse_old_options."""
+    """`--language fr|en` (français par défaut). Refuser une ancienne forme de l'option revient à l'appelant."""
     parser.add_argument("--language", choices=LANGUAGES, default=DEFAULT_LANGUAGE,
                         help="langue du rapport et des messages (fr par défaut)")

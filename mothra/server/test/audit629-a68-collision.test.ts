@@ -11,7 +11,7 @@ import type { AccesVues, LigneBase } from "../src/db/acces.ts";
 import { demarrer } from "../src/demarrage.ts";
 import type { OptionsDemarrage } from "../src/demarrage.ts";
 import { PHRASE_COLLISION_EQUIPES, nomsDEquipes } from "../src/fiches/equipes.ts";
-import { CHEMIN_CONTRAT, contrat, envMinimal, refusSynthetique } from "./aide.ts";
+import { CHEMIN_CONTRAT, contrat, envMinimal } from "./aide.ts";
 import { DepotMemoire } from "./depot-memoire.ts";
 
 // Declared double of the hash: the two teams of the flow view give one identifier, the lead time view holds one team only.
@@ -84,7 +84,7 @@ test("A-68 : le contrôle lit chaque vue du contrat qui a une colonne team (list
   const attendues = contrat.views.filter((v) => v.plainColumns.includes("team")).map((v) => v.name).sort();
   assert.ok(attendues.includes("v_team_flow_inout") && attendues.length > 1, "the contract has several by-team views");
   const acces = new AccesParVue(FLUX_SANS_COLLISION);
-  const noms = await nomsDEquipes(acces, contrat, 5, refusSynthetique());
+  const noms = await nomsDEquipes(acces, contrat, 5);
   // The lead time view also reads its weekly companion (service layer): the test asks only that every by-team view was read.
   for (const nom of attendues) {
     assert.ok(acces.appels.includes(nom), `the by-team view ${nom} is read by the check`);
@@ -106,6 +106,6 @@ test("A-68 : une collision apparue après le démarrage (contrôle passé) : la 
 
 test("A-68 : les libellés (produit) et (sans équipe) ne sont pas des équipes du contrôle", async () => {
   const flux = [...FLUX_SANS_COLLISION, ligneFlux("(produit)", "2026-01-01", "story"), ligneFlux("(sans équipe)", "2026-01-01", "story")];
-  const noms = await nomsDEquipes(new AccesParVue(flux), contrat, 5, refusSynthetique());
+  const noms = await nomsDEquipes(new AccesParVue(flux), contrat, 5);
   assert.deepEqual([...noms].sort(), ["other", "team-a"]);
 });

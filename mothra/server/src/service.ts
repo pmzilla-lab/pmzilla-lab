@@ -1,11 +1,12 @@
 // Service layer: turns the rows of a view into the answer of the API (design D7 points 3 and 4): count columns become structured cells
-// (a NULL or a count under the threshold is masked, nothing of it kept), the other columns stay plain values. Only the columns of the
+// (masked only when the application masks and the count is under the number chosen, masking-optional D3), the other columns stay plain values. Only the columns of the
 // contract are copied: anything else a row holds is dropped here, and a second time by the response schema.
-import { RefusVueFermee, masquerVue, partsDAttente, refuserSiFermee } from "@mothra/contract";
-import type { ContexteRefus, EntreePartsDAttente, LigneBrute, PartsDAttente, ReponseVue, ValeurSimple, Vue } from "@mothra/contract";
+import { SEUIL_MAX, SEUIL_MIN, appliquerRegle, partsDAttente } from "@mothra/contract";
+import type { ReglagePetitsNombres, EntreePartsDAttente, LigneDeVue, LireSeuil, PartsDAttente, ReponseVue, ValeurSimple, Vue } from "@mothra/contract";
 
 import { BaseIndisponible } from "./db/acces.ts";
 import type { AccesVues, LigneBase } from "./db/acces.ts";
+import type { SmallNumbersStorage } from "./small-numbers/storage.ts";
 
 // A count read from the driver: a number, a bigint or a digit string (PostgreSQL bigint), or NULL.
 function compte(valeur: unknown): number | null {
@@ -64,52 +65,61 @@ function normaliser(ligne: LigneBase): LigneBase {
   return sortie;
 }
 
-// The one path of a view to an answer, for the route of the views and for the body of the sheets (task 18.4): the rows read from the
-// access, then the masking of the service. Any failure of the access is BaseIndisponible, whatever its form; a fault of the masking
-// itself is not (it stays an internal error). The sheets never read a view any other way.
-// Relation T3 (masking-sums D17, R-20261031-11): the lead time and throughput view is masked with the rows of `v_team_weekly_resolved`, read
-// here with the same access (the view is internal to the server: it is never served).
-const VUE_HEBDO: Vue = {
-  name: "v_team_weekly_resolved",
-  schema: "flow",
-  roleKind: "flow",
-  plainColumns: ["team", "type", "week_start"],
-  countColumns: ["tickets"],
-};
+// The threshold of a server with no storage of the setting (the routes of the views alone): masking is off.
+export const readNoThreshold: LireSeuil = async () => null;
 
-// The refusal of the closed views (design V2, task 15.4a): decided before the access is called, for the view asked and, before its internal
-// read, for the weekly view. `refus` is the list and the dataset fixed at the start; a service built without them refuses every view (fail
-// closed). The refusal is not turned into DATABASE_UNAVAILABLE, and its error names no view.
-export async function lireVueMasquee(acces: AccesVues, vue: Vue, seuil: number, refus?: ContexteRefus): Promise<ReponseVue> {
-  refuserSiFermee(refus, vue);
-  let lignes: LigneBase[];
-  let hebdo: LigneBase[] | undefined;
-  try {
-    lignes = await acces.lireVue(vue);
-    if (vue.name === "v_team_lead_time_throughput") {
-      refuserSiFermee(refus, VUE_HEBDO);
-      hebdo = await acces.lireVue(VUE_HEBDO);
+// The threshold in force, from the stored setting (masking-optional D6): no row, or a setting off, gives `null`. A setting that cannot be read, or
+// that holds a number out of bounds, is BaseIndisponible: no number is ever served unmasked because of a fault.
+export function createReadThreshold(storage: SmallNumbersStorage): LireSeuil {
+  return async () => {
+    let setting: ReglagePetitsNombres | null;
+    try {
+      setting = await storage.readSmallNumbers();
+    } catch {
+      throw new BaseIndisponible();
     }
-  } catch (erreur) {
-    if (erreur instanceof RefusVueFermee) throw erreur;
-    throw new BaseIndisponible();
-  }
-  const brutesHebdo: LigneBrute[] | undefined = hebdo?.map(normaliser).map((ligne) => ({
-    team: simple(ligne.team),
-    type: simple(ligne.type),
-    week_start: simple(ligne.week_start),
-    tickets: compte(ligne.tickets),
-  }));
-  return composerReponse(vue, lignes.map(normaliser), seuil, brutesHebdo);
+    if (setting === null || setting.enabled === false) return null;
+    const { enabled, threshold } = setting;
+    if (enabled !== true || !Number.isInteger(threshold) || threshold < SEUIL_MIN || threshold > SEUIL_MAX) throw new BaseIndisponible();
+    return threshold;
+  };
 }
 
-// The single point where the rows of a served view become the answer: every masking rule (floor, raised threshold, pairs, series,
-// statistics and shares) is applied by `masquerVue` of the contract package, never here.
-// `hebdo`: the rows of the weekly view for the relation T3 (masking-sums D17), when the caller has read them; see the note of lireVueMasquee.
-export function composerReponse(vue: Vue, lignes: LigneBase[], seuil: number, hebdo?: LigneBrute[]): ReponseVue {
+// The setting is read once per request: the first call reads, the others of the same request get the same answer.
+export function oncePerRequest(read: LireSeuil): LireSeuil {
+  let pending: Promise<number | null> | undefined;
+  return () => (pending ??= read());
+}
+
+// The one path of a view to an answer, for the route of the views and for the body of the sheets (task 18.4): the rows read from the
+// access, then the rule of the application. Any failure of the access is BaseIndisponible, whatever its form; a fault of the rule
+// itself is not (it stays an internal error). The sheets never read a view any other way.
+// `seuil` is the threshold read once for the request by the caller (`LireSeuil`); `null`: nothing is masked.
+export async function lireVueMasquee(acces: AccesVues, vue: Vue, seuil: number | null): Promise<ReponseVue> {
+  let lignes: LigneBase[];
+  try {
+    lignes = await acces.lireVue(vue);
+  } catch {
+    throw new BaseIndisponible();
+  }
+  const rows = lignes.map(normaliser);
+  const answer = composerReponse(vue, rows, seuil);
+  if (seuil !== null) unmaskedViews.set(answer, () => composerReponse(vue, rows, null));
+  return answer;
+}
+
+// The same rows before masking, for the second run of the verdict (masking-optional D16). Never serve or store what it gives.
+const unmaskedViews = new WeakMap<ReponseVue, () => ReponseVue>();
+export function unmaskedView(masked: ReponseVue): ReponseVue {
+  return unmaskedViews.get(masked)?.() ?? masked;
+}
+
+// The single point where the rows of a served view become the answer: the masking rule is applied by `appliquerRegle` of the contract
+// package, never here.
+export function composerReponse(vue: Vue, lignes: LigneBase[], seuil: number | null): ReponseVue {
   const colonnes = [...vue.plainColumns, ...(vue.maskableColumns ?? []), ...vue.countColumns];
-  const brutes: LigneBrute[] = lignes.map((ligne) => {
-    const sortie: LigneBrute = {};
+  const brutes: LigneDeVue[] = lignes.map((ligne) => {
+    const sortie: LigneDeVue = {};
     for (const colonne of vue.plainColumns) {
       sortie[colonne] = simple(ligne[colonne]);
     }
@@ -121,21 +131,17 @@ export function composerReponse(vue: Vue, lignes: LigneBase[], seuil: number, he
     }
     return sortie;
   });
-  const rows = masquerVue(vue, brutes, seuil, hebdo);
+  const rows = appliquerRegle(vue, brutes, seuil);
   return { view: vue.name, threshold: seuil, columns: colonnes, rows, sources: [vue.schema] };
 }
 
-// ---- The switch of the reduced form (mothra-slices D34, tasks 19.5 and 19.6) --------------------------------------------------------
-// The functions (reduitEnMode, servirCorps, servirTableau, servirPanneau) and ModeDonnees live in the contract since R-20261031-61 (Q113):
-// they depend on nothing of the server, so the tests of the front call the same ones. This module re-exports them, so that the routes keep
-// one import and every route still goes through the one entry; there is no copy. The routes call these functions and never decide.
-// Removal of the re-export: with the end of the exception (D34 point 6), when reduitEnMode is always false.
-export { reduitEnMode, servirCorps, servirPanneau, servirTableau, servirVue } from "@mothra/contract";
+// ---- The one point of service of the answers (dataset code, team names) --------------------------------------------------------
+// The functions and ModeDonnees live in the contract (they depend on nothing of the server, so the tests of the front call the same ones).
+export { servirCorps, servirPanneau, servirTableau, servirVue } from "@mothra/contract";
 export type { ModeDonnees } from "@mothra/contract";
 
 // The bars of the share of waiting (mothra-demo-habillage D3b, R-20261101-20): the one place where `partsDAttente` of the contract is called.
-// Applied at each reading of a sheet, on the body as the storage or the service gave it (full or reduced, a frozen version included), after
-// `reduceToStatistics` since the function reads only fields the reduced form keeps. The result is never stored: the freeze takes the body
+// Applied at each reading of a sheet, on the body as the storage or the service gave it, a frozen version included. The result is never stored: the freeze takes the body
 // before this call (Q151, R-20261101-32). Any `waitShares` the body held is replaced; a hypothesis 5 body (or one without ratios) gets none.
 // Replaces: nothing. Removal: permanent while the bar in parts measures hypothesis 1.
 export function avecPartsDAttente<T extends EntreePartsDAttente & { waitShares?: PartsDAttente }>(corps: T): T {

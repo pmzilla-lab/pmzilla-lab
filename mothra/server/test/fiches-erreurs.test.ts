@@ -7,8 +7,9 @@ import { GraphiqueInconnu, PorteeNonServie, SeuilsNonFixes } from "@mothra/contr
 
 import { construireServeur } from "../src/routes/serveur.ts";
 import type { OptionsFiches } from "../src/routes/fiches.ts";
-import { AccesFictif, contrat, refusSynthetique } from "./aide.ts";
+import { AccesFictif, contrat } from "./aide.ts";
 import { DepotMemoire, corpsSynthetique } from "./depot-memoire.ts";
+import { readContent } from "./review-read.ts";
 
 const AUTEUR = { "x-mothra-user": "agile-lead-1" };
 const DEMANDE = { chart: "lead_cycle_h5", scope: "team-a", dataDate: "2026-10-01" };
@@ -18,10 +19,9 @@ function monter(surcharge: Partial<OptionsFiches> = {}) {
   const { app } = construireServeur({
     contrat,
     acces: new AccesFictif([]),
-    reglageSeuil: null,
+    lireSeuil: async () => 5,
     journal: false,
-    refus: refusSynthetique(),
-    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], reduite: false, aujourdhui: () => "2026-11-12", ...surcharge },
+    fiches: { depot, calculerCorps: async () => corpsSynthetique(), motifsNoms: [], aujourdhui: () => "2026-11-12", ...surcharge },
   });
   return { app, depot };
 }
@@ -63,7 +63,7 @@ test("reading, review and publication of a sheet whose thresholds are not fixed 
   const lu = await app.inject({ method: "GET", url: `/api/sheets/${id}` });
   assert.equal(lu.statusCode, 409);
   assert.deepEqual(lu.json(), { error: "THRESHOLDS_NOT_SET" });
-  const relu = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: { "x-mothra-user": "agile-lead-2" } });
+  const relu = await app.inject({ method: "POST", url: `/api/sheets/${id}/review`, headers: { "x-mothra-user": "agile-lead-2" }, payload: readContent("E.", "C.") });
   assert.equal(relu.statusCode, 409);
   assert.deepEqual(relu.json(), { error: "THRESHOLDS_NOT_SET" });
   await app.close();

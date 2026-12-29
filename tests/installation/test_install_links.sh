@@ -27,7 +27,14 @@ verifier "--verify sort en erreur avec des liens manquants" '[[ $code -ne 0 ]]'
 verifier "--verify ne crée rien" '[[ ! -L "$LAB/flux_jira.py" ]]'
 
 sortie=$(lancer 2>&1)
-for f in convert_books.py posture_evals.py flux_jira.py mapping_lab.py pmzilla_lab_library.py watch_triage.py watch_lab.py sort_by_domain.py morning_summary.py watch.sh db_backup.sh offsite_backup.sh doctor.sh; do
+# the book converter is not provided in the public edition (no edition manifest there)
+if [[ -f "$RACINE/edition/manifest.yaml" ]]; then
+  IMPORT_LIVRES=(convert_books.py)
+else
+  IMPORT_LIVRES=()
+  verifier "convertisseur de livres non fourni : aucun lien créé" '[[ ! -e "$LAB/convert_books.py" && ! -L "$LAB/convert_books.py" ]]'
+fi
+for f in $IMPORT_LIVRES posture_evals.py flux_jira.py mapping_lab.py pmzilla_lab_library.py watch_triage.py watch_lab.py sort_by_domain.py morning_summary.py watch.sh db_backup.sh offsite_backup.sh doctor.sh; do
   verifier "$f est un lien vers tools/ du dossier d'exécution" '[[ "$(readlink "$LAB/'$f'")" == "run/tools/'$f'" && -e "$LAB/'$f'" ]]'
 done
 verifier "la copie différente est signalée" '[[ "$sortie" == *"watch_lab.py : COPIE DIFFÉRENTE"* ]]'

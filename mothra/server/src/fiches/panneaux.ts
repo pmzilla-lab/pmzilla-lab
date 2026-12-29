@@ -1,19 +1,19 @@
 // The four panels of the product-scope dashboard for real (mothra-slices D35, task 37.1, routes part): the implementation of the port
 // `calculerPanneau` of the panel routes. It reads the view of the panel through the one masked path of the service (`lireVueMasquee`:
-// `masquerVue` over the whole view, never `cellule()` over raw rows), keeps ONE row per quarter and group for the scope served, turns the
+// `appliquerRegle` over the whole view, never `cellule()` over raw rows), keeps ONE row per quarter and group for the scope served, turns the
 // rows into the neutral inputs of the contract and hands them to the panel functions of the contract, which alone compute a total or a share.
-// Nothing is computed here. The reduction on real data is NOT done here: it is `servirPanneau` of the service layer, called by the route.
+// Nothing is computed here. The answer goes out through `servirPanneau` of the service layer, called by the route.
 // Rows kept (review of 37.1 contract, section "L'adaptateur"): a team scope keeps the rows whose team gives the requested identifier; the
 // product keeps the row `(produit)` only, never the row without a team, never a sum of teams. `defects-inout` and `correction-share`
 // always read the product row (defects carry no team yet, D33).
 import { celluleDe, etiquetteTrimestre } from "@mothra/contract";
 import type {
   CodeJeuDeDonnees,
-  ContexteRefus,
   Contrat,
   EntreeBloque,
   EntreeFlux,
   CodePanneau,
+  LireSeuil,
   PanneauComplet,
   Portee,
   ResultatFiltres,
@@ -42,10 +42,8 @@ export class CollisionDIdentifiantsEquipe extends Error {}
 export interface DependancesPanneaux {
   acces: AccesVues;
   contrat: Contrat;
-  seuil: number; // the effective threshold of the views
+  lireSeuil: LireSeuil; // the threshold in force, read once per request
   identifiantEquipe: (nom: string) => string;
-  // The list of the closed views and the dataset, fixed at the start (design V2, task 15.4a); absent, every view is refused (fail closed).
-  refus?: ContexteRefus;
 }
 
 type FiltresValides = Extract<ResultatFiltres, { ok: true }>;
@@ -118,24 +116,25 @@ export function creerCalculPanneaux(dep: DependancesPanneaux): {
   return {
     async calculerPanneau(code, f, aujourdhui, jeu) {
       // `aujourdhui` is the one date of the route: it fixes the three closed quarters of `f`.
+      const seuil = await dep.lireSeuil();
       if (code === "blocked-share") {
         // The refusal comes before any reading: nothing is read for a scope the panel does not serve.
         if (f.scope.kind === "product") throw new PorteeProduitRefusee();
-        const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_BLOQUE), dep.seuil, dep.refus);
+        const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_BLOQUE), seuil);
         verifierFenetre(reponse, aujourdhui);
-        return panneauBlockedShare(lignesDeBlocage(reponse, f.scope, dep.identifiantEquipe), f, aujourdhui, dep.seuil, jeu);
+        return panneauBlockedShare(lignesDeBlocage(reponse, f.scope, dep.identifiantEquipe), f, aujourdhui, seuil, jeu);
       }
-      const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_FLUX), dep.seuil, dep.refus);
+      const reponse = await lireVueMasquee(dep.acces, vueDuContrat(dep.contrat, VUE_FLUX), seuil);
       // A66 (R-20261112-30): the rows read are those of the window of the day of the route (race at a quarter change).
       verifierFenetre(reponse, aujourdhui);
       if (code === "stories-inout") {
-        return panneauStoriesInout(lignesDeFlux(reponse, f.scope, dep.identifiantEquipe), f, aujourdhui, dep.seuil, jeu);
+        return panneauStoriesInout(lignesDeFlux(reponse, f.scope, dep.identifiantEquipe), f, aujourdhui, seuil, jeu);
       }
       // Defects and the share in correction: the product row, whatever the scope asked.
       const lignes = lignesDeFlux(reponse, produit, dep.identifiantEquipe);
       return code === "defects-inout"
-        ? panneauDefectsInout(lignes, f, aujourdhui, dep.seuil, jeu)
-        : panneauCorrectionShare(lignes, f, aujourdhui, dep.seuil, jeu);
+        ? panneauDefectsInout(lignes, f, aujourdhui, seuil, jeu)
+        : panneauCorrectionShare(lignes, f, aujourdhui, seuil, jeu);
     },
   };
 }

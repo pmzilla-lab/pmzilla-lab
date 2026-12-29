@@ -46,7 +46,7 @@ class CouvertureDeLHistorique(base.AvecBase, AvecDossier):
 
     def reglages(self):
         import flux_jira
-        return {**flux_jira.DEFAULT_CONFIG, "colonnes": dict(flux_jira.DEFAULT_CONFIG["colonnes"])}
+        return {**flux_jira.DEFAULT_CONFIG, "colonnes": dict(flux_jira.DEFAULT_CONFIG["colonnes"]), "forbidden_projects": ["SUPX"]}      # liste interdite exigée (verrou), clé fictive
 
     def test_le_jeu_couvre_les_trois_cas(self):
         self.assertTrue(self.entrees_vides and self.sans_entree and self.transitions)

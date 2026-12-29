@@ -1,8 +1,7 @@
 // Start check of the team identifiers (author's decision R-20261030-61): two team names of the views must not give the same opaque
 // identifier. Replaces: nothing. Removal condition: falls when the identifier comes from a column of the view instead of a hash (the
 // decision's option b), which cannot collide.
-import { vueFermee } from "@mothra/contract";
-import type { ContexteRefus, Contrat } from "@mothra/contract";
+import type { Contrat } from "@mothra/contract";
 import { LIBELLE_PRODUIT, LIBELLE_SANS_EQUIPE } from "@mothra/contract/equipe";
 
 import type { AccesVues } from "../db/acces.ts";
@@ -25,11 +24,11 @@ export function collisionsDIdentifiants(noms: readonly string[], identifiant: (n
 // the product row and of the row without a team are not teams. The contract has no list of teams view; v_teams is not served.
 // Replaces: the reading of the lead time view alone (R-20261030-61, first version of this check). Removal condition: falls with the check
 // itself, when the identifier comes from a column of the view instead of a hash.
-// A closed view is not read, nor are its names (design V2, task 15.4a); without the list nothing is read (fail closed).
-export async function nomsDEquipes(acces: AccesVues, contrat: Contrat, seuil: number, refus?: ContexteRefus): Promise<string[]> {
+// The names are read with masking off: a team is checked whatever the setting of the application shows.
+export async function nomsDEquipes(acces: AccesVues, contrat: Contrat, seuil: number | null = null): Promise<string[]> {
   const noms = new Set<string>();
-  for (const vue of contrat.views.filter((v) => v.plainColumns.includes("team") && !vueFermee(refus?.liste, v, refus?.jeu))) {
-    const reponse = await lireVueMasquee(acces, vue, seuil, refus);
+  for (const vue of contrat.views.filter((v) => v.plainColumns.includes("team"))) {
+    const reponse = await lireVueMasquee(acces, vue, seuil);
     for (const ligne of reponse.rows) {
       const nom = ligne.team;
       if (typeof nom === "string" && nom !== LIBELLE_PRODUIT && nom !== LIBELLE_SANS_EQUIPE) {

@@ -133,3 +133,29 @@ Source: tests/story_quality (test file located at step 0, to be written). Untest
 #### Scenario: Missing forbidden list
 - **WHEN** `collect` runs with a test configuration whose `forbidden_projects` is an empty list
 - **THEN** the exit code is 6, the error output holds the missing-setting phrase, nothing is stored and the server's raw log is empty
+
+### Requirement: The collection sets aside forbidden items before storage
+The system SHALL, in `collect`, apply the rule of design D1 to every item before writing the `quality` schema, independently of the client's guard: an item of a forbidden project SHALL NOT be stored, its text included, and a forbidden parent SHALL be left empty; either SHALL make the run print the signal line of design D2.
+
+#### Scenario: Forbidden story let through
+- **WHEN** a client double returns a story SUPX-3 and a story of a declared project whose parent is SUPX-9
+- **THEN** only the declared story is stored, without that parent, no SUPX key or text is in `quality`, and the signal line of design D2 is printed
+
+### Requirement: The quality collection refuses a ban missing from the setting
+The system SHALL, in `collect`, compare the `quality` list of the database with the setting after the connection and before any call to Jira, whatever the query asked for. On a refusal, it SHALL store nothing and leave the list as it is. An unreadable list of the database SHALL stop it as in the export. An accepted collection SHALL add to the list the bans of the setting that it lacks, in its own transaction, and SHALL NOT delete any.
+
+#### Scenario: Quality collection refused on one query
+- **WHEN** the `quality` list holds `SUPX` and `SUPY`, the setting holds `SUPX`, and `collect` runs with `--query` and one configured query
+- **THEN** the exit code is 6, the error output holds the refusal phrase with 1, 2 and 1, the server's raw log is empty, no story is stored or marked, and the list still holds `SUPX` and `SUPY`
+
+#### Scenario: Ban of the setting added
+- **WHEN** the `quality` list is empty, the setting holds `SUPX`, and a collection of the story `PRJA-1` succeeds
+- **THEN** the exit code is 0, `PRJA-1` is stored and the list holds `SUPX` only
+
+#### Scenario: Ban of the database kept
+- **WHEN** `SUPY` is added to the `quality` list after the comparison and before the write, and the setting holds `SUPX`
+- **THEN** the collection ends with exit code 0, the list holds `SUPX` and `SUPY`, and the next collection refuses with exit code 6
+
+#### Scenario: Database list unreadable in the quality collection
+- **WHEN** reading the `quality` list raises a database error and `collect` runs in English
+- **THEN** the exit code is 1, the output holds "list of project bans unreadable in the database: nothing written" and no detail of the error, the server's raw log is empty, and no story is stored

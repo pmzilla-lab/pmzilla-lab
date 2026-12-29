@@ -46,12 +46,12 @@ function CasesRoles({ choisis, surChangement }: { choisis: ReadonlySet<RoleOffer
   const intl = useIntl();
   return h(
     "fieldset",
-    { className: "comptes-roles" },
+    null,
     h("legend", null, intl.formatMessage({ id: "accounts.roles.legend" })),
     ROLES_ATTRIBUABLES.map((role) =>
       h(
         "label",
-        { key: role, className: "comptes-role" },
+        { key: role, className: "checkbox-label" },
         h("input", {
           type: "checkbox",
           value: role,
@@ -83,7 +83,7 @@ function FormulaireCreation({ actions, surRefus }: { actions: ActionsComptes; su
   };
   return h(
     "form",
-    { className: "comptes-creation", onSubmit: soumettre },
+    { onSubmit: soumettre },
     h(
       "label",
       null,
@@ -109,7 +109,7 @@ function LigneCompte({ compte, actions, surRefus }: { compte: Compte; actions: A
   };
   return h(
     "li",
-    { className: "compte", "data-compte": compte.id },
+    { "data-compte": compte.id },
     h("strong", null, compte.id),
     h(
       "p",
@@ -117,9 +117,9 @@ function LigneCompte({ compte, actions, surRefus }: { compte: Compte; actions: A
       compte.roles.length === 0 ? intl.formatMessage({ id: "accounts.noRole" }) : compte.roles.map((role) => intl.formatMessage({ id: CLES_ROLES[role] })).join(", "),
     ),
     h(CasesRoles, { choisis: roles, surChangement: changerRoles }),
-    h("button", { type: "button", className: "bouton", onClick: enregistrer }, intl.formatMessage({ id: "accounts.save" })),
+    h("button", { type: "button", className: "bouton button-quiet", onClick: enregistrer }, intl.formatMessage({ id: "accounts.save" })),
     // The administrator's account is not offered for deletion.
-    compte.admin ? null : h("button", { type: "button", className: "bouton", onClick: supprimer }, intl.formatMessage({ id: "accounts.delete" })),
+    compte.admin ? null : h("button", { type: "button", className: "bouton button-quiet", onClick: supprimer }, intl.formatMessage({ id: "accounts.delete" })),
   );
 }
 

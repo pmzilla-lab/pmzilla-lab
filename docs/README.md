@@ -22,7 +22,6 @@ One folder per capability under [`openspec/specs/`](../openspec/specs/), each wi
 ### Library
 
 - [library-book-usage](../openspec/specs/library-book-usage/spec.md)
-- [library-search-book-conversion](../openspec/specs/library-search-book-conversion/spec.md)
 - [library-search-domain-sorting](../openspec/specs/library-search-domain-sorting/spec.md)
 - [library-search-hybrid-ranking](../openspec/specs/library-search-hybrid-ranking/spec.md)
 - [library-search-indexing](../openspec/specs/library-search-indexing/spec.md)
